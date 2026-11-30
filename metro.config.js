@@ -10,6 +10,17 @@ const nativePlatforms = ['ios', 'android', 'tvos', 'macos'];
 // extension so lottie-react-native can load them.
 config.resolver.assetExts.push('lottie');
 
+// `promo-video/` is a local-only Remotion project (gitignored, not uploaded to EAS) with its own
+// node_modules. Keep Metro from crawling or watching it. The bare form prunes the directory while
+// crawling; the absolute form covers Watchman and the file watcher, which test absolute paths.
+const promoVideoDir = path
+  .join(__dirname, 'promo-video')
+  .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+config.resolver.blockList = [
+  ...[].concat(config.resolver.blockList ?? []),
+  new RegExp(`^(?:promo-video|${promoVideoDir})(?:[\\\\/].*)?$`),
+];
+
 // Privy's `jose` needs its WebCrypto build, but enabling the `browser` condition
 // globally makes Solana Kit bypass its React Native assertions. Keep both
 // resolver workarounds package-scoped so native exports remain authoritative.

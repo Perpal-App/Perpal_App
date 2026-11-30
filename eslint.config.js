@@ -26,6 +26,7 @@ module.exports = defineConfig([
       'ios/*',
       'android/*',
       'perpal_docs_gitignore_it/*',
+      'promo-video/*',
       'assets/*',
     ],
   },

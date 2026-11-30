@@ -33,6 +33,7 @@ expo-env.d.ts
 /.superstack/
 /docs/
 /perpal_docs_gitignore_it/
+/promo-video/
 /workers/
 /scripts/
 /tests/
