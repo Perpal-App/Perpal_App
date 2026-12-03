@@ -147,6 +147,10 @@
 
 ## Product UX direction and accessibility
 
+- Use the repository’s `lottie-creator` MCP server for authoring and refining Perpal’s Lottie animations when the client is connected. Sign in through the client’s LottieFiles OAuth flow. Keep credentials out of the repository. Use the existing Perpal mascot as the art reference and review animation frames before shipping. If the MCP is unavailable, author original Lottie JSON locally.
+- Bundle approved Lottie JSON or `.lottie` assets with the app and use the installed `lottie-react-native` runtime. Ship animations without vendor splash screens, watermarks, or branding. Keep playback responsive to reduced motion and preserve the accessible text for any state the animation illustrates.
+- Use [IconScout](https://iconscout.com/) as a source of downloadable assets only. Check the [specific asset license](https://iconscout.com/licenses) for commercial app use, source redistribution, and any required notices. Record the asset URL and license when adding it. Commit an original or third-party asset only when its terms allow it to be distributed in this repository.
+
 - Direction: quiet, industrial trading workstation — compact where decisions are made, calm elsewhere. The trade ticket, current position, and live risk have visual priority; learning and analysis use a more comfortable reading density.
 - Use a restrained semantic palette with one accent for the primary action and clear risk colors reserved for actual states. Choose typography, radii, spacing, and elevation intentionally before implementation; do not default every section to an identical rounded card.
 - Prefer a few structural panels over nested cards, centered hero metrics, decorative glass, dashboard filler, gradients, fake activity, or casino-like effects. Copy must be specific to the shown instrument, position, data source, or action.

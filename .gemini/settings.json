@@ -1,4 +1,9 @@
 {
+  "mcpServers": {
+    "lottie-creator": {
+      "httpUrl": "https://creator.mcp.lottiefiles.com/mcp"
+    }
+  },
   "hooks": {
     "AfterAgent": [{
       "hooks": [{
