@@ -1,8 +1,6 @@
-import type { ReactNode } from 'react';
 import {
   Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -22,26 +20,6 @@ const PRIVY_MUTED = '#9498B8';
 const PRIVY_ERROR = '#B42318';
 const PRIVY_ERROR_SURFACE = '#FEF3F2';
 const PRIVY_ERROR_BORDER = '#FADAD6';
-
-type AuthFormScrollProps = {
-  children: ReactNode;
-};
-
-/** Scroll fallback for the fixed-height auth card and accessibility text. */
-export function AuthFormScroll({ children }: AuthFormScrollProps) {
-  return (
-    <ScrollView
-      bounces={false}
-      contentContainerStyle={styles.formScroll}
-      keyboardShouldPersistTaps="handled"
-      nestedScrollEnabled
-      showsVerticalScrollIndicator={false}
-      style={styles.scroll}
-    >
-      {children}
-    </ScrollView>
-  );
-}
 
 type AuthTextActionProps = {
   disabled: boolean;
@@ -139,12 +117,6 @@ function AlertIcon() {
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flex: 1,
-  },
-  formScroll: {
-    flexGrow: 1,
-  },
   textAction: {
     minHeight: 34,
     // Reserve width so swapping the label for the spinner never resizes the

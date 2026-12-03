@@ -1,34 +1,27 @@
 import { resolveRootRouteMode } from '@/navigation/rootRouteMode';
 
 describe('resolveRootRouteMode', () => {
-  it('never exposes onboarding again after the introduction is completed', () => {
+  it('opens sign-in directly when the user is signed out', () => {
     expect(
       resolveRootRouteMode({
-        hasSeenOnboardingIntro: false,
-        isAuthenticated: false,
-        isAwaitingEntry: false,
-      }),
-    ).toBe('onboarding');
-
-    expect(
-      resolveRootRouteMode({
-        hasSeenOnboardingIntro: true,
         isAuthenticated: false,
         isAwaitingEntry: false,
       }),
     ).toBe('auth');
+  });
 
+  it('keeps the sign-in success screen until the user confirms entry', () => {
     expect(
       resolveRootRouteMode({
-        hasSeenOnboardingIntro: true,
         isAuthenticated: true,
         isAwaitingEntry: true,
       }),
     ).toBe('auth');
+  });
 
+  it('opens the app directly for a restored session', () => {
     expect(
       resolveRootRouteMode({
-        hasSeenOnboardingIntro: true,
         isAuthenticated: true,
         isAwaitingEntry: false,
       }),

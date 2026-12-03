@@ -21,7 +21,6 @@ import {
 import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
-import { useAppPreferences } from '@/storage/AppPreferencesProvider';
 import { showAppToast } from '@/storage/appToast';
 import { colors, layout, motion, spacing } from '@/theme/tokens';
 import {
@@ -64,7 +63,6 @@ export function AccountScreen() {
   const auth = usePrivyAuth();
   const wallet = useWalletProvisioning();
   const session = useTradingSession();
-  const { showOnboardingIntro } = useAppPreferences();
   const signOutInFlight = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -136,7 +134,6 @@ export function AccountScreen() {
 
     signOutInFlight.current = true;
     setSigningOut(true);
-    showOnboardingIntro();
 
     void auth.logout()
       .catch(() => showAppToast({

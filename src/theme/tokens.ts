@@ -26,6 +26,8 @@ export const colors = {
   accent: '#8B5CF6',
   accentPressed: '#7447E8',
   accentSoft: '#C4B5FD',
+  launchLavender: '#A78BFA',
+  signInSurface: '#FCFBFF',
   positive: POSITIVE,
   negative: NEGATIVE,
   /**

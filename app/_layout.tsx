@@ -1,5 +1,5 @@
+import { hide } from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { Fragment } from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
@@ -15,13 +15,12 @@ import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvis
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
 import { PacificaAccountLifecycleMonitor } from '@/integrations/perps/pacifica/PacificaAccountLifecycleMonitor';
 import { AuthNavigationGate } from '@/navigation/AuthNavigationGate';
-import { AppPreferencesProvider } from '@/storage/AppPreferencesProvider';
+import { colors } from '@/theme/tokens';
 import { TradingSessionProvider } from '@/wallet/trading/TradingSessionProvider';
 
 /**
  * Root shell. The safe-area provider owns device metrics, Privy owns encrypted
- * session persistence, and AppPreferencesProvider owns bounded non-secret MMKV
- * state. AuthNavigationGate waits for restoration and authorizes every route.
+ * session persistence. AuthNavigationGate waits for restoration and authorizes every route.
  *
  * Config is checked before anything else mounts. A build missing its cluster,
  * venue, or gateway must not reach auth, because a partially configured app could
@@ -31,21 +30,17 @@ export default function RootLayout() {
   const config = readAppConfig();
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView onLayout={hide} style={styles.root}>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <StatusBar style="light" />
         {config.ok ? (
           <PrivyBoundary>
             <WalletProvisioningProvider>
               <TradingSessionProvider>
-                <AppPreferencesProvider>
-                  <Fragment>
-                    <ClientTelemetryBridge />
-                    <PacificaAccountLifecycleMonitor />
-                    <AuthNavigationGate />
-                    <AppToastHost />
-                  </Fragment>
-                </AppPreferencesProvider>
+                <ClientTelemetryBridge />
+                <PacificaAccountLifecycleMonitor />
+                <AuthNavigationGate />
+                <AppToastHost />
               </TradingSessionProvider>
             </WalletProvisioningProvider>
           </PrivyBoundary>
@@ -58,5 +53,5 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1, backgroundColor: colors.launchLavender },
 });

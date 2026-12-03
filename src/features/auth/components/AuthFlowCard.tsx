@@ -1,18 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
-  Image,
   StyleSheet,
   Text,
   TextInput,
   View,
-  type ImageSourcePropType,
 } from 'react-native';
 
 import { Button } from '@/components/ui/Button';
 import { AuthMailIcon } from '@/features/auth/components/AuthMailIcon';
 import {
   AuthErrorMessage,
-  AuthFormScroll,
   AuthTextAction,
   PrivyFooter,
 } from '@/features/auth/components/AuthFormPrimitives';
@@ -40,7 +37,6 @@ const PRIVY_ERROR = '#EF4444';
 const PRIVY_INPUT = '#F4F2FC';
 const PRIVY_PLACEHOLDER = '#9498B8';
 const PRIVY_TEXT = '#040217';
-const loginLogo = require('../../../../assets/AppLogos/perpal_logo_black.png') as ImageSourcePropType;
 
 /**
  * One phrasing for a failed social login, wherever it surfaces from.
@@ -62,8 +58,7 @@ function socialFailureMessage(
 }
 
 /**
- * Accurate inline recreation of Privy's default login flow in Perpal's existing
- * 40% sheet. Email entry and social methods share the first card; only a
+ * Email entry and social methods share the first view; only a
  * successful code request swaps its inner content to confirmation-code entry.
  * The root auth guard observes successful login and owns the route transition.
  */
@@ -276,141 +271,128 @@ export function AuthFlowCard() {
       resendRemaining > 0 ? `Resend in ${resendRemaining}s` : 'Resend code';
 
     return (
-      <AuthFormScroll>
-        <View style={styles.screen}>
-          <View style={styles.form}>
-            <View style={styles.formHeading}>
-              <Text style={styles.title}>Enter confirmation code</Text>
-              <Text style={styles.body}>
-                Please check {email} for a message with your login code.
-              </Text>
-            </View>
-            <PrivyOtpInput
-              editable={!isBusy}
-              error={message !== null}
-              onChangeText={(value) => {
-                setCode(value);
-                setMessage(null);
-              }}
-              onComplete={(value) => void handleVerifyCode(value)}
-              value={code}
-            />
-            <Button
-              disabled={isBusy || code.length !== OTP_LENGTH}
-              label="Continue"
-              loading={pending === 'verify-email'}
-              onPress={() => void handleVerifyCode()}
-              pressedScale={NO_PRESS_SCALE}
-            />
-            <View style={styles.inlineActions}>
-              <AuthTextAction
-                disabled={resendDisabled}
-                label={resendLabel}
-                onPress={() => void handleSendCode()}
-              />
-              <AuthTextAction
-                disabled={isBusy}
-                label="Change email"
-                onPress={() => {
-                  setStep('methods');
-                  setCode('');
-                  setEmailError(false);
-                  setMessage(null);
-                }}
-              />
-            </View>
-            {message ? <AuthErrorMessage message={message} /> : null}
-          </View>
-          <PrivyFooter />
-        </View>
-      </AuthFormScroll>
-    );
-  }
-
-  return (
-    <AuthFormScroll>
-      <View accessibilityLabel="Login or sign up options" style={styles.screen}>
+      <View style={styles.screen}>
         <View style={styles.form}>
-          <View style={styles.landingHeading}>
-            <Image
-              accessibilityIgnoresInvertColors
-              accessible={false}
-              resizeMode="contain"
-              source={loginLogo}
-              style={styles.loginLogo}
-            />
-            <Text style={styles.title}>Log in or sign up</Text>
+          <View style={styles.formHeading}>
+            <Text style={styles.title}>Enter confirmation code</Text>
             <Text style={styles.body}>
-              Continuing creates or restores your public and private wallets on this device.
+              Please check {email} for a message with your login code.
             </Text>
           </View>
-          <View style={styles.methodList}>
-            <View
-              style={[
-                styles.emailInputShell,
-                emailFocused && styles.focusedInput,
-                emailError && styles.errorInput,
-              ]}
-            >
-              <AuthMailIcon color={PRIVY_PLACEHOLDER} />
-              <TextInput
-                accessibilityLabel="Email address"
-                autoCapitalize="none"
-                autoComplete="email"
-                autoCorrect={false}
-                editable={!isBusy}
-                keyboardType="email-address"
-                onBlur={() => setEmailFocused(false)}
-                onChangeText={(value) => {
-                  setEmail(value);
-                  setEmailError(false);
-                  setMessage(null);
-                }}
-                onFocus={() => setEmailFocused(true)}
-                onSubmitEditing={() => void handleSendCode()}
-                placeholder="your@email.com"
-                placeholderTextColor={PRIVY_PLACEHOLDER}
-                returnKeyType="send"
-                style={styles.emailInput}
-                textContentType="emailAddress"
-                value={email}
-              />
-              <AuthTextAction
-                disabled={isBusy || email.trim().length === 0}
-                label="Submit"
-                loading={pending === 'send-email'}
-                onPress={() => void handleSendCode()}
-              />
-            </View>
-            <Text style={styles.socialLabel}>Or continue with</Text>
-            <View style={styles.socialRow}>
-              <AuthProviderButton
-                disabled={isBusy}
-                loading={pending === 'google'}
-                onPress={() => void handleSocialLogin('google')}
-                provider="google"
-              />
-              <AuthProviderButton
-                disabled={isBusy}
-                loading={pending === 'twitter'}
-                onPress={() => void handleSocialLogin('twitter')}
-                provider="twitter"
-              />
-            </View>
+          <PrivyOtpInput
+            editable={!isBusy}
+            error={message !== null}
+            onChangeText={(value) => {
+              setCode(value);
+              setMessage(null);
+            }}
+            onComplete={(value) => void handleVerifyCode(value)}
+            value={code}
+          />
+          <Button
+            disabled={isBusy || code.length !== OTP_LENGTH}
+            label="Continue"
+            loading={pending === 'verify-email'}
+            onPress={() => void handleVerifyCode()}
+            pressedScale={NO_PRESS_SCALE}
+          />
+          <View style={styles.inlineActions}>
+            <AuthTextAction
+              disabled={resendDisabled}
+              label={resendLabel}
+              onPress={() => void handleSendCode()}
+            />
+            <AuthTextAction
+              disabled={isBusy}
+              label="Change email"
+              onPress={() => {
+                setStep('methods');
+                setCode('');
+                setEmailError(false);
+                setMessage(null);
+              }}
+            />
           </View>
           {message ? <AuthErrorMessage message={message} /> : null}
         </View>
         <PrivyFooter />
       </View>
-    </AuthFormScroll>
+    );
+  }
+
+  return (
+    <View accessibilityLabel="Login or sign up options" style={styles.screen}>
+      <View style={styles.form}>
+        <View style={styles.landingHeading}>
+          <Text style={styles.title}>Log in or sign up</Text>
+          <Text style={styles.body}>
+            Continuing creates or restores your public and private wallets on this device.
+          </Text>
+        </View>
+        <View style={styles.methodList}>
+          <View
+            style={[
+              styles.emailInputShell,
+              emailFocused && styles.focusedInput,
+              emailError && styles.errorInput,
+            ]}
+          >
+            <AuthMailIcon color={PRIVY_PLACEHOLDER} />
+            <TextInput
+              accessibilityLabel="Email address"
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect={false}
+              editable={!isBusy}
+              keyboardType="email-address"
+              onBlur={() => setEmailFocused(false)}
+              onChangeText={(value) => {
+                setEmail(value);
+                setEmailError(false);
+                setMessage(null);
+              }}
+              onFocus={() => setEmailFocused(true)}
+              onSubmitEditing={() => void handleSendCode()}
+              placeholder="your@email.com"
+              placeholderTextColor={PRIVY_PLACEHOLDER}
+              returnKeyType="send"
+              style={styles.emailInput}
+              textContentType="emailAddress"
+              value={email}
+            />
+            <AuthTextAction
+              disabled={isBusy || email.trim().length === 0}
+              label="Submit"
+              loading={pending === 'send-email'}
+              onPress={() => void handleSendCode()}
+            />
+          </View>
+          <Text style={styles.socialLabel}>Or continue with</Text>
+          <View style={styles.socialRow}>
+            <AuthProviderButton
+              disabled={isBusy}
+              loading={pending === 'google'}
+              onPress={() => void handleSocialLogin('google')}
+              provider="google"
+            />
+            <AuthProviderButton
+              disabled={isBusy}
+              loading={pending === 'twitter'}
+              onPress={() => void handleSocialLogin('twitter')}
+              provider="twitter"
+            />
+          </View>
+        </View>
+        {message ? <AuthErrorMessage message={message} /> : null}
+      </View>
+      <PrivyFooter />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    flex: 1,
-    justifyContent: 'space-between',
-    gap: spacing.xs,
+    gap: spacing.lg,
   },
   // Keeps the card at its full height while the form is unavailable, so it does not
   // collapse and then snap open once Privy is ready.
@@ -428,11 +410,6 @@ const styles = StyleSheet.create({
   landingHeading: {
     alignItems: 'center',
     gap: spacing.md,
-  },
-  loginLogo: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
   },
   formHeading: {
     alignItems: 'center',
