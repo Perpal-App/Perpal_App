@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "AfterAgent": [{
+      "hooks": [{
+        "name": "perpal-task-commit",
+        "type": "command",
+        "command": "node \"$(git rev-parse --show-toplevel)/scripts/task-commit.mjs\" --hook"
+      }]
+    }]
+  }
+}

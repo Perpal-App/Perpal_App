@@ -27,6 +27,7 @@
     "emu:list": "emulator -list-avds",
     "emu:start": "emulator -avd",
     "typecheck": "tsc --noEmit",
+    "task:commit": "node scripts/task-commit.mjs",
     "test": "jest",
     "smoke:gateway": "node scripts/smoke-gateway.mjs",
     "env:mainnet": "node scripts/use-env.mjs mainnet",

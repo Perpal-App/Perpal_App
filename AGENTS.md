@@ -8,6 +8,12 @@
 - Do not start a local development server. After completing implementation, run only the TypeScript syntax/type check (`npm run typecheck` or `npx tsc --noEmit`) and report its result. Do not run lint, builds, exports, tests, doctor/dependency checks, Git inspection, or other terminal commands unless the user explicitly requests that specific check.
 - Treat wallet addresses, transaction bytes, signatures, circuit inputs, proofs, authorization headers, and secure-storage contents as sensitive. Never log secrets, private keys, seed material, raw proof data, or full authorization headers.
 
+## Task commits
+
+- Make one local Git commit after each completed, coherent codebase change. This applies to every coding agent working in this repository. Use the permitted TypeScript check before committing and report its result. Review-only work, incomplete tasks, and individual saves do not trigger a commit.
+- From the repository root, run `npm run task:commit -- "Describe the completed change" -- path/to/file path/to/other-file` with only the exact files owned by the task. The script stages and commits those files. Leave pre-existing edits, credentials, generated files, and local plans out of the change. If work overlaps a pre-existing edit within the same file, resolve ownership before committing.
+- With a trusted project completion hook, add `--ready` before the message to queue the reviewed commit for that hook. Run `npm run task:commit -- --finish` if the hook did not run. If hook support or trust is unknown, use the immediate command. The workflow never pushes.
+
 ## Code organization and file limits
 
 - Keep every hand-authored source file at or below 500 physical lines, including imports, comments, tests, and styles. Split a file before it approaches the limit; do not compress formatting or move unrelated code into comments to pass it. Generated native files, lockfiles, vendored code, and generated types are exempt.
