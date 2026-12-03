@@ -12,8 +12,6 @@ import { AppToastHost } from '@/components/feedback/AppToastHost';
 import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScreen';
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
-import { PrivateFundingProvider } from '@/integrations/umbra/PrivateFundingProvider';
-import { PrivateExitProvider } from '@/integrations/umbra/PrivateExitProvider';
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
 import { PacificaAccountLifecycleMonitor } from '@/integrations/perps/pacifica/PacificaAccountLifecycleMonitor';
 import { AuthNavigationGate } from '@/navigation/AuthNavigationGate';
@@ -40,18 +38,14 @@ export default function RootLayout() {
           <PrivyBoundary>
             <WalletProvisioningProvider>
               <TradingSessionProvider>
-                <PrivateFundingProvider>
-                  <PrivateExitProvider>
-                    <AppPreferencesProvider>
-                      <Fragment>
-                        <ClientTelemetryBridge />
-                        <PacificaAccountLifecycleMonitor />
-                        <AuthNavigationGate />
-                        <AppToastHost />
-                      </Fragment>
-                    </AppPreferencesProvider>
-                  </PrivateExitProvider>
-                </PrivateFundingProvider>
+                <AppPreferencesProvider>
+                  <Fragment>
+                    <ClientTelemetryBridge />
+                    <PacificaAccountLifecycleMonitor />
+                    <AuthNavigationGate />
+                    <AppToastHost />
+                  </Fragment>
+                </AppPreferencesProvider>
               </TradingSessionProvider>
             </WalletProvisioningProvider>
           </PrivyBoundary>

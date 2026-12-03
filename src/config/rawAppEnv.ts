@@ -18,9 +18,6 @@ export type RawAppEnv = {
   readonly pacificaWithdrawalFeeUsdc: string;
   readonly usdcMint: string;
   readonly usdtMint: string;
-  readonly umbraIndexerUrl: string;
-  readonly umbraRelayerUrl: string;
-  readonly umbraZkAssetBaseUrl: string;
   readonly telemetryEnabled: string;
   readonly telemetrySampleRate: string;
   readonly privyAppId: string;
@@ -49,9 +46,6 @@ export function readRawAppEnv(): RawAppEnv {
       process.env.EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC?.trim() ?? '',
     usdcMint: process.env.EXPO_PUBLIC_USDC_MINT?.trim() ?? '',
     usdtMint: process.env.EXPO_PUBLIC_USDT_MINT?.trim() ?? '',
-    umbraIndexerUrl: process.env.EXPO_PUBLIC_UMBRA_INDEXER_URL?.trim() ?? '',
-    umbraRelayerUrl: process.env.EXPO_PUBLIC_UMBRA_RELAYER_URL?.trim() ?? '',
-    umbraZkAssetBaseUrl: process.env.EXPO_PUBLIC_UMBRA_ZK_ASSET_BASE_URL?.trim() ?? '',
     telemetryEnabled: process.env.EXPO_PUBLIC_TELEMETRY_ENABLED?.trim() ?? '',
     telemetrySampleRate: process.env.EXPO_PUBLIC_TELEMETRY_SAMPLE_RATE?.trim() ?? '',
     privyAppId: process.env.EXPO_PUBLIC_PRIVY_APP_ID?.trim() ?? '',

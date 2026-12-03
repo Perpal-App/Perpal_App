@@ -275,7 +275,6 @@ export function FundsSheet({
                       balances={balances}
                       onBalancesChanged={onBalancesChanged}
                       onPacificaRefresh={onPacificaRefresh}
-                      tradingReady
                     />
                   ) : null}
                   {displayedRequest?.mode === 'withdraw' ? (

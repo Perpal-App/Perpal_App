@@ -4,7 +4,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * Perpal — private, non-custodial perpetuals client.
  *
  * This app is a custom native build only. It is not supported under Expo Go:
- * Privy, secure storage, biometrics and (later) native proving all require a
+ * Privy, secure storage, and biometrics require a
  * custom development build or a release-like build.
  *
  * Identity values (name, slug, bundle identifiers, scheme) live here because
@@ -48,16 +48,6 @@ const APP_FONTS = [
   { family: 'Poppins-Bold', path: './assets/fonts/poppins/Poppins-Bold.ttf' },
 ] as const;
 
-/**
- * The published Umbra native prover declares a consumer ProGuard file but does
- * not ship it. Its JNI entry points use the `com.moproffi` class names, so this
- * is the only app-owned keep rule required beyond the rules supplied by Expo,
- * React Native, Reanimated and Worklets themselves.
- */
-const ANDROID_PROGUARD_RULES = `
--keep class com.moproffi.** { *; }
-`;
-
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Perpal',
@@ -87,8 +77,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   updates: {
     url: 'https://u.expo.dev/0eadd12d-2151-4907-931e-774656309e72',
   },
-  // Expo's native fingerprint is the OTA compatibility authority. The two
-  // deterministic-install exceptions are documented narrowly in .fingerprintignore.
+  // Expo's native fingerprint is the OTA compatibility authority.
   runtimeVersion: { policy: 'fingerprint' },
   plugins: [
     'expo-router',
@@ -144,7 +133,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           buildArchs: ['arm64-v8a'],
           enableMinifyInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,
-          extraProguardRules: ANDROID_PROGUARD_RULES,
           useLegacyPackaging: false,
         },
       },

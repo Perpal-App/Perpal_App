@@ -22,11 +22,6 @@ export type AppConfig = {
     readonly usdcMint: string;
     readonly usdtMint: string;
   };
-  readonly privacy: {
-    readonly umbraIndexerUrl: string;
-    readonly umbraRelayerUrl: string;
-    readonly umbraZkAssetBaseUrl: string;
-  };
   readonly api: {
     readonly origin: string;
     readonly rpcPath: string;
@@ -172,10 +167,7 @@ function validatePublicServiceOrigin(
   raw: string,
   variable:
     | 'EXPO_PUBLIC_PACIFICA_API_ORIGIN'
-    | 'EXPO_PUBLIC_PACIFICA_ASSET_ORIGIN'
-    | 'EXPO_PUBLIC_UMBRA_INDEXER_URL'
-    | 'EXPO_PUBLIC_UMBRA_RELAYER_URL'
-    | 'EXPO_PUBLIC_UMBRA_ZK_ASSET_BASE_URL',
+    | 'EXPO_PUBLIC_PACIFICA_ASSET_ORIGIN',
   issues: ConfigIssue[],
 ): string {
   try {
@@ -319,21 +311,6 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
     raw.pacificaWithdrawalFeeUsdc,
     issues,
   );
-  const umbraIndexerUrl = validatePublicServiceOrigin(
-    raw.umbraIndexerUrl,
-    'EXPO_PUBLIC_UMBRA_INDEXER_URL',
-    issues,
-  );
-  const umbraRelayerUrl = validatePublicServiceOrigin(
-    raw.umbraRelayerUrl,
-    'EXPO_PUBLIC_UMBRA_RELAYER_URL',
-    issues,
-  );
-  const umbraZkAssetBaseUrl = validatePublicServiceOrigin(
-    raw.umbraZkAssetBaseUrl,
-    'EXPO_PUBLIC_UMBRA_ZK_ASSET_BASE_URL',
-    issues,
-  );
   const sampleRate = validateSampleRate(raw.telemetrySampleRate, issues);
 
   if (raw.privyAppId.length === 0) {
@@ -366,11 +343,6 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
         pacificaWithdrawalFeeBaseUnits,
         usdcMint,
         usdtMint,
-      },
-      privacy: {
-        umbraIndexerUrl,
-        umbraRelayerUrl,
-        umbraZkAssetBaseUrl,
       },
       api: {
         origin,

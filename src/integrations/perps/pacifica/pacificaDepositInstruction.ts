@@ -36,7 +36,10 @@ export function createPacificaDepositInstruction(
   programId: PublicKey,
 ): TransactionInstruction {
   const mint = new PublicKey(input.mint);
-  const data = Buffer.alloc(16);
+  // buffer 6.0.3 accepts bigint here even though its declaration says number.
+  const data = Buffer.alloc(16) as Buffer & {
+    writeBigUInt64LE(value: bigint, offset: number): number;
+  };
   data.set(DEPOSIT_DISCRIMINATOR, 0);
   data.writeBigUInt64LE(input.amountBaseUnits, 8);
   const [eventAuthority] = PublicKey.findProgramAddressSync(

@@ -81,7 +81,7 @@ export function TradingWalletRotationDialog({
         <ReviewRow label="New account rent" value={`${formatSol(plan.destinationRentLamports)} SOL`} />
         <ReviewRow label="Recoverable rent" value={`${formatSol(plan.recoverableRentLamports)} SOL`} />
         <Text style={styles.notice}>
-          Open positions, orders, provider collateral, withdrawals, and private funding block
+          Open positions, orders, provider collateral, and pending transfers block
           rotation until they are fully settled.
         </Text>
       </View>

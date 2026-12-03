@@ -4,11 +4,11 @@ import { Text, View } from 'react-native';
 import { ActionButton } from '@/components/ui/ActionButton';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
+import { PacificaPendingReleaseCard } from '@/features/portfolio/components/PacificaPendingReleaseCard';
 import {
   WithdrawChoice,
   withdrawOptionStyle,
 } from '@/features/portfolio/components/WithdrawChoice';
-import { WithdrawPanel } from '@/features/portfolio/components/WithdrawPanel';
 import {
   WITHDRAW_RADIUS,
   withdrawSheetStyles,
@@ -56,7 +56,7 @@ export function WalletWithdrawPanel({
         <Fragment>
           <Text accessibilityRole="header" style={withdrawSheetStyles.title}>Withdraw</Text>
 
-          <WithdrawChoice label="From">
+          <WithdrawChoice label="From" note="Withdrawals are visible on Solana.">
             {(['public', 'private'] as const).map((value) => (
               <ActionButton
                 key={value}
@@ -72,24 +72,22 @@ export function WalletWithdrawPanel({
         </Fragment>
       )}
 
-      {source === 'public' ? (
-        <DirectWithdrawPanel
-          balances={balances}
-          mainWalletAddress={session.mainWalletAddress}
-          onBalancesChanged={onBalancesChanged}
-          onReviewingChange={setReviewing}
-          source="public"
-        />
-      ) : (
-        <WithdrawPanel
-          balances={balances}
+      {source === 'private' && !reviewing ? (
+        <PacificaPendingReleaseCard
           onBalancesChanged={onBalancesChanged}
           onPacificaRefresh={onPacificaRefresh}
-          onReviewingChange={setReviewing}
-          reviewing={reviewing}
-          snapshot={snapshot}
         />
-      )}
+      ) : null}
+
+      <DirectWithdrawPanel
+        key={source}
+        balances={balances}
+        mainWalletAddress={session.mainWalletAddress}
+        onBalancesChanged={onBalancesChanged}
+        onReviewingChange={setReviewing}
+        source={source}
+        {...(source === 'private' ? { onPacificaRefresh, snapshot } : {})}
+      />
     </View>
   );
 }

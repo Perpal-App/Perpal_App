@@ -41,7 +41,7 @@ export type ActivityItem = {
 /**
  * The venue's history and this device's own log, as one list newest first.
  *
- * Local events are included because a private funding or withdrawal step confirmed on the device is
+ * Local events are included because a transfer confirmed on the device is
  * real before the venue reports it, and dropping it until the next poll would show a reader nothing
  * for an action they just completed. Ties break on id so the order is stable across polls rather
  * than reshuffling equal timestamps on every refresh.

@@ -86,7 +86,7 @@ export function PacificaOrderTicket(props: {
   readonly apiOrigin: string;
   readonly centralState: string;
   readonly market: PacificaMarket;
-  /** Opens the private funding flow, for a deposit that cannot be paid. Omit where there is nowhere to go. */
+  /** Opens the deposit form, for a deposit that cannot be paid. Omit where there is nowhere to go. */
   readonly onRequestFunding?: (() => void) | undefined;
   readonly programId: string;
   readonly rpcUrl: string;

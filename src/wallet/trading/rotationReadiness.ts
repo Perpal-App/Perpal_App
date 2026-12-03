@@ -3,8 +3,7 @@ import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { fetchFreshPacificaPortfolio } from '@/integrations/perps/pacifica/pacificaPortfolio';
 import { hasPendingPacificaWithdrawal } from '@/integrations/perps/pacifica/pacificaWithdrawal';
 import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage';
-import { readPrivateExitRecord } from '@/integrations/umbra/privateExitStorage';
-import { readPrivateFundingRecord } from '@/integrations/umbra/umbraSecureStorage';
+import { hasPendingLegacyPrivateTransfer } from '@/storage/legacy-private-transfers';
 import { readTradingWalletRotation } from '@/storage/trading-wallet-rotation';
 import { readRotatableTokenAccounts } from '@/wallet/trading/rotationAccounts';
 import { TradingWalletRotationError } from '@/wallet/trading/rotationTypes';
@@ -21,10 +20,9 @@ export async function assertNoPendingRotationActivity(
   input: RotationReadinessInput,
   allowRotationCheckpoint: boolean,
 ): Promise<void> {
-  const [funding, exit, directExit, pacificaWithdrawal, pacifica, pacificaAction, rotation] =
+  const [legacyTransfer, directExit, pacificaWithdrawal, pacifica, pacificaAction, rotation] =
     await Promise.all([
-      readPrivateFundingRecord(input.mainWalletAddress),
-      readPrivateExitRecord(input.tradingWalletAddress),
+      hasPendingLegacyPrivateTransfer(input.mainWalletAddress, input.tradingWalletAddress),
       readPendingTradeAction(input.tradingWalletAddress, 'wallet-withdrawal'),
       hasPendingPacificaWithdrawal(input.tradingWalletAddress),
       fetchFreshPacificaPortfolio(
@@ -34,8 +32,7 @@ export async function assertNoPendingRotationActivity(
       readPendingTradeAction(input.tradingWalletAddress, 'pacifica'),
       readTradingWalletRotation(input.mainWalletAddress),
     ]);
-  if (funding !== null && funding.phase !== 'complete') fail('Private funding is still pending.');
-  if (exit !== null && exit.phase !== 'complete') fail('A private withdrawal is still pending.');
+  if (legacyTransfer) fail('Finish the pending private transfer in the earlier Perpal build before replacing this wallet.');
   if (directExit !== null) fail('A direct withdrawal is still pending confirmation.');
   if (pacificaWithdrawal) fail('A Pacifica withdrawal is still pending.');
   if (pacificaAction !== null) fail('A trading transaction is still pending confirmation.');

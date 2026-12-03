@@ -63,7 +63,7 @@ export function TicketPrimaryAction({
         <TicketActionButton disabled label="Insufficient funds" onPress={noop} style={styles.grow} tone="negative" />
         {onRequestFunding === undefined ? null : (
           <TicketActionButton
-            accessibilityHint="Opens the private funding flow"
+            accessibilityHint="Opens the deposit form"
             label="Add funds"
             onPress={onRequestFunding}
             tone="accent"

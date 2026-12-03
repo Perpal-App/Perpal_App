@@ -37,13 +37,11 @@ const USDC_DECIMALS = 6;
 export function FastPacificaFundingPanel({
   balances,
   onBalancesChanged,
-  onBusyChange,
   onPacificaRefresh,
   onReviewingChange,
 }: {
   readonly balances: WalletBalances | null;
   readonly onBalancesChanged: () => void;
-  readonly onBusyChange: (busy: boolean) => void;
   readonly onPacificaRefresh: () => void;
   readonly onReviewingChange: (reviewing: boolean) => void;
 }) {
@@ -64,7 +62,6 @@ export function FastPacificaFundingPanel({
 
   useEffect(() => () => controller.current?.abort(), []);
   useLayoutEffect(() => onReviewingChange(plan !== null), [onReviewingChange, plan]);
-  useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
 
   // The trade-entry path knows the action is blocked by Pacifica's minimum. Fill only the missing public
   // top-up once both balances are known, so 1 staged USDC opens at 9 rather than asking the reader to do

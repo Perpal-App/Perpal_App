@@ -20,9 +20,6 @@ const VALID: RawAppEnv = {
   pacificaWithdrawalFeeUsdc: '1',
   usdcMint: '11111111111111111111111111111111',
   usdtMint: '11111111111111111111111111111111',
-  umbraIndexerUrl: 'https://utxo-indexer.api.umbraprivacy.com',
-  umbraRelayerUrl: 'https://relayer.api.umbraprivacy.com',
-  umbraZkAssetBaseUrl: 'https://zk.api.umbraprivacy.com',
   telemetryEnabled: 'false',
   telemetrySampleRate: '0',
   privyAppId: 'app-id',
@@ -68,9 +65,6 @@ describe('parseAppConfig', () => {
       expect(result.value.perps.pacificaApiOrigin).toBe('https://api.pacifica.fi');
       expect(result.value.perps.pacificaAssetOrigin).toBe('https://app.pacifica.fi');
       expect(result.value.perps.pacificaWithdrawalFeeBaseUnits).toBe(1_000_000n);
-      expect(result.value.privacy.umbraRelayerUrl).toBe(
-        'https://relayer.api.umbraprivacy.com',
-      );
     }
   });
 
@@ -111,8 +105,8 @@ describe('parseAppConfig', () => {
     expect(issueVariables({ telemetrySampleRate: '2' })).toContain(
       'EXPO_PUBLIC_TELEMETRY_SAMPLE_RATE',
     );
-    expect(issueVariables({ umbraRelayerUrl: 'http://relay.example' })).toContain(
-      'EXPO_PUBLIC_UMBRA_RELAYER_URL',
+    expect(issueVariables({ pacificaAssetOrigin: 'http://assets.example' })).toContain(
+      'EXPO_PUBLIC_PACIFICA_ASSET_ORIGIN',
     );
   });
 

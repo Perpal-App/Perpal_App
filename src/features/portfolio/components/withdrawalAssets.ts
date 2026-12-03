@@ -2,10 +2,16 @@ import { NATIVE_MINT } from '@solana/spl-token';
 
 import type { WalletBalance } from '@/features/account/hooks/useWalletBalances';
 import type { ProviderCollateral } from '@/integrations/perps/providerCollateral';
-import type { PrivateExitAsset } from '@/integrations/umbra/PrivateExitProvider';
+
+type WithdrawalAsset = {
+  readonly decimals: number;
+  readonly kind: 'native' | 'spl';
+  readonly mint: string;
+  readonly symbol: string;
+};
 
 export type WithdrawableToken = {
-  readonly asset: PrivateExitAsset;
+  readonly asset: WithdrawalAsset;
   /** Maximum amount that can reach the destination after source-specific fees. */
   readonly baseUnits: bigint | null;
   /** Balance shown in the token menu when it differs from the net destination maximum. */
@@ -58,7 +64,7 @@ export function listWalletTokens(
   const tokens = wallet.holdings.flatMap((holding): WithdrawableToken[] => {
     if (holding.baseUnits <= 0n) return [];
     const configuredAsset = known.get(holding.mint);
-    const asset: PrivateExitAsset = configuredAsset === undefined
+    const asset: WithdrawalAsset = configuredAsset === undefined
       ? {
           decimals: holding.decimals,
           kind: 'spl',

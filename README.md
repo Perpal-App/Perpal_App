@@ -1,6 +1,6 @@
 # Perpal
 
-Perpal is a non-custodial mobile client for Pacifica perpetual futures on Solana. You sign in with Privy, trade from a second wallet whose key stays on the phone, and fund it publicly or privately through Umbra.
+Perpal is a non-custodial mobile client for Pacifica perpetual futures on Solana. You sign in with Privy, trade from a second wallet whose key stays on the phone, and fund it through public Solana transactions.
 
 Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for Android and iOS (`com.perpal.app`). It runs in a custom dev client. Expo Go is not supported.
 
@@ -11,7 +11,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 - Live Pacifica markets: chart with your position lines, order book, trades, liquidations and funding.
 - Market orders with leverage and optional take profit and stop loss.
 - Close a position in one tap from its card, or from the chart's × after a confirmation.
-- Fast or private (Umbra) deposits, direct or private withdrawals, and USDC/SOL swaps.
+- Pacifica USDC deposits, direct Solana withdrawals, and USDC/SOL swaps.
 - Home feed: account overview, Fear and Greed, market movers, news and major U.S. events.
 
 ## Screens
@@ -36,14 +36,12 @@ flowchart LR
   App["Perpal app<br/>T key in SecureStore"]
   Privy["Privy<br/>sign-in and wallet M"]
   Pacifica["Pacifica<br/>REST and WebSocket"]
-  Umbra["Umbra<br/>indexer, relayer, proving files"]
   GW["Perpal gateway<br/>Cloudflare Worker"]
   RPC["Solana RPC<br/>Helius, Alchemy"]
   Jup["Jupiter<br/>prices and swap routes"]
   Feeds["News, U.S. calendar,<br/>Fear and Greed"]
   App -->|"M signatures"| Privy
   App -->|"market data, orders signed by T"| Pacifica
-  App -->|"private deposits and exits"| Umbra
   App -->|"requests signed by T"| GW
   GW --> RPC
   GW --> Jup
@@ -52,7 +50,6 @@ flowchart LR
 
 - **Privy** handles sign-in and holds the key for wallet M.
 - **Pacifica** is the venue. The app reads market data over REST and WebSocket and sends T-signed operations to its REST API.
-- **Umbra** provides the private deposit and exit routes. Proofs are generated on the device.
 - **Gateway** (`workers/gateway`) keeps provider keys off the phone. It fronts Solana RPC, Jupiter and the news feeds. The app sends every Solana transaction through it, including Pacifica deposits.
 
 ## App start
@@ -71,7 +68,7 @@ flowchart TD
   Wallet -.-> Activate["Restore or activate wallet T"]
 ```
 
-`app/_layout.tsx` validates config, then mounts the providers (Privy, wallet provisioning, trading session, private funding, private exit, preferences) and the Pacifica account monitor. `src/navigation/rootRouteMode.ts` picks the route group.
+`app/_layout.tsx` validates config, then mounts the providers (Privy, wallet provisioning, trading session, preferences) and the Pacifica account monitor. `src/navigation/rootRouteMode.ts` picks the route group.
 
 ## Wallets and keys
 
@@ -79,7 +76,7 @@ flowchart TD
 | --- | --- | --- |
 | Key | Privy embedded wallet, Privy recovery | On the device, in SecureStore |
 | Created | After sign-in | Derived from M's signature of a fixed message |
-| Signs | The derivation message, deposits from M, public withdrawals, swaps in M | Pacifica operations and deposits, gateway requests, Umbra exits, transfers and swaps from T |
+| Signs | The derivation message, deposits from M, public withdrawals, swaps in M | Pacifica operations and deposits, gateway requests, transfers and swaps from T |
 | Shown as | Public funds | Private funds: T's tokens plus Pacifica equity |
 
 T's seed is HKDF-SHA512 over M's signature of `DERIVATION_MESSAGE`, salted with M's address (`src/wallet/trading/derivation.ts`). Ed25519 signatures are deterministic, so the same Privy account always derives the same T. The app activates T automatically the first time. Until that succeeds, Home and Portfolio show **Activate private trading**.
@@ -111,46 +108,11 @@ Balances are read through the gateway, and USD values come from Jupiter prices.
 
 ### Deposits
 
-```mermaid
-flowchart TD
-  subgraph Fast["Fast: one public transaction"]
-    F1["Create T's USDC account if needed, move USDC from M to T, deposit to Pacifica"]
-    F2["Signed by M through Privy and by T"]
-    F3["Poll Pacifica for the credit, every 1.5 s for up to 90 s"]
-    F1 --> F2 --> F3
-  end
-  subgraph Private["Private: through Umbra"]
-    P1["Register with Umbra if needed, check proving files"]
-    P2["M deposits a USDC note and a SOL fee-reserve note, proofs made on device"]
-    P3["Indexer finds the notes, app proves the claims"]
-    P4["Relayer claims both notes to T"]
-    P5["T deposits the USDC to Pacifica"]
-    P1 --> P2 --> P3 --> P4 --> P5
-  end
-  Pick{"Deposit route"}
-  Pick -->|"Fast"| F1
-  Pick -->|"Private"| P1
-```
-
-- **Fast** is quick but public: the transaction links M and T on chain.
-- **Private** costs about 0.35% of each note plus a relayer fee in SOL. Proofs use Rapidsnark with an Arkworks fallback and are verified on the device before they are sent. Proving files come from the Umbra manifest and are size-checked.
-- If Pacifica has never been funded, the trade ticket turns into a first-deposit form (minimum 10 USDC).
+Perpal moves USDC from your login wallet to your trading wallet and deposits it into Pacifica in one Solana transaction. Both wallets sign and the transaction publicly links them. Perpal checks Pacifica for the credit after the transaction confirms. A first deposit into Pacifica requires at least 10 USDC.
 
 ### Withdrawals
 
-```mermaid
-flowchart TD
-  From{"Withdraw from"}
-  From -->|"Public funds"| Pub["M sends to an external address, signed through Privy"]
-  From -->|"Private funds"| Enough{"Enough USDC in T?"}
-  Enough -->|"no"| Release["Withdraw from Pacifica to T first"]
-  Enough -->|"yes"| Route{"Route"}
-  Release --> Route
-  Route -->|"Direct"| Direct["T sends to M or an external address"]
-  Route -->|"Private"| Exit["Umbra exit: T deposits a note, relayer claims it to the destination"]
-```
-
-A Pacifica withdrawal pays the venue fee (`EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC`) and is confirmed over WebSocket, with balance polling as a fallback.
+Either wallet can send funds directly on Solana. If USDC is still in Pacifica, release it to the trading wallet before sending it to a destination. Pacifica charges its configured venue fee (`EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC`). Perpal confirms the release over WebSocket with balance polling as a fallback.
 
 ### Swaps
 
@@ -159,6 +121,8 @@ USDC and SOL, in either wallet. The gateway fetches a Jupiter route (`/v1/swap/b
 ### Interruptions
 
 Funding steps and orders save their progress to SecureStore before each send, and resume from the last confirmed stage after a crash or app switch. A lost Solana send is retried with the same signed bytes. A lost order reply is matched by its client order id.
+
+Before distributing a build with Umbra removed, verify that earlier private deposits and withdrawals can be settled. Pending Umbra transfers must be resumed in the earlier Perpal build on the original installation. Keep the app data on that device until settlement. The current app preserves the stored recovery information and blocks wallet replacement while a legacy transfer is pending.
 
 ## Trading
 
@@ -255,12 +219,12 @@ npm run tail:mainnet                                   # live logs
 
 ## Configuration
 
-`src/config/appConfig.ts` validates the 26 `EXPO_PUBLIC_*` variables in `.env.example` at launch and shows the config error screen if any is missing or malformed. They cover the Privy app and client IDs, the gateway origin and paths, Pacifica origins, program accounts and withdrawal fee, the USDC and USDT mints, the cluster (`mainnet`), the Umbra URLs, and telemetry (off unless `EXPO_PUBLIC_TELEMETRY_ENABLED=true`). Provider keys are Worker secrets and never go in these variables.
+`src/config/appConfig.ts` validates the `EXPO_PUBLIC_*` variables in `.env.example` at launch and shows the config error screen if any is missing or malformed. They cover the Privy app and client IDs, the gateway origin and paths, Pacifica origins, program accounts and withdrawal fee, the USDC and USDT mints, the cluster (`mainnet`), and telemetry (off unless `EXPO_PUBLIC_TELEMETRY_ENABLED=true`). Provider keys are Worker secrets and never go in these variables.
 
 Local storage:
 
 - **MMKV**: preferences, notifications, bookmarks, the account monitor checkpoint and the telemetry queue.
-- **SecureStore**: T's seed and identity, rotation state, pending orders and trade actions, withdrawal records, and the Umbra seed and funding records.
+- **SecureStore**: T's seed and identity, rotation state, pending orders and trade actions, and withdrawal records.
 
 ## Getting started
 
@@ -310,7 +274,7 @@ src/
   config/            typed, validated EXPO_PUBLIC_* config
   domain/            money and portfolio maths in bigint
   features/          onboarding, auth, home, trade, portfolio, account, diagnostics
-  integrations/      Privy, Pacifica, Umbra, Solana, gateway client, market data, telemetry
+  integrations/      Privy, Pacifica, Solana, gateway client, market data, telemetry
   navigation/        route gate and tabs
   storage/           MMKV and SecureStore adapters
   theme/             design tokens, fonts, motion
@@ -328,8 +292,7 @@ Engineering rules (file size, money maths, safe areas, signing) are in [AGENTS.m
 Perpal keeps your trading wallet separate from your login wallet. It does not make you anonymous.
 
 - Privy holds M's key. If Privy can see the derivation signature, it could derive T (noted in `derivation.ts`).
-- A Fast deposit moves funds from M to T in one public transaction, which links them.
-- A Private deposit has no direct M-to-T transfer, but amounts and timing can still be matched.
+- A deposit moves funds from M to T in one public transaction, which links them.
 - The app signs gateway RPC requests with T, including balance reads for M, so the gateway operator can link the two.
 - Rotation moves funds directly from the old T to the new T on chain.
 - Pacifica sees every order and position of T.
