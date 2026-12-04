@@ -247,6 +247,7 @@ export function usePhoenixOrderFlow(input: {
         const next = await preparePhoenixTradeCollateral({
           apiOrigin: venue.apiOrigin,
           feePayer: session.mainWalletAddress,
+          marginMode: draft.marginMode,
           owner: session.address,
           requiredBaseUnits: collateralBaseUnits,
           rpcUrl: venue.rpcUrl,
@@ -284,6 +285,7 @@ export function usePhoenixOrderFlow(input: {
         side: draft.side,
         snapshot,
         signal: abort.signal,
+        transactionQuote: { feePayer: session.mainWalletAddress, rpcUrl: venue.rpcUrl, signer: session.signer },
         ...(draft.tpSlEnabled
           ? { stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit }
           : {}),

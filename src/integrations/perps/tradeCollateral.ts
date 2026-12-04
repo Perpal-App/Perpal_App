@@ -38,6 +38,7 @@ export type TradeCollateralStep = {
 export async function preparePhoenixTradeCollateral(input: {
   readonly apiOrigin: string;
   readonly feePayer: string;
+  readonly marginMode?: 'cross' | 'isolated';
   readonly owner: string;
   readonly requiredBaseUnits: bigint;
   readonly rpcUrl: string;
@@ -53,7 +54,7 @@ export async function preparePhoenixTradeCollateral(input: {
   });
   const shortfall = collateralShortfall(
     input.requiredBaseUnits,
-    usdc(portfolio.availableToSpend),
+    usdc(input.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend),
   );
   if (shortfall === 0n) return null;
 

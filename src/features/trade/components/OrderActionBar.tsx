@@ -114,10 +114,9 @@ export function OrderActionBar({
     router.navigate({ params: { funds: 'deposit' }, pathname: '/(tabs)/portfolio' });
   };
   const blocked = !config.ok ? 'Market configuration unavailable'
-    : market.isolatedOnly ? 'Isolated margin only'
-      : !market.tradingAvailable ? 'Trading is unavailable'
-        : snapshot === null || !isPhoenixPriceCurrent(snapshot) ? 'Waiting for a current Phoenix mark'
-          : null;
+    : !market.tradingAvailable ? 'Trading is unavailable'
+      : snapshot === null || !isPhoenixPriceCurrent(snapshot) ? 'Waiting for a current Phoenix mark'
+        : null;
   const tradable = blocked === null;
 
   return (

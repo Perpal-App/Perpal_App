@@ -104,21 +104,23 @@ export function useInstantOrderPlan(input: {
     const now = Date.now();
     if (draft.action !== 'open' || !args.recoveryClear || portfolio === null) return null;
     if (now - portfolio.fetchedAtMs > PORTFOLIO_MAX_AGE_MS) return null;
-    if (hasOtherPhoenixMarketExposure(portfolio, market.venueRef)) return null;
+    if (draft.marginMode === 'cross' && hasOtherPhoenixMarketExposure(portfolio, market.venueRef)) return null;
     if (setting === null || setting.account !== account || setting.symbol !== market.venueRef) return null;
     if (now - setting.readAtMs > SETTING_MAX_AGE_MS) return null;
 
     const collateral = parseAmount(draft.collateral, 6).baseUnits;
     let available: bigint;
     try {
-      available = parseAmount(portfolio.availableToSpend, 6).baseUnits;
+      available = parseAmount(
+        draft.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend, 6,
+      ).baseUnits;
     } catch {
       return null;
     }
     if (collateralShortfall(collateral, available) > 0n) return null;
 
     // The same inputs, field for field, as the full path hands `preparePhoenixOrder`.
-    return buildPhoenixOrderPlan({
+    const plan = buildPhoenixOrderPlan({
       action: draft.action,
       collateralBaseUnits: collateral,
       leverage: Number(draft.leverage),
@@ -135,6 +137,7 @@ export function useInstantOrderPlan(input: {
         : {}),
       triggerPrice: draft.triggerPrice,
     });
+    return plan.isolated?.needsRegistration ? null : plan;
   }, [account, market]);
 
   return {

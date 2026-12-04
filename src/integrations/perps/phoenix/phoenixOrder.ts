@@ -1,6 +1,9 @@
 import * as Crypto from 'expo-crypto';
 
 import {
+  quotePhoenixIsolatedRent, selectPhoenixIsolatedAccount, type PhoenixIsolatedOrder,
+} from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
+import {
   fetchPhoenixMarketSnapshots,
   isPhoenixPriceCurrent,
   phoenixFormatLots,
@@ -32,6 +35,7 @@ import {
   type PhoenixOrderType,
 } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { newTraceId } from '@/integrations/observability/clientTelemetry';
+import type { PhoenixRpc } from '@/integrations/perps/phoenix/phoenixTransactions';
 
 export {
   PhoenixOrderValidationError,
@@ -61,6 +65,7 @@ export type PhoenixOrderPlan = {
   readonly collateralBaseUnits: bigint;
   readonly estimatedFeeBaseUnits: bigint;
   readonly expiresAtMs: number;
+  readonly isolated: PhoenixIsolatedOrder | null;
   readonly leverage: number;
   readonly marginMode: PhoenixMarginMode;
   readonly markPrice: string;
@@ -69,6 +74,7 @@ export type PhoenixOrderPlan = {
   readonly orderPrice: string | null;
   readonly orderType: PhoenixOrderType;
   readonly reduceOnly: boolean;
+  readonly positionSequenceNumber: string | null;
   readonly reviewedSetting: PhoenixMarketSetting | null;
   readonly risk: PhoenixProjectedRisk | null;
   readonly side: PhoenixOrderSide;
@@ -91,6 +97,7 @@ export type PhoenixOrderPlanInput = {
   readonly orderPrice: string | undefined;
   readonly orderType: PhoenixOrderType;
   readonly portfolio: PhoenixPortfolioSnapshot;
+  readonly positionSubaccountIndex?: number;
   readonly side: PhoenixOrderSide;
   readonly snapshot: PhoenixMarketSnapshot;
   readonly stopLossPrice?: string;
@@ -103,6 +110,7 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   readonly account: string;
   readonly apiOrigin: string;
   readonly signal?: AbortSignal | undefined;
+  readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string };
 }): Promise<PhoenixOrderPlan> {
   const [reviewedSetting, otherSnapshots] = await Promise.all([
     input.action === 'open'
@@ -114,12 +122,22 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
           symbol: input.market.venueRef,
         })
       : null,
-    input.action === 'open' && hasOtherPhoenixMarketExposure(input.portfolio, input.market.venueRef)
+    input.action === 'open' && input.marginMode === 'cross' && hasOtherPhoenixMarketExposure(input.portfolio, input.market.venueRef)
       ? fetchPhoenixMarketSnapshots(input.apiOrigin)
       : undefined,
   ]);
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  return buildPhoenixOrderPlan({ ...input, reviewedSetting, otherSnapshots });
+  const plan = buildPhoenixOrderPlan({ ...input, reviewedSetting, otherSnapshots });
+  if (!plan.isolated?.needsRegistration) return plan;
+  if (input.transactionQuote === undefined) throw new Error('Phoenix account rent is unavailable.');
+  const rentLamports = await quotePhoenixIsolatedRent({
+    ...input.transactionQuote, account: input.account, apiOrigin: input.apiOrigin,
+    subaccountIndex: plan.isolated.subaccountIndex,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
+  if (!isPhoenixPriceCurrent(input.snapshot)) throw new Error('Phoenix price changed. Review the order again.');
+  return { ...plan, isolated: { ...plan.isolated, rentLamports } };
 }
 
 /**
@@ -139,21 +157,17 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   if (!isPhoenixPriceCurrent(input.snapshot) || input.snapshot.venueRef !== input.market.venueRef) {
     throw new Error('Phoenix price is stale. Refresh before preparing the order.');
   }
-  if (input.action === 'open' && input.portfolio.positions.some((position) =>
-    position.symbol === input.market.venueRef && position.side !== input.side)) {
-    throw new PhoenixOrderValidationError('Close the existing position before opening the opposite side.');
-  }
   const position = input.portfolio.positions.find(
     (candidate) => candidate.symbol === input.market.venueRef && candidate.side === input.side &&
-      candidate.marginMode === input.marginMode,
+      candidate.marginMode === input.marginMode && candidate.subaccountIndex === (input.positionSubaccountIndex ?? 0),
   );
   const leverage = input.action === 'open' ? input.leverage : 1;
   if (!Number.isInteger(leverage) || leverage < 1 || leverage > input.market.maxLeverage) {
     throw new PhoenixOrderValidationError(`Choose leverage from 1× to ${input.market.maxLeverage}×.`);
   }
-  if (input.marginMode !== 'cross' || input.triggerPrice ||
+  if (input.triggerPrice ||
       input.takeProfitPrice || input.stopLossPrice || isStopOrder(input.orderType)) {
-    throw new PhoenixOrderValidationError('Perpal supports Phoenix cross-margin market and limit orders.');
+    throw new PhoenixOrderValidationError('Perpal supports Phoenix market and limit orders.');
   }
   if (input.action === 'close' && position === undefined) {
     throw new PhoenixOrderValidationError(`No ${input.side} ${input.market.baseAsset} position is open.`);
@@ -164,7 +178,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   if (input.action === 'open' && input.collateralBaseUnits <= 0n) {
     throw new PhoenixOrderValidationError('Enter collateral greater than zero.');
   }
-  if (input.market.isolatedOnly) {
+  if (input.market.isolatedOnly && input.marginMode !== 'isolated') {
     throw new PhoenixOrderValidationError(`${input.market.baseAsset} supports isolated margin only.`);
   }
   if (!input.market.tradingAvailable) throw new PhoenixOrderValidationError('Phoenix trading is unavailable for this market.');
@@ -173,6 +187,23 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
       phoenixFormatLots(1n, config.baseLotsDecimals) !== input.market.lotSize ||
       config.leverageTiers[0]?.maxLeverage !== input.market.maxLeverage) {
     throw new PhoenixOrderValidationError('Phoenix market parameters changed. Refresh the market.');
+  }
+  const selection = input.marginMode === 'isolated' && input.action === 'open'
+    ? selectPhoenixIsolatedAccount(input.portfolio, input.market.venueRef) : null;
+  const subaccountIndex = selection?.subaccountIndex ?? position?.subaccountIndex ?? 0;
+  if (input.action === 'open' && input.portfolio.positions.some((row) =>
+    row.symbol === input.market.venueRef && row.side !== input.side && row.subaccountIndex === subaccountIndex)) {
+    throw new PhoenixOrderValidationError('Close the existing position before opening the opposite side.');
+  }
+  const needsRegistration = selection !== null && selection.account === undefined;
+  const isolated: PhoenixIsolatedOrder | null = input.marginMode === 'cross' ? null : {
+    subaccountIndex,
+    needsRegistration,
+    transferBaseUnits: input.action === 'open' ? input.collateralBaseUnits : 0n,
+    rentLamports: needsRegistration ? null : 0n,
+  };
+  if (isolated !== null && isolated.transferBaseUnits > parseDecimal(input.portfolio.availableToIsolate, 6)) {
+    throw new PhoenixOrderValidationError('There is not enough trading balance to fund this isolated order.');
   }
   if (input.action === 'close' && (input.takeProfitPrice || input.stopLossPrice)) {
     throw new PhoenixOrderValidationError('TP/SL can only be attached when opening a position.');
@@ -211,9 +242,15 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     input.market.tickSize,
     input.snapshot.price.decimals,
   );
-  const requestedNotionalBaseUnits = input.action === 'open'
+  const grossNotional = input.action === 'open'
     ? input.collateralBaseUnits * BigInt(leverage)
     : usdNotional(position!.amount, input.snapshot.price.baseUnits);
+  const fees = phoenixPortfolioFees(input.portfolio, config);
+  // Reserve the fee and adverse market execution within the reviewed isolated collateral budget.
+  const slippageReserve = (grossNotional * parseDecimal(SLIPPAGE_PERCENT, 2) + 9_999n) / 10_000n;
+  const requestedNotionalBaseUnits = isolated === null || input.action === 'close' ? grossNotional
+    : grossNotional * input.collateralBaseUnits / (input.collateralBaseUnits +
+      estimatePhoenixOrderFee(grossNotional, input.orderType, fees) + (input.orderType === 'market' ? slippageReserve : 0n));
   const sizingPrice = prices.orderBaseUnits ?? prices.triggerBaseUnits ?? markBaseUnits;
   const amountBaseUnits = input.action === 'open'
     ? (requestedNotionalBaseUnits * 10n ** 14n) / sizingPrice
@@ -240,9 +277,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
       `Phoenix requires ${input.market.minOrderSize}–${input.market.maxOrderSize} ${input.market.baseAsset} for this market.`,
     );
   }
-  const estimatedFeeBaseUnits = estimatePhoenixOrderFee(
-    notionalBaseUnits, input.orderType, phoenixPortfolioFees(input.portfolio, config),
-  );
+  const estimatedFeeBaseUnits = estimatePhoenixOrderFee(notionalBaseUnits, input.orderType, fees);
   const reviewedSetting = input.action === 'open' ? input.reviewedSetting : null;
   if (input.action === 'open' && (reviewedSetting === null || reviewedSetting.marginMode !== input.marginMode ||
       reviewedSetting.leverage !== input.market.maxLeverage)) {
@@ -252,6 +287,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     ? projectPhoenixOpeningRisk({
         amountBaseUnits: roundedAmount,
         estimatedFeeBaseUnits,
+        isolated,
         portfolio: input.portfolio,
         otherSnapshots: input.otherSnapshots,
         side: input.side,
@@ -268,6 +304,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     collateralBaseUnits: input.collateralBaseUnits,
     estimatedFeeBaseUnits,
     expiresAtMs: Date.now() + PLAN_LIFETIME_MS,
+    isolated,
     leverage,
     marginMode: input.action === 'open' ? input.marginMode : position!.marginMode,
     markPrice: formatDecimal(markBaseUnits, input.snapshot.price.decimals),
@@ -276,6 +313,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     orderPrice: prices.orderPrice,
     orderType: input.orderType,
     reduceOnly: input.action === 'close',
+    positionSequenceNumber: input.action === 'close' ? position!.positionSequenceNumber : null,
     reviewedSetting,
     risk,
     side: input.side,

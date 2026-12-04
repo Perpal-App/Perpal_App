@@ -118,7 +118,7 @@ function toPhoenixMarket(market: ExchangeMarketConfig): PhoenixMarket | null {
     minOrderSize: lotSize,
     maxOrderSize: phoenixFormatLots(BigInt(tier.maxSizeBaseLots), lotsDecimals),
     isolatedOnly: market.isolatedOnly,
-    tradingAvailable: phoenixMarketAcceptsOrders(market) && !market.isolatedOnly,
+    tradingAvailable: phoenixMarketAcceptsOrders(market),
   };
 }
 

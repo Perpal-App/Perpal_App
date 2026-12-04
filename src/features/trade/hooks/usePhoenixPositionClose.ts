@@ -24,9 +24,8 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 /** Sizes are compared at the venue's ten places. */
 const SIZE_DECIMALS = 10;
 
-/** Which position a close is for: one market, one side. */
-export function positionKey(position: Pick<PhoenixPosition, 'side' | 'symbol'>): string {
-  return `${position.symbol}:${position.side}`;
+export function positionKey(position: PhoenixPosition): string {
+  return `${position.subaccountIndex}:${position.symbol}:${position.side}`;
 }
 
 type ChartCloseQuote = { readonly markPrice: string; readonly publishedAtMs: number };
@@ -155,6 +154,8 @@ function closesWhatWasShown(plan: PhoenixOrderPlan, shown: PhoenixPosition): boo
       plan.orderType === 'market' &&
       plan.symbol === shown.symbol &&
       plan.side === shown.side &&
+      (plan.isolated?.subaccountIndex ?? 0) === shown.subaccountIndex &&
+      plan.positionSequenceNumber === shown.positionSequenceNumber &&
       parseAmount(plan.amount, SIZE_DECIMALS).baseUnits === absolute(parseAmount(shown.amount, SIZE_DECIMALS).baseUnits);
   } catch {
     return false;
@@ -183,7 +184,7 @@ async function prepareClose(input: {
   ]);
   const current = portfolio.positions.find(
     (candidate) => candidate.symbol === position.symbol && candidate.side === position.side &&
-      candidate.marginMode === position.marginMode,
+      candidate.subaccountIndex === position.subaccountIndex,
   );
   if (current === undefined) return null;
 
@@ -198,6 +199,7 @@ async function prepareClose(input: {
     orderPrice: undefined,
     orderType: 'market',
     portfolio,
+    positionSubaccountIndex: current.subaccountIndex,
     side: position.side,
     signal,
     snapshot,
@@ -219,7 +221,8 @@ function reviewClose(plan: PhoenixOrderPlan, asset: string, signal: AbortSignal)
       `${plan.amount} ${asset} at mark $${plan.markPrice}\n` +
       `${plan.slippagePercent}% slippage limit\n` +
       `Estimated trading fee ${formatAmount(amountFromBaseUnits(plan.estimatedFeeBaseUnits, 6))} USDC\n` +
-      `Network fee up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}.`,
+      `Network fee up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}.` +
+      (plan.isolated === null ? '' : '\nReleased collateral goes back to your trading balance.'),
       [
         { text: 'Keep position', style: 'cancel', onPress: () => done(false) },
         { text: 'Confirm and sign', onPress: () => done(true) },

@@ -69,7 +69,7 @@ export function unrealizedPnl(portfolio: PhoenixPortfolioSnapshot | null): Amoun
   try {
     return subtractAmounts(
       parseAmount(portfolio.accountEquity, USD_DECIMALS),
-      parseAmount(portfolio.balance, USD_DECIMALS),
+      parseAmount(portfolio.totalCollateral, USD_DECIMALS),
     );
   } catch {
     return null;
@@ -90,7 +90,7 @@ export function unrealizedRate(
   if (portfolio === null || pnl === null) return null;
 
   try {
-    const base = parseAmount(portfolio.balance, USD_DECIMALS);
+    const base = parseAmount(portfolio.totalCollateral, USD_DECIMALS);
     if (base.baseUnits === 0n) return null;
 
     return Number((pnl.baseUnits * 10_000n) / base.baseUnits);

@@ -89,6 +89,7 @@ export function useChartPositions(input: {
         summary: {
           entry: figures === null ? `$${position.entryPrice}` : formatPositionPrice(figures.entryPrice, places),
           id: key,
+          isolated: position.marginMode === 'isolated',
           mark: figures === null || figures.mark === null ? null : formatPositionPrice(figures.mark, places),
           pnl: pnlText,
           side: position.side,

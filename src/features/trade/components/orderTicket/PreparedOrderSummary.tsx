@@ -1,6 +1,7 @@
 import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { amountFromBaseUnits, formatAmountWithCommas } from '@/domain/money/amount';
 import {
   accountHealthText,
   orderTypeText,
@@ -37,7 +38,9 @@ export function PreparedOrderSummary({
   return (
     <View style={styles.summary}>
       <Section rows={orderRows(plan, baseAsset)} title="Order" />
-      {risk === null ? null : <Section rows={riskRows(risk)} title="Estimated risk" />}
+      {risk === null ? null : (
+        <Section rows={riskRows(risk)} title={plan.isolated === null ? 'Estimated risk' : 'Estimated isolated risk'} />
+      )}
     </View>
   );
 }
@@ -50,6 +53,12 @@ function orderRows(plan: PhoenixOrderPlan, baseAsset: string): readonly Row[] {
     { label: 'Notional', value: usdcText(plan.notionalBaseUnits) },
     { label: 'Mark price', value: `$${priceText(plan.markPrice)}` },
     { label: 'Sizing leverage', value: `${plan.leverage}× · ${plan.marginMode === 'cross' ? 'Cross' : 'Isolated'}` },
+    ...(plan.isolated === null || plan.isolated.transferBaseUnits === 0n ? [] : [
+      { label: 'Isolated collateral', value: usdcText(plan.isolated.transferBaseUnits) },
+    ]),
+    ...(plan.isolated?.rentLamports == null || plan.isolated.rentLamports === 0n ? [] : [
+      { label: 'Account rent', value: `${formatAmountWithCommas(amountFromBaseUnits(plan.isolated.rentLamports, 9))} SOL` },
+    ]),
     { label: 'Est. fee', spoken: 'Estimated trading fee', value: usdcText(plan.estimatedFeeBaseUnits) },
     { label: 'Max network fee', spoken: 'Maximum network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
     { label: 'Max slippage', value: `${plan.slippagePercent}%` },

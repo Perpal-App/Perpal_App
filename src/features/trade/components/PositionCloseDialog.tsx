@@ -14,6 +14,7 @@ const PILL_PAD = spacing.xs;
 export type PositionCloseSummary = {
   readonly entry: string;
   readonly id: string;
+  readonly isolated: boolean;
   readonly mark: string | null;
   readonly pnl: string;
   readonly side: 'long' | 'short';
@@ -82,6 +83,7 @@ export function PositionCloseDialog({
           <Fact label="Mark" value={shown.mark ?? '--'} />
           <Fact label="Max slippage" value="0.5%" />
           <Fact label="Max network fee" value={PHOENIX_NETWORK_FEE_CAP_TEXT} />
+          {shown.isolated ? <Fact label="Released collateral" value="Trading balance" /> : null}
           <View
             accessibilityLabel={`Unrealized profit and loss: ${shown.pnl}`}
             accessible

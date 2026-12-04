@@ -1,5 +1,6 @@
 import { simulatePositionFillFromInputs, type ExchangeMarketConfig, type NormalizedMarketParams } from '@ellipsis-labs/rise';
 
+import type { PhoenixIsolatedOrder } from './phoenixIsolatedMargin';
 import { isPhoenixPriceCurrent, phoenixFormatTicks, type PhoenixMarketSnapshot } from './phoenixMarketData';
 import type { PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { parseDecimal, PhoenixOrderValidationError, type PhoenixOrderSide } from './phoenixOrderValidation';
@@ -24,6 +25,7 @@ export function projectPhoenixOpeningRisk(input: {
   readonly estimatedFeeBaseUnits: bigint;
   readonly sizingPriceBaseUnits: bigint;
   readonly portfolio: PhoenixPortfolioSnapshot;
+  readonly isolated: PhoenixIsolatedOrder | null;
   readonly otherSnapshots?: readonly PhoenixMarketSnapshot[] | undefined;
   readonly side: PhoenixOrderSide;
   readonly snapshot: PhoenixMarketSnapshot;
@@ -35,11 +37,17 @@ export function projectPhoenixOpeningRisk(input: {
       !isPhoenixPriceCurrent(input.snapshot)) {
     throw new PhoenixOrderValidationError('Phoenix risk data is unavailable. Refresh the market.');
   }
-  if (Object.values(context.subaccount.spotCollateralBalances ?? {}).some((amount) => BigInt(amount) !== 0n)) {
+  const isolatedAccount = input.isolated === null ? undefined : context.isolatedAccounts.find(
+    (row) => row.subaccount.subaccountIndex === input.isolated?.subaccountIndex,
+  );
+  const subaccount = input.isolated === null ? context.subaccount : isolatedAccount?.subaccount ?? {
+    subaccountIndex: input.isolated.subaccountIndex, collateralBalanceQuoteLots: '0', markets: [],
+  };
+  if (Object.values(subaccount.spotCollateralBalances ?? {}).some((amount) => BigInt(amount) !== 0n)) {
     throw new PhoenixOrderValidationError('This Phoenix account uses unsupported spot collateral.');
   }
   const snapshots = new Map(input.otherSnapshots?.map((row) => [row.venueRef, row]));
-  const markets = Object.fromEntries(context.subaccount.markets.filter((row) => row.symbol !== input.symbol).map(({ symbol }) => {
+  const markets = Object.fromEntries(subaccount.markets.filter((row) => input.isolated === null && row.symbol !== input.symbol).map(({ symbol }) => {
     const config = context.markets.get(symbol);
     const snapshot = snapshots.get(symbol);
     if (config === undefined || snapshot === undefined || !isPhoenixPriceCurrent(snapshot)) {
@@ -53,13 +61,16 @@ export function projectPhoenixOpeningRisk(input: {
   const scaledTick = parseDecimal(phoenixFormatTicks(1n, market), input.snapshot.price.decimals);
   const orderTicks = (input.sizingPriceBaseUnits + (input.side === 'long' ? scaledTick - 1n : 0n)) / scaledTick;
   const projected = simulatePositionFillFromInputs({
-    subaccount: context.subaccount,
+    subaccount,
     symbol: input.symbol,
     side: input.side === 'long' ? 'bid' : 'ask',
     baseLots: baseLots.toString(),
     priceTicks: orderTicks.toString(),
     feeQuoteLots: input.estimatedFeeBaseUnits.toString(),
-    marginMode: 'cross',
+    marginMode: input.isolated === null ? 'cross' : 'isolated',
+    ...(input.isolated === null ? {} : {
+      isolatedCollateralBalanceQuoteLots: (BigInt(subaccount.collateralBalanceQuoteLots) + input.isolated.transferBaseUnits).toString(),
+    }),
   }, markets);
   const margin = projected.margin.margin;
   const equity = BigInt(margin.effectiveCollateralQuoteLots);
@@ -69,7 +80,8 @@ export function projectPhoenixOpeningRisk(input: {
   if (equity <= 0n || available < 0n || maintenance <= 0n || equity <= maintenance) {
     throw new PhoenixOrderValidationError('Phoenix does not have enough margin for this order and its estimated fee.');
   }
-  const currentInitial = parseDecimal(input.portfolio.totalMarginUsed, 6);
+  const currentInitial = input.isolated === null ? parseDecimal(input.portfolio.totalMarginUsed, 6)
+    : isolatedAccount?.initialMarginBaseUnits ?? 0n;
   const liquidationTicks = projected.liquidationPrice?.liquidationPriceTicks;
   return {
     accountHealthBps: equity * 10_000n / maintenance,

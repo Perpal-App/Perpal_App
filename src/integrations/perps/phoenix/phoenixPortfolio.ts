@@ -18,6 +18,8 @@ export type PhoenixPosition = {
   readonly margin: string;
   readonly funding: string;
   readonly marginMode: 'isolated' | 'cross';
+  readonly subaccountIndex: number;
+  readonly positionSequenceNumber: string;
   readonly liquidationPrice: string | null;
   readonly unrealizedPnl: string | null;
   /** When the venue says the position was opened, in epoch milliseconds, or `null` where it does not say. */
@@ -40,10 +42,13 @@ export type PhoenixOpenOrder = {
 
 export type PhoenixPortfolioSnapshot = {
   readonly initialized: boolean;
+  /** Cross balance used for funding and withdrawal reconciliation. */
   readonly balance: string;
+  readonly totalCollateral: string;
   readonly accountEquity: string;
   readonly crossMmr: string;
   readonly availableToSpend: string;
+  readonly availableToIsolate: string;
   readonly availableToWithdraw: string;
   readonly pendingBalance: string;
   readonly totalMarginUsed: string;
@@ -56,11 +61,19 @@ export type PhoenixPortfolioSnapshot = {
     readonly makerFeeMultiplier: number;
     readonly takerFeeMultiplier: number;
     readonly subaccount: SubaccountMarginInputs;
+    readonly isolatedAccounts: readonly PhoenixIsolatedAccount[];
   };
   readonly positions: readonly PhoenixPosition[];
   readonly orders: readonly PhoenixOpenOrder[];
   /** Local receipt time for this complete account/positions/orders snapshot. */
   readonly fetchedAtMs: number;
+};
+
+export type PhoenixIsolatedAccount = {
+  readonly subaccount: SubaccountMarginInputs;
+  readonly activeSymbols: readonly string[];
+  readonly initialMarginBaseUnits: bigint | null;
+  readonly reusable: boolean;
 };
 
 export type PhoenixAccountSnapshot = Omit<
@@ -96,7 +109,28 @@ export async function fetchPhoenixPortfolio(
     if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
     const positions: PhoenixPosition[] = [];
     const orders: PhoenixOpenOrder[] = [];
+    const isolatedAccounts: PhoenixIsolatedAccount[] = [];
+    let totalCollateral = 0n;
+    let accountEquity = 0n;
     for (const row of snapshot.subaccounts) {
+      const collateral = BigInt(row.collateral);
+      totalCollateral += collateral;
+      accountEquity += row.margin === undefined ? collateral : quoteUnits(row.margin.portfolioValue);
+      if (row.subaccountIndex > 0) {
+        const activeSymbols = new Set([
+          ...row.positions.filter((position) => BigInt(position.basePositionLots) !== 0n).map(({ symbol }) => symbol),
+          ...row.orders.filter((group) => group.orders.some((order) => order.change !== 'closed')).map(({ symbol }) => symbol),
+          ...row.triggers.map(({ symbol }) => symbol),
+          ...row.splines.map(({ symbol }) => symbol),
+        ]);
+        isolatedAccounts.push({
+          subaccount: buildSubaccountMarginInputsFromSnapshot(row),
+          activeSymbols: [...activeSymbols],
+          initialMarginBaseUnits: row.margin === undefined ? null : quoteUnits(row.margin.initialMargin),
+          reusable: collateral === 0n && !row.lockedDeposit && !row.escrowRequests?.length &&
+            !row.spotCollaterals?.some(({ balance }) => BigInt(balance) !== 0n),
+        });
+      }
       for (const position of row.positions) {
         const lots = BigInt(position.basePositionLots);
         if (lots === 0n) continue;
@@ -119,6 +153,8 @@ export async function fetchPhoenixPortfolio(
           unrealizedPnl: null,
           funding: formatDecimal(BigInt(position.unsettledFundingQuoteLots), 6),
           marginMode: row.subaccountIndex === 0 ? 'cross' : 'isolated',
+          subaccountIndex: row.subaccountIndex,
+          positionSequenceNumber: position.positionSequenceNumber,
           openedAtMs: null,
         });
       }
@@ -148,12 +184,17 @@ export async function fetchPhoenixPortfolio(
     // The trading balance is the cross account. Isolated balances are constrained to their own positions.
     const margin = main.margin;
     const spendable = quoteUnits(margin.effectiveCollateral) - quoteUnits(margin.initialMargin);
+    // Internal transfers use the withdrawal margin bound before applying the locked-deposit reserve.
+    const transferable = quoteUnits(margin.effectiveCollateralForWithdrawals) - quoteUnits(margin.initialMarginForWithdrawals);
+    const isolatedAvailable = spendable < transferable ? spendable : transferable;
     const result: PhoenixPortfolioSnapshot = {
       initialized: true,
       balance: formatDecimal(BigInt(main.collateral), 6),
-      accountEquity: token(margin.portfolioValue),
+      totalCollateral: formatDecimal(totalCollateral, 6),
+      accountEquity: formatDecimal(accountEquity, 6),
       crossMmr: token(margin.maintenanceMargin),
       availableToSpend: formatDecimal(spendable > 0n ? spendable : 0n, 6),
+      availableToIsolate: formatDecimal(isolatedAvailable > 0n ? isolatedAvailable : 0n, 6),
       availableToWithdraw: token(margin.withdrawableQuoteCollateral),
       pendingBalance: '0',
       totalMarginUsed: token(margin.initialMargin),
@@ -166,6 +207,7 @@ export async function fetchPhoenixPortfolio(
         makerFeeMultiplier: snapshot.makerFeeOverrideMultiplier,
         takerFeeMultiplier: snapshot.takerFeeOverrideMultiplier,
         subaccount: buildSubaccountMarginInputsFromSnapshot(main),
+        isolatedAccounts,
       },
       stopOrdersCount: snapshot.subaccounts.reduce((count, row) => count + row.triggers.length, 0),
       fetchedAtMs: Date.now(),
@@ -186,7 +228,7 @@ export const fetchFreshPhoenixPortfolio = fetchPhoenixPortfolio;
 
 export function phoenixPositionFingerprint(snapshot: PhoenixPortfolioSnapshot): string {
   return snapshot.positions
-    .map(({ symbol, side, marginMode, amount, entryPrice }) => [symbol, side, marginMode, amount, entryPrice].join(':'))
+    .map(({ symbol, side, subaccountIndex, amount, entryPrice }) => [symbol, side, subaccountIndex, amount, entryPrice].join(':'))
     .sort()
     .join('|');
 }
@@ -203,9 +245,11 @@ function emptyPortfolio(): PhoenixPortfolioSnapshot {
   return {
     initialized: false,
     balance: '0',
+    totalCollateral: '0',
     accountEquity: '0',
     crossMmr: '0',
     availableToSpend: '0',
+    availableToIsolate: '0',
     availableToWithdraw: '0',
     pendingBalance: '0',
     totalMarginUsed: '0',

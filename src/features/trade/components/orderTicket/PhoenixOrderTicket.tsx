@@ -83,8 +83,10 @@ export function PhoenixOrderTicket(props: {
   readonly usdcMint: string;
   readonly vault: string;
 }) {
+  const marginMode: PhoenixMarginMode = props.market.isolatedOnly ? 'isolated' : 'cross';
   const account = usePhoenixTicketAccount({
     apiOrigin: props.apiOrigin,
+    marginMode,
     rpcUrl: props.rpcUrl,
     usdcMint: props.usdcMint,
   });
@@ -93,7 +95,6 @@ export function PhoenixOrderTicket(props: {
   const { clearAfterOrder, draft, restart, setPreset } = ticket;
   const sheetScroll = useSheetScroll();
   const reduceMotion = useReducedMotion();
-  const marginMode: PhoenixMarginMode = props.market.isolatedOnly ? 'isolated' : 'cross';
 
   const flow = usePhoenixOrderFlow({
     draft: marketOrderDraft(draft, props.side, marginMode),

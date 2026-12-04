@@ -293,10 +293,8 @@ function shouldShowBalanceEvent(
 
 function balanceKind(item: PhoenixBalanceActivity): ActivityKind {
   if (isTradeBalanceEvent(item.eventType)) return 'trade';
-  if (
-    item.eventType === 'withdraw'
-    || (item.eventType === 'subaccount_transfer' && item.amount.startsWith('-'))
-  ) return 'withdrawal';
+  if (item.eventType === 'withdraw') return 'withdrawal';
+  if (item.eventType === 'subaccount_transfer') return 'transfer';
   return 'funding';
 }
 

@@ -376,12 +376,13 @@ function publishBalance(
   item: PhoenixBalanceActivity,
   scopeToken: InAppNotificationScopeToken | null,
 ): void {
+  // Moving collateral inside Phoenix is reflected by the trade and activity rows.
+  if (item.eventType === 'subaccount_transfer') return;
   const correlation: InAppNotificationCorrelation = {
     namespace: 'phoenix-balance',
     value: balanceEventId(item),
   };
-  if (item.eventType === 'withdraw' ||
-    (item.eventType === 'subaccount_transfer' && item.amount.startsWith('-'))) {
+  if (item.eventType === 'withdraw') {
     publishInAppNotification({
       correlations: [correlation], kind: 'withdrawal', outcome: 'success', status: 'settled',
       scopeToken,
@@ -399,8 +400,7 @@ function publishBalance(
     });
     return;
   }
-  if (item.eventType === 'funding' || item.eventType === 'payout' ||
-    item.eventType === 'subaccount_transfer') {
+  if (item.eventType === 'funding' || item.eventType === 'payout') {
     publishInAppNotification({
       correlations: [correlation], kind: 'funding', outcome: 'info', status: 'settled',
       scopeToken,

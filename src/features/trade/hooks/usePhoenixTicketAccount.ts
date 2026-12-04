@@ -15,6 +15,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
  */
 export function usePhoenixTicketAccount(input: {
   readonly apiOrigin: string;
+  readonly marginMode: 'cross' | 'isolated';
   readonly rpcUrl: string;
   readonly usdcMint: string;
 }) {
@@ -62,7 +63,10 @@ export function usePhoenixTicketAccount(input: {
   /** What the percentage presets divide and the card prints: Phoenix's spendable plus movable USDC. */
   const availableBaseUnits = portfolio === null
     ? null
-    : availableTradingFundsBaseUnits(portfolio.availableToSpend, walletBalances.balances);
+    : availableTradingFundsBaseUnits(
+        input.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend,
+        walletBalances.balances,
+      );
 
   return {
     availableBaseUnits,
