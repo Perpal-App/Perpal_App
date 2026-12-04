@@ -103,6 +103,23 @@ export const light = {
    */
   shadowNear: 'rgba(29, 26, 42, 0.20)',
   shadowFar: 'rgba(29, 26, 42, 0.16)',
+  /**
+   * Tab bar: a solid white pill, the selected tab as a violet4 chip with violet11 icon and label
+   * (5.52:1), resting icons in neutral10 (4.76:1 on white), and the raised violet action button.
+   */
+  tabBar: '#FFFFFF',
+  tabBarBorder: neutral[5],
+  tabActiveFill: violet[4],
+  tabActiveInk: violet[11],
+  tabInk: neutral[10],
+  /**
+   * Quick action tiles: solid, each its own colour so the actions read apart at a glance, with a
+   * white glyph (graphics need 3:1): green 3.30, violet 5.30, orange 3.20. The label beside each
+   * tile carries the meaning, so colour is never the only signal.
+   */
+  tileDeposit: '#16A34A',
+  tileSwap: violet[9],
+  tileWithdraw: '#EA6A0C',
   /** Dims a light screen behind a sheet. Applied at reduced opacity; neutral12, never pure black. */
   scrim: neutral[12],
   warning: '#A06604',

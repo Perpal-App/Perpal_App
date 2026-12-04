@@ -26,7 +26,7 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -54,15 +54,20 @@ export function PacificaPortfolioContent({
   // be collateralised, because the funding flow takes minutes and belongs here rather than inside a
   // ticket. Consumed once per arrival: the ref is what stops a param that outlives the navigation from
   // reopening the sheet every time this tab is focused.
-  const { funds } = useLocalSearchParams<{ funds?: string }>();
+  // The tab bar's quick actions send `funds` as well, with an `at` stamp so the same action chosen
+  // twice is two requests.
+  const { funds, at } = useLocalSearchParams<{ funds?: string; at?: string }>();
   const consumedFunds = useRef<string | null>(null);
 
   useEffect(() => {
-    if (funds === undefined || consumedFunds.current === funds) return;
-
-    consumedFunds.current = funds;
-    if (funds === 'deposit') setFundsRequest({ mode: 'deposit' });
-  }, [funds]);
+    if (funds === undefined) return;
+    const key = `${funds}:${at ?? ''}`;
+    if (consumedFunds.current === key) return;
+    consumedFunds.current = key;
+    if (funds === 'deposit' || funds === 'swap' || funds === 'withdraw') {
+      setFundsRequest({ mode: funds });
+    }
+  }, [at, funds]);
 
   const hasOrders = orders.length > 0;
 

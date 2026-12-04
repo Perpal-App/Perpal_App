@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, View } from 'react-native';
 
-import { avatarForAddress } from '@/assets/svg/avatars';
+import { avatarForAddress } from '@/components/brand/catAvatars';
 import { colors, gradients, radii } from '@/theme/tokens';
 
 /**
@@ -104,13 +104,7 @@ export function ProfileHeader({ address }: { readonly address: string | null }) 
         style={styles.avatarSlot}
       >
         <View style={styles.avatar}>
-          {/* The same lit top edge the app's other glass discs carry, so the drawing sits on a
-              surface rather than on a flat patch of colour. */}
-          <LinearGradient
-            colors={gradients.cardSheen.colors}
-            locations={gradients.cardSheen.locations}
-            style={StyleSheet.absoluteFill}
-          />
+          {/* The cat avatar carries its own background and clips itself to the disc. */}
           <Avatar size={AVATAR_SIZE} />
         </View>
       </View>

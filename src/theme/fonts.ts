@@ -64,6 +64,19 @@ export const typography = {
     fontSize: 13,
     lineHeight: 20,
   },
+  /** The selected tab's name in its chip: Poppins Bold, sentence case. */
+  tabLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  /** A quick action's name in the tab bar's menu: large and bold, one or two words. */
+  menuAction: {
+    fontFamily: fonts.bold,
+    fontSize: 20,
+    lineHeight: 28,
+    letterSpacing: -0.2,
+  },
   title: {
     ...interfaceType.largeTitle,
     fontSize: 26,

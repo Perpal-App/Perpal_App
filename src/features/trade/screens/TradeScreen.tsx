@@ -14,7 +14,7 @@ import {
 } from '@/features/trade/components/MarketTable';
 import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
 import { formatPacificaRatePercent } from '@/integrations/perps/pacifica/pacificaMarketData';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { useMinimizeOnScroll } from '@/navigation/tabs/minimizeState';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
 

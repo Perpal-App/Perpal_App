@@ -3,29 +3,34 @@
  * colours, and they are also the two ends of the sentiment scale below. Naming them once
  * keeps a red on a falling price and a red on an extreme-fear reading the same red.
  */
-const NEGATIVE = '#EF6262';
-const POSITIVE = '#4ADE80';
+const NEGATIVE = '#C2272D';
+const POSITIVE = '#00823A';
 
+/**
+ * Semantic colours, light theme. Values come from the scales in `./palette` (neutral and violet at
+ * hue 293). Text on `background`/`surface`: textPrimary 16.8:1, textSecondary 5.9:1, textMuted 4.8:1.
+ * Price colours are the darker light-theme green and red (positive 4.9:1, negative 5.8:1 on white).
+ */
 export const colors = {
-  background: '#07060B',
-  surface: '#101116',
-  surfaceElevated: '#171820',
+  background: '#F9F8FE',
+  surface: '#FFFFFF',
+  surfaceElevated: '#F2F1F7',
   /**
    * A secondary control's fill on a surface that is already raised — a dialog, a sheet: one step above
    * `surfaceElevated`, so it reads as a raised object beside a lit one rather than as a hole cut in it.
    */
-  controlFill: '#262733',
+  controlFill: '#EAE9F1',
 
-  backgroundTinted: '#0C0916',
-  surfaceTinted: '#15121D',
-  border: '#292A35',
-  borderStrong: '#3A3B48',
-  textPrimary: '#FFFFFF',
-  textSecondary: '#BDB8CC',
-  textMuted: '#8B8798',
-  accent: '#8B5CF6',
-  accentPressed: '#7447E8',
-  accentSoft: '#C4B5FD',
+  backgroundTinted: '#F2F0FE',
+  surfaceTinted: '#F2F0FE',
+  border: '#E3E2EA',
+  borderStrong: '#CBC9D5',
+  textPrimary: '#1D1A2A',
+  textSecondary: '#636172',
+  textMuted: '#737181',
+  accent: '#7F45EC',
+  accentPressed: '#7034D8',
+  accentSoft: '#6D3DCA',
   /** Splash and first-frame backdrop: the mascot's lavender, matching the system splash. */
   launchBackdrop: '#A78BFA',
   positive: POSITIVE,
@@ -40,7 +45,7 @@ export const colors = {
    * order buttons get their edge from a specular along the top and a halo outside — see
    * `ActionButton`.
    */
-  accentEdge: '#6D28D9',
+  accentEdge: '#592BAB',
 
 
   /**
@@ -54,10 +59,10 @@ export const colors = {
    * The bar carries more alpha than the row because it is a solid block with its own
    * label rather than a wash behind live numbers.
    */
-  depthBid: 'rgba(74, 222, 128, 0.15)',
-  depthAsk: 'rgba(239, 98, 98, 0.15)',
-  depthBidStrong: 'rgba(74, 222, 128, 0.24)',
-  depthAskStrong: 'rgba(239, 98, 98, 0.22)',
+  depthBid: 'rgba(0, 130, 58, 0.12)',
+  depthAsk: 'rgba(194, 39, 45, 0.12)',
+  depthBidStrong: 'rgba(0, 130, 58, 0.2)',
+  depthAskStrong: 'rgba(194, 39, 45, 0.18)',
 
   /**
    * Fear and Greed bands, extreme fear through extreme greed.
@@ -76,7 +81,7 @@ export const colors = {
 
   onAccent: '#FFFFFF',
   onLight: '#111116',
-  lightAction: '#F5F3FA',
+  lightAction: '#F2F1F7',
   scrim: '#050509',
 
   // Onboarding backdrop ramp: black -> indigo -> violet -> off-white bloom.
@@ -88,23 +93,23 @@ export const colors = {
   bloomCore: '#F4ECFA',
 
   // Hairline strokes for the cropped arcs.
-  hairline: '#FFFFFF',
+  hairline: '#1D1A2A',
 
   // Dark circular action that sits on top of the bloom.
-  darkAction: '#08070C',
+  darkAction: '#1D1A2A',
 
   // Translucent action surfaces.
-  glassTextShadow: 'rgba(40, 8, 72, 0.7)',
+  glassTextShadow: 'rgba(29, 26, 42, 0.25)',
   /**
    * Edge for glass surfaces. Tinted with the violet ramp rather than plain
    * white, so it defines the rim without drawing a hard outline around it.
    */
-  glassEdge: 'rgba(196, 181, 253, 0.32)',
+  glassEdge: '#D9D8E2',
 
   /** Floating tab-bar tint, rim, selected pill, and selected glyph. */
-  glassTint: 'rgba(10, 10, 12, 0.55)',
-  glassRim: 'rgba(196, 181, 253, 0.14)',
-  glassHighlight: 'rgba(75, 47, 168, 0.34)',
+  glassTint: 'rgba(255, 255, 255, 0.86)',
+  glassRim: '#E3E2EA',
+  glassHighlight: '#EBE8FE',
   /** Chip fill on a violet panel. Lighter and denser than `glassHighlight`, which sank into it. */
   /**
    * Contact shadow under a raised control.
@@ -114,8 +119,8 @@ export const colors = {
    * close — a wide, soft, offset shadow is what makes a control read as hovering, where a short one
    * directly beneath it reads as seated on the surface.
    */
-  raisedHalo: 'rgba(5, 5, 9, 0.55)',
-  glassSelected: '#C4B5FD',
+  raisedHalo: 'rgba(29, 26, 42, 0.16)',
+  glassSelected: '#6D3DCA',
 } as const;
 
 export const spacing = {
@@ -174,31 +179,11 @@ export const gradients = {
     locations: [0, 0.38, 0.49, 0.6, 0.71, 0.82, 0.92, 1],
   },
   /**
-   * Ambience for the reader's own screens — home and profile: a violet rise behind the header
-   * that has resolved into the page by the time the content below it starts.
-   *
-   * The onboarding field could not be reused as-is even though this is the same idea — that ramp
-   * blooms to near-white at the bottom of the screen, which is a hero treatment and would put
-   * the markets list on white. This one runs the other way and stops: brightest at the top where
-   * the identity and the balance sit, `background` from a little past halfway down, so everything
-   * that scrolls past reads against the same surface it always did.
-   */
-  ambientField: {
-    colors: ['#3E2C86', '#261B56', '#120D28', '#07060B'],
-    locations: [0, 0.26, 0.58, 1],
-  },
-  /**
-   * Profile header panel: the ambient field's own light, in a smaller room.
-   *
-   * The first two stops are the home backdrop's, unchanged, because this has to read as the
-   * same gradient. What differs is where it ends: the backdrop runs all the way down to
-   * `background` because it covers a whole screen and everything below the header has to sit on
-   * the page. This one completes inside a panel a couple of hundred points tall, so it stops at
-   * a deep violet instead — the panel keeps a visible bottom edge for the avatar to straddle,
-   * which a ramp that resolved to the page colour would not have.
+   * Profile header panel: a violet ramp that stops at a deep violet, so the panel keeps a visible
+   * bottom edge for the avatar to straddle. (It once matched the home backdrop, now removed.)
    */
   profilePanel: {
-    colors: ['#3E2C86', '#261B56', '#191138'],
+    colors: ['#EBE8FE', '#E2DDFF', '#D7CFFF'],
     locations: [0, 0.55, 1],
   },
   /**
@@ -247,7 +232,7 @@ export const gradients = {
    * row of a table it stops reading as a surface and starts reading as stripes.
    */
   surfaceRaise: {
-    colors: ['#191A22', '#0E0F14'],
+    colors: ['#FFFFFF', '#F6F5FA'],
     locations: [0, 1],
   },
   /**
@@ -298,7 +283,7 @@ export const gradients = {
   shimmer: {
     colors: [
       'rgba(255, 255, 255, 0)',
-      'rgba(255, 255, 255, 0.07)',
+      'rgba(255, 255, 255, 0.7)',
       'rgba(255, 255, 255, 0)',
     ],
     locations: [0, 0.5, 1],
@@ -321,22 +306,6 @@ export const gradients = {
   cardSheen: {
     colors: ['rgba(255, 255, 255, 0.07)', 'rgba(255, 255, 255, 0)'],
     locations: [0, 0.55],
-  },
-  /**
-   * Gloss down a meter tick. Strong at the top, almost gone by the middle, so a tick reads
-   * as a rounded bar catching light from above rather than as a flat swatch of colour.
-   *
-   * White rather than a lightened version of each tick, so one gradient serves every colour
-   * the scale can take and the highlight keeps the same strength across all of them instead
-   * of drifting with the hue underneath.
-   */
-  meterGloss: {
-    colors: [
-      'rgba(255, 255, 255, 0.34)',
-      'rgba(255, 255, 255, 0.08)',
-      'rgba(255, 255, 255, 0)',
-    ],
-    locations: [0, 0.45, 1],
   },
   /**
    * The light on a raised action, and the shade under it — laid over a solid fill rather than built
@@ -397,10 +366,10 @@ export const gradients = {
    */
   chromeScrim: {
     colors: [
-      'rgba(5, 5, 9, 0.7)',
-      'rgba(5, 5, 9, 0.32)',
-      'rgba(5, 5, 9, 0.08)',
-      'rgba(5, 5, 9, 0)',
+      'rgba(249, 248, 254, 0.92)',
+      'rgba(249, 248, 254, 0.6)',
+      'rgba(249, 248, 254, 0.2)',
+      'rgba(249, 248, 254, 0)',
     ],
     locations: [0, 0.42, 0.68, 0.88],
   },

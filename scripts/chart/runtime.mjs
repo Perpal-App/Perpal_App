@@ -22,21 +22,21 @@ const chart = TV.createChart(host, {
   autoSize: true,
   layout: {
     attributionLogo: true,
-    background: { type: TV.ColorType.Solid, color: '#07060b' },
-    textColor: '#8b8798',
+    background: { type: TV.ColorType.Solid, color: '#f9f8fe' },
+    textColor: '#737181',
     fontFamily: 'system-ui, -apple-system, sans-serif',
   },
   // Price rules only. Levels are what the eye reads across a chart; the vertical rules were noise
   // between the candles.
-  grid: { vertLines: { visible: false }, horzLines: { color: '#171820' } },
+  grid: { vertLines: { visible: false }, horzLines: { color: '#f2f1f7' } },
   crosshair: {
     mode: TV.CrosshairMode.Normal,
-    vertLine: { color: '#8b5cf6', labelBackgroundColor: '#8b5cf6' },
-    horzLine: { color: '#8b5cf6', labelBackgroundColor: '#8b5cf6' },
+    vertLine: { color: '#7f45ec', labelBackgroundColor: '#7f45ec' },
+    horzLine: { color: '#7f45ec', labelBackgroundColor: '#7f45ec' },
   },
-  rightPriceScale: { borderColor: '#292a35', scaleMargins: { top: 0.14, bottom: 0.08 } },
+  rightPriceScale: { borderColor: '#e3e2ea', scaleMargins: { top: 0.14, bottom: 0.08 } },
   timeScale: {
-    borderColor: '#292a35', timeVisible: true, secondsVisible: false,
+    borderColor: '#e3e2ea', timeVisible: true, secondsVisible: false,
     rightOffset: 4, barSpacing: 8, minBarSpacing: 2,
   },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -56,22 +56,22 @@ const overrideRange = (original) => priceOverride === null
   : { priceRange: { minValue: priceOverride.min, maxValue: priceOverride.max } };
 
 const candles = chart.addSeries(TV.CandlestickSeries, {
-  upColor: '#00d69d', downColor: '#f04469', borderVisible: false,
-  wickUpColor: '#00d69d', wickDownColor: '#f04469', priceLineVisible: true,
+  upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
+  wickUpColor: '#16a34a', wickDownColor: '#dc2626', priceLineVisible: true,
   autoscaleInfoProvider: overrideRange,
 });
 const line = chart.addSeries(TV.LineSeries, {
-  color: '#8b5cf6', lineWidth: 2, visible: false, priceLineVisible: true,
+  color: '#7f45ec', lineWidth: 2, visible: false, priceLineVisible: true,
   autoscaleInfoProvider: overrideRange,
 });
 // The indicators take the manual range too. Left out, a visible average pulled the range back open
 // on every autoscale pass, and a stretched axis sprang back the moment one was switched on.
 const sma = chart.addSeries(TV.LineSeries, {
-  color: '#f5c451', lineWidth: 2, visible: false, priceLineVisible: false,
+  color: '#c68a00', lineWidth: 2, visible: false, priceLineVisible: false,
   autoscaleInfoProvider: overrideRange,
 });
 const ema = chart.addSeries(TV.LineSeries, {
-  color: '#58a6ff', lineWidth: 2, visible: false, priceLineVisible: false,
+  color: '#2f7fe0', lineWidth: 2, visible: false, priceLineVisible: false,
   autoscaleInfoProvider: overrideRange,
 });
 

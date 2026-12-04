@@ -85,7 +85,7 @@ export function ProgressiveBlur({
           intensity={layer.intensity}
           key={index}
           style={[styles.layer, anchor, { height: `${layer.fraction * 100}%` }]}
-          tint="dark"
+          tint="light"
         />
       ))}
       {/* Runs from the anchored edge outward, so one token serves both directions. */}

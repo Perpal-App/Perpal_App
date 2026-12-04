@@ -32,7 +32,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView onLayout={hide} style={styles.root}>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         {config.ok ? (
           <PrivyBoundary>
             <WalletProvisioningProvider>

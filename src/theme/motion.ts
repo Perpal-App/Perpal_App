@@ -271,8 +271,8 @@ export const motion = {
     duration: 1_150,
   },
   tabSwitch: {
-    duration: 200,
-    scale: 1.02,
+    duration: 220,
+    travel: 8,
   },
   /**
    * Backdrop slide-up on entry. Ease-out reads as fast-then-smooth: the gradient
@@ -342,6 +342,19 @@ export const motion = {
     exitMs: 160,
     nudgeMs: 70,
     drop: 24,
+  },
+  /**
+   * Tab bar and its quick actions. `chip` is the selected tab's pill gliding to its new width.
+   * `menuOpenMs` grows the menu out of the action button toward the top left on an ease-out curve;
+   * `menuCloseMs` folds it back on an ease-in curve, quicker than it opened. `menuFrom` is the scale
+   * it grows from.
+   */
+  tabBar: {
+    chip: { duration: 300, dampingRatio: 0.86 },
+    menuOpenMs: 260,
+    menuCloseMs: 170,
+    menuFrom: 0.3,
+    press: { duration: 180, dampingRatio: 0.6 },
   },
   launch: {
     squash: { ms: 90, scaleX: 0.08, scaleY: 0.1 },

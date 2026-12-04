@@ -20,7 +20,7 @@ import {
 } from '@/features/account/components/SettingsList';
 import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { showAppToast } from '@/storage/appToast';
 import { colors, layout, motion, spacing } from '@/theme/tokens';
 import {

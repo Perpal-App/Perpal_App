@@ -10,7 +10,7 @@ import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { PacificaPortfolioContent } from '@/features/portfolio/components/PacificaPortfolioContent';
 import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 

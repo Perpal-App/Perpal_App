@@ -1,10 +1,8 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { avatarForAddress } from '@/assets/svg/avatars';
-import { AmbientBackdrop } from '@/components/layout/AmbientBackdrop';
+import { avatarForAddress } from '@/components/brand/catAvatars';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
@@ -27,8 +25,8 @@ import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
 import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
-import { colors, gradients, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
+import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /**
@@ -107,20 +105,11 @@ export function HomeScreen() {
   );
 
   return (
-    <AppScreen background={<AmbientBackdrop />} contentContainerStyle={styles.content}>
+    <AppScreen contentContainerStyle={styles.content}>
       <RiseInView style={styles.header}>
         <View style={styles.identity}>
-          {/* Assigned from the wallet address, so a given wallet always wears the same face.
-              The disc is made of the app's own card material — raise, brand wash, lit top edge
-              — rather than the flat light fill it started as: a white circle on a near-black
-              page read as a hole punched in the screen. The figures are pastel over navy, so
-              they still carry against it. */}
+          {/* Assigned from the wallet address, so a given wallet always wears the same face. */}
           <View accessibilityElementsHidden style={styles.avatar}>
-            <LinearGradient
-              colors={gradients.cardSheen.colors}
-              locations={gradients.cardSheen.locations}
-              style={StyleSheet.absoluteFill}
-            />
             <Avatar size={AVATAR_SIZE} />
           </View>
           <View style={styles.headingCopy}>
@@ -227,10 +216,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  // Glass, not an opaque raise: the screen now has a gradient behind it, and a solid grey disc
-  // over a gradient reads as a hole punched through it. `glassTint` lets the ramp show through.
-  // Clipped, so the tint, the sheen and the drawing all take the disc's shape — the figures are
-  // drawn square and rely on the caller to crop them.
+  // Solid surface, no gradient or glass: the home screen is a plain background awaiting its revamp.
+  // Clipped, because the figures are drawn square and rely on the caller to crop them.
   avatar: {
     width: AVATAR_SIZE,
     height: AVATAR_SIZE,
@@ -238,9 +225,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassEdge,
-    backgroundColor: colors.glassTint,
+    backgroundColor: colors.surfaceElevated,
   },
   headingCopy: { flex: 1, minWidth: 0, gap: spacing.xxs, alignItems: 'flex-start' },
   // `body`, between the two roles this has been. `heading` made it the loudest thing above the

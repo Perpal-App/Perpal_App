@@ -13,7 +13,7 @@ import { Screen } from 'react-native-screens';
 import { motion } from '@/theme/tokens';
 
 /** Signed distance from the arriving screen's start scale to its resting size. */
-const SETTLE = motion.tabSwitch.scale - 1;
+const RISE = motion.tabSwitch.travel;
 
 /**
  * Ease-out, matching every other reveal in the app: most of the travel lands in the
@@ -125,8 +125,10 @@ function TabScreenTransition({
 
   // One transform, fully opaque, always at least covering its container: at no point
   // in the switch is the surface behind the glass pill anything but the destination.
+  // A short rise rather than a scale: a scale re-rasterises the whole screen every frame, which
+  // drops frames on content-heavy tabs; a translation only moves an already-drawn layer.
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + (1 - progress.value) * SETTLE }],
+    transform: [{ translateY: (1 - progress.get()) * RISE }],
   }));
 
   return (

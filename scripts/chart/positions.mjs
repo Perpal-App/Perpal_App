@@ -36,14 +36,14 @@ const CLOSE_ARM = 3.5;
 // Beyond the control's own box, within which a tap still counts: the box is a mark, not a target.
 const CLOSE_SLOP_X = 6;
 const CLOSE_SLOP_Y = 10;
-const LONG_INK = '#4ade80';
-const SHORT_INK = '#ef6262';
-const TAG_FILL = '#101116';
-const TAG_RIM = '#292a35';
-const TAG_TEXT = '#ffffff';
-const TAG_MUTED = '#8b8798';
-// Near-black on the green and the red alike: it reads on both, where white on the red did not.
-const INK_ON_FILL = '#07060b';
+const LONG_INK = '#00823a';
+const SHORT_INK = '#c2272d';
+const TAG_FILL = '#ffffff';
+const TAG_RIM = '#e3e2ea';
+const TAG_TEXT = '#1d1a2a';
+const TAG_MUTED = '#737181';
+// White on the light theme's darker green and red (4.9:1 and 5.8:1).
+const INK_ON_FILL = '#ffffff';
 
 let positionLines = [];
 let positionHost = candles;

@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect } from 'react';
 import { StyleSheet, View, type ColorValue } from 'react-native';
 import Animated, {
@@ -12,7 +11,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
-import { colors, gradients, motion, radii } from '@/theme/tokens';
+import { colors, motion, radii } from '@/theme/tokens';
 
 /**
  * Ticks in the gauge. Thirty-six divides the scale finely enough that a reading moves the
@@ -118,15 +117,7 @@ function Tick({
       style={styles.tick}
     >
       {isLit ? (
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tone }, litStyle]}>
-          <LinearGradient
-            colors={gradients.meterGloss.colors}
-            end={{ x: 0.5, y: 1 }}
-            locations={gradients.meterGloss.locations}
-            start={{ x: 0.5, y: 0 }}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tone }, litStyle]} />
       ) : null}
     </View>
   );

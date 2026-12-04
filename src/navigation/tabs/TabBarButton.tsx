@@ -1,0 +1,110 @@
+import * as Haptics from 'expo-haptics';
+import type { TabTriggerSlotProps } from 'expo-router/ui';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { TabBarIcon } from '@/assets/svg/TabBarIcon';
+import { CHIP_HEIGHT, ICON_SIZE, type TabItem } from '@/navigation/tabs/tabBarGeometry';
+import { layout, light, motion, spacing, typography } from '@/theme/tokens';
+
+const { tabBar } = motion;
+const CHIP_LAYOUT = LinearTransition.springify()
+  .duration(tabBar.chip.duration)
+  .dampingRatio(tabBar.chip.dampingRatio);
+const LABEL_IN = FadeIn.duration(180).delay(60);
+const LABEL_OUT = FadeOut.duration(120);
+const PRESSED_SCALE = 0.9;
+
+/**
+ * One tab. The selected tab grows into a violet chip with its icon and name; the others are icons
+ * only. The width change is a Reanimated layout transition on this small view, and the label fades
+ * in after the chip has started to open, so the row glides instead of jumping.
+ */
+export function TabBarButton({
+  isFocused = false,
+  item,
+  onPress,
+  ...props
+}: TabTriggerSlotProps & { readonly item: TabItem }) {
+  const reduceMotion = useReducedMotion();
+  const pressed = useSharedValue(0);
+  const pressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - pressed.get() * (1 - PRESSED_SCALE) }],
+  }));
+
+  return (
+    <Pressable
+      {...props}
+      accessibilityLabel={item.label}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isFocused }}
+      onPress={(event) => {
+        if (!isFocused && Platform.OS === 'ios') void Haptics.selectionAsync();
+        onPress?.(event);
+      }}
+      onPressIn={() => pressed.set(withSpring(1, tabBar.press))}
+      onPressOut={() => pressed.set(withSpring(0, tabBar.press))}
+      style={isFocused ? styles.focusedSlot : styles.slot}
+    >
+      <Animated.View
+        {...(reduceMotion ? null : { layout: CHIP_LAYOUT })}
+        style={[styles.chip, isFocused && styles.chipActive, pressStyle]}
+      >
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <TabBarIcon
+            color={isFocused ? light.tabActiveInk : light.tabInk}
+            filled={isFocused}
+            name={item.icon}
+            size={ICON_SIZE}
+          />
+        </View>
+        {isFocused ? (
+          <Animated.View {...(reduceMotion ? null : { entering: LABEL_IN, exiting: LABEL_OUT })}>
+            <Text numberOfLines={1} style={styles.label}>{item.label}</Text>
+          </Animated.View>
+        ) : null}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  slot: {
+    minWidth: layout.minTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // The selected tab takes the spare width, so the chip has room for its label.
+  focusedSlot: {
+    flexGrow: 1,
+    flexShrink: 1,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  chip: {
+    height: CHIP_HEIGHT,
+    minWidth: CHIP_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: CHIP_HEIGHT / 2,
+    borderCurve: 'continuous',
+  },
+  chipActive: {
+    paddingHorizontal: spacing.md,
+    backgroundColor: light.tabActiveFill,
+  },
+  label: {
+    ...typography.tabLabel,
+    color: light.tabActiveInk,
+  },
+});

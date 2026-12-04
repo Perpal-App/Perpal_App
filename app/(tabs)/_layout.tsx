@@ -1,11 +1,11 @@
-import { BlurTargetView } from 'expo-blur';
 import { useRouter, useSegments } from 'expo-router';
 import { TabList, TabSlot, TabTrigger, Tabs } from 'expo-router/ui';
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { GlassTabBar, type GlassTabItem } from '@/navigation/tabs/GlassTabBar';
-import { GlassTabButton } from '@/navigation/tabs/GlassTabButton';
+import type { QuickAction } from '@/navigation/tabs/QuickActions';
+import { TabBar, type TabItem } from '@/navigation/tabs/TabBar';
+import { TabBarButton } from '@/navigation/tabs/TabBarButton';
 import { TabBarMinimizeProvider } from '@/navigation/tabs/minimizeState';
 import { renderTabScreen } from '@/navigation/tabs/tabScreenTransition';
 import { colors } from '@/theme/tokens';
@@ -23,7 +23,7 @@ export const unstable_settings = { initialRouteName: 'home' };
  * everything else — highlight position, haptic boundaries, index-based selection —
  * derives from it.
  */
-const TABS: readonly (GlassTabItem & { readonly href: string })[] = [
+const TABS: readonly (TabItem & { readonly href: string })[] = [
   // `/home` rather than `/`: the root path is the onboarding route, so the home tab
   // needs a segment of its own or the two would resolve to the same URL.
   { name: 'home', label: 'Home', icon: 'home', href: '/home' },
@@ -33,22 +33,13 @@ const TABS: readonly (GlassTabItem & { readonly href: string })[] = [
 ];
 
 /**
- * Authenticated shell built on expo-router's headless tabs.
- *
- * The navigator draws no bar of its own: `TabSlot` renders the focused screen full
- * height and the glass pill floats over it, which is what lets the bar shrink and
- * blur the content passing underneath. Screens keep their own safe area through
- * `AppScreen` and add `TAB_BAR_CLEARANCE` to their bottom padding so nothing hides
- * behind the pill.
- *
- * Selection is driven by index rather than by each trigger's own press: the bar
- * owns a single gesture across the whole capsule so a finger can scrub between
- * tabs, and a per-trigger handler could not see a drag that started on its
- * neighbour.
+ * Authenticated shell built on expo-router's headless tabs. `TabSlot` renders the focused screen
+ * full height and the solid tab bar floats over it, with the quick-action button beside it. Screens
+ * keep their own safe area through `AppScreen` and add `TAB_BAR_CLEARANCE` to their bottom padding
+ * so nothing hides behind the bar.
  */
 export default function TabsLayout() {
   const router = useRouter();
-  const blurTarget = useRef<View | null>(null);
   const segments = useSegments();
 
   // A tab root shares the bottom of the screen with the bar. A screen pushed over the
@@ -67,44 +58,34 @@ export default function TabsLayout() {
   const isPushedScreen =
     segments.length > 1 && TABS.every((tab) => tab.name !== leafSegment);
 
-  const goToIndex = useCallback(
-    (index: number) => {
-      const tab = TABS[index];
-      // `navigate`, not `replace`: replacing the route tears the group's history
-      // down and remounts the destination, which is the blank frame that flashed
-      // between tabs. Navigating to a tab route switches tabs and leaves each
-      // tab's own stack where the user left it.
-      if (tab !== undefined) router.navigate(tab.href as never);
-    },
+  // Every quick action is a funds flow, which the Portfolio tab owns. `at` makes each request new,
+  // so choosing the same action twice opens it twice.
+  const openQuickAction = useCallback(
+    (action: QuickAction) => router.navigate({
+      pathname: '/(tabs)/portfolio',
+      params: { funds: action, at: String(Date.now()) },
+    }),
     [router],
   );
 
   return (
     <TabBarMinimizeProvider>
       <Tabs>
-        {/* The container the bar samples for its blur. Android's blur reads a
-            specific view rather than the window, so the screen host has to be a
-            declared target; iOS ignores this and blurs what is behind it. */}
-        <BlurTargetView ref={blurTarget} style={styles.shell}>
+        <View style={styles.shell}>
           {/* Tabs are siblings, not a stack, so the native push animation the rest
-              of the app uses would be wrong here — there is no hierarchy to move
-              through. `renderTabScreen` substitutes the shared-element morph from
-              the onboarding handoff. */}
+              of the app uses would be wrong here. `renderTabScreen` substitutes the
+              shared-element morph from the onboarding handoff. */}
           <TabSlot renderFn={renderTabScreen} />
-        </BlurTargetView>
+        </View>
 
         <TabList asChild>
-          <GlassTabBar
-            blurTarget={blurTarget}
-            dismissed={isPushedScreen}
-            onIndexSelected={goToIndex}
-          >
-            {TABS.map((tab, index) => (
+          <TabBar dismissed={isPushedScreen} onQuickAction={openQuickAction}>
+            {TABS.map((tab) => (
               <TabTrigger asChild href={tab.href as never} key={tab.name} name={tab.name}>
-                <GlassTabButton index={index} item={tab} />
+                <TabBarButton item={tab} />
               </TabTrigger>
             ))}
-          </GlassTabBar>
+          </TabBar>
         </TabList>
       </Tabs>
     </TabBarMinimizeProvider>
