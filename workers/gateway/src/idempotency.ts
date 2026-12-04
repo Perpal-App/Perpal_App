@@ -1,7 +1,6 @@
-import type { ResolvedCluster } from './env';
 import type { DispatchResult } from './rpcDispatch';
-import { RedisStore } from './redisStore';
-import { hashIdempotencyKey } from './requestAuth';
+import { sha256Hex } from './requestAuth';
+import type { RequestState } from './requestState';
 
 const PENDING_TTL_SECONDS = 120;
 const RESULT_TTL_SECONDS = 6 * 60 * 60;
@@ -38,24 +37,20 @@ function parseRecord(value: string | null): IdempotencyRecord | null {
 }
 
 export async function beginIdempotentRequest({
-  actorHash,
   bodyHash,
-  cluster,
   key,
-  redis,
+  state,
 }: {
-  readonly actorHash: string;
   readonly bodyHash: string;
-  readonly cluster: ResolvedCluster;
   readonly key: string | null;
-  readonly redis: RedisStore;
+  readonly state: RequestState;
 }): Promise<IdempotencyStart> {
   if (key === null || !KEY_PATTERN.test(key)) {
     return { status: 'invalid-key' };
   }
 
-  const storageKey = await hashIdempotencyKey(cluster, actorHash, key);
-  const existing = parseRecord(await redis.get(storageKey));
+  const storageKey = `idempotency:${await sha256Hex(key)}`;
+  const existing = parseRecord(await state.get(storageKey));
 
   if (existing !== null) {
     if (existing.bodyHash !== bodyHash) {
@@ -67,7 +62,7 @@ export async function beginIdempotentRequest({
       : { status: 'in-flight' };
   }
 
-  const reserved = await redis.reserve(
+  const reserved = await state.reserve(
     storageKey,
     JSON.stringify({ state: 'pending', bodyHash }),
     PENDING_TTL_SECONDS,
@@ -79,13 +74,13 @@ export async function beginIdempotentRequest({
 }
 
 export async function finishIdempotentRequest(
-  redis: RedisStore,
+  state: RequestState,
   storageKey: string,
   bodyHash: string,
   responseBody: string,
   result: DispatchResult,
 ): Promise<void> {
-  await redis.put(
+  await state.put(
     storageKey,
     JSON.stringify({
       state: 'done',

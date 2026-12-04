@@ -5,8 +5,8 @@ import {
   isValidGatewayNonce,
 } from '../../../src/integrations/api/gatewayProtocol';
 
-import type { ResolvedCluster } from './env';
-import { RedisStore } from './redisStore';
+import type { ResolvedCluster, WorkerEnv } from './env';
+import type { RequestState } from './requestState';
 
 const AUTH_WINDOW_MS = 60_000;
 const NONCE_TTL_SECONDS = 120;
@@ -17,6 +17,7 @@ type AuthenticationFailure = {
     | 'auth_expired'
     | 'auth_invalid'
     | 'auth_missing'
+    | 'rate_limited'
     | 'replay_detected'
     | 'state_unavailable';
   readonly status: number;
@@ -25,9 +26,8 @@ type AuthenticationFailure = {
 export type AuthenticationResult =
   | {
       readonly ok: true;
-      readonly actorHash: string;
-      readonly actorPublicKey: Uint8Array;
       readonly bodyHash: string;
+      readonly state: RequestState;
     }
   | AuthenticationFailure;
 
@@ -48,14 +48,18 @@ export async function authenticateRequest({
   nowMs,
   operation,
   request,
-  redis,
+  security,
 }: {
   readonly body: string;
   readonly cluster: ResolvedCluster;
   readonly nowMs: number;
   readonly operation: string;
   readonly request: Request;
-  readonly redis: RedisStore;
+  readonly security: {
+    readonly state: NonNullable<WorkerEnv['REQUEST_STATE']>;
+    readonly rateLimiter: NonNullable<WorkerEnv['RATE_LIMITER']>;
+    readonly globalRateLimiter: NonNullable<WorkerEnv['GLOBAL_RATE_LIMITER']>;
+  };
 }): Promise<AuthenticationResult> {
   const network = request.headers.get(gatewayHeaders.network);
   const nonce = request.headers.get(gatewayHeaders.nonce);
@@ -142,29 +146,26 @@ export async function authenticateRequest({
   }
 
   try {
-    const fresh = await redis.reserve(
-      `nonce:${cluster}:${actorHash}:${nonceHash}`,
-      '1',
-      NONCE_TTL_SECONDS,
-    );
+    const route = new URL(request.url).pathname;
+    const [actorLimit, globalLimit] = await Promise.all([
+      security.rateLimiter.limit({ key: `${cluster}:${actorHash}:${route}` }),
+      security.globalRateLimiter.limit({ key: `${cluster}:${route}` }),
+    ]);
+    if (!actorLimit.success || !globalLimit.success) {
+      return { ok: false, code: 'rate_limited', status: 429 };
+    }
+
+    const state = security.state.getByName(`${cluster}:${actorHash}`);
+    const fresh = await state.reserve(`nonce:${nonceHash}`, '1', NONCE_TTL_SECONDS);
 
     return fresh
       ? {
           ok: true,
-          actorHash,
-          actorPublicKey: publicKeyBytes,
           bodyHash,
+          state,
         }
       : { ok: false, code: 'replay_detected', status: 409 };
   } catch {
     return { ok: false, code: 'state_unavailable', status: 503 };
   }
-}
-
-export async function hashIdempotencyKey(
-  cluster: ResolvedCluster,
-  actorHash: string,
-  idempotencyKey: string,
-): Promise<string> {
-  return `idempotency:${cluster}:${actorHash}:${await sha256Hex(idempotencyKey)}`;
 }

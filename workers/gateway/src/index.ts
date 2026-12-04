@@ -19,7 +19,6 @@ import {
   beginIdempotentRequest,
   finishIdempotentRequest,
 } from './idempotency';
-import { RedisStore } from './redisStore';
 import { authenticateRequest } from './requestAuth';
 import { dispatchRpc } from './rpcDispatch';
 import type { MethodClass } from './rpcAllowlist';
@@ -47,6 +46,8 @@ import {
 const MAX_RPC_BODY_BYTES = 256 * 1024;
 const MAX_TELEMETRY_BODY_BYTES = 16 * 1024;
 const MAX_SWAP_BODY_BYTES = 4 * 1024;
+
+export { GatewayRequestState } from './requestState';
 
 export default {
   async fetch(
@@ -183,7 +184,7 @@ export default {
     }
 
     if (
-      config.redis === null ||
+      env.REQUEST_STATE === undefined ||
       env.RATE_LIMITER === undefined ||
       env.GLOBAL_RATE_LIMITER === undefined
     ) {
@@ -255,7 +256,6 @@ export default {
       operation = 'telemetry.write';
     }
 
-    const redis = new RedisStore(config.redis);
     const authStarted = performance.now();
     const auth = await authenticateRequest({
       body: bodyResult.body,
@@ -263,31 +263,23 @@ export default {
       nowMs: Date.now(),
       operation,
       request,
-      redis,
+      security: {
+        state: env.REQUEST_STATE,
+        rateLimiter: env.RATE_LIMITER,
+        globalRateLimiter: env.GLOBAL_RATE_LIMITER,
+      },
     });
     const authDuration = performance.now() - authStarted;
 
     if (!auth.ok) {
       return complete(
-        errorResponse(auth.status, auth.code, 'Request authorization failed.', traceId),
-        'rejected',
-        operation,
-        { auth: authDuration },
-      );
-    }
-
-    const [rateLimit, globalRateLimit] = await Promise.all([
-      env.RATE_LIMITER.limit({
-        key: `${config.cluster}:${auth.actorHash}:${url.pathname}`,
-      }),
-      env.GLOBAL_RATE_LIMITER.limit({
-        key: `${config.cluster}:${url.pathname}`,
-      }),
-    ]);
-
-    if (!rateLimit.success || !globalRateLimit.success) {
-      return complete(
-        errorResponse(429, 'rate_limited', 'Too many requests.', traceId),
+        errorResponse(
+          auth.status,
+          auth.code,
+          auth.code === 'state_unavailable' ? 'Gateway security state is unavailable.'
+            : auth.code === 'rate_limited' ? 'Too many requests.' : 'Request authorization failed.',
+          traceId,
+        ),
         'rejected',
         operation,
         { auth: authDuration },
@@ -345,11 +337,9 @@ export default {
     if (methodClass === 'write') {
       try {
         const idempotency = await beginIdempotentRequest({
-          actorHash: auth.actorHash,
           bodyHash: auth.bodyHash,
-          cluster: config.cluster,
           key: request.headers.get(gatewayHeaders.idempotencyKey),
-          redis,
+          state: auth.state,
         });
 
         if (idempotency.status === 'invalid-key') {
@@ -417,6 +407,7 @@ export default {
 
     const upstreamStarted = performance.now();
     const activeRouter = getProviderRouter(config.providers);
+    let providerReplied = false;
 
     try {
       const result = await dispatchRpc(
@@ -425,11 +416,12 @@ export default {
         methodClass,
         batchRequests,
       );
+      providerReplied = true;
       const responseBody = await result.response.text();
 
       if (idempotencyStorageKey !== null) {
         await finishIdempotentRequest(
-          redis,
+          auth.state,
           idempotencyStorageKey,
           auth.bodyHash,
           responseBody,
@@ -454,9 +446,9 @@ export default {
         upstream: performance.now() - upstreamStarted,
       });
     } catch (cause) {
-      if (idempotencyStorageKey !== null) {
+      if (idempotencyStorageKey !== null && !providerReplied) {
         try {
-          await redis.delete(idempotencyStorageKey);
+          await auth.state.delete(idempotencyStorageKey);
         } catch {
           // Pending reservation expires after two minutes; never mask the RPC error.
         }

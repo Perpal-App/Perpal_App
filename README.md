@@ -156,9 +156,9 @@ The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `sc
 | `GET /health` | Public | Health check |
 | `/v1/markets` (and `/history`, `/stream`), `/v1/rpc/public` | Public | Pyth markets and public RPC. Not used by the app |
 
-Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signature` and `-timestamp`, plus `-idempotency-key` on writes. The Worker rejects timestamps outside 60 s, keeps nonces in Upstash Redis for 120 s, and rate-limits each wallet to 120 requests a minute per route (3000 a minute per route overall). It returns 503 when Redis or the limiters are unavailable.
+Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signature` and `-timestamp`, plus `-idempotency-key` on writes. The Worker rejects timestamps outside 60 s and rate-limits each wallet to 120 requests a minute per route (3000 a minute per route overall). A Cloudflare Durable Object scoped to the network and wallet keeps nonces for 120 s and completed write results for six hours. The Worker returns 503 when request state or the limiters are unavailable.
 
-Secrets: `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (only for the unused Pyth routes). Other settings are vars in `wrangler.toml`.
+Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
 
 ```sh
 cd workers/gateway

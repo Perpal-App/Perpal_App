@@ -2,6 +2,7 @@ import { base58 } from '@scure/base';
 
 import type { ProviderEndpoint } from './providerRouter';
 import type { MarketAsset, MarketDataConfig } from './marketData';
+import type { GatewayRequestState } from './requestState';
 
 /**
  * Worker configuration.
@@ -17,8 +18,6 @@ export type WorkerEnv = {
   // Secrets
   readonly HELIUS_API_KEY?: string;
   readonly ALCHEMY_API_KEY?: string;
-  readonly UPSTASH_REDIS_REST_URL?: string;
-  readonly UPSTASH_REDIS_REST_TOKEN?: string;
   readonly PYTH_API_KEY?: string;
   readonly JUPITER_API_KEY?: string;
 
@@ -39,6 +38,7 @@ export type WorkerEnv = {
   readonly STABLECOIN_MINTS?: string;
 
   // Bindings
+  readonly REQUEST_STATE?: DurableObjectNamespace<GatewayRequestState>;
   readonly RATE_LIMITER?: {
     limit(input: { readonly key: string }): Promise<{ readonly success: boolean }>;
   };
@@ -72,7 +72,6 @@ export type GatewayConfig = {
     }>;
     readonly swapAssetMints: Readonly<{ readonly SOL: string; readonly USDC: string }>;
   } | null;
-  readonly redis: { readonly url: string; readonly token: string } | null;
   readonly corsAllowedOrigins: readonly string[];
 };
 
@@ -402,9 +401,6 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
     });
   }
 
-  const redisUrl = env.UPSTASH_REDIS_REST_URL?.trim() ?? '';
-  const redisToken = env.UPSTASH_REDIS_REST_TOKEN?.trim() ?? '';
-
   return {
     cluster,
     perpsProviders: ['phoenix'],
@@ -419,10 +415,6 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
             legacyStablecoinMints,
             swapAssetMints,
           },
-    redis:
-      redisUrl.length > 0 && redisToken.length > 0
-        ? { url: redisUrl, token: redisToken }
-        : null,
     corsAllowedOrigins,
   };
 }

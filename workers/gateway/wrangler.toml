@@ -28,6 +28,14 @@ JUPITER_API_ORIGIN = "https://api.jup.ag"
 SWAP_ASSET_MINTS = "USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,SOL:So11111111111111111111111111111111111111112"
 STABLECOIN_MINTS = "USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,USDT:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
 
+[[env.mainnet.durable_objects.bindings]]
+name = "REQUEST_STATE"
+class_name = "GatewayRequestState"
+
+[[env.mainnet.migrations]]
+tag = "request-state-v1"
+new_sqlite_classes = ["GatewayRequestState"]
+
 [[env.mainnet.ratelimits]]
 name = "RATE_LIMITER"
 namespace_id = "2102"
@@ -51,7 +59,5 @@ dataset = "perpal_gateway_mainnet"
 # Secrets (set manually, never committed):
 #   npx wrangler secret put HELIUS_API_KEY --env mainnet
 #   npx wrangler secret put ALCHEMY_API_KEY --env mainnet
-#   npx wrangler secret put UPSTASH_REDIS_REST_URL --env mainnet
-#   npx wrangler secret put UPSTASH_REDIS_REST_TOKEN --env mainnet
 #   npx wrangler secret put PYTH_API_KEY --env mainnet
 #   npx wrangler secret put JUPITER_API_KEY --env mainnet
