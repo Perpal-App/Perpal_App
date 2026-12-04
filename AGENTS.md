@@ -28,7 +28,7 @@
 
 ## Required game icon skill
 
-- Every in-app icon follows one game-icon style: a full chunky silhouette with geometrically rounded corners, a cel shade along the lower right, one highlight, and flat palette colours. Before adding, redrawing, recolouring, or reviewing an icon, read and follow [Perpal game icons](.agents/skills/perpal-icons/SKILL.md). The reference is `src/assets/svg/game/BoltIcon.tsx`.
+- Every new or changed in-app icon is a 3D object from `Icon3D` (`src/assets/svg/icons3d/`) with no container, at the full size of its slot: one upper-left light, a dropped side, a soft contact shadow, gradient-only shading. Before adding, redrawing, recolouring, or reviewing an icon, read and follow [Perpal game icons](.agents/skills/perpal-icons/SKILL.md).
 
 ## Task commits
 

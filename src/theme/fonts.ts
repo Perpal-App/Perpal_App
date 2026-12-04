@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { interfaceType } from './interfaceType';
 
 /**
@@ -105,6 +106,19 @@ export const typography = {
     fontSize: 40,
     lineHeight: 46,
     letterSpacing: -1.2,
+  },
+  /** A card's title, such as `Receive`. Poppins Bold. */
+  cardTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 20,
+    lineHeight: 28,
+    letterSpacing: -0.2,
+  },
+  /** A wallet address shown in full: the platform monospace, so characters can be checked. */
+  address: {
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+    fontSize: 14,
+    lineHeight: 20,
   },
   /**
    * The selected tab's name in its chip. Navigation is interface chrome, so it uses the platform's

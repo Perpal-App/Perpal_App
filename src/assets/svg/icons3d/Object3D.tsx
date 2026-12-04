@@ -21,6 +21,8 @@ export type Object3DProps = {
   readonly tone: Object3DTone;
   /** Details drawn on the face (white marks, ring tabs). `face` is the face gradient's url. */
   readonly details?: (face: string) => ReactNode;
+  /** A second face plane in the deep colour, clipped to the silhouette: a fold or a bevel. */
+  readonly facet?: string;
   /** Details that also extrude with the body, such as an arrowhead on a stroked line. */
   readonly extruded?: (paint: string) => ReactNode;
   readonly size?: number;
@@ -39,7 +41,7 @@ const SIDE = 'translate(0 1.3)';
  * both platforms. Gradient ids come from `useId`, so any number can share a screen. The object
  * fills its 24 grid edge to edge, so the icon is the full size it is given.
  */
-export function Object3D({ details, extruded, shape, size = 24, strokeWidth, tone }: Object3DProps) {
+export function Object3D({ details, extruded, facet, shape, size = 24, strokeWidth, tone }: Object3DProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const face = `url(#${uid}f)`;
   const stroked = strokeWidth !== undefined;
@@ -52,7 +54,8 @@ export function Object3D({ details, extruded, shape, size = 24, strokeWidth, ton
   return (
     <Svg height={size} viewBox="0 0 24 24" width={size}>
       <Defs>
-        <LinearGradient id={`${uid}f`} x1="0" x2="0.55" y1="0" y2="1">
+        {/* In user space: a straight stroke has a zero-width box, where a box gradient paints nothing. */}
+        <LinearGradient gradientUnits="userSpaceOnUse" id={`${uid}f`} x1="0" x2="13" y1="0" y2="24">
           <Stop offset={0} stopColor={tone.light} />
           <Stop offset={1} stopColor={tone.base} />
         </LinearGradient>
@@ -82,6 +85,7 @@ export function Object3D({ details, extruded, shape, size = 24, strokeWidth, ton
       ) : (
         <G clipPath={`url(#${uid}c)`}>
           <Ellipse cx={8} cy={5} fill={`url(#${uid}h)`} rx={11} ry={8} />
+          {facet === undefined ? null : <Path d={facet} fill={tone.deep} opacity={0.22} />}
         </G>
       )}
       {details?.(face)}

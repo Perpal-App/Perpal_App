@@ -448,7 +448,6 @@ export function DirectWithdrawPanel({
 
   return (
     <View style={withdrawSheetStyles.stack}>
-      <Text accessibilityRole="header" style={withdrawSheetStyles.title}>Withdraw</Text>
       {running ? null : (
         <PhoenixPendingReleaseCard
           onBalancesChanged={onBalancesChanged}

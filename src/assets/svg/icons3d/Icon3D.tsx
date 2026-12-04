@@ -64,6 +64,47 @@ const ICONS = {
       </G>
     ),
   },
+  // Receive is a QR code, as in Phantom, Coinbase, and Trust Wallet: the screen it opens shows one.
+  receive: {
+    shape: 'M6.4 2.8h11.2A3.6 3.6 0 0 1 21.2 6.4v11.2a3.6 3.6 0 0 1-3.6 3.6H6.4a3.6 3.6 0 0 1-3.6-3.6V6.4A3.6 3.6 0 0 1 6.4 2.8Z',
+    tone: light.object3dGreen,
+    details: () => (
+      <G>
+        {[5.2, 13.4].flatMap((x) => [5.2, 13.4].map((y) => [x, y] as const))
+          .filter(([x, y]) => !(x === 13.4 && y === 13.4))
+          .map(([x, y]) => (
+            <G key={`${x}-${y}`}>
+              <Rect fill="none" height={5.4} rx={1.5} stroke={WHITE} strokeWidth={1.5} width={5.4} x={x} y={y} />
+              <Rect fill={WHITE} height={1.8} rx={0.5} width={1.8} x={x + 1.8} y={y + 1.8} />
+            </G>
+          ))}
+        <G fill={WHITE}>
+          <Rect height={2} rx={0.6} width={2} x={13.6} y={13.6} />
+          <Rect height={2} rx={0.6} width={2} x={16.8} y={13.6} />
+          <Rect height={2} rx={0.6} width={2} x={15.2} y={15.2} />
+          <Rect height={2} rx={0.6} width={2} x={13.6} y={16.8} />
+          <Rect height={2} rx={0.6} width={2} x={16.8} y={16.8} />
+        </G>
+      </G>
+    ),
+  },
+  // Withdraw is a paper plane, the send mark wallets use for moving funds out to another address.
+  // Symmetric about its flight axis; the lower wing is a deeper facet, which is the fold.
+  withdraw: {
+    shape: 'M19.08 4.67Q20.4 4.2 19.93 5.52L15.07 19.14Q14.6 20.46 14.2 19.12L12.4 13.07Q12.2 12.4 11.53 12.2L5.48 10.4Q4.14 10 5.46 9.53Z',
+    tone: light.object3dOrange,
+    facet: 'M19.41 5.19Q20.4 4.2 19.93 5.52L15.07 19.14Q14.6 20.46 14.2 19.12L12.4 13.07Q12.2 12.4 12.69 11.91Z',
+  },
+  swap: {
+    shape: 'M5.4 11A6.6 6.6 0 0 1 16.9 7.1',
+    strokeWidth: 3.4,
+    tone: light.object3dViolet,
+    extruded: (paint: string) => (
+      <G fill="none" stroke={paint} strokeWidth={3.4} {...round}>
+        <Path d="M17.4 3.4v4.2h-4.2M18.6 13A6.6 6.6 0 0 1 7.1 16.9M6.6 20.6v-4.2h4.2" />
+      </G>
+    ),
+  },
   trend: {
     shape: 'M3.8 17.2 9.2 11.8l3.4 3.4 6.6-6.6',
     strokeWidth: 3.4,

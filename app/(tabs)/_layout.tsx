@@ -1,10 +1,12 @@
-import { useRouter, useSegments } from 'expo-router';
+import { useSegments } from 'expo-router';
 import { TabList, TabSlot, TabTrigger, Tabs } from 'expo-router/ui';
 import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { QuickAction } from '@/navigation/tabs/QuickActions';
+import { ActionCardHost } from '@/features/portfolio/public';
 import { TabBar, type TabItem } from '@/navigation/tabs/TabBar';
+import { openActionCard } from '@/storage/actionCard';
 import { TabBarButton } from '@/navigation/tabs/TabBarButton';
 import { TabBarMinimizeProvider } from '@/navigation/tabs/minimizeState';
 import { renderTabScreen } from '@/navigation/tabs/tabScreenTransition';
@@ -39,7 +41,6 @@ const TABS: readonly (TabItem & { readonly href: string })[] = [
  * so nothing hides behind the bar.
  */
 export default function TabsLayout() {
-  const router = useRouter();
   const segments = useSegments();
 
   // A tab root shares the bottom of the screen with the bar. A screen pushed over the
@@ -58,19 +59,8 @@ export default function TabsLayout() {
   const isPushedScreen =
     segments.length > 1 && TABS.every((tab) => tab.name !== leafSegment);
 
-  const openQuickAction = useCallback(
-    (action: QuickAction) => {
-      if (action === 'receive') {
-        router.push('/receive');
-        return;
-      }
-      router.navigate({
-        pathname: '/(tabs)/portfolio',
-        params: { funds: action, at: String(Date.now()) },
-      });
-    },
-    [router],
-  );
+  // Receive, swap, and send open as a card over the current screen, not a separate screen.
+  const openQuickAction = useCallback((action: QuickAction) => openActionCard(action), []);
 
   return (
     <TabBarMinimizeProvider>
@@ -92,6 +82,7 @@ export default function TabsLayout() {
           </TabBar>
         </TabList>
       </Tabs>
+      <ActionCardHost />
     </TabBarMinimizeProvider>
   );
 }

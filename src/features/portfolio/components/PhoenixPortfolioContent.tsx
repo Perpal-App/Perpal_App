@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
@@ -27,6 +27,7 @@ import {
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
+import { openActionCard } from '@/storage/actionCard';
 import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -44,7 +45,6 @@ export function PhoenixPortfolioContent({
   onPhoenixRefresh,
   snapshot,
 }: Props) {
-  const router = useRouter();
   const config = readAppConfig();
   const session = useTradingSession();
   const positions = snapshot?.positions ?? [];
@@ -65,9 +65,8 @@ export function PhoenixPortfolioContent({
     const key = `${funds}:${at ?? ''}`;
     if (consumedFunds.current === key) return;
     consumedFunds.current = key;
-    if (funds === 'deposit' || funds === 'swap' || funds === 'withdraw') {
-      setFundsRequest({ mode: funds });
-    }
+    if (funds === 'deposit') setFundsRequest({ mode: 'deposit' });
+    else if (funds === 'swap' || funds === 'withdraw') openActionCard(funds);
   }, [at, funds]);
 
   const hasOrders = orders.length > 0;
@@ -158,8 +157,9 @@ export function PhoenixPortfolioContent({
       <PortfolioSummaryCard
         balances={balances}
         onAction={(action) => {
-          if (action === 'receive') router.push('/receive');
-          else setFundsRequest({ mode: action });
+          // Receive, swap, and send open as a card; deposit keeps its funding sheet.
+          if (action === 'deposit') setFundsRequest({ mode: 'deposit' });
+          else openActionCard(action);
         }}
         onViewAssets={() => setFundsRequest({ mode: 'assets' })}
         portfolio={snapshot}

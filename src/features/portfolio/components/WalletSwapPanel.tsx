@@ -238,9 +238,6 @@ export function WalletSwapPanel({
 
   return (
     <View style={styles.container}>
-      <View style={styles.headingBlock}>
-        <Text accessibilityRole="header" style={styles.title}>Swap</Text>
-      </View>
 
       <View style={styles.controlBlock}>
         <Text style={styles.fieldLabel}>Spend from</Text>
@@ -441,8 +438,6 @@ function logSwapFailure(phase: 'preparation' | 'submission', cause: unknown): vo
 
 const styles = StyleSheet.create({
   container: { gap: spacing.md },
-  headingBlock: { gap: spacing.xxs },
-  title: { ...typography.heading, color: colors.textPrimary },
   controlBlock: { gap: spacing.xs },
   selector: { flexDirection: 'row', gap: spacing.sm },
   selectorButton: { flex: 1 },

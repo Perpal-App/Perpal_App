@@ -113,12 +113,6 @@ export const light = {
   tabActiveInk: violet[11],
   tabInk: neutral[10],
   /**
-   * Quick action tiles: solid, each its own colour so the actions read apart at a glance, with a
-   * white glyph (graphics need 3:1): green 3.30, violet 5.30, orange 3.20. The label beside each
-   * tile carries the meaning, so colour is never the only signal.
-   */
-  tileDeposit: '#16A34A',
-  /**
    * Game icons (perpal-icons): each icon colour is a base, a shade one step deeper for the cel
    * crescent, and a light tint for the highlight. Gold is energy, XP, and rewards.
    */
@@ -160,8 +154,6 @@ export const light = {
   sky: '#6CC4FF',
   skyShade: '#2F95E6',
   skyLight: '#E0F4FF',
-  tileSwap: violet[9],
-  tileWithdraw: '#EA6A0C',
   /** Dims a light screen behind a sheet. Applied at reduced opacity; neutral12, never pure black. */
   scrim: neutral[12],
   warning: '#A06604',

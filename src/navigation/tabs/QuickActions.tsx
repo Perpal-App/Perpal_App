@@ -5,7 +5,6 @@ import {
   useCallback,
   useImperativeHandle,
   useState,
-  type ReactNode,
 } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -18,11 +17,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import {
-  ReceiveArrowIcon,
-  SwapIcon,
-  WithdrawArrowIcon,
-} from '@/assets/svg/FundingActionIcons';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { ACTION_LIP, ACTION_SIZE } from '@/navigation/tabs/tabBarGeometry';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
@@ -31,18 +26,18 @@ const OPEN = { duration: tabBar.menuOpenMs, easing: Easing.bezier(0.22, 1, 0.36,
 const CLOSE = { duration: tabBar.menuCloseMs, easing: Easing.bezier(0.4, 0, 1, 1) } as const;
 const REDUCED = { duration: 120 } as const;
 const PRESS_IN = { duration: 70 } as const;
-const TILE = 48;
-const GLYPH = 24;
+const ICON = 40;
 const PLUS_BAR = 4;
 const PLUS_LENGTH = 24;
 
 export type QuickAction = 'receive' | 'swap' | 'withdraw';
 export type QuickActionsHandle = { close: () => void };
 
-const ACTIONS: readonly { id: QuickAction; label: string; tile: string; icon: ReactNode }[] = [
-  { id: 'receive', label: 'Receive', tile: light.tileDeposit, icon: <ReceiveArrowIcon color={light.textOnSolid} size={GLYPH} /> },
-  { id: 'swap', label: 'Swap', tile: light.tileSwap, icon: <SwapIcon color={light.textOnSolid} size={GLYPH} /> },
-  { id: 'withdraw', label: 'Withdraw', tile: light.tileWithdraw, icon: <WithdrawArrowIcon color={light.textOnSolid} size={GLYPH} /> },
+// 3D objects with no container (perpal-icons): the slot is the icon's own size.
+const ACTIONS: readonly { id: QuickAction; label: string; icon: Icon3DName }[] = [
+  { id: 'receive', label: 'Receive', icon: 'receive' },
+  { id: 'swap', label: 'Swap', icon: 'swap' },
+  { id: 'withdraw', label: 'Withdraw', icon: 'withdraw' },
 ];
 
 /**
@@ -138,12 +133,10 @@ export const QuickActions = memo(
               <ActionRow
                 key={action.id}
                 action={action.id}
+                icon={action.icon}
                 label={action.label}
                 onChoose={choose}
-                tile={action.tile}
-              >
-                {action.icon}
-              </ActionRow>
+              />
             ))}
           </Animated.View>
           <Pressable
@@ -172,16 +165,14 @@ export const QuickActions = memo(
 /** One static row: no animation of its own, so the card's texture stays valid while it moves. */
 const ActionRow = memo(function ActionRow({
   action,
-  children,
+  icon,
   label,
   onChoose,
-  tile,
 }: {
   readonly action: QuickAction;
-  readonly children: ReactNode;
+  readonly icon: Icon3DName;
   readonly label: string;
   readonly onChoose: (action: QuickAction) => void;
-  readonly tile: string;
 }) {
   return (
     <Pressable
@@ -190,12 +181,8 @@ const ActionRow = memo(function ActionRow({
       onPress={() => onChoose(action)}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={[styles.tile, { backgroundColor: tile }]}
-      >
-        {children}
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={icon} size={ICON} />
       </View>
       <Text style={styles.rowLabel}>{label}</Text>
     </Pressable>
@@ -234,14 +221,6 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
   },
   rowPressed: { backgroundColor: light.tabActiveFill },
-  tile: {
-    width: TILE,
-    height: TILE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.md,
-    borderCurve: 'continuous',
-  },
   rowLabel: { ...typography.menuAction, color: light.text },
   action: { width: ACTION_SIZE, height: ACTION_SIZE + ACTION_LIP },
   actionLip: {

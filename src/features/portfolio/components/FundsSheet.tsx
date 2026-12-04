@@ -24,16 +24,12 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { DepositFundingPanel } from '@/features/portfolio/components/DepositFundingPanel';
 import { WalletAssetsPanel } from '@/features/portfolio/components/WalletAssetsPanel';
-import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
-import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, layout, motion, radii, spacing } from '@/theme/tokens';
 
 export type FundsRequest =
   | { readonly mode: 'assets' }
-  | { readonly mode: 'deposit' }
-  | { readonly mode: 'swap' }
-  | { readonly mode: 'withdraw' };
+  | { readonly mode: 'deposit' };
 
 /**
  * Share of the sheet's own height a release must be heading past for it to close.
@@ -275,20 +271,6 @@ export function FundsSheet({
                       balances={balances}
                       onBalancesChanged={onBalancesChanged}
                       onPhoenixRefresh={onPhoenixRefresh}
-                    />
-                  ) : null}
-                  {displayedRequest?.mode === 'withdraw' ? (
-                    <DirectWithdrawPanel
-                      balances={balances}
-                      onBalancesChanged={onBalancesChanged}
-                      onPhoenixRefresh={onPhoenixRefresh}
-                      snapshot={snapshot}
-                    />
-                  ) : null}
-                  {displayedRequest?.mode === 'swap' ? (
-                    <WalletSwapPanel
-                      balances={balances}
-                      onBalancesChanged={onBalancesChanged}
                     />
                   ) : null}
                   {displayedRequest?.mode === 'assets' ? (

@@ -39,6 +39,8 @@ type ChunkyButtonProps = Naming & {
 };
 
 /**
+ * Fully rounded (a pill), face and lip alike.
+ *
  * Raised brand action for light surfaces (sign-in, onboarding, confirmations): a solid face over a
  * darker lip, pressed in on touch and sprung back on release, with a bold sentence-case label.
  */
@@ -110,7 +112,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
   },
   face: {
     minHeight: FACE_HEIGHT,
@@ -118,7 +120,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },

@@ -349,6 +349,12 @@ export const motion = {
    * `menuCloseMs` folds it back on an ease-in curve, quicker than it opened. `menuFrom` is the scale
    * it grows from.
    */
+  /** The floating action card: rises in on an ease-out curve, leaves faster on an ease-in. */
+  actionCard: {
+    openMs: 280,
+    closeMs: 180,
+    travel: 24,
+  },
   tabBar: {
     chip: { duration: 300, dampingRatio: 0.86 },
     menuOpenMs: 260,
