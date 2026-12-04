@@ -7,7 +7,7 @@ import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { AuthHandoffProvider } from '@/navigation/authHandoff';
 import { LaunchTransition } from '@/navigation/LaunchTransition';
 import { resolveRootRouteMode } from '@/navigation/rootRouteMode';
-import { globalScreenOptions } from '@/navigation/screenOptions';
+import { globalScreenOptions, renderStackScreen } from '@/navigation/screenOptions';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
 
 type ResolvedSession = 'authenticated' | 'unauthenticated';
@@ -81,6 +81,7 @@ export function AuthNavigationGate() {
           <Stack
             key={showApp ? 'authenticated' : 'unauthenticated'}
             initialRouteName={showApp ? '(tabs)' : '(auth)'}
+            screenLayout={renderStackScreen}
             screenOptions={globalScreenOptions}
           >
             <Stack.Protected guard={!showApp}>

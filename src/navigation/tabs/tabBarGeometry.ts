@@ -10,7 +10,8 @@ export const ACTION_SIZE = 62;
 export const ACTION_LIP = 4;
 export const BAR_MARGIN = 16;
 export const BAR_GAP = 10;
-export const ICON_SIZE = 22;
+/** Tab icons are 3D objects that fill their box, so 28 reads as large as a 32 outline glyph. */
+export const ICON_SIZE = 28;
 
 /**
  * Bottom padding a tab screen adds so its last row clears the floating bar. The bar sits inside the

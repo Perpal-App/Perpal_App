@@ -1,0 +1,83 @@
+import { useEffect, useState, type PropsWithChildren } from 'react';
+import { Platform, StyleSheet } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+
+type SpringConfig = { readonly duration: number; readonly dampingRatio: number };
+
+type ScreenEnterProps = PropsWithChildren<{
+  /** Plays the entrance when this turns true; rewinds, unseen, when it turns false. */
+  readonly active: boolean;
+  /** The scale the screen grows from. */
+  readonly fromScale: number;
+  /** Duration-based spring for the growth. */
+  readonly spring: SpringConfig;
+  /** Fade the screen in over this many ms. Leave out when the navigator already fades it. */
+  readonly fadeMs?: number;
+}>;
+
+const FADE_EASING = Easing.out(Easing.cubic);
+
+/**
+ * A full screen arriving: it grows from just under its size (and fades in, when asked), the incoming
+ * half of Material's fade-through and shared-axis Z patterns. Transform and opacity only, driven on
+ * the UI thread; JavaScript starts it and hears that it finished.
+ *
+ * While a fading screen settles it is drawn as one cached layer (a hardware texture on Android, a
+ * rasterised layer on iOS), so fading a full screen of content composites one bitmap per frame
+ * instead of redrawing every view through an offscreen pass. The cache is dropped the moment the
+ * entrance ends, so live content is never held as a stale bitmap. Only this wrapper re-renders for
+ * that; its children are the same elements and React skips them.
+ *
+ * Reduced motion: no growth; a fading screen still fades, so the change stays visible.
+ */
+export function ScreenEnter({ active, children, fadeMs, fromScale, spring }: ScreenEnterProps) {
+  const reduceMotion = useReducedMotion();
+  const progress = useSharedValue(active && !reduceMotion ? 0 : 1);
+  const fade = useSharedValue(active && fadeMs !== undefined ? 0 : 1);
+  const [settling, setSettling] = useState(false);
+
+  useEffect(() => {
+    if (!active) {
+      // Rewound while hidden, so the reset is never seen and the next arrival starts clean.
+      progress.set(reduceMotion ? 1 : 0);
+      fade.set(fadeMs === undefined ? 1 : 0);
+      return;
+    }
+    if (fadeMs !== undefined) {
+      setSettling(true);
+      fade.set(
+        withTiming(1, { duration: fadeMs, easing: FADE_EASING }, (finished) => {
+          if (finished === true) runOnJS(setSettling)(false);
+        }),
+      );
+    }
+    progress.set(reduceMotion ? 1 : withSpring(1, spring));
+  }, [active, fade, fadeMs, progress, reduceMotion, spring]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const scale = fromScale + (1 - fromScale) * progress.get();
+    return { opacity: fade.get(), transform: [{ scale }] };
+  });
+
+  return (
+    <Animated.View
+      renderToHardwareTextureAndroid={Platform.OS === 'android' && settling}
+      shouldRasterizeIOS={Platform.OS === 'ios' && settling}
+      style={[styles.fill, animatedStyle]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});

@@ -44,6 +44,12 @@ export const typography = {
     fontSize: 16,
     lineHeight: 24,
   },
+  /** A compact pill's label (ChunkyButton `size="compact"`): a step down, SemiBold. */
+  buttonCompact: {
+    fontFamily: fonts.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
   /**
    * Text typed into a field on a brand surface, and its placeholder, which inherits the input's
    * face. No line height: Android sizes the caret box from the font's own metrics, and a forced
@@ -90,6 +96,8 @@ export const typography = {
     letterSpacing: -0.2,
   },
   /** A micro card's label and value on the Profile stat card. */
+  /** The home balance: the interface face's large figure, bold with tabular digits. */
+  balance: { ...interfaceType.amountLarge },
   statLabel: {
     fontFamily: fonts.medium,
     fontSize: 12,
@@ -120,6 +128,10 @@ export const typography = {
     fontSize: 14,
     lineHeight: 20,
   },
+  /** The heading on the receive QR panel. Poppins SemiBold. */
+  qrTitle: { fontFamily: fonts.semiBold, fontSize: 16, lineHeight: 24 },
+  /** The `Scan me` prompt under the QR. Poppins Bold, opened a little. */
+  qrPrompt: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 20, letterSpacing: 0.4 },
   /**
    * The selected tab's name in its chip. Navigation is interface chrome, so it uses the platform's
    * own face (SF Pro on iOS, Roboto on Android) rather than the Poppins brand voice of buttons and

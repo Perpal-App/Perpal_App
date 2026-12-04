@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -13,12 +13,16 @@ import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 // The face sits on a darker lip; pressing pushes the face down onto it.
 const LIP = 4;
 const FACE_HEIGHT = 52;
+/** Compact face: 44 plus the lip is a 48 target, for a pair of actions inside a card. */
+const COMPACT_FACE_HEIGHT = 44;
 
-type Variant = 'primary' | 'neutral';
+type Variant = 'primary' | 'neutral' | 'onSolid';
 
 const tones = {
   primary: { face: light.solid, lip: light.solidLip, label: light.textOnSolid },
   neutral: { face: light.neutralFace, lip: light.neutralLip, label: light.text },
+  /** A white pill on a dark solid surface (the home balance card). */
+  onSolid: { face: light.onSolidFace, lip: light.onSolidLip, label: light.onSolidInk },
 } as const;
 // Busy, not invalid: the button keeps its colour and identity and simply dims. Invalid input is
 // reported on press instead of greying the action out, so the user always learns what is missing.
@@ -36,6 +40,8 @@ type ChunkyButtonProps = Naming & {
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
   variant?: Variant;
+  /** `compact` for a pair of actions inside a card: a 44 face, 20 icon slot, smaller label. */
+  size?: 'regular' | 'compact';
 };
 
 /**
@@ -53,10 +59,19 @@ export function ChunkyButton({
   loading = false,
   style,
   variant = 'primary',
+  size = 'regular',
 }: ChunkyButtonProps) {
   const unavailable = disabled || loading;
   const tone = tones[variant];
   const pressed = useSharedValue(0);
+  // Whichever of release or press comes first springs the face back; the other leaves it alone, so
+  // a second spring never restarts the rebound halfway through.
+  const released = useRef(true);
+  const release = () => {
+    if (released.current) return;
+    released.current = true;
+    pressed.set(withSpring(0, motion.pressGooey));
+  };
 
   const faceStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: pressed.get() * LIP }],
@@ -68,9 +83,18 @@ export function ChunkyButton({
       accessibilityRole="button"
       accessibilityState={{ busy: loading, disabled: unavailable }}
       disabled={unavailable}
-      onPress={onPress}
-      onPressIn={() => pressed.set(withTiming(1, { duration: 70, easing: Easing.out(Easing.quad) }))}
-      onPressOut={() => pressed.set(withSpring(0, motion.pressGooey))}
+      onPress={() => {
+        // Release first. Pressable delays `onPressOut` by its minimum press time on a JS timer, so a
+        // press whose handler mounts something heavy would hold the face down until that work ends.
+        // Starting the spring here hands it to the UI thread before the handler runs.
+        release();
+        onPress();
+      }}
+      onPressIn={() => {
+        released.current = false;
+        pressed.set(withTiming(1, { duration: 70, easing: Easing.out(Easing.quad) }));
+      }}
+      onPressOut={release}
       style={[styles.hit, unavailable && styles.busy, style]}
     >
       <View style={[styles.lip, { backgroundColor: tone.lip }]} />
@@ -79,6 +103,7 @@ export function ChunkyButton({
           styles.face,
           { backgroundColor: tone.face },
           variant === 'neutral' && styles.neutralFace,
+          size === 'compact' && styles.compactFace,
           faceStyle,
         ]}
       >
@@ -90,7 +115,11 @@ export function ChunkyButton({
           <>
             {icon}
             {label ? (
-              <Text style={[styles.label, { color: tone.label }]}>{label}</Text>
+              <Text
+                style={[styles.label, size === 'compact' && styles.compactLabel, { color: tone.label }]}
+              >
+                {label}
+              </Text>
             ) : null}
           </>
         )}
@@ -124,6 +153,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
+  compactFace: { minHeight: COMPACT_FACE_HEIGHT, paddingHorizontal: spacing.md, paddingVertical: 0 },
+  compactLabel: typography.buttonCompact,
   neutralFace: {
     borderWidth: 1.5,
     borderColor: light.neutralBorder,

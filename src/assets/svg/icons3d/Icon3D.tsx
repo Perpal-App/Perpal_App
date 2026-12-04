@@ -88,6 +88,12 @@ const ICONS = {
       </G>
     ),
   },
+  // Deposit is a chunky plus: adding funds. Green, like receive.
+  deposit: {
+    shape:
+      'M9.2 5.8A2.8 2.8 0 0 1 14.8 5.8V8Q14.8 9.2 16 9.2H18.2A2.8 2.8 0 0 1 18.2 14.8H16Q14.8 14.8 14.8 16V18.2A2.8 2.8 0 0 1 9.2 18.2V16Q9.2 14.8 8 14.8H5.8A2.8 2.8 0 0 1 5.8 9.2H8Q9.2 9.2 9.2 8Z',
+    tone: light.object3dGreen,
+  },
   // Withdraw is a paper plane, the send mark wallets use for moving funds out to another address.
   // Symmetric about its flight axis; the lower wing is a deeper facet, which is the fold.
   withdraw: {
@@ -104,6 +110,21 @@ const ICONS = {
         <Path d="M17.4 3.4v4.2h-4.2M18.6 13A6.6 6.6 0 0 1 7.1 16.9M6.6 20.6v-4.2h4.2" />
       </G>
     ),
+  },
+  // Tab bar: a house, the markets trend, a pie, a person.
+  home: {
+    shape: 'M10.15 4.33Q12 2.8 13.85 4.33L19.71 9.2Q21.4 10.6 21.4 12.8L21.4 16.4Q21.4 19.4 18.4 19.4L5.6 19.4Q2.6 19.4 2.6 16.4L2.6 12.8Q2.6 10.6 4.29 9.2Z',
+    tone: light.object3dOrange,
+    details: () => <Path d="M10 19.4v-4.4a2 2 0 0 1 4 0v4.4Z" fill={WHITE} />,
+  },
+  pie: {
+    shape: 'M12 2.6a9.4 9.4 0 1 1 0 18.8 9.4 9.4 0 0 1 0-18.8Z',
+    tone: light.object3dBlue,
+    details: () => <Path d="M12 4.4V12h7.6A7.6 7.6 0 0 0 12 4.4Z" fill={WHITE} opacity={0.92} />,
+  },
+  person: {
+    shape: 'M12 2.6a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 0 1 0-9.2ZM4 19.2c0-3.6 3.4-6 8-6s8 2.4 8 6c0 .9-.7 1.6-1.6 1.6H5.6c-.9 0-1.6-.7-1.6-1.6Z',
+    tone: light.object3dViolet,
   },
   trend: {
     shape: 'M3.8 17.2 9.2 11.8l3.4 3.4 6.6-6.6',

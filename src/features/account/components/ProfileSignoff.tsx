@@ -4,6 +4,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } f
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { PerpalMascotMotion } from '@/components/brand/PerpalMascotMotion';
 import { PerpalWordmark } from '@/components/brand/PerpalWordmark';
+import { useScreenBottomInset } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { light, spacing, typography } from '@/theme/tokens';
 
@@ -21,12 +22,14 @@ const DOT_PEAK = 0.9;
  * beside the wordmark, the logo as one lockup; the cat blinks when tapped. It all sits on a
  * dot-grid texture that fades in toward the bottom edge.
  *
- * The texture runs the full width and down under the tab bar (`bottomInset`), so the screen ends
- * in texture rather than in a flat band. Each dot row has its own opacity, a fade with no mask,
- * which keeps it cheap and identical on both platforms.
+ * The texture runs the full width, grows to fill whatever height is left in the sheet, and runs
+ * down under the tab bar and the home indicator to the screen's edge (the screen bleeds its bottom
+ * inset), so the screen ends in texture with no gap. Its height is measured, never fixed. Each dot
+ * row has its own opacity, a fade with no mask, which keeps it cheap and identical on both platforms.
  */
-export function ProfileSignoff({ bottomInset }: { readonly bottomInset: number }) {
+export function ProfileSignoff({ tabBarClearance }: { readonly tabBarClearance: number }) {
   const gutter = useContentGutter();
+  const bottomInset = tabBarClearance + useScreenBottomInset();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [blinking, setBlinking] = useState(false);
   const blink = useCallback(() => {
@@ -95,7 +98,9 @@ export function ProfileSignoff({ bottomInset }: { readonly bottomInset: number }
 }
 
 const styles = StyleSheet.create({
+  // Takes the sheet's remaining height, content at the top, so the texture fills to the bottom.
   root: {
+    flexGrow: 1,
     alignSelf: 'stretch',
     paddingTop: spacing.xxl,
   },

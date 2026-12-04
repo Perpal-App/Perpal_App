@@ -159,9 +159,7 @@ export function HomeScreen() {
         />
       </RiseInView>
 
-      {/* Extra air either side of the sentiment block. With neither it nor the balance above in a
-          container, the screen's uniform gap left them reading as one run of text; a few points
-          more is enough to separate them without opening a hole in the column. */}
+      {/* Extra air either side of the sentiment block, which has no container of its own. */}
       <RiseInView
         delay={motion.rise.stagger * 2}
         layout={layoutMorph()}

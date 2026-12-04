@@ -1,39 +1,48 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { AppToastHost } from '@/components/feedback/AppToastHost';
-import { colors, layout, light, motion, spacing, typography } from '@/theme/tokens';
+import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /**
- * Card geometry on the 8-point grid. Radii are concentric: an element inside the card's padding
- * uses `INNER_RADIUS`, the card's radius minus its padding, so the corners stay parallel.
+ * Card geometry on the 8-point radius scale, stepping down 8 per nesting level so every level reads
+ * as the same family of curves: card 32, the surfaces in it 24, the plate on those 16, the marks on
+ * that 8, and pills for buttons. Where a level sits on its parent's padding of 8 the step is also
+ * exactly concentric (16 − 8 = 8).
  */
-const CARD_RADIUS = 40;
-const CARD_PADDING = spacing.xl; // 24, on every side and for the header, so all edges align
-export const ACTION_CARD_INNER_RADIUS = CARD_RADIUS - CARD_PADDING; // 16
+const CARD_RADIUS = radii.panel; // 32
+const CARD_PADDING = spacing.md; // 16, on every side and for the header, so all edges align
+export const ACTION_CARD_INNER_RADIUS = CARD_RADIUS - spacing.xs; // 24, one step below the card
 const CARD_MARGIN = spacing.xs; // 8
 const CLOSE_SIZE = 40;
-const OPEN = { duration: motion.actionCard.openMs, easing: Easing.bezier(0.22, 1, 0.36, 1) } as const;
-const CLOSE = { duration: motion.actionCard.closeMs, easing: Easing.bezier(0.4, 0, 1, 1) } as const;
+const SCRIM_OPACITY = 0.4;
+
+const { actionCard } = motion;
+const FADE_IN = { duration: actionCard.fadeMs, easing: Easing.out(Easing.cubic) } as const;
+const CLOSE = { duration: actionCard.closeMs, easing: Easing.in(Easing.cubic) } as const;
+const REDUCED = { duration: 120 } as const;
 
 /**
- * A floating card for a short task (receive, swap, withdraw) that opens over the current screen
- * instead of navigating to a new one. It rises from the bottom edge on the UI thread, sizes to its
- * content, and scrolls only when the content is taller than the space left by the safe area and the
- * keyboard. Tapping the scrim or the close button dismisses it; it stays mounted until its exit has
- * finished.
+ * A floating card for a short task (receive, swap, send) over the current screen instead of a new
+ * one. It sizes to its content and scrolls only when the content is taller than the space left by
+ * the safe area and the keyboard. The scrim, the close button, and Android's back button dismiss it.
  *
- * It is a native modal, a separate layout root, so it applies the safe area at its own boundary.
+ * Drawn in the app's own tree, not a native modal. Presenting a modal window took several frames
+ * before anything could move, so a tap looked ignored and the card then arrived all at once. Here the
+ * card mounts in the commit after the tap and its entrance starts in the effect straight after, on
+ * the UI thread: it rises and settles on a duration-based spring while it fades in, and leaves
+ * quicker on an ease-in curve (`motion.actionCard`). It stays mounted until its exit has finished.
+ *
+ * It is a floating layer above the screen rather than a screen, so it keeps its own safe-area edges.
  */
 export function ActionCard({
   children,
@@ -47,70 +56,112 @@ export function ActionCard({
   readonly visible: boolean;
 }) {
   const reduceMotion = useReducedMotion();
-  const [mounted, setMounted] = useState(visible);
-  const progress = useSharedValue(0);
+  // Mounted while shown and through the exit. Set during render, so the card is in the same commit
+  // as the request to show it, not one render later.
+  const [present, setPresent] = useState(visible);
+  if (visible && !present) setPresent(true);
+  // Only while the card fades: drawn as one cached layer, so fading a card of content composites a
+  // bitmap instead of redrawing every view through an offscreen pass. Dropped once it has landed.
+  const [settling, setSettling] = useState(false);
+  const rise = useSharedValue(0);
+  const fade = useSharedValue(0);
+  const leaving = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
-      setMounted(true);
-      progress.set(withTiming(1, reduceMotion ? { duration: 120 } : OPEN));
+      leaving.set(0);
+      setSettling(true);
+      rise.set(reduceMotion ? 1 : withSpring(1, actionCard.open));
+      fade.set(withTiming(1, reduceMotion ? REDUCED : FADE_IN, (done) => {
+        if (done === true) runOnJS(setSettling)(false);
+      }));
       return;
     }
-    progress.set(
-      withTiming(0, reduceMotion ? { duration: 120 } : CLOSE, (done) => {
-        if (done) runOnJS(setMounted)(false);
-      }),
-    );
-  }, [progress, reduceMotion, visible]);
+    leaving.set(1);
+    setSettling(true);
+    rise.set(withTiming(0, reduceMotion ? REDUCED : CLOSE));
+    fade.set(withTiming(0, reduceMotion ? REDUCED : CLOSE, (done) => {
+      if (done === true) {
+        runOnJS(setSettling)(false);
+        runOnJS(setPresent)(false);
+      }
+    }));
+  }, [fade, leaving, reduceMotion, rise, visible]);
 
-  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.get() * 0.4 }));
-  const cardStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, progress.get() * 2),
-    transform: [{ translateY: reduceMotion ? 0 : (1 - progress.get()) * motion.actionCard.travel }],
-  }));
+  useEffect(() => {
+    if (!visible) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [onClose, visible]);
+
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: fade.get() * SCRIM_OPACITY }));
+  const cardStyle = useAnimatedStyle(() => {
+    if (reduceMotion) return { opacity: fade.get() };
+    const p = rise.get();
+    const travel = leaving.get() === 1 ? actionCard.closeTravel : actionCard.travel;
+    return {
+      opacity: fade.get(),
+      transform: [
+        { translateY: (1 - p) * travel },
+        { scale: actionCard.fromScale + (1 - actionCard.fromScale) * p },
+      ],
+    };
+  });
+
+  if (!present) return null;
 
   return (
-    <Modal animationType="none" onRequestClose={onClose} statusBarTranslucent transparent visible={mounted}>
-      <GestureHandlerRootView style={styles.fill}>
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} />
-        <Pressable
-          accessibilityLabel={`Close ${title}`}
-          accessibilityRole="button"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-        <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={styles.fill}>
-          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={styles.anchor}>
-            <Animated.View accessibilityViewIsModal style={[styles.card, cardStyle]}>
-              <View style={styles.header}>
-                <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-                <Pressable
-                  accessibilityLabel="Close"
-                  accessibilityRole="button"
-                  hitSlop={4}
-                  onPress={onClose}
-                  style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
-                >
-                  <Svg fill="none" height={16} viewBox="0 0 16 16" width={16}>
-                    <Path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke={colors.textPrimary} strokeLinecap="round" strokeWidth={2} />
-                  </Svg>
-                </Pressable>
-              </View>
-              <ScrollView
-                bounces={false}
-                contentContainerStyle={styles.body}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                style={styles.scroll}
+    <View pointerEvents={visible ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} />
+      <Pressable
+        accessibilityLabel={`Close ${title}`}
+        accessibilityRole="button"
+        onPress={onClose}
+        style={StyleSheet.absoluteFill}
+      />
+      <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={styles.fill}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          pointerEvents="box-none"
+          style={styles.anchor}
+        >
+          <Animated.View
+            accessibilityViewIsModal
+            onAccessibilityEscape={onClose}
+            renderToHardwareTextureAndroid={Platform.OS === 'android' && settling}
+            shouldRasterizeIOS={Platform.OS === 'ios' && settling}
+            style={[styles.card, cardStyle]}
+          >
+            <View style={styles.header}>
+              <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={4}
+                onPress={onClose}
+                style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
               >
-                {children}
-              </ScrollView>
-            </Animated.View>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-        <AppToastHost />
-      </GestureHandlerRootView>
-    </Modal>
+                <Svg fill="none" height={16} viewBox="0 0 16 16" width={16}>
+                  <Path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke={colors.textPrimary} strokeLinecap="round" strokeWidth={2} />
+                </Svg>
+              </Pressable>
+            </View>
+            <ScrollView
+              bounces={false}
+              contentContainerStyle={styles.body}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              style={styles.scroll}
+            >
+              {children}
+            </ScrollView>
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
   );
 }
 

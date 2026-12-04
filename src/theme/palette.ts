@@ -51,6 +51,13 @@ export const neutral = {
   12: '#1D1D1D',
 } as const;
 
+/**
+ * State-layer opacities (Material 3 interaction states). A hovered, pressed, selected, or dragged
+ * fill is the accent at one of these opacities composited over the surface it sits on, stored
+ * below as a precomputed opaque role. No decorative border; the label stays at 4.5:1 or more.
+ */
+export const stateLayerOpacity = { hover: 0.08, pressed: 0.12, selected: 0.12, dragged: 0.16 } as const;
+
 /** The mascot's own body colour. Brand artwork, not a UI role: never use it for text or controls. */
 export const mascotLavender = '#A78BFA';
 
@@ -104,12 +111,18 @@ export const light = {
   shadowNear: 'rgba(29, 29, 29, 0.20)',
   shadowFar: 'rgba(29, 29, 29, 0.16)',
   /**
-   * Tab bar: a solid white pill, the selected tab as a violet4 chip with violet11 icon and label
-   * (5.52:1), resting icons in neutral10 (4.76:1 on white), and the raised violet action button.
+   * Tab bar: an off-white pill with full-colour 3D icons, the selected tab as a state-layer
+   * chip (below), and the raised violet action button.
    */
   tabBar: '#F8F8F8',
   tabBarBorder: neutral[5],
-  tabActiveFill: violet[4],
+  /**
+   * State layers on the tab bar (see `stateLayerOpacity`): the accent violet9 composited over the
+   * bar (#F8F8F8). Selected and pressed are 12% (#E9E3F7), with no border; the selected label is
+   * violet11 at 5.30:1 on it. Hover is 8% (#EEEAF7).
+   */
+  tabActiveFill: '#E9E3F7',
+  tabPressedFill: '#E9E3F7',
   tabActiveInk: violet[11],
   tabInk: neutral[10],
   /**
@@ -147,6 +160,29 @@ export const light = {
   object3dGreen: { light: '#6EEB9E', base: '#18B25A', deep: '#0E7E3E' },
   object3dSky: { light: '#8ED8FF', base: '#33A3F0', deep: '#1F74C2' },
   object3dOrange: { light: '#FFB36B', base: '#F57C1F', deep: '#BF5608' },
+  /**
+   * Receive QR: a violet panel holding a white rounded plate. Modules in violet12 (14.1:1 on white)
+   * and the three eyes in violet10 (6.6:1), dark enough on white for any scanner. White text on the
+   * panel 6.6:1, violet4 secondary text 5.5:1.
+   */
+  qrPanel: violet[10],
+  qrPlate: '#FFFFFF',
+  qrInk: violet[12],
+  qrEye: violet[10],
+  qrOnPanel: '#FFFFFF',
+  qrOnPanelMuted: violet[4],
+  /**
+   * Home balance card: a charcoal surface (pure grey, like the neutrals) holding the total. White
+   * figure 14.16:1, neutral8 label 6.60:1, the card 12.20:1 against the page. Its actions are white
+   * pills on a light grey lip (the face 14.16:1 against the card), labelled in neutral12 (16.86:1).
+   * The pending figure is a slightly lighter bar under the white sheen.
+   */
+  balanceCard: '#2B2B2B',
+  balanceLabel: neutral[8],
+  balanceSkeleton: '#3D3D3D',
+  onSolidFace: '#FFFFFF',
+  onSolidLip: '#D1D1D1',
+  onSolidInk: neutral[12],
   /** Mint is trading activity; sky is dates and time. Both read on the violet stat card. */
   mint: '#5EE0A8',
   mintShade: '#26B97C',

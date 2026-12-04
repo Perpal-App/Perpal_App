@@ -14,14 +14,14 @@ Perpal has three icon families: 3D objects for rows, stat cards, and gamified la
 6. **Colour.** Flat colours only: a base, a shade one step deeper, and a light tint of the same hue, added to `light.*` in `src/theme/palette.ts` (for example `gold`, `goldShade`, `goldLight`). No gradients, no outlines, no drop shadows, no hex values in the component.
 
 ## 3D icons (rows, stat cards, gamified labels)
-**Default for every new or changed in-app icon:** a 3D object from `Icon3D`, with no container, at the full size of its slot. This covers settings rows, stat cards, menus (the quick actions), and gamified labels. Use a plate only where the mark is always shown on one (the X logo), and a line icon only for small interface chrome such as the tab bar.
+**Default for every new or changed in-app icon:** a 3D object from `Icon3D`, with no container, at the full size of its slot. This covers the tab bar, settings rows, stat cards, menus (the quick actions), and gamified labels. Tab icons stay in full colour in every state, as in gamified tab bars; the selected chip and its label mark selection. Use a plate only where the mark is always shown on one (the X logo), and a line icon only for small controls inside dense data views.
 Settings rows, the Profile stat card, and other places where an icon labels an item use 3D objects from `src/assets/svg/icons3d/`: `Icon3D` by name, built on `Object3D`.
 - The icon is the object itself (an envelope, a bolt, a calendar), not a glyph on a plate. Use a container only where the mark is always shown on one, such as the X logo's dark plate (`XTile3D`). A container never shrinks its mark: the X takes 60% of its plate.
 - One light from the upper left for every icon: the face is a gradient from `light` to `base`, a soft glow sits on its upper left, and the side is the silhouette in `deep` dropped 1.3 units. A short, soft contact shadow sits under each object. Same depth and material on every icon.
 - Objects fill the 24 grid edge to edge, and the slot is the icon's size (28 in a row, 32 on the stat card), so nothing pads the icon smaller than it is given.
 - Line-built objects (arrows, rings) use a 3.4 stroke with round caps and joins, extruded the same way, with a thin white highlight along the top.
 - Details are white marks on the face (the envelope flap, the info dot and stem, calendar rings and dates).
-- Colours are the `light.object3d*` roles (`light`, `base`, `deep`), by meaning: blue mail, ink X, red sign out, violet info and swap, gold progress, green trades (money bag) and receive (QR code, the wallet convention), sky dates, orange retry and withdraw (paper plane, the wallet send mark).
+- Colours are the `light.object3d*` roles (`light`, `base`, `deep`), by meaning: blue mail and portfolio (pie), ink X, red sign out, violet info, swap, and profile (person), gold progress, green trades (money bag), receive (QR code, the wallet convention), and deposit (a chunky plus), sky dates, orange home (house), retry, and withdraw (paper plane, the wallet send mark).
 - Shading uses gradients that fade to zero opacity, never blur filters; gradient ids come from `useId`.
 - Add an icon by adding an entry to `Icon3D`; never draw a one-off.
 

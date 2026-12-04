@@ -99,7 +99,7 @@ export const QuickActions = memo(
       const p = progress.get();
       if (reduceMotion) return { opacity: p };
       return {
-        opacity: interpolate(p, [0, 0.3], [0, 1], Extrapolation.CLAMP),
+        opacity: interpolate(p, [0, 0.5], [0, 1], Extrapolation.CLAMP),
         transform: [{ scale: tabBar.menuFrom + (1 - tabBar.menuFrom) * p }],
       };
     });
@@ -220,7 +220,7 @@ const styles = StyleSheet.create({
     paddingRight: spacing.xl,
     borderRadius: radii.lg,
   },
-  rowPressed: { backgroundColor: light.tabActiveFill },
+  rowPressed: { backgroundColor: light.tabPressedFill },
   rowLabel: { ...typography.menuAction, color: light.text },
   action: { width: ACTION_SIZE, height: ACTION_SIZE + ACTION_LIP },
   actionLip: {

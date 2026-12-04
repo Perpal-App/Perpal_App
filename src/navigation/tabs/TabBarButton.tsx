@@ -10,7 +10,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { TabBarIcon } from '@/assets/svg/TabBarIcon';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { CHIP_HEIGHT, ICON_SIZE, type TabItem } from '@/navigation/tabs/tabBarGeometry';
 import { layout, light, motion, spacing, typography } from '@/theme/tokens';
 
@@ -18,9 +18,16 @@ const { tabBar } = motion;
 const CHIP_LAYOUT = LinearTransition.springify()
   .duration(tabBar.chip.duration)
   .dampingRatio(tabBar.chip.dampingRatio);
-const LABEL_IN = FadeIn.duration(180).delay(60);
-const LABEL_OUT = FadeOut.duration(120);
+const LABEL_IN = FadeIn.duration(tabBar.label.inMs).delay(tabBar.label.inDelayMs);
+const LABEL_OUT = FadeOut.duration(tabBar.label.outMs);
 const PRESSED_SCALE = 0.9;
+/** Each tab's 3D object (perpal-icons): always in colour, as in gamified tab bars; the chip marks selection. */
+const TAB_ICONS: Record<TabItem['icon'], Icon3DName> = {
+  home: 'home',
+  trade: 'trend',
+  portfolio: 'pie',
+  account: 'person',
+};
 
 /**
  * One tab. The selected tab grows into a violet chip with its icon and name; the others are icons
@@ -61,12 +68,7 @@ export function TabBarButton({
           style={[styles.chip, isFocused && styles.chipActive, pressStyle]}
         >
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <TabBarIcon
-              color={isFocused ? light.tabActiveInk : light.tabInk}
-              filled={isFocused}
-              name={item.icon}
-              size={ICON_SIZE}
-            />
+            <Icon3D name={TAB_ICONS[item.icon]} size={ICON_SIZE} />
           </View>
           {isFocused ? (
             <Animated.View {...(reduceMotion ? null : { entering: LABEL_IN, exiting: LABEL_OUT })}>

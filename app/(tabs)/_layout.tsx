@@ -66,9 +66,8 @@ export default function TabsLayout() {
     <TabBarMinimizeProvider>
       <Tabs>
         <View style={styles.shell}>
-          {/* Tabs are siblings, not a stack, so the native push animation the rest
-              of the app uses would be wrong here. `renderTabScreen` substitutes the
-              shared-element morph from the onboarding handoff. */}
+          {/* Tabs are siblings, not a stack: `renderTabScreen` gives them a fade-through
+              synced with the selected chip, not the forward zoom pushed screens use. */}
           <TabSlot renderFn={renderTabScreen} />
         </View>
 

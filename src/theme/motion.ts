@@ -270,9 +270,21 @@ export const motion = {
   shimmer: {
     duration: 1_150,
   },
-  tabSwitch: {
-    duration: 220,
-    travel: 8,
+  /**
+   * Screen transitions (Material motion patterns, the ones gamified apps such as Duolingo read as).
+   *
+   * `tab` is a fade-through for sibling tabs: the outgoing tab is gone at once and the arriving one
+   * fades in while growing from `fromScale`. Its scale rides the selected chip's own spring
+   * (`tabBar.chip`) and its fade lands with the chip's label (`tabBar.label`), so the screen and
+   * the bar finish as one movement.
+   *
+   * `push` is a forward zoom (shared axis Z) for a screen pushed over the shell: a native cross-fade
+   * of `fadeMs` while the content grows from `fromScale`, on the same critically damped spring that
+   * takes the tab bar away, so the bar leaves and the screen arrives together. No side slide.
+   */
+  screen: {
+    tab: { fadeMs: 240, fromScale: 0.96 },
+    push: { fadeMs: 280, fromScale: 0.94, spring: { duration: 280, dampingRatio: 1 } },
   },
   /**
    * Backdrop slide-up on entry. Ease-out reads as fast-then-smooth: the gradient
@@ -347,19 +359,34 @@ export const motion = {
    * Tab bar and its quick actions. `chip` is the selected tab's pill gliding to its new width.
    * `menuOpenMs` grows the menu out of the action button toward the top left on an ease-out curve;
    * `menuCloseMs` folds it back on an ease-in curve, quicker than it opened. `menuFrom` is the scale
-   * it grows from.
+   * it grows from: 0.6, so the card travels a short distance and arrives quickly.
    */
-  /** The floating action card: rises in on an ease-out curve, leaves faster on an ease-in. */
+  /**
+   * The floating action card (receive, swap, send), drawn in the app's own tree rather than a native
+   * modal so it starts moving on the frame after the tap.
+   *
+   * `open` rises it `travel` points from below and grows it from `fromScale` on a duration-based
+   * spring with a breath of settle, so it lands as an object rather than snapping in; it fades in
+   * over `fadeMs`, well inside the rise, so it is never a ghost moving into place. `closeMs` drops it
+   * `closeTravel` on an ease-in curve, quicker than it came. The scrim follows the same progress.
+   */
   actionCard: {
-    openMs: 280,
+    open: { duration: 340, dampingRatio: 0.86 },
+    fadeMs: 160,
+    travel: 48,
+    fromScale: 0.96,
     closeMs: 180,
-    travel: 24,
+    closeTravel: 24,
   },
   tabBar: {
     chip: { duration: 300, dampingRatio: 0.86 },
-    menuOpenMs: 260,
-    menuCloseMs: 170,
-    menuFrom: 0.3,
+    /** The selected tab's name: fades in just after the chip starts opening, out quicker. */
+    label: { inMs: 180, inDelayMs: 60, outMs: 120 },
+    /** The bar leaving while a screen is pushed over the shell: the same spring as `screen.push`. */
+    dismiss: { duration: 280, dampingRatio: 1 },
+    menuOpenMs: 190,
+    menuCloseMs: 130,
+    menuFrom: 0.6,
     press: { duration: 180, dampingRatio: 0.6 },
   },
   launch: {

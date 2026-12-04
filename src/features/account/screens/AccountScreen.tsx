@@ -101,7 +101,7 @@ export function AccountScreen() {
         ? { label: 'Retry account setup', onPress: session.retryRestore }
         : null;
   return (
-    <AppScreen background={<ProfileBackdrop />} contentContainerStyle={styles.content}>
+    <AppScreen background={<ProfileBackdrop />} bleedBottom contentContainerStyle={styles.content}>
       <ProfileHeader
         address={wallet.embeddedWalletAddress}
         name={auth.profile.name ?? 'Perpal member'}
@@ -167,7 +167,7 @@ export function AccountScreen() {
             <SettingsRow icon="info" label="Version" value={version} />
           </SettingsGroup>
         </RiseInView>
-        <ProfileSignoff bottomInset={TAB_BAR_CLEARANCE} />
+        <ProfileSignoff tabBarClearance={TAB_BAR_CLEARANCE} />
       </ProfileHeader>
       <TradingWalletRecoveryDialog
         error={session.error}

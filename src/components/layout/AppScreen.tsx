@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   StyleSheet,
@@ -7,7 +7,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMinimizeOnScroll } from '@/navigation/tabs/minimizeState';
 import { colors } from '@/theme/tokens';
@@ -45,7 +45,24 @@ type AppScreenProps = {
    * page behind an invisible wall.
    */
   overlay?: ReactNode;
+  /**
+   * Lets the scroll content run under the home indicator instead of stopping at the bottom safe
+   * area, for a screen whose last block is a full-bleed surface or texture that must reach the
+   * screen's edge. The inset is not dropped: the screen reads it with `useScreenBottomInset()` and
+   * adds it to its last block's padding, so controls still clear the indicator.
+   */
+  bleedBottom?: boolean;
 };
+
+const BottomInsetContext = createContext(0);
+
+/**
+ * The bottom safe-area inset a `bleedBottom` screen must add to its last block. Zero on any other
+ * screen, where `AppScreen` already applies it. AppScreen stays the one owner of the inset.
+ */
+export function useScreenBottomInset(): number {
+  return useContext(BottomInsetContext);
+}
 
 /**
  * Safe-area-aware screen surface with a scroll fallback for small devices and
@@ -59,55 +76,62 @@ export function AppScreen({
   footer,
   overlay,
   scroll = true,
+  bleedBottom = false,
 }: AppScreenProps) {
+  const insets = useSafeAreaInsets();
   const onScroll = useMinimizeOnScroll();
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
-      {background ? (
-        <View
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        >
-          {background}
-        </View>
-      ) : null}
-
-      {/* Keyboard avoidance is centralized here alongside the safe area: when
-          the keyboard opens, the scroll area shrinks so flex-based screen
-          layouts recompute and lift their content clear of the keypad. */}
-      <KeyboardAvoidingView behavior="padding" style={styles.keyboardAvoider}>
-        {scroll ? (
-          <Animated.ScrollView
-            bounces={false}
-            contentContainerStyle={[styles.content, contentContainerStyle]}
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="handled"
-            // Scrolling down minimizes the floating tab bar. Outside the tab shell
-            // the handler writes to a local value and nothing listens, so this is
-            // safe on every screen.
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
-            style={styles.scroll}
+    <BottomInsetContext.Provider value={bleedBottom ? insets.bottom : 0}>
+      <SafeAreaView
+        style={styles.safeArea}
+        edges={bleedBottom ? ['top', 'right', 'left'] : ['top', 'right', 'bottom', 'left']}
+      >
+        {background ? (
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
           >
-            {children}
-          </Animated.ScrollView>
-        ) : (
-          children
-        )}
-
-        {footer}
-
-        {overlay ? (
-          <View pointerEvents="box-none" style={styles.overlay}>
-            {overlay}
+            {background}
           </View>
         ) : null}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+
+        {/* Keyboard avoidance is centralized here alongside the safe area: when
+            the keyboard opens, the scroll area shrinks so flex-based screen
+            layouts recompute and lift their content clear of the keypad. */}
+        <KeyboardAvoidingView behavior="padding" style={styles.keyboardAvoider}>
+          {scroll ? (
+            <Animated.ScrollView
+              bounces={false}
+              contentContainerStyle={[styles.content, contentContainerStyle]}
+              contentInsetAdjustmentBehavior="never"
+              keyboardShouldPersistTaps="handled"
+              // Scrolling down minimizes the floating tab bar. Outside the tab shell
+              // the handler writes to a local value and nothing listens, so this is
+              // safe on every screen.
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={false}
+              style={styles.scroll}
+            >
+              {children}
+            </Animated.ScrollView>
+          ) : (
+            children
+          )}
+
+          {footer}
+
+          {overlay ? (
+            <View pointerEvents="box-none" style={styles.overlay}>
+              {overlay}
+            </View>
+          ) : null}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </BottomInsetContext.Provider>
   );
 }
 

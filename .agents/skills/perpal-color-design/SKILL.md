@@ -32,8 +32,17 @@ Colour does one of three jobs on every surface: it separates layers, it says wha
 ## Buttons and states
 - Do not disable a primary action to signal invalid input. Keep it enabled, validate on press, and say what is missing next to the field. A greyed-out button explains nothing and looks broken.
 - Use the dimmed state only for "busy" (a request is in flight). Dim the whole control so it keeps its identity; do not repaint it grey.
-- Pressed states shift one or two scale steps or move the face onto its lip. They do not change hue.
+- Solid buttons: pressed shifts one or two scale steps or moves the face onto its lip. It does not change hue.
 - Focus: a 2-unit border or ring in `light.focus`, at 3:1 or more against the surface.
+
+## State layers (default for selected, pressed, hover, dragged)
+Tabs, chips, segmented options, menu rows, and list rows show interaction state with a state layer (Material 3), not a hand-picked tint or a border. Use this method every time; never choose a state fill by eye.
+- The fill is the surface's accent (violet9 `#7F45EC`) at a fixed opacity from `stateLayerOpacity` in `palette.ts`, composited over the exact surface it sits on: hover 8%, pressed 12%, selected 12%, dragged 16%.
+- Store the composite as an opaque role in `light` (for example `tabActiveFill` is violet9 at 12% over the bar `#F8F8F8` = `#E9E3F7`). Do not apply translucent fills at runtime; they shift over other backgrounds. A new surface gets its own computed role.
+- No border, outline, or edge on a state layer. Borders mark inputs and focus only.
+- The selected label and icon take the accent's text step (violet11), measured at 4.5:1 or more on the composite. Other text keeps its normal role.
+- Selected and pressed use the same opacity; a pressed selected item does not stack a second layer.
+- Report the composite, the surface it was computed over, and the label contrast.
 
 ## Gradients, fades, and opacity
 - Fade a tint to the same tint at zero opacity, never to white, black, or `transparent` of another colour. Mixing toward a different colour passes through a grey band (the "grey dead zone").
@@ -65,6 +74,7 @@ Colour does one of three jobs on every surface: it separates layers, it says wha
 | Layering | Adjacent surfaces differ by a tonal step or a shape edge. |
 | Decoration | Few shapes, faded outward, hidden from accessibility, fixed size. |
 | Buttons | The primary action is never greyed out to signal invalid input. |
+| State layers | Selected, pressed, hover, and dragged fills are the accent at the `stateLayerOpacity` value over their surface, opaque, borderless, label at 4.5:1. |
 
 Report measured ratios for the pairings you changed. A screenshot on a device is still required to judge the result; TypeScript cannot check colour. Follow the verification limits in `AGENTS.md`.
 

@@ -16,6 +16,7 @@
 ## Required colour and visual design skill
 
 - Before adding or editing colours, surfaces, borders, button states, gradients, opacity, shadows, illustrations, or decorative backgrounds, or reviewing them, read and follow [Perpal colour and visual design](.agents/skills/perpal-color-design/SKILL.md). Open that file directly if the agent does not discover skills automatically. Use the roles in `src/theme/palette.ts` instead of new hex values, apply its review checklist, and report the measured contrast of the pairings you changed.
+- Selected, pressed, hover, and dragged states are state layers by default: the accent at `stateLayerOpacity` (8% hover, 12% pressed and selected, 16% dragged) composited over the surface and stored as an opaque `light` role, with no border, and the label at 4.5:1 or more. Never pick a state fill or edge by eye.
 
 ## Required typography skill
 
@@ -25,6 +26,7 @@
 ## Required motion skill (60 fps by default)
 
 - Every animation, transition, gesture-driven motion, Lottie playback, and loader must hold the display's frame rate (60 fps, or 120 on high-refresh displays). Before adding, editing, or reviewing one, read and follow [Perpal motion](.agents/skills/perpal-motion/SKILL.md). Open that file directly if the agent does not discover skills automatically. Run motion on the UI thread with Reanimated, animate transform and opacity only, keep durations in `src/theme/motion.ts`, and report which animations were measured on a device and which are unverified.
+- Screen transitions follow the motion skill by default: tab switches are a fade-through synced to the selected tab chip, pushed screens a forward zoom over a native cross-fade (`src/navigation/ScreenEnter.tsx`, `motion.screen`). Never use the iOS side slide or a per-screen transition.
 
 ## Required game icon skill
 

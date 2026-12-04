@@ -16,11 +16,11 @@ import {
   BAR_MARGIN,
   CHIP_HEIGHT,
 } from '@/navigation/tabs/tabBarGeometry';
-import { light } from '@/theme/tokens';
+import { light, motion } from '@/theme/tokens';
 
 export { TAB_BAR_CLEARANCE, type TabItem } from '@/navigation/tabs/tabBarGeometry';
 
-const DISMISS = { duration: 280, dampingRatio: 1 } as const;
+const DISMISS = motion.tabBar.dismiss;
 
 /**
  * The tab shell's floating bar: a solid white pill of tabs, with the quick-action button and its

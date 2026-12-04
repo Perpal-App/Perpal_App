@@ -21,6 +21,16 @@ Every animation in Perpal must hold the display's frame rate: 60 fps, so a frame
 - Chain dependent steps in worklet callbacks or with `withDelay` from one start time. Never stage steps with JS timers.
 - Overlapping, not sequential: start the next element while the previous one settles, so nothing waits on a tail.
 
+## Screen transitions (default)
+Perpal uses Material's motion patterns, which is what gamified apps such as Duolingo read as: light, quick, and never the iOS side slide. Tokens live in `motion.screen`; the shared wrapper is `src/navigation/ScreenEnter.tsx`.
+- Tab switches: fade-through (`renderTabScreen`). The arriving tab fades in over `colors.background` while growing from 0.96. Its growth uses the selected chip's spring (`tabBar.chip`) and its fade ends with the chip's label, so the bar and the screen finish together.
+- Pushed screens: forward zoom (shared axis Z) through the root Stack's `screenLayout` (`renderStackScreen`). The native stack cross-fades (`animation: 'fade'`) while the content grows from 0.94 on the `screen.push` spring, the same spring that takes the tab bar away (`tabBar.dismiss`).
+- Never use `slide_from_right`, `ios_from_right`, `simple_push`, or `flip` for app screens. Sheets and cards keep their own motion (`sheet`, `actionCard`).
+- Floating cards and overlays opened by a tap render in the app's own tree (like `ActionCard`), not in a native `Modal`: presenting a modal window costs several frames before anything can move, so the tap looks ignored. Mount in the commit after the tap and start the entrance in the effect right after it.
+- A control that opens something releases its press state in `onPress`, before the handler runs (see `ChunkyButton`), so heavy work in the handler can never hold it down.
+- A fading full screen is drawn as one cached layer only while it settles (`renderToHardwareTextureAndroid`, `shouldRasterizeIOS`), then released. Never rasterise a screen with a WebView, video, or live chart.
+- A new route gets the zoom automatically; do not add per-screen transitions. Any new motion beside a transition reuses its spring so they land on the same frame.
+
 ## Keeping frames cheap
 - Keep work off the JS thread while something animates: no data fetching, parsing, or large re-renders started on the same frame as a transition. Batch state changes so a transition triggers at most one render.
 - Opacity animations over complex content can cost an offscreen pass on Android; keep the animated view small, or animate the content's own transform instead.
