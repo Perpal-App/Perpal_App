@@ -14,6 +14,7 @@ import {
 } from '@/features/portfolio/components/withdrawalAssets';
 import {
   availablePhoenixReturnBaseUnits,
+  pendingPhoenixWithdrawalBaseUnits,
   PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS,
   type PhoenixReleaseReceipt,
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
@@ -44,9 +45,10 @@ export type WithdrawalOption = WithdrawableToken & {
 export function directWithdrawalOptions(
   balances: WalletBalances | null,
   snapshot: PhoenixPortfolioSnapshot | null,
+  feeBaseUnits: bigint | null,
 ): readonly WithdrawalOption[] {
-  const main = directWithdrawalTokens(balances, 'main', null);
-  const trading = directWithdrawalTokens(balances, 'trading', snapshot);
+  const main = directWithdrawalTokens(balances, 'main', null, null);
+  const trading = directWithdrawalTokens(balances, 'trading', snapshot, feeBaseUnits);
   const tokenId = (token: WithdrawableToken) => token.id ?? token.asset.mint;
   const mainIds = new Set(main.map(tokenId));
   const tradingIds = new Set(trading.map(tokenId));
@@ -73,6 +75,7 @@ export type PhoenixReleaseRequirement =
   | {
       readonly amountBaseUnits: bigint;
       readonly kind: 'new';
+      readonly feeBaseUnits: bigint;
       readonly shortfallBaseUnits: bigint;
       readonly targetWalletBalanceBaseUnits: bigint;
     }
@@ -85,6 +88,7 @@ function directWithdrawalTokens(
   balances: WalletBalances | null,
   source: DirectWithdrawalSource,
   snapshot: PhoenixPortfolioSnapshot | null,
+  feeBaseUnits: bigint | null,
 ): readonly WithdrawableToken[] {
   const config = readAppConfig();
   const configured = config.ok
@@ -92,12 +96,9 @@ function directWithdrawalTokens(
     : [];
   const wallet = balances?.[source === 'main' ? 'mainWallet' : 'tradingWallet'] ?? null;
   const tokens = [...listWalletTokens(wallet, configured)];
-  if (source !== 'trading' || !config.ok || snapshot === null) return tokens;
+  if (source !== 'trading' || !config.ok || snapshot === null || feeBaseUnits === null) return tokens;
 
-  const provider = phoenixAvailability(
-    snapshot,
-    config.value.perps.phoenixWithdrawalFeeBaseUnits,
-  );
+  const provider = phoenixAvailability(snapshot, feeBaseUnits);
   if (provider === null || provider.netBaseUnits <= 0n) return tokens;
 
   const usdc = configured.find((asset) => asset.mint === config.value.perps.usdcMint);
@@ -105,7 +106,7 @@ function directWithdrawalTokens(
   const index = tokens.findIndex((token) => token.asset.mint === usdc.mint);
   const walletBaseUnits = index >= 0 ? tokens[index]?.baseUnits ?? 0n : 0n;
   const release = {
-    feeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
+    feeBaseUnits,
     grossBaseUnits: provider.grossBaseUnits,
     netBaseUnits: provider.netBaseUnits,
     walletBaseUnits,
@@ -140,24 +141,30 @@ export function walletAssetBalance(
   return wallet.holdings.find((holding) => holding.mint === token.asset.mint)?.baseUnits ?? 0n;
 }
 
-export function phoenixReleaseRequirement(input: {
-  readonly feeBaseUnits: bigint;
-  readonly pendingBaseUnits: bigint | null;
+export async function preparePhoenixReleaseRequirement(input: {
+  readonly account: string;
+  readonly grossAvailableBaseUnits: bigint;
   readonly targetWalletBalanceBaseUnits: bigint;
   readonly walletBaseUnits: bigint;
-}): PhoenixReleaseRequirement | null {
-  // A pending venue release is relevant only when this transfer actually needs venue funds.
-  // Wallet-funded USDC and unrelated tokens must remain independently withdrawable.
-  if (input.walletBaseUnits >= input.targetWalletBalanceBaseUnits) return null;
-  if (input.pendingBaseUnits !== null) {
-    return { amountBaseUnits: input.pendingBaseUnits, kind: 'resume' };
-  }
+  readonly fetchTerms: () => Promise<{ readonly feeBaseUnits: bigint; readonly queued: boolean }>;
+}): Promise<PhoenixReleaseRequirement | null> {
   const shortfall = input.targetWalletBalanceBaseUnits - input.walletBaseUnits;
-  const grossRequired = shortfall + input.feeBaseUnits;
+  if (shortfall <= 0n) return null;
+
+  const pending = await pendingPhoenixWithdrawalBaseUnits(input.account);
+  if (pending !== null) return { amountBaseUnits: pending, kind: 'resume' };
+
+  const { feeBaseUnits, queued } = await input.fetchTerms();
+  if (queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
+  const grossRequired = shortfall + feeBaseUnits;
+  const amountBaseUnits = grossRequired < PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS
+    ? PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS : grossRequired;
+  if (amountBaseUnits > input.grossAvailableBaseUnits) {
+    throw new Error('Phoenix withdrawal amount changed. Review the updated maximum.');
+  }
   return {
-    amountBaseUnits: grossRequired < PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS
-      ? PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS
-      : grossRequired,
+    amountBaseUnits,
+    feeBaseUnits,
     kind: 'new',
     shortfallBaseUnits: shortfall,
     targetWalletBalanceBaseUnits: input.targetWalletBalanceBaseUnits,
@@ -249,6 +256,15 @@ function usdc(baseUnits: bigint): string {
  * in lamports: the exact fee is on the review, and spelling it out here pushed the line past the width
  * the toast has. SPL amounts are the whole balance, so there is nothing to explain.
  */
+export function withdrawalMaximumMessage(token: WithdrawalOption, maximum: bigint): string {
+  const release = token.phoenixRelease;
+  if (release === undefined) return maxAmountMessage({
+    decimals: token.asset.decimals, kind: token.asset.kind, maxBaseUnits: maximum, symbol: token.asset.symbol,
+  });
+  return `Withdraw all ${formatTokenAmount(release.walletBaseUnits + release.grossBaseUnits, 6)} USDC. ` +
+    `Receive ${formatTokenAmount(maximum, 6)} USDC after the withdrawal fee.`;
+}
+
 export function maxAmountMessage(input: {
   readonly decimals: number;
   readonly kind: 'native' | 'spl';

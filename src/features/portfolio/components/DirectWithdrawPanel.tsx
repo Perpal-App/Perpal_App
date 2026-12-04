@@ -18,13 +18,13 @@ import {
   directReviewRows,
   directWithdrawalOptions,
   emptyBalanceMessage,
-  maxAmountMessage,
-  phoenixReleaseRequirement,
+  preparePhoenixReleaseRequirement,
   publicFeePayerAuthority,
   publicTransactionAuthority,
   shortAddress,
   walletAssetBalance,
   withdrawalDestination,
+  withdrawalMaximumMessage,
   type PhoenixReleaseRequirement,
   type WithdrawalOption,
 } from '@/features/portfolio/components/directWithdrawPanelSupport';
@@ -34,11 +34,11 @@ import {
   useDirectWithdrawalRecovery,
   type DirectWithdrawalPhase,
 } from '@/features/portfolio/hooks/useDirectWithdrawalRecovery';
+import { usePhoenixWithdrawalFee } from '@/features/portfolio/hooks/usePhoenixWithdrawalFee';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { showPhoenixReleaseConfirmation } from '@/features/portfolio/components/phoenixReleaseConfirmation';
 import {
   ensurePhoenixCollateralInWallet,
-  pendingPhoenixWithdrawalBaseUnits,
   resumePhoenixCollateralWithdrawalToWallet,
   type PhoenixReleaseReceipt,
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
@@ -78,9 +78,15 @@ export function DirectWithdrawPanel({
   const [releaseReceipt, setReleaseReceipt] = useState<PhoenixReleaseReceipt | null>(null);
   const controller = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
+  const fee = usePhoenixWithdrawalFee(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
+    config.ok ? config.value.api.rpcUrl : '',
+    session.signer,
+    snapshot?.initialized === true && snapshot.availableToWithdraw !== '0',
+  );
   const tokens = useMemo(
-    () => directWithdrawalOptions(balances, snapshot),
-    [balances, snapshot],
+    () => directWithdrawalOptions(balances, snapshot, fee.feeBaseUnits),
+    [balances, snapshot, fee.feeBaseUnits],
   );
   // Keep the source bound once the user starts an intent, even if a refresh removes the token row.
   const selected = choice === null
@@ -175,17 +181,19 @@ export function DirectWithdrawPanel({
       rpcUrl: config.value.api.rpcUrl,
       signer: session.signer,
       signal: input.signal,
-      withdrawalFeeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
       feePayer: session.mainWalletAddress,
       publicSigner: session.feePayerSigner,
-      reviewedGross: input.release.amountBaseUnits,
     };
     try {
       const receipt = input.release.kind === 'resume'
         ? await resumePhoenixCollateralWithdrawalToWallet(withdrawalInput)
         : await ensurePhoenixCollateralInWallet(
             input.release.targetWalletBalanceBaseUnits,
-            withdrawalInput,
+            {
+              ...withdrawalInput,
+              reviewedGross: input.release.amountBaseUnits,
+              reviewedFeeBaseUnits: input.release.feeBaseUnits,
+            },
           );
       if (input.signal.aborted) return;
       await Promise.all([
@@ -222,20 +230,7 @@ export function DirectWithdrawPanel({
     }
     setChoice(selected);
     setAmount(formatTokenAmount(maxBaseUnits, asset.decimals));
-    showAppToast({
-      outcome: 'info',
-      message: phoenixRelease === null
-        ? maxAmountMessage({
-            decimals: asset.decimals,
-            kind: asset.kind,
-            maxBaseUnits,
-            symbol: asset.symbol,
-          })
-        : `Withdraw all ${formatTokenAmount(
-            phoenixRelease.walletBaseUnits + phoenixRelease.grossBaseUnits,
-            6,
-          )}. Receive ${formatTokenAmount(maxBaseUnits, 6)} after withdrawal fee.`,
-    });
+    showAppToast({ outcome: 'info', message: withdrawalMaximumMessage(selected, maxBaseUnits) });
   };
 
   const prepare = async () => {
@@ -308,17 +303,17 @@ export function DirectWithdrawPanel({
       }
 
       if (tradingWalletUsdc && session.address !== null) {
-        const pendingProviderAmount = await pendingPhoenixWithdrawalBaseUnits(session.address);
-        const release = phoenixReleaseRequirement({
-          feeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
-          pendingBaseUnits: pendingProviderAmount,
+        const release = await preparePhoenixReleaseRequirement({
+          account: session.address,
+          grossAvailableBaseUnits: phoenixRelease?.grossBaseUnits ?? 0n,
           targetWalletBalanceBaseUnits: amountBaseUnits,
           walletBaseUnits: walletAssetBalance(balances?.tradingWallet, selected),
+          fetchTerms: () => fee.refresh(abort.signal),
         });
+        if (abort.signal.aborted) return;
         if (release !== null) {
           setPhase('reviewing');
           showPhoenixReleaseConfirmation({
-            feeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
             release,
             onCancel: () => {
               abort.abort();
@@ -461,7 +456,8 @@ export function DirectWithdrawPanel({
       ) : null}
       {tokens.length === 0 && !running ? (
         <Text style={withdrawSheetStyles.note}>
-          {balancesReady ? 'No assets available to withdraw.' : 'Checking available funds…'}
+          {fee.feeUnavailable ? 'Phoenix fee unavailable. Reopen to retry.'
+            : balancesReady && !fee.loadingFee ? 'No assets available to withdraw.' : 'Checking available funds…'}
         </Text>
       ) : (
         <DirectWithdrawForm

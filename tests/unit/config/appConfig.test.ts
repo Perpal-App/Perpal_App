@@ -17,7 +17,6 @@ const VALID: RawAppEnv = {
   phoenixProgramId: '11111111111111111111111111111111',
   phoenixCentralState: '11111111111111111111111111111111',
   phoenixVault: '11111111111111111111111111111111',
-  phoenixWithdrawalFeeUsdc: '1',
   usdcMint: '11111111111111111111111111111111',
   usdtMint: '11111111111111111111111111111111',
   telemetryEnabled: 'false',
@@ -64,7 +63,6 @@ describe('parseAppConfig', () => {
       );
       expect(result.value.perps.phoenixApiOrigin).toBe('https://api.phoenix.fi');
       expect(result.value.perps.phoenixAssetOrigin).toBe('https://app.phoenix.fi');
-      expect(result.value.perps.phoenixWithdrawalFeeBaseUnits).toBe(1_000_000n);
     }
   });
 

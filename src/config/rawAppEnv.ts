@@ -15,7 +15,6 @@ export type RawAppEnv = {
   readonly phoenixProgramId: string;
   readonly phoenixCentralState: string;
   readonly phoenixVault: string;
-  readonly phoenixWithdrawalFeeUsdc: string;
   readonly usdcMint: string;
   readonly usdtMint: string;
   readonly telemetryEnabled: string;
@@ -42,8 +41,6 @@ export function readRawAppEnv(): RawAppEnv {
     phoenixProgramId: process.env.EXPO_PUBLIC_PHOENIX_PROGRAM_ID?.trim() ?? '',
     phoenixCentralState: process.env.EXPO_PUBLIC_PHOENIX_CENTRAL_STATE?.trim() ?? '',
     phoenixVault: process.env.EXPO_PUBLIC_PHOENIX_VAULT?.trim() ?? '',
-    phoenixWithdrawalFeeUsdc:
-      process.env.EXPO_PUBLIC_PHOENIX_WITHDRAWAL_FEE_USDC?.trim() ?? '',
     usdcMint: process.env.EXPO_PUBLIC_USDC_MINT?.trim() ?? '',
     usdtMint: process.env.EXPO_PUBLIC_USDT_MINT?.trim() ?? '',
     telemetryEnabled: process.env.EXPO_PUBLIC_TELEMETRY_ENABLED?.trim() ?? '',

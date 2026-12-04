@@ -114,7 +114,7 @@ Enter a USDC amount in **Fund trades**. The first transfer reviews the Phoenix a
 
 ### Withdrawals
 
-Choose the asset and amount. Trading USDC returns to the Perpal wallet when the destination is blank. Enter a Solana address to send to an external wallet. If the withdrawal needs Phoenix collateral, approve the release before reviewing the destination transfer. The app verifies the configured venue fee against the on-chain withdrawal queue and verifies the USDC credit from the confirmed transaction. The launch flow supports immediate releases. When Phoenix has a withdrawal queue, the app asks the user to retry.
+Choose the asset and amount. Trading USDC returns to the Perpal wallet when the destination is blank. Enter a Solana address to send to an external wallet. If the withdrawal needs Phoenix collateral, approve the release before reviewing the destination transfer. The app reads the venue fee from the on-chain withdrawal queue before review, checks it again before signing, and verifies the USDC credit from the confirmed transaction. The launch flow supports immediate releases. When Phoenix has a withdrawal queue, the app asks the user to retry.
 
 ### Swaps
 
@@ -170,7 +170,7 @@ npm run tail:mainnet                                   # live logs
 
 ## Configuration
 
-`src/config/appConfig.ts` validates the `EXPO_PUBLIC_*` variables in `.env.example` at launch and shows the config error screen if any is missing or malformed. They cover the Privy app and client IDs, the gateway origin and paths, Phoenix origins, program accounts and withdrawal fee, the USDC and USDT mints, the cluster (`mainnet`), and telemetry (off unless `EXPO_PUBLIC_TELEMETRY_ENABLED=true`). Provider keys are Worker secrets and never go in these variables.
+`src/config/appConfig.ts` validates the `EXPO_PUBLIC_*` variables in `.env.example` at launch and shows the config error screen if any is missing or malformed. They cover the Privy app and client IDs, the gateway origin and paths, Phoenix origins and program accounts, the USDC and USDT mints, the cluster (`mainnet`), and telemetry (off unless `EXPO_PUBLIC_TELEMETRY_ENABLED=true`). Provider keys are Worker secrets and never go in these variables.
 
 Local storage:
 

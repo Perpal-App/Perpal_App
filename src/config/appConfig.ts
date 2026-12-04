@@ -18,7 +18,6 @@ export type AppConfig = {
     readonly phoenixProgramId: string;
     readonly phoenixCentralState: string;
     readonly phoenixVault: string;
-    readonly phoenixWithdrawalFeeBaseUnits: bigint;
     readonly usdcMint: string;
     readonly usdtMint: string;
   };
@@ -194,18 +193,6 @@ function validatePublicServiceOrigin(
   return raw;
 }
 
-function validateUsdcFee(raw: string, issues: ConfigIssue[]): bigint {
-  if (!/^\d+(?:\.\d{1,6})?$/u.test(raw)) {
-    issues.push({
-      variable: 'EXPO_PUBLIC_PHOENIX_WITHDRAWAL_FEE_USDC',
-      problem: 'must be a non-negative USDC amount with at most 6 decimals',
-    });
-    return 0n;
-  }
-  const [whole = '0', fraction = ''] = raw.split('.');
-  return BigInt(`${whole}${fraction.padEnd(6, '0')}`);
-}
-
 function validateSampleRate(raw: string, issues: ConfigIssue[]): number {
   if (raw.length === 0) {
     return 0;
@@ -307,10 +294,6 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
     'EXPO_PUBLIC_PHOENIX_WS_ORIGIN',
     issues,
   );
-  const phoenixWithdrawalFeeBaseUnits = validateUsdcFee(
-    raw.phoenixWithdrawalFeeUsdc,
-    issues,
-  );
   const sampleRate = validateSampleRate(raw.telemetrySampleRate, issues);
 
   if (raw.privyAppId.length === 0) {
@@ -340,7 +323,6 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
         phoenixProgramId,
         phoenixCentralState,
         phoenixVault,
-        phoenixWithdrawalFeeBaseUnits,
         usdcMint,
         usdtMint,
       },

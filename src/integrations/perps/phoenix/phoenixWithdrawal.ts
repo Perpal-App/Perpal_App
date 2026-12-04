@@ -1,4 +1,4 @@
-import { decodeWithdrawQueueHeader } from '@ellipsis-labs/rise';
+import { decodeGlobalConfiguration, decodeWithdrawQueueHeader } from '@ellipsis-labs/rise';
 import { base64 } from '@scure/base';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { PublicKey, Transaction } from '@solana/web3.js';
@@ -51,13 +51,47 @@ export function availablePhoenixReturnBaseUnits(available: bigint, fee: bigint):
   return available - fee;
 }
 
+type PhoenixWithdrawalTerms = {
+  readonly feeBaseUnits: bigint;
+  readonly queued: boolean;
+};
+
+export async function fetchPhoenixWithdrawalTerms(apiOrigin: string, input: PhoenixRpc): Promise<PhoenixWithdrawalTerms> {
+  return readWithdrawalTerms(await verifiedPhoenixClient(apiOrigin), input);
+}
+
+async function readWithdrawalTerms(
+  exchange: Awaited<ReturnType<typeof verifiedPhoenixClient>>,
+  input: PhoenixRpc,
+): Promise<PhoenixWithdrawalTerms> {
+  const { keys, client } = exchange;
+  type Account = { readonly owner: string; readonly data: readonly [string, string] };
+  const { value: [global, queue] } = await signedSolanaRpc<{ readonly value: readonly (Account | null)[] }>({
+    method: 'getMultipleAccounts',
+    params: [[keys.globalConfig, keys.withdrawQueue], { encoding: 'base64', commitment: 'confirmed' }],
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  const program = client.pda.getProgramAddress();
+  if (global?.owner !== program || queue?.owner !== program) {
+    throw new Error('Phoenix withdrawal fee is unavailable.');
+  }
+  const config = decodeGlobalConfiguration(base64.decode(global.data[0]));
+  if (config.withdrawQueueKey !== keys.withdrawQueue || config.quoteDecimals !== 6) {
+    throw new Error('Phoenix withdrawal settings could not be verified.');
+  }
+  const state = decodeWithdrawQueueHeader(base64.decode(queue.data[0]));
+  return { feeBaseUnits: BigInt(state.withdrawalFee), queued: state.totalQueuedAmount > 0n };
+}
+
 export async function ensurePhoenixCollateralInWallet(
   targetBalance: bigint,
   input: WithdrawalInput & {
     readonly feePayer: string;
     readonly publicSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
     readonly reviewedGross: bigint;
-    readonly withdrawalFeeBaseUnits: bigint;
+    readonly reviewedFeeBaseUnits: bigint;
   },
 ): Promise<PhoenixReleaseReceipt | null> {
   if (active.has(input.account)) throw new Error('A Phoenix withdrawal is already in progress.');
@@ -65,26 +99,16 @@ export async function ensurePhoenixCollateralInWallet(
   try {
     const pending = await read(input.account);
     if (pending !== null) throw new Error('Resume the saved Phoenix withdrawal.');
-    const { keys, client } = await verifiedPhoenixClient(input.apiOrigin);
-    const [usdc, canonical, portfolio, queue] = await Promise.all([
+    const exchange = await verifiedPhoenixClient(input.apiOrigin);
+    const [usdc, canonical, portfolio, terms] = await Promise.all([
       readSwapTokenAccount({ ...input, owner: input.account, decimals: 6 }),
-      readSwapTokenAccount({ ...input, owner: input.account, mint: keys.canonicalMint, decimals: 6 }),
+      readSwapTokenAccount({ ...input, owner: input.account, mint: exchange.keys.canonicalMint, decimals: 6 }),
       fetchFreshPhoenixAccount(input.apiOrigin, input.account, input.signal),
-      signedSolanaRpc<{ value: null | { owner: string; data: [string, string] } }>({
-        method: 'getAccountInfo',
-        params: [keys.withdrawQueue, { encoding: 'base64', commitment: 'confirmed' }],
-        rpcUrl: input.rpcUrl,
-        signer: input.signer,
-        ...(input.signal === undefined ? {} : { signal: input.signal }),
-      }),
+      readWithdrawalTerms(exchange, input),
     ]);
     if (targetBalance <= usdc.amountBaseUnits) return null;
-    if (queue.value === null || queue.value.owner !== client.pda.getProgramAddress()) {
-      throw new Error('Phoenix withdrawal fees are unavailable.');
-    }
-    const state = decodeWithdrawQueueHeader(base64.decode(queue.value.data[0]));
-    const fee = BigInt(state.withdrawalFee);
-    if (fee !== input.withdrawalFeeBaseUnits || input.reviewedGross <= fee) {
+    const fee = terms.feeBaseUnits;
+    if (fee !== input.reviewedFeeBaseUnits || input.reviewedGross <= fee) {
       throw new Error('Phoenix withdrawal fee changed. Review the release again.');
     }
     const amount = input.reviewedGross - fee;
@@ -95,11 +119,14 @@ export async function ensurePhoenixCollateralInWallet(
     if (!usdc.exists || !canonical.exists || canonical.amountBaseUnits !== 0n) {
       throw new Error('Phoenix withdrawal accounts need reconciliation before releasing funds.');
     }
-    if (state.totalQueuedAmount > 0n) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
+    if (terms.queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
 
     const instructions = await getPhoenixWithdrawalInstructions({
       apiOrigin: input.apiOrigin, owner: input.account, payer: input.feePayer, mint: input.mint, amount,
     });
+    if (!instructions.some((instruction) => instruction.keys.some(
+      ({ pubkey, isWritable }) => isWritable && pubkey.toBase58() === exchange.keys.withdrawQueue,
+    ))) throw new Error('The Phoenix transaction uses a different withdrawal queue.');
     const transaction = new Transaction({
       feePayer: new PublicKey(input.feePayer), recentBlockhash: await phoenixBlockhash(input),
     }).add(...instructions);
