@@ -1,3 +1,4 @@
+import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
@@ -79,6 +80,8 @@ export function PositionCloseDialog({
           <Fact label="Size" value={`${shown.size} ${shown.symbol}`} />
           <Fact label="Entry" value={shown.entry} />
           <Fact label="Mark" value={shown.mark ?? '--'} />
+          <Fact label="Max slippage" value="0.5%" />
+          <Fact label="Max network fee" value={PHOENIX_NETWORK_FEE_CAP_TEXT} />
           <View
             accessibilityLabel={`Unrealized profit and loss: ${shown.pnl}`}
             accessible

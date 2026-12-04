@@ -21,7 +21,7 @@ export type PrivySolanaLegacyTransactionProvider = {
 };
 
 /**
- * Adapts Privy's embedded public wallet without trusting the returned object.
+ * Adapts Privy's embedded wallet without trusting the returned object.
  * The exact message and the ed25519 signature are checked before it can reach
  * simulation or submission.
  */
@@ -43,7 +43,7 @@ export function createPrivyVersionedTransactionAuthority(input: {
       const signerIndex = requiredSigners.findIndex((key) => key.equals(publicKey));
 
       if (signerIndex < 0) {
-        throw new Error('The swap does not require the active public wallet.');
+        throw new Error('The swap does not require the active main wallet.');
       }
 
       const { signedTransaction } = await input.provider.request({
@@ -109,10 +109,10 @@ export function createPrivyLegacyTransactionAuthority(input: {
 }
 
 /**
- * Privy M signer for the atomic fast-deposit transaction.
+ * Privy M signer for a two-authority transaction.
  *
  * Unlike the ordinary legacy adapter, this intentionally accepts exactly two required signer slots:
- * public M first as fee payer, then local T as Pacifica owner. Privy may fill only M. Any message change,
+ * public M first as fee payer, then local T as the second authority. Privy may fill only M. Any message change,
  * extra signer, reordered slot, or attempt to fill T is rejected before the local signer sees it.
  */
 export function createPrivyMultiAuthorityLegacySigner(input: {
@@ -136,7 +136,7 @@ export function createPrivyMultiAuthorityLegacySigner(input: {
         !localSlot?.publicKey.equals(coSigner) ||
         transaction.signatures.some((entry) => entry.signature !== null)
       ) {
-        throw new Error('The fast deposit requested unexpected public-wallet signers.');
+        throw new Error('The transaction requested unexpected signers.');
       }
 
       const { signedTransaction } = await input.provider.request({
@@ -157,7 +157,7 @@ export function createPrivyMultiAuthorityLegacySigner(input: {
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)
       ) {
-        throw new Error('Privy returned an invalid fast-deposit signature.');
+        throw new Error('Privy returned an invalid fee-payer signature.');
       }
 
       return signedTransaction;

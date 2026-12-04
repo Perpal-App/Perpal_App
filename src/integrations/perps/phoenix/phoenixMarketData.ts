@@ -1,0 +1,202 @@
+import type { ExchangeMarketConfig, LatestMarketStatsResponse } from '@ellipsis-labs/rise';
+
+import { amountFromBaseUnits, parseAmount, type Amount } from '@/domain/money/amount';
+import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
+import { formatDecimal } from '@/integrations/perps/phoenix/phoenixOrderValidation';
+
+const PRICE_DECIMALS = 10;
+const STALE_AFTER_MS = 30_000;
+const CATALOG_MAX_AGE_MS = 60_000;
+
+export type PhoenixMarket = {
+  readonly symbol: `${string}-PERP`;
+  readonly baseAsset: string;
+  readonly displayName: string;
+  readonly maxLeverage: number;
+  readonly venueRef: string;
+  readonly iconUrl: string;
+  readonly tickSize: string;
+  readonly lotSize: string;
+  readonly minOrderSize: string;
+  readonly maxOrderSize: string;
+  readonly isolatedOnly: boolean;
+  readonly tradingAvailable: boolean;
+};
+
+export type PhoenixMarketSnapshot = {
+  readonly venueRef: string;
+  readonly price: Amount;
+  readonly oraclePrice: Amount;
+  readonly priceStale: boolean;
+  readonly pricePublishedAtMs: number;
+  readonly change24hBps: number;
+  readonly volume24h: Amount;
+  readonly openInterest: Amount;
+  readonly fundingRate: string;
+  readonly nextFundingRate: string | null;
+};
+
+type Catalog = {
+  readonly configs: ReadonlyMap<string, ExchangeMarketConfig>;
+  readonly markets: readonly PhoenixMarket[];
+};
+
+let catalog: { origin: string; receivedAt: number; data: Catalog } | undefined;
+let catalogRequest: { origin: string; promise: Promise<Catalog> } | undefined;
+
+export function fetchPhoenixMarketCatalog(origin: string): Promise<Catalog> {
+  if (catalog?.origin === origin && Date.now() - catalog.receivedAt < CATALOG_MAX_AGE_MS) {
+    return Promise.resolve(catalog.data);
+  }
+  if (catalogRequest?.origin === origin) return catalogRequest.promise;
+  const promise = phoenixClient(origin).api.markets().getMarkets().then((rows) => {
+    const configs = new Map<string, ExchangeMarketConfig>();
+    const markets: PhoenixMarket[] = [];
+    for (const row of rows) {
+      const market = toPhoenixMarket(row);
+      if (market === null || configs.has(row.symbol)) continue;
+      configs.set(row.symbol, row);
+      markets.push(market);
+    }
+    const data = { configs, markets };
+    if (catalogRequest?.promise === promise) catalog = { origin, receivedAt: Date.now(), data };
+    return data;
+  }).finally(() => {
+    if (catalogRequest?.promise === promise) catalogRequest = undefined;
+  });
+  catalogRequest = { origin, promise };
+  return promise;
+}
+
+export async function fetchPhoenixMarket(origin: string, symbol: string, signal?: AbortSignal) {
+  const row = await phoenixClient(origin).api.markets().getMarket(symbol);
+  if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
+  const market = toPhoenixMarket(row);
+  if (market === null || row.symbol !== symbol) throw new Error('Phoenix market parameters are unavailable.');
+  return market;
+}
+
+export function phoenixMarketAcceptsOrders(market: ExchangeMarketConfig): boolean {
+  const sessionStatus = market.commodityMetadata?.status ?? market.commodityStatus;
+  return market.marketStatus.toLowerCase() === 'active' &&
+    (sessionStatus === undefined || sessionStatus.toLowerCase() === 'active');
+}
+
+export function phoenixFormatLots(lots: bigint, baseLotsDecimals: number): string {
+  return formatDecimal(lots * 10n ** BigInt(Math.max(-baseLotsDecimals, 0)), Math.max(baseLotsDecimals, 0));
+}
+
+export function phoenixFormatTicks(ticks: bigint, market: ExchangeMarketConfig): string {
+  const decimals = 6 - market.baseLotsDecimals;
+  const amount = ticks * BigInt(market.tickSize) * 10n ** BigInt(Math.max(-decimals, 0));
+  return formatDecimal(amount, Math.max(decimals, 0));
+}
+
+function toPhoenixMarket(market: ExchangeMarketConfig): PhoenixMarket | null {
+  const tier = market.leverageTiers[0];
+  if (
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/.test(market.symbol) ||
+    !Number.isInteger(market.baseLotsDecimals) || market.baseLotsDecimals < 6 - PRICE_DECIMALS ||
+    market.baseLotsDecimals > PRICE_DECIMALS ||
+    !Number.isSafeInteger(market.tickSize) || market.tickSize <= 0 ||
+    tier === undefined || !Number.isSafeInteger(tier.maxSizeBaseLots) || tier.maxSizeBaseLots < 1 ||
+    !Number.isInteger(tier.maxLeverage) || tier.maxLeverage < 1
+  ) return null;
+
+  const lotsDecimals = market.baseLotsDecimals;
+  const lotSize = phoenixFormatLots(1n, lotsDecimals);
+  const icon = market.metadata?.logoUri;
+  return {
+    symbol: `${market.symbol}-PERP`,
+    baseAsset: market.symbol,
+    displayName: market.metadata?.name ?? market.displayName ?? market.symbol,
+    maxLeverage: tier.maxLeverage,
+    venueRef: market.symbol,
+    iconUrl: icon?.startsWith('https:') ? icon : '',
+    tickSize: phoenixFormatTicks(1n, market),
+    lotSize,
+    minOrderSize: lotSize,
+    maxOrderSize: phoenixFormatLots(BigInt(tier.maxSizeBaseLots), lotsDecimals),
+    isolatedOnly: market.isolatedOnly,
+    tradingAvailable: phoenixMarketAcceptsOrders(market) && !market.isolatedOnly,
+  };
+}
+
+export async function fetchPhoenixMarketSnapshots(apiOrigin: string): Promise<readonly PhoenixMarketSnapshot[]> {
+  const result = await phoenixClient(apiOrigin).api.markets().getLatestMarketsStats();
+  return result.markets.flatMap((stats) => {
+    try {
+      return [toPhoenixSnapshot(stats)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export async function fetchPhoenixPrice(
+  apiOrigin: string,
+  symbol: string,
+  signal?: AbortSignal,
+): Promise<PhoenixMarketSnapshot> {
+  const stats = await phoenixClient(apiOrigin).api.markets().getLatestMarketStats(symbol);
+  if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
+  if (stats.symbol !== symbol) throw new Error('Phoenix returned a different market snapshot.');
+  return toPhoenixSnapshot(stats);
+}
+
+export function isPhoenixPriceCurrent(snapshot: PhoenixMarketSnapshot, now = Date.now()): boolean {
+  return !snapshot.priceStale && isPublishedAtCurrent(snapshot.pricePublishedAtMs, now);
+}
+
+function isPublishedAtCurrent(published: number, now: number): boolean {
+  return published <= now + 5_000 && now - published <= STALE_AFTER_MS;
+}
+
+function toPhoenixSnapshot(stats: LatestMarketStatsResponse): PhoenixMarketSnapshot {
+  const now = Date.now();
+  const published = Number(stats.timestamp_ms);
+  const price = usd(stats.mark_price);
+  const oraclePrice = usd(stats.oracle_price);
+  const lastDay = usd(stats.prev_day_mark_price).baseUnits;
+  if (price.baseUnits <= 0n || oraclePrice.baseUnits <= 0n ||
+      !Number.isSafeInteger(published) || published <= 0 || published > now + 5_000) {
+    throw new Error('Phoenix returned an invalid market snapshot.');
+  }
+  // Phoenix publishes these rates in percentage points. The UI formats decimal fractions.
+  const currentFundingRate = (stats.current_funding_rate / 100).toFixed(12);
+  return {
+    venueRef: stats.symbol,
+    price,
+    oraclePrice,
+    priceStale: !isPublishedAtCurrent(published, now),
+    pricePublishedAtMs: published,
+    change24hBps: lastDay <= 0n ? 0 : Number((price.baseUnits - lastDay) * 10_000n / lastDay),
+    volume24h: usd(stats.day_volume_usd),
+    openInterest: amountFromBaseUnits(
+      usd(stats.open_interest).baseUnits * price.baseUnits / 10n ** BigInt(PRICE_DECIMALS),
+      PRICE_DECIMALS,
+    ),
+    fundingRate: currentFundingRate,
+    nextFundingRate: null,
+  };
+}
+
+export function formatPhoenixRatePercent(value: string | null): string {
+  if (value === null) return '—';
+  const negative = value.startsWith('-');
+  const unsigned = negative ? value.slice(1) : value;
+  const [whole = '0', fraction = ''] = unsigned.split('.');
+  const divisor = 10n ** BigInt(fraction.length);
+  const magnitude = BigInt(`${whole}${fraction}`);
+  const tenThousandths = (magnitude * 1_000_000n + divisor / 2n) / divisor;
+  const digits = tenThousandths.toString().padStart(5, '0');
+  const sign = tenThousandths === 0n ? '' : negative ? '-' : '+';
+  return `${sign}${digits.slice(0, -4)}.${digits.slice(-4)}%`;
+}
+
+export function usd(value: number): Amount {
+  if (!Number.isFinite(value) || Math.abs(value) >= Number.MAX_SAFE_INTEGER) {
+    throw new Error('Phoenix returned an invalid price or volume.');
+  }
+  return parseAmount(value.toFixed(PRICE_DECIMALS), PRICE_DECIMALS);
+}

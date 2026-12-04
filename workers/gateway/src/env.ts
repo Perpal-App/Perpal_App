@@ -60,7 +60,7 @@ export type ResolvedCluster = 'mainnet';
 
 export type GatewayConfig = {
   readonly cluster: ResolvedCluster;
-  readonly perpsProviders: readonly ['pacifica'];
+  readonly perpsProviders: readonly ['phoenix'];
   readonly providers: readonly ProviderEndpoint[];
   readonly marketData: MarketDataConfig;
   readonly jupiter: {
@@ -333,8 +333,8 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
 
   const perpsProviders = env.PERPS_PROVIDERS?.trim() ?? '';
 
-  if (perpsProviders !== 'pacifica') {
-    missing.push('PERPS_PROVIDERS (must be "pacifica")');
+  if (perpsProviders !== 'phoenix') {
+    missing.push('PERPS_PROVIDERS (must be "phoenix")');
   }
 
   const heliusKey = env.HELIUS_API_KEY?.trim() ?? '';
@@ -407,7 +407,7 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
 
   return {
     cluster,
-    perpsProviders: ['pacifica'],
+    perpsProviders: ['phoenix'],
     providers,
     marketData,
     jupiter:

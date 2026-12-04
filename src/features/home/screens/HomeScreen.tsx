@@ -1,17 +1,14 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
-import { avatarForAddress } from '@/assets/svg/avatars';
-import { AmbientBackdrop } from '@/components/layout/AmbientBackdrop';
+import { avatarForAddress } from '@/components/brand/catAvatars';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
-import { SkeletonText } from '@/components/feedback/Skeleton';
-import { CopyableAddress } from '@/components/ui/CopyableAddress';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
+import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { AccountOverviewCard } from '@/features/home/components/AccountOverviewCard';
@@ -22,25 +19,18 @@ import {
 } from '@/features/home/components/MarketMoversSection';
 import { MarketNewsSection } from '@/features/home/components/MarketNewsSection';
 import { NotificationsPanel } from '@/features/home/components/NotificationsPanel';
+import { LessonProgress } from '@/features/home/components/LessonProgress';
 import { useFearGreed } from '@/features/home/hooks/useFearGreed';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
-import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
+import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
-import { colors, gradients, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
+import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-/**
- * The disc, and the drawing inside it — one value, because the figures are composed to fill their
- * box and be clipped to a circle, so anything less than the full disc crops the shoulders.
- *
- * Sized to the greeting-and-address stack beside it, not to the notification disc across the
- * header. The two-line block is a few points taller than the bell's touch target, so an avatar
- * matched to the bell read as the smaller of the two things the greeting sits between; matched to
- * the block instead, its top lands with the greeting and its base with the address.
- */
-const AVATAR_SIZE = 52;
+/** The avatar disc, matched to the bell's touch target so the header's two ends are the same size. */
+const AVATAR_SIZE = layout.minTouchTarget;
 
 /**
  * Landing screen: what the venue is doing right now, and the ways into it.
@@ -52,29 +42,39 @@ const AVATAR_SIZE = 52;
  */
 export function HomeScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  // A narrow window buys width back from the margin, not from the content (`layout.compactWidth`).
+  const gutter = width < layout.compactWidth ? layout.screenPaddingCompact : layout.screenPadding;
   const config = readAppConfig();
-  const publicWallet = useWalletProvisioning();
-  const Avatar = avatarForAddress(publicWallet.embeddedWalletAddress);
+  const mainWallet = useWalletProvisioning();
+  const Avatar = avatarForAddress(mainWallet.embeddedWalletAddress);
   const tradingSession = useTradingSession();
-  const venue = usePacificaMarkets(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
-    config.ok ? config.value.perps.pacificaAssetOrigin : '',
-    config.ok ? config.value.perps.pacificaWsOrigin : '',
+  const venue = usePhoenixMarkets(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
+    config.ok ? config.value.perps.phoenixAssetOrigin : '',
+    config.ok ? config.value.perps.phoenixWsOrigin : '',
   );
   const fearGreed = useFearGreed(config.ok ? config.value.api.fearGreedUrl : '');
   const briefing = useMarketBriefing(
     config.ok ? config.value.api.marketBriefingUrl : '',
   );
   const walletBalances = useWalletBalances({
-    privateAddress: tradingSession.address,
-    publicAddress: publicWallet.embeddedWalletAddress,
+    tradingAddress: tradingSession.address,
+    mainAddress: mainWallet.embeddedWalletAddress,
     signer: tradingSession.signer,
   });
-  const portfolio = usePacificaPortfolio(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
+  const portfolio = usePhoenixPortfolio(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
     tradingSession.status === 'ready' ? tradingSession.address : null,
   );
-  const publicWalletPending = publicWallet.status === 'provisioning';
+  const mainWalletPending = mainWallet.status === 'provisioning';
+  const walletAction = tradingSession.status === 'inactive'
+    ? { label: 'Finish trading setup', onPress: () => void tradingSession.activate() }
+    : tradingSession.status === 'error'
+      ? { label: 'Retry trading setup', onPress: tradingSession.retryRestore }
+      : tradingSession.status === 'recovery-required'
+        ? { label: 'Review account recovery', onPress: () => router.navigate('/account') }
+        : null;
 
   // Indexed, not scanned. Every price message hands back a new snapshot array, so this
   // runs at socket tick rate — and a `find` per market made that a full pass over the
@@ -107,42 +107,28 @@ export function HomeScreen() {
   );
 
   return (
-    <AppScreen background={<AmbientBackdrop />} contentContainerStyle={styles.content}>
+    <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
       <RiseInView style={styles.header}>
         <View style={styles.identity}>
-          {/* Assigned from the wallet address, so a given wallet always wears the same face.
-              The disc is made of the app's own card material — raise, brand wash, lit top edge
-              — rather than the flat light fill it started as: a white circle on a near-black
-              page read as a hole punched in the screen. The figures are pastel over navy, so
-              they still carry against it. */}
+          {/* Assigned from the wallet address, so a given wallet always wears the same face. */}
           <View accessibilityElementsHidden style={styles.avatar}>
-            <LinearGradient
-              colors={gradients.cardSheen.colors}
-              locations={gradients.cardSheen.locations}
-              style={StyleSheet.absoluteFill}
-            />
             <Avatar size={AVATAR_SIZE} />
           </View>
           <View style={styles.headingCopy}>
-            <Text accessibilityRole="header" style={styles.greeting}>{greeting()}</Text>
-            {publicWallet.embeddedWalletAddress !== null ? (
-              <CopyableAddress
-                address={publicWallet.embeddedWalletAddress}
-                fallback="Set up public wallet"
-                subject="public wallet address"
-              />
-            ) : publicWalletPending ? (
-              <SkeletonText role="caption" width={132} />
-            ) : (
+            <Text accessibilityRole="header" style={styles.greeting}>
+              {greeting()}
+            </Text>
+            {/* Placeholder until lessons exist; wire to the lesson store then. */}
+            <LessonProgress percent={LESSON_PROGRESS_PLACEHOLDER} />
+            {/* Shown only when there is something to do: the address itself is not. */}
+            {mainWallet.embeddedWalletAddress === null && !mainWalletPending ? (
               <PressableScale
-                accessibilityHint="Creates or restores your Privy public wallet"
-                accessibilityLabel="Set up public wallet"
                 accessibilityRole="button"
-                onPress={() => void publicWallet.retry()}
+                onPress={() => void mainWallet.retry()}
               >
-                <Text style={styles.walletAction}>Set up public wallet</Text>
+                <Text style={styles.walletAction}>Restore access</Text>
               </PressableScale>
-            )}
+            ) : null}
           </View>
         </View>
         <NotificationsPanel
@@ -167,16 +153,9 @@ export function HomeScreen() {
           physics matters for the same reason; two springs at different rates visibly come apart. */}
       <RiseInView delay={motion.rise.stagger} layout={layoutMorph()} style={styles.summary}>
         <AccountOverviewCard
-          activationRequired={tradingSession.status === 'inactive' ||
-            tradingSession.status === 'error' ||
-            tradingSession.status === 'recovery-required'}
           balances={walletBalances.balances}
-          onActivate={tradingSession.status === 'error'
-            ? tradingSession.retryRestore
-            : tradingSession.status === 'recovery-required'
-              ? () => router.navigate('/account')
-              : () => void tradingSession.activate()}
           portfolio={portfolio.snapshot}
+          walletAction={walletAction}
         />
       </RiseInView>
 
@@ -214,7 +193,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: layout.maxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.md,
     // The floating bar draws over this screen, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
@@ -227,10 +205,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  // Glass, not an opaque raise: the screen now has a gradient behind it, and a solid grey disc
-  // over a gradient reads as a hole punched through it. `glassTint` lets the ramp show through.
-  // Clipped, so the tint, the sheen and the drawing all take the disc's shape — the figures are
-  // drawn square and rely on the caller to crop them.
+  // Solid surface, no gradient or glass: the home screen is a plain background awaiting its revamp.
+  // Clipped, because the figures are drawn square and rely on the caller to crop them.
   avatar: {
     width: AVATAR_SIZE,
     height: AVATAR_SIZE,
@@ -238,17 +214,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassEdge,
-    backgroundColor: colors.glassTint,
+    backgroundColor: colors.surfaceElevated,
   },
-  headingCopy: { flex: 1, minWidth: 0, gap: spacing.xxs, alignItems: 'flex-start' },
-  // `body`, between the two roles this has been. `heading` made it the loudest thing above the
-  // balance, which is not what a greeting is for; `label` is the same size and weight as the
-  // section titles further down, so it read as one of them. Regular 15 is quieter than both and
-  // shares its weight with neither.
-  greeting: { ...typography.body, color: colors.textPrimary },
-  walletAction: { ...typography.caption, color: colors.accentSoft },
+  // Centred on the avatar; wraps rather than truncating at large text sizes.
+  headingCopy: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'flex-start', gap: 2 },
+  // The screen's title: the brand face, bold, one line on any phone at default text size.
+  greeting: { ...typography.greeting, flexShrink: 1, color: colors.textPrimary },
+  walletAction: { ...typography.label, color: colors.accentSoft },
   summary: { width: '100%' },
   sentiment: { marginTop: spacing.xs, marginBottom: spacing.xs },
 });

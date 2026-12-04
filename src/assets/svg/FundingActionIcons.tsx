@@ -42,6 +42,24 @@ export function DepositPlusIcon({
   );
 }
 
+export function ReceiveArrowIcon({
+  color = colors.textPrimary,
+  size = DEFAULT_SIZE,
+}: FundingActionIconProps) {
+  return (
+    <Svg height={size} viewBox="0 0 24 24" width={size}>
+      <Path
+        d="M17.5 6.5 6.5 17.5m0-8V17.5h8"
+        fill="none"
+        stroke={color}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={STROKE}
+      />
+    </Svg>
+  );
+}
+
 /** Out and down: money leaving. */
 export function WithdrawArrowIcon({
   color = colors.textPrimary,

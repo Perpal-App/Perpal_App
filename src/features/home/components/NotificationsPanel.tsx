@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   useCallback,
   useEffect,
@@ -34,7 +33,7 @@ import {
   readInAppNotifications,
   subscribeInAppNotifications,
 } from '@/storage/inAppNotifications';
-import { colors, gradients, layout, motion, radii, typography } from '@/theme/tokens';
+import { colors, layout, motion, radii, typography } from '@/theme/tokens';
 
 /**
  * How much of the available height the sheet covers when it first arrives.
@@ -199,11 +198,6 @@ export function NotificationsPanel({
           onPress={() => setMounted(true)}
           style={styles.trigger}
         >
-          <LinearGradient
-            colors={gradients.cardSheen.colors}
-            locations={gradients.cardSheen.locations}
-            style={StyleSheet.absoluteFill}
-          />
           <View
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -297,9 +291,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassEdge,
-    backgroundColor: colors.glassTint,
+    // A white disc with a hairline edge, the same material as the tab bar.
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   badge: {
     position: 'absolute',

@@ -1,5 +1,5 @@
 import type { ActionButtonTone } from '@/components/ui/ActionButton';
-import type { PacificaOrderSide } from '@/integrations/perps/pacifica/pacificaOrder';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 import { colors } from '@/theme/tokens';
 
 /** The colours the ticket can take: the trade's side, or the accent on the deposit form. */
@@ -23,7 +23,7 @@ export const TICKET_TONES: Readonly<Record<TicketTone, { readonly ink: string; r
  * deposit form, which is not a trade and has no side. Every selection on the ticket and its action use it,
  * so what is chosen and what it is chosen for always agree.
  */
-export function ticketTone(deposit: boolean, side: PacificaOrderSide): TicketTone {
+export function ticketTone(deposit: boolean, side: PhoenixOrderSide): TicketTone {
   if (deposit) return 'accent';
   return side === 'long' ? 'positive' : 'negative';
 }

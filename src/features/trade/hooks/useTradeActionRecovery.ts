@@ -46,7 +46,7 @@ export function useTradeActionRecovery(input: {
     return () => controller.abort();
   }, [reconcile]);
 
-  // Pending includes Pacifica's backend-indexing phase. Keep the local flag synchronized with the
+  // Pending includes Phoenix's backend-indexing phase. Keep the local flag synchronized with the
   // durable record so a root settlement that clears it removes the ticket's non-actionable funding
   // state without requiring the user to close or press Refresh.
   useEffect(() => {

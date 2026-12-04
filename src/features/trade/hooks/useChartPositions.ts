@@ -8,16 +8,16 @@ import { positionFigures } from '@/domain/portfolio/positionFigures';
 import type { PositionCloseSummary } from '@/features/trade/components/PositionCloseDialog';
 import { formatPositionPrice, tickPlaces } from '@/features/trade/components/positionText';
 import type { ChartPositionLine } from '@/features/trade/components/TradingViewMarketChart';
-import { usePacificaAccountSnapshot } from '@/features/trade/hooks/usePacificaAccountSnapshot';
-import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePacificaPositionClose';
-import type { PacificaMarket, PacificaMarketSnapshot } from '@/integrations/perps/pacifica/pacificaMarketData';
-import type { PacificaPosition } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import { usePhoenixAccountSnapshot } from '@/features/trade/hooks/usePhoenixAccountSnapshot';
+import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePhoenixPositionClose';
+import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /** A line on the chart, with what its confirmation says about the position behind it. */
 type DrawnPosition = {
   readonly line: ChartPositionLine;
-  readonly position: PacificaPosition;
+  readonly position: PhoenixPosition;
   readonly summary: PositionCloseSummary;
 };
 
@@ -38,8 +38,8 @@ type DrawnPosition = {
 export function useChartPositions(input: {
   readonly apiOrigin: string;
   readonly closer: PositionCloser;
-  readonly market: PacificaMarket | null;
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly market: PhoenixMarket | null;
+  readonly snapshot: PhoenixMarketSnapshot | null;
 }): {
   /** For `PositionCloseDialog`. */
   readonly dialog: {
@@ -54,7 +54,7 @@ export function useChartPositions(input: {
   const { apiOrigin, closer, market, snapshot } = input;
   const session = useTradingSession();
   const account = session.status === 'ready' ? session.address : null;
-  const portfolio = usePacificaAccountSnapshot(apiOrigin, account).data;
+  const portfolio = usePhoenixAccountSnapshot(apiOrigin, account).data;
   const [asking, setAsking] = useState<string | null>(null);
   // Where the last × asked from. Kept after the answer, so the dialog can go back into it on its way out.
   const [origin, setOrigin] = useState<DialogOrigin | null>(null);
@@ -120,9 +120,9 @@ export function useChartPositions(input: {
 
   // What each × was drawn from, current after every commit, so the requests below stay one function each
   // for the life of the chart.
-  const latest = useRef({ asking, closer, drawn });
+  const latest = useRef({ asking, closer, drawn, snapshot });
   useEffect(() => {
-    latest.current = { asking, closer, drawn };
+    latest.current = { asking, closer, drawn, snapshot };
   });
 
   const requestClose = useCallback((id: string, from: DialogOrigin | null) => {
@@ -137,11 +137,15 @@ export function useChartPositions(input: {
   const onCancel = useCallback(() => setAsking(null), []);
 
   const onConfirm = useCallback(() => {
-    const { asking: id, closer: current, drawn: shown } = latest.current;
+    const { asking: id, closer: current, drawn: shown, snapshot: quoted } = latest.current;
     const item = shown.find((candidate) => candidate.line.id === id);
     setAsking(null);
     // The position as the dialog last showed it, which is what the close is checked against.
-    if (item !== undefined) current.close(item.position);
+    if (item === undefined) return;
+    const markPrice = item.summary.mark?.replace(/[$,]/gu, '');
+    const quote = quoted === null || quoted.priceStale || !markPrice
+      ? undefined : { markPrice, publishedAtMs: quoted.pricePublishedAtMs };
+    current.close(item.position, quote);
   }, []);
 
   const dialog = useMemo(

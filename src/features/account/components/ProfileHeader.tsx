@@ -1,155 +1,186 @@
-import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { avatarForAddress } from '@/components/brand/catAvatars';
+import { useContentGutter } from '@/components/layout/useContentGutter';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 
-import { avatarForAddress } from '@/assets/svg/avatars';
-import { colors, gradients, radii } from '@/theme/tokens';
-
-/**
- * The disc, and the drawing inside it — one value, because the figures are composed to fill
- * their box and be clipped to a circle, so anything less than the full disc crops the shoulders.
- */
-const AVATAR_SIZE = 112;
-
-/**
- * The ring around the avatar, drawn in the page colour.
- *
- * It is what makes the overlap read. The disc sits half on the violet panel and half on the
- * page, and without a ring the two halves would each blend into whatever is behind them; a ring
- * in the page's own colour cuts a clean hole in the panel for the disc to sit in.
- */
+const AVATAR_SIZE = 96;
 const AVATAR_RING = 5;
+const AVATAR_BOX = AVATAR_SIZE + AVATAR_RING * 2;
+const STAT_ICON = 32;
+
+export type ProfileStats = {
+  /** Lesson progress, 0 to 100. */
+  readonly progress: number;
+  /** Open positions on the trading account; null while it is loading or unavailable. */
+  readonly openTrades: number | null;
+  /** When the account was created; null when unknown. */
+  readonly joinedAtMs: number | null;
+};
 
 /**
- * The ring's colour, which has to be the page's own rather than the app's default near-black.
+ * Profile's sheet. The screen behind it is the solid brand violet (`ProfileBackdrop`); the sheet
+ * rises from the middle of the avatar and runs to the bottom of the screen, holding the name, the
+ * stat card, and whatever the screen passes as `children`.
  *
- * The ring works by cutting a hole in the band for the disc to sit in, and a hole is only invisible
- * when it is filled with exactly what surrounds it. Against the tinted page a neutral black ring would
- * read as a dark outline drawn around the avatar.
+ * The avatar straddles the sheet's top edge without a negative margin: its row carries a sheet-
+ * coloured layer across its lower half, with the sheet's rounded top corners, and the sheet below
+ * continues that colour flush. No wallet address is shown; the address only picks the avatar.
  */
-const RING_COLOR = colors.backgroundTinted;
-
-/**
- * Height of the gradient band.
- *
- * A constant, because the band carries nothing and so has no content to measure. That is the one
- * case where a fixed height is the right answer: it is a decorative surface, not a container
- * whose height has to accommodate type at any scale. Sized against the disc rather than the
- * screen — enough violet above the overlap for the band to read as a panel rather than a stripe.
- */
-const PANEL_HEIGHT = 160;
-
-/**
- * The band's corners, shared by the clipped container and the glow layer inside it.
- *
- * Rounded on all four, so the band reads as one object rather than as a stripe cut off at the top.
- * The top pair is tighter than the bottom: those corners sit against the device's own rounding and
- * a radius competing with it looks like a mistake, while the bottom pair is the edge the disc
- * straddles and carries the curve the eye actually reads.
- */
-const PANEL_RADII = {
-  borderTopLeftRadius: radii.lg,
-  borderTopRightRadius: radii.lg,
-  borderBottomLeftRadius: radii.panel,
-  borderBottomRightRadius: radii.panel,
-} as const;
-
-/**
- * Who this device is: a gradient band across the top, and the avatar straddling its bottom edge.
- *
- * The band is empty on purpose. Everything it used to carry — the screen title, the address, the
- * word "wallet" — is either already in the list below or redundant with the tab the reader
- * pressed to get here, and a header that repeats the first row of its own screen is decoration.
- * What is left is the identity mark and the colour, which is what the reference does too.
- *
- * The gradient is the home backdrop's ramp, stopped early so it completes inside the band: the
- * light is the same, the room is smaller.
- *
- * Full width, and built without a negative margin anywhere. The band simply carries no
- * horizontal padding of its own — the screen hands its gutter to the settings groups instead —
- * so it runs to both edges of the content column inside the safe area. The overlap is padding
- * too: the wrapper reserves half the disc's height below the band and the disc is pinned to the
- * wrapper's bottom edge, so it lands half over each with no inset math.
- */
-export function ProfileHeader({ address }: { readonly address: string | null }) {
+export function ProfileHeader({
+  address,
+  children,
+  name,
+  stats,
+}: {
+  readonly address: string | null;
+  readonly children?: ReactNode;
+  readonly name: string;
+  readonly stats: ProfileStats;
+}) {
   const Avatar = avatarForAddress(address);
+  const gutter = useContentGutter();
 
   return (
-    <View style={styles.wrapper}>
-      {/* Two layers in a clipped box rather than one gradient with more stops: the base ramp
-          darkens downward and the glow lifts its bottom third back up, and a single set of stops
-          that reversed on itself would be impossible to adjust later. */}
-      <View style={styles.panel}>
-        <LinearGradient
-          colors={gradients.profilePanel.colors}
-          end={{ x: 0.5, y: 1 }}
-          locations={gradients.profilePanel.locations}
-          start={{ x: 0.5, y: 0 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <LinearGradient
-          colors={gradients.profileGlow.colors}
-          end={{ x: 0.5, y: 1 }}
-          locations={gradients.profileGlow.locations}
-          start={{ x: 0.5, y: 0 }}
-          style={[StyleSheet.absoluteFill, styles.glow]}
-        />
-      </View>
-
-      {/* A full-width slot rather than the disc positioning itself, so the centring comes from a
-          flex container instead of from `alignSelf` on an absolutely positioned child. */}
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
-        style={styles.avatarSlot}
-      >
-        <View style={styles.avatar}>
-          {/* The same lit top edge the app's other glass discs carry, so the drawing sits on a
-              surface rather than on a flat patch of colour. */}
-          <LinearGradient
-            colors={gradients.cardSheen.colors}
-            locations={gradients.cardSheen.locations}
-            style={StyleSheet.absoluteFill}
-          />
+    <View style={styles.root}>
+      <View style={styles.avatarRow}>
+        <View style={styles.sheetTop} />
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.avatar}
+        >
           <Avatar size={AVATAR_SIZE} />
         </View>
+      </View>
+      <View style={styles.sheet}>
+        <View style={[styles.identity, { paddingHorizontal: gutter }]}>
+          <Text accessibilityRole="header" style={styles.name}>{name}</Text>
+          <View style={styles.stats}>
+            <StatCell
+              icon={<Icon3D name="bolt" size={STAT_ICON} />}
+              label="Progress"
+              value={`${stats.progress}%`}
+            />
+            <View style={styles.divider} />
+            <StatCell
+              icon={<Icon3D name="bag" size={STAT_ICON} />}
+              label="Trades"
+              value={stats.openTrades === null ? null : String(stats.openTrades)}
+            />
+            <View style={styles.divider} />
+            <StatCell
+              icon={<Icon3D name="calendar" size={STAT_ICON} />}
+              label="Joined"
+              value={stats.joinedAtMs === null ? null : formatJoined(stats.joinedAtMs)}
+            />
+          </View>
+        </View>
+        {children}
       </View>
     </View>
   );
 }
 
+function StatCell({
+  icon,
+  label,
+  value,
+}: {
+  readonly icon: ReactNode;
+  readonly label: string;
+  readonly value: string | null;
+}) {
+  return (
+    <View accessibilityLabel={`${label}, ${value ?? 'unavailable'}`} accessible style={styles.cell}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {icon}
+      </View>
+      <Text style={styles.cellLabel}>{label}</Text>
+      <Text style={styles.cellValue}>{value ?? '–'}</Text>
+    </View>
+  );
+}
+
+function formatJoined(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}
+
 const styles = StyleSheet.create({
-  // Reserves the half of the disc that hangs below the band. This is what the overlap is made
-  // of, so the disc needs no negative offset of its own.
-  wrapper: { paddingBottom: AVATAR_SIZE / 2 + AVATAR_RING },
-  // Clipped, so both gradient layers take the band's corners.
-  panel: {
-    height: PANEL_HEIGHT,
-    overflow: 'hidden',
-    borderCurve: 'continuous',
-    ...PANEL_RADII,
-  },
-  // Carries the corners itself as well as the parent's clip. An absolutely positioned child of a
-  // rounded, clipped View is the case Android is least reliable about clipping, and when it fails
-  // the layer paints square over the corners — which looks exactly like a radius that was never
-  // applied.
-  glow: PANEL_RADII,
-  avatarSlot: {
+  root: { flexGrow: 1, paddingTop: spacing.xxl },
+  avatarRow: { alignItems: 'center' },
+  // The sheet's rounded top, behind the lower half of the avatar.
+  sheetTop: {
     position: 'absolute',
+    top: AVATAR_BOX / 2,
     right: 0,
     bottom: 0,
     left: 0,
-    alignItems: 'center',
+    borderTopLeftRadius: radii.panel,
+    borderTopRightRadius: radii.panel,
+    borderCurve: 'continuous',
+    backgroundColor: colors.background,
   },
   avatar: {
-    width: AVATAR_SIZE + AVATAR_RING * 2,
-    height: AVATAR_SIZE + AVATAR_RING * 2,
+    width: AVATAR_BOX,
+    height: AVATAR_BOX,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radii.pill,
+    borderRadius: AVATAR_BOX / 2,
     borderWidth: AVATAR_RING,
-    borderColor: RING_COLOR,
-    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.background,
+    backgroundColor: colors.background,
+  },
+  sheet: {
+    flexGrow: 1,
+    gap: spacing.lg,
+    backgroundColor: colors.background,
+  },
+  identity: {
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  name: {
+    ...typography.profileName,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  // Three equal columns; icon, label, and value share one centre line in each. Labels wrap
+  // rather than truncate at large text sizes.
+  stats: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    paddingVertical: spacing.lg,
+    borderRadius: radii.lg,
+    borderCurve: 'continuous',
+    backgroundColor: light.statCard,
+  },
+  divider: {
+    width: StyleSheet.hairlineWidth * 2,
+    marginVertical: spacing.xxs,
+    backgroundColor: light.statDivider,
+  },
+  cell: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+  cellLabel: {
+    ...typography.statLabel,
+    marginTop: spacing.xs,
+    color: light.statLabel,
+    textAlign: 'center',
+  },
+  cellValue: {
+    ...typography.statValue,
+    marginTop: spacing.xxs,
+    color: light.textOnSolid,
+    textAlign: 'center',
   },
 });

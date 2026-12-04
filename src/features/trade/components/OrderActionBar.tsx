@@ -8,12 +8,13 @@ import { DraggableSheet } from '@/components/ui/DraggableSheet';
 import { ProgressiveBlur } from '@/components/ui/ProgressiveBlur';
 import { readAppConfig } from '@/config/appConfig';
 import { usePageMoving } from '@/navigation/tabs/minimizeState';
-import { PacificaOrderTicket } from '@/features/trade/components/orderTicket/PacificaOrderTicket';
-import type { PacificaOrderSide } from '@/integrations/perps/pacifica/pacificaOrder';
-import type {
-  PacificaMarket,
-  PacificaMarketSnapshot,
-} from '@/integrations/perps/pacifica/pacificaMarketData';
+import { PhoenixOrderTicket } from '@/features/trade/components/orderTicket/PhoenixOrderTicket';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
+import {
+  isPhoenixPriceCurrent,
+  type PhoenixMarket,
+  type PhoenixMarketSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 
 /**
@@ -67,13 +68,13 @@ export function OrderActionBar({
   market,
   snapshot,
 }: {
-  readonly market: PacificaMarket;
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly market: PhoenixMarket;
+  readonly snapshot: PhoenixMarketSnapshot | null;
 }) {
   const config = readAppConfig();
   const router = useRouter();
   const moving = usePageMoving();
-  const [side, setSide] = useState<PacificaOrderSide | null>(null);
+  const [side, setSide] = useState<PhoenixOrderSide | null>(null);
   // The side the ticket was opened for, kept after it is closed so the ticket is still in the sheet while
   // the sheet slides away. Dropping it with `side` emptied the sheet on the first frame of every close.
   const shownSide = useRetainedValue(side);
@@ -91,7 +92,7 @@ export function OrderActionBar({
    * Silent rather than explained. A tap the reader did not mean to make has no message worth showing
    * for it; the honest response is that nothing happens.
    */
-  const open = (next: PacificaOrderSide) => {
+  const open = (next: PhoenixOrderSide) => {
     if (Date.now() < armedAt.current) return;
     if (moving.value) return;
     setSide(next);
@@ -112,9 +113,12 @@ export function OrderActionBar({
     setSide(null);
     router.navigate({ params: { funds: 'deposit' }, pathname: '/(tabs)/portfolio' });
   };
-  // Trading needs a current mark and a valid build: without either the buttons stay visible but inert
-  // rather than opening a ticket that cannot price.
-  const tradable = snapshot !== null && config.ok;
+  const blocked = !config.ok ? 'Market configuration unavailable'
+    : market.isolatedOnly ? 'Isolated margin only'
+      : !market.tradingAvailable ? 'Trading is unavailable'
+        : snapshot === null || !isPhoenixPriceCurrent(snapshot) ? 'Waiting for a current Phoenix mark'
+          : null;
+  const tradable = blocked === null;
 
   return (
     <View pointerEvents="box-none" style={styles.bar}>
@@ -127,7 +131,7 @@ export function OrderActionBar({
 
       {tradable ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.blocked}>
-          {config.ok ? 'Waiting for a current Pacifica mark' : 'Market configuration unavailable'}
+          {blocked}
         </Text>
       )}
 
@@ -188,18 +192,18 @@ export function OrderActionBar({
         {/* Keyed by side, so opening the other side is always a fresh ticket — never this one with its
             side swapped under a plan priced for the first. The sheet unmounts it once it has gone. */}
         {shownSide !== null && snapshot !== null && config.ok ? (
-          <PacificaOrderTicket
+          <PhoenixOrderTicket
             key={shownSide}
-            apiOrigin={config.value.perps.pacificaApiOrigin}
-            centralState={config.value.perps.pacificaCentralState}
+            apiOrigin={config.value.perps.phoenixApiOrigin}
+            centralState={config.value.perps.phoenixCentralState}
             market={market}
             onRequestFunding={requestFunding}
-            programId={config.value.perps.pacificaProgramId}
+            programId={config.value.perps.phoenixProgramId}
             rpcUrl={config.value.api.rpcUrl}
             side={shownSide}
             snapshot={snapshot}
             usdcMint={config.value.perps.usdcMint}
-            vault={config.value.perps.pacificaVault}
+            vault={config.value.perps.phoenixVault}
           />
         ) : null}
       </DraggableSheet>

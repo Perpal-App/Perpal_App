@@ -14,7 +14,7 @@ compatibility_flags = ["global_fetch_strictly_public"]
 
 [env.mainnet.vars]
 SOLANA_CLUSTER = "mainnet"
-PERPS_PROVIDERS = "pacifica"
+PERPS_PROVIDERS = "phoenix"
 CORS_ALLOWED_ORIGINS = ""
 PYTH_HERMES_ORIGIN = "https://hermes.pyth.network"
 PYTH_HISTORY_ORIGIN = "https://benchmarks.pyth.network"

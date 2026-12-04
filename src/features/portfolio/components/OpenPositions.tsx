@@ -5,9 +5,9 @@ import {
   PositionCard,
   positionKey,
   useLivePositions,
-  usePacificaPositionClose,
+  usePhoenixPositionClose,
 } from '@/features/trade/public';
-import type { PacificaPosition } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { layout, spacing } from '@/theme/tokens';
 
 /** With more than one position, each card takes this much of the row, so the next one shows at the edge. */
@@ -39,13 +39,13 @@ export function OpenPositions({
   readonly enabled: boolean;
   /** After a close attempt ends, so the screen's own account read catches up. */
   readonly onClosed: () => void;
-  readonly positions: readonly PacificaPosition[];
+  readonly positions: readonly PhoenixPosition[];
   readonly wsOrigin: string;
 }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const live = useLivePositions({ apiOrigin, assetOrigin, enabled, positions, wsOrigin });
-  const positionClose = usePacificaPositionClose({ apiOrigin, assetOrigin, onSettled: onClosed });
+  const positionClose = usePhoenixPositionClose({ apiOrigin, assetOrigin, onSettled: onClosed });
 
   if (positions.length === 0) return null;
 

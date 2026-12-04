@@ -1,8 +1,8 @@
-import { creditedDepositAmount } from '@/integrations/perps/tradeCollateralMath';
+import { collateralShortfall } from '@/integrations/perps/tradeCollateralMath';
 
-describe('creditedDepositAmount', () => {
-  it('separates a small trade shortfall from Pacifica\'s credited deposit minimum', () => {
-    expect(creditedDepositAmount(100_000n, 10_000_000n)).toBe(10_000_000n);
-    expect(creditedDepositAmount(12_000_000n, 10_000_000n)).toBe(12_000_000n);
+describe('collateralShortfall', () => {
+  it('preserves small shortfalls in native USDC units', () => {
+    expect(collateralShortfall(400_001n, 400_000n)).toBe(1n);
+    expect(collateralShortfall(500_000n, 400_000n)).toBe(100_000n);
   });
 });

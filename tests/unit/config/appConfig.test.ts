@@ -11,18 +11,14 @@ const VALID: RawAppEnv = {
   marketBriefingPath: '/v1/market-briefing',
   tokenPricesPath: '/v1/token-prices',
   swapBuildPath: '/v1/swap/build',
-  pacificaApiOrigin: 'https://api.pacifica.fi',
-  pacificaAssetOrigin: 'https://app.pacifica.fi',
-  pacificaWsOrigin: 'wss://ws.pacifica.fi',
-  pacificaProgramId: '11111111111111111111111111111111',
-  pacificaCentralState: '11111111111111111111111111111111',
-  pacificaVault: '11111111111111111111111111111111',
-  pacificaWithdrawalFeeUsdc: '1',
+  phoenixApiOrigin: 'https://api.phoenix.fi',
+  phoenixAssetOrigin: 'https://app.phoenix.fi',
+  phoenixWsOrigin: 'wss://ws.phoenix.fi',
+  phoenixProgramId: '11111111111111111111111111111111',
+  phoenixCentralState: '11111111111111111111111111111111',
+  phoenixVault: '11111111111111111111111111111111',
   usdcMint: '11111111111111111111111111111111',
   usdtMint: '11111111111111111111111111111111',
-  umbraIndexerUrl: 'https://utxo-indexer.api.umbraprivacy.com',
-  umbraRelayerUrl: 'https://relayer.api.umbraprivacy.com',
-  umbraZkAssetBaseUrl: 'https://zk.api.umbraprivacy.com',
   telemetryEnabled: 'false',
   telemetrySampleRate: '0',
   privyAppId: 'app-id',
@@ -39,7 +35,7 @@ function issueVariables(overrides: Partial<RawAppEnv>): readonly string[] {
 }
 
 describe('parseAppConfig', () => {
-  it('accepts the Pacifica mainnet configuration', () => {
+  it('accepts the Phoenix mainnet configuration', () => {
     const result = parseAppConfig(VALID);
 
     expect(result.ok).toBe(true);
@@ -65,12 +61,8 @@ describe('parseAppConfig', () => {
       expect(result.value.api.marketBriefingUrl).toBe(
         'https://gateway.example/v1/market-briefing',
       );
-      expect(result.value.perps.pacificaApiOrigin).toBe('https://api.pacifica.fi');
-      expect(result.value.perps.pacificaAssetOrigin).toBe('https://app.pacifica.fi');
-      expect(result.value.perps.pacificaWithdrawalFeeBaseUnits).toBe(1_000_000n);
-      expect(result.value.privacy.umbraRelayerUrl).toBe(
-        'https://relayer.api.umbraprivacy.com',
-      );
+      expect(result.value.perps.phoenixApiOrigin).toBe('https://api.phoenix.fi');
+      expect(result.value.perps.phoenixAssetOrigin).toBe('https://app.phoenix.fi');
     }
   });
 
@@ -82,10 +74,10 @@ describe('parseAppConfig', () => {
 
   it('rejects missing provider addresses and malformed paths', () => {
     const variables = issueVariables({
-      pacificaProgramId: 'invalid',
-      pacificaCentralState: 'invalid',
-      pacificaApiOrigin: 'http://api.pacifica.fi',
-      pacificaWsOrigin: 'https://ws.pacifica.fi',
+      phoenixProgramId: 'invalid',
+      phoenixCentralState: 'invalid',
+      phoenixApiOrigin: 'http://api.phoenix.fi',
+      phoenixWsOrigin: 'https://ws.phoenix.fi',
       usdcMint: '',
       usdtMint: '',
       marketDataPath: 'v1/markets',
@@ -93,10 +85,10 @@ describe('parseAppConfig', () => {
 
     expect(variables).toEqual(
       expect.arrayContaining([
-        'EXPO_PUBLIC_PACIFICA_PROGRAM_ID',
-        'EXPO_PUBLIC_PACIFICA_CENTRAL_STATE',
-        'EXPO_PUBLIC_PACIFICA_API_ORIGIN',
-        'EXPO_PUBLIC_PACIFICA_WS_ORIGIN',
+        'EXPO_PUBLIC_PHOENIX_PROGRAM_ID',
+        'EXPO_PUBLIC_PHOENIX_CENTRAL_STATE',
+        'EXPO_PUBLIC_PHOENIX_API_ORIGIN',
+        'EXPO_PUBLIC_PHOENIX_WS_ORIGIN',
         'EXPO_PUBLIC_USDC_MINT',
         'EXPO_PUBLIC_USDT_MINT',
         'EXPO_PUBLIC_MARKET_DATA_PATH',
@@ -111,8 +103,8 @@ describe('parseAppConfig', () => {
     expect(issueVariables({ telemetrySampleRate: '2' })).toContain(
       'EXPO_PUBLIC_TELEMETRY_SAMPLE_RATE',
     );
-    expect(issueVariables({ umbraRelayerUrl: 'http://relay.example' })).toContain(
-      'EXPO_PUBLIC_UMBRA_RELAYER_URL',
+    expect(issueVariables({ phoenixAssetOrigin: 'http://assets.example' })).toContain(
+      'EXPO_PUBLIC_PHOENIX_ASSET_ORIGIN',
     );
   });
 

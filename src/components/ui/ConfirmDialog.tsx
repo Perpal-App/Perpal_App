@@ -19,9 +19,7 @@ const CARD_RADIUS = radii.lg;
  * The app's confirmation, in the app's own materials.
  *
  * It replaces `Alert.alert`, which draws the platform's dialog: on Android a grey slab with teal text
- * buttons, in a font and a palette that belong to no part of this app. That is acceptable for a
- * developer warning and not for the control that rotates a wallet — the last thing a reader sees before
- * a consequential action should not look like it came from somewhere else.
+ * buttons. The app uses a consistent appearance for consequential actions.
  *
  * Both actions are real buttons rather than tinted text, so the destructive one can carry the app's red
  * material and the pair can be told apart at a glance instead of by reading them.

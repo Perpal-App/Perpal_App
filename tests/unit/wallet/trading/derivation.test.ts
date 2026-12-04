@@ -6,7 +6,7 @@ import {
   DERIVATION_VERSION,
   DerivationError,
   checkTradingWalletIdentity,
-  deriveRotatedTradingWallet,
+  deriveTradingWalletGeneration,
   deriveTradingWallet,
   parseTradingWalletIdentity,
   serializeTradingWalletIdentity,
@@ -145,12 +145,12 @@ describe('parseTradingWalletIdentity', () => {
   });
 });
 
-describe('deriveRotatedTradingWallet', () => {
+describe('deriveTradingWalletGeneration', () => {
   it('derives a deterministic, generation-bound address without mutating the root', () => {
     const root = deriveTradingWallet(signature(6), SALT);
     const original = Uint8Array.from(root.secretKey);
-    const first = deriveRotatedTradingWallet(root.secretKey, SALT, 1);
-    const again = deriveRotatedTradingWallet(root.secretKey, SALT, 1);
+    const first = deriveTradingWalletGeneration(root.secretKey, SALT, 1);
+    const again = deriveTradingWalletGeneration(root.secretKey, SALT, 1);
 
     expect(first.address).toBe(again.address);
     expect(first.address).not.toBe(root.address);

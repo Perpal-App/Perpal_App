@@ -1,13 +1,8 @@
 import { Text, TextInput, View } from 'react-native';
 
 import { ActionButton } from '@/components/ui/ActionButton';
-import type { DirectWithdrawalSource } from '@/features/portfolio/components/directWithdrawPanelSupport';
-import type { WithdrawableToken } from '@/features/portfolio/components/withdrawalAssets';
+import type { WithdrawalOption } from '@/features/portfolio/components/directWithdrawPanelSupport';
 import { WithdrawalTokenSelector } from '@/features/portfolio/components/WithdrawalTokenSelector';
-import {
-  WithdrawChoice,
-  withdrawOptionStyle,
-} from '@/features/portfolio/components/WithdrawChoice';
 import {
   WITHDRAW_RADIUS,
   withdrawSheetStyles as styles,
@@ -15,30 +10,14 @@ import {
 import type { DirectWithdrawalPhase } from '@/features/portfolio/hooks/useDirectWithdrawalRecovery';
 import { colors } from '@/theme/tokens';
 
-export type DirectDestinationMode = 'external' | 'privy';
-
-/**
- * What a direct withdrawal is composed from: where it goes, how much, and in which token.
- *
- * Split from `DirectWithdrawPanel`, which owns the preparation, the Pacifica release, the signing and
- * the recovery — none of which this needs to know about. It renders props and reports intent, so the
- * panel is orchestration and this is the form, and neither file carries both.
- *
- * It has no heading and no note. "Direct withdrawal" restated the route button selected directly above
- * it, and "Pacifica USDC is released automatically when needed" described plumbing the reader has no
- * decision to make about — it happens either way. The public variant's note promised that fees and rent
- * are shown before approval, which the review it leads to already does; saying so in advance only added
- * a line to get past.
- */
 export function DirectWithdrawForm({
+  addressPlaceholder,
   amount,
   amountHint,
-  destinationMode,
   disabled,
   externalAddress,
   maxDisabled,
   onAmountChange,
-  onDestinationMode,
   onExternalAddress,
   onMax,
   onReview,
@@ -46,15 +25,14 @@ export function DirectWithdrawForm({
   phase,
   running,
   selectedId,
-  source,
   symbol,
   tokens,
 }: {
+  readonly addressPlaceholder: string;
   readonly amount: string;
   /** Gross source balance and provider fee when the field itself is the net destination amount. */
   readonly amountHint?: string;
-  readonly destinationMode: DirectDestinationMode;
-  /** True when the form cannot produce a valid request at all — no asset, or no destination wallet. */
+  /** True while there is no selected asset to withdraw. */
   readonly disabled: boolean;
   readonly externalAddress: string;
   /**
@@ -63,7 +41,6 @@ export function DirectWithdrawForm({
    */
   readonly maxDisabled: boolean;
   readonly onAmountChange: (value: string) => void;
-  readonly onDestinationMode: (mode: DirectDestinationMode) => void;
   readonly onExternalAddress: (value: string) => void;
   readonly onMax: () => void;
   readonly onReview: () => void;
@@ -71,37 +48,11 @@ export function DirectWithdrawForm({
   readonly phase: DirectWithdrawalPhase;
   readonly running: boolean;
   readonly selectedId: string;
-  readonly source: DirectWithdrawalSource;
   readonly symbol: string;
-  readonly tokens: readonly WithdrawableToken[];
+  readonly tokens: readonly WithdrawalOption[];
 }) {
   return (
     <View style={styles.panel}>
-      {source === 'private' ? (
-        <WithdrawChoice label="To">
-          <ActionButton
-            accessibilityHint="Sends the withdrawal to your Privy public wallet"
-            disabled={running}
-            label="Public wallet"
-            onPress={() => onDestinationMode('privy')}
-            radius={WITHDRAW_RADIUS}
-            selected={destinationMode === 'privy'}
-            style={withdrawOptionStyle}
-            tone={destinationMode === 'privy' ? 'accent' : 'neutral'}
-          />
-          <ActionButton
-            accessibilityHint="Sends the withdrawal to an address you enter"
-            disabled={running}
-            label="Other wallet"
-            onPress={() => onDestinationMode('external')}
-            radius={WITHDRAW_RADIUS}
-            selected={destinationMode === 'external'}
-            style={withdrawOptionStyle}
-            tone={destinationMode === 'external' ? 'accent' : 'neutral'}
-          />
-        </WithdrawChoice>
-      ) : null}
-
       <View style={styles.amountRow}>
         <TextInput
           accessibilityLabel={`${symbol} withdrawal amount`}
@@ -114,7 +65,7 @@ export function DirectWithdrawForm({
           value={amount}
         />
         <WithdrawalTokenSelector
-          disabled={running || tokens.length === 0}
+          disabled={(running && phase !== 'pending') || tokens.length === 0}
           onSelect={onTokenChange}
           selectedMint={selectedId}
           symbol={symbol}
@@ -135,22 +86,21 @@ export function DirectWithdrawForm({
         <Text style={styles.note}>{amountHint}</Text>
       )}
 
-      {source === 'public' || destinationMode === 'external' ? (
-        <TextInput
-          accessibilityLabel="Destination Solana wallet"
-          autoCapitalize="none"
-          editable={!running}
-          onChangeText={onExternalAddress}
-          placeholder="Solana wallet address"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={externalAddress}
-        />
-      ) : null}
+      <TextInput
+        accessibilityLabel="Destination Solana address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!running}
+        onChangeText={onExternalAddress}
+        placeholder={addressPlaceholder}
+        placeholderTextColor={colors.textSecondary}
+        style={styles.input}
+        value={externalAddress}
+      />
 
       <ActionButton
         disabled={disabled || running}
-        label={ctaLabel(phase, source)}
+        label={ctaLabel(phase)}
         loading={
           phase === 'preparing' ||
           phase === 'submitting' ||
@@ -170,9 +120,9 @@ export function DirectWithdrawForm({
  * `submitting` is still listed even though the review takes over the screen before signing: a recovered
  * withdrawal can land the panel in that phase without the review ever having been on screen.
  */
-function ctaLabel(phase: DirectWithdrawalPhase, source: DirectWithdrawalSource): string {
+function ctaLabel(phase: DirectWithdrawalPhase): string {
   if (phase === 'pending') return 'Withdrawal confirming';
   if (phase === 'preparing') return 'Checking fees';
   if (phase === 'submitting') return 'Submitting withdrawal';
-  return source === 'public' ? 'Review send' : 'Review direct withdrawal';
+  return 'Review withdrawal';
 }

@@ -24,16 +24,12 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { DepositFundingPanel } from '@/features/portfolio/components/DepositFundingPanel';
 import { WalletAssetsPanel } from '@/features/portfolio/components/WalletAssetsPanel';
-import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
-import { WalletWithdrawPanel } from '@/features/portfolio/components/WalletWithdrawPanel';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, layout, motion, radii, spacing } from '@/theme/tokens';
 
 export type FundsRequest =
   | { readonly mode: 'assets' }
-  | { readonly mode: 'deposit' }
-  | { readonly mode: 'swap' }
-  | { readonly mode: 'withdraw' };
+  | { readonly mode: 'deposit' };
 
 /**
  * Share of the sheet's own height a release must be heading past for it to close.
@@ -88,7 +84,7 @@ export function FundsSheet({
   request,
   onClose,
   onBalancesChanged,
-  onPacificaRefresh,
+  onPhoenixRefresh,
   snapshot,
 }: {
   /** Forwarded so the withdraw panel lists the tokens actually held, not every supported one. */
@@ -96,8 +92,8 @@ export function FundsSheet({
   readonly request: FundsRequest | null;
   readonly onClose: () => void;
   readonly onBalancesChanged: () => void;
-  readonly onPacificaRefresh: () => void;
-  readonly snapshot: PacificaPortfolioSnapshot | null;
+  readonly onPhoenixRefresh: () => void;
+  readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const reduceMotion = useReducedMotion();
   // `mounted` keeps the modal in the tree; `offset` is where the sheet sits. A dismissal has to finish
@@ -274,22 +270,7 @@ export function FundsSheet({
                     <DepositFundingPanel
                       balances={balances}
                       onBalancesChanged={onBalancesChanged}
-                      onPacificaRefresh={onPacificaRefresh}
-                      tradingReady
-                    />
-                  ) : null}
-                  {displayedRequest?.mode === 'withdraw' ? (
-                    <WalletWithdrawPanel
-                      balances={balances}
-                      onBalancesChanged={onBalancesChanged}
-                      onPacificaRefresh={onPacificaRefresh}
-                      snapshot={snapshot}
-                    />
-                  ) : null}
-                  {displayedRequest?.mode === 'swap' ? (
-                    <WalletSwapPanel
-                      balances={balances}
-                      onBalancesChanged={onBalancesChanged}
+                      onPhoenixRefresh={onPhoenixRefresh}
                     />
                   ) : null}
                   {displayedRequest?.mode === 'assets' ? (

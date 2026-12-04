@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -17,7 +16,7 @@ import {
 } from '@/features/home/components/SentimentGauge';
 import type { FearGreedState } from '@/features/home/hooks/useFearGreed';
 import type { FearGreedClassification } from '@/integrations/market-data/fearGreed';
-import { colors, fonts, gradients, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /** Match the provider's explicit classification instead of inventing score boundaries. */
 const PRESENTATION: Record<FearGreedClassification, {
@@ -78,11 +77,7 @@ export function FearGreedCard({ data }: FearGreedState) {
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Fear &amp; Greed</Text>
 
-        {/* Glass, not a coloured chip. The surface is the app's own glass recipe — a translucent
-            tint, a light edge, a highlight down the top — and carries no hue of its own, so the
-            reading's colour is left to the two things that are actually about the reading: the
-            face and the word. A tinted fill behind them made the badge itself the loudest object
-            on the block. */}
+        {/* A neutral chip: the reading's colour is carried by the face and the word, not the fill. */}
         {data === null || band === null ? (
           // Sized and cornered to the badge it stands in for, so the badge does not change
           // shape as it resolves. Derived from the label rather than the face because the
@@ -90,11 +85,6 @@ export function FearGreedCard({ data }: FearGreedState) {
           <Skeleton height={BADGE_HEIGHT} radius={BADGE_RADIUS} width={112} />
         ) : (
           <View style={styles.badge}>
-            <LinearGradient
-              colors={gradients.cardSheen.colors}
-              locations={gradients.cardSheen.locations}
-              style={[StyleSheet.absoluteFill, styles.badgeSheen]}
-            />
             <FacePop mood={band.mood} tone={tone} value={data.value} />
             <Text style={[styles.badgeLabel, { color: tone }]}>{data.classification}</Text>
           </View>
@@ -202,32 +192,19 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: spacing.xs,
     paddingVertical: BADGE_PAD_V,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassEdge,
     borderRadius: BADGE_RADIUS,
-    // Continuous curvature, as on the tab bar's capsule. A circular corner meets the straight
-    // edge at an abrupt change in curvature, which at a hairline weight is what reads as the
-    // edge being slightly wrong; a continuous corner eases into it.
+    // Continuous curvature, as on the tab bar's capsule.
     borderCurve: 'continuous',
-    backgroundColor: colors.glassTint,
+    backgroundColor: colors.surfaceElevated,
   },
-  // The highlight carries the corner as well, rather than trusting the parent's `overflow` alone.
-  // An absolutely positioned child of a rounded, clipped View is the case Android is least
-  // reliable about clipping, and when it fails the layer paints square over the corners — which
-  // looks exactly like a radius that was never applied.
-  badgeSheen: { borderRadius: BADGE_RADIUS },
   badgeLabel: { ...typography.label },
   pending: { gap: spacing.sm },
   readingRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs },
-  // The reading still anchors the card, but on weight rather than size now that the card is
-  // compact: bold against the title's semibold at four points larger. `title`'s 26 needed a
-  // 39pt line to keep Android from cropping its descenders, which was a fifth of the card's
-  // height spent on one number.
   reading: {
     ...typography.heading,
-    fontFamily: fonts.bold,
+    fontWeight: '700',
     color: colors.textPrimary,
-    fontVariant: ['tabular-nums'],
+    fontVariant: interfaceType.figureLarge.fontVariant,
   },
   scale: { ...typography.caption, color: colors.textMuted },
 });

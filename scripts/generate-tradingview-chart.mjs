@@ -40,22 +40,22 @@ const html = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <style>
     * { box-sizing: border-box; }
-    html, body, #wrap { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #07060b; }
+    html, body, #wrap { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #eeeeee; }
     body { font-family: system-ui, -apple-system, sans-serif; }
     #wrap { position: relative; }
     #chart { position: absolute; inset: 0; }
     #legend {
       position: absolute; z-index: 4; top: 10px; left: 12px; right: 64px;
-      color: #bdb8cc; font-size: 12px; line-height: 18px; pointer-events: none;
+      color: #525252; font-size: 12px; line-height: 18px; pointer-events: none;
       font-variant-numeric: tabular-nums;
     }
-    #legend strong { color: #fff; font-weight: 600; }
-    #legend .up { color: #4ade80; }
-    #legend .down { color: #ef6262; }
+    #legend strong { color: #1d1d1d; font-weight: 600; }
+    #legend .up { color: #137738; }
+    #legend .down { color: #c2272d; }
     #scale {
       position: absolute; z-index: 4; right: 8px; bottom: 26px; padding: 2px 8px;
-      border-radius: 8px; border: 1px solid #3a3b48; background: #171820;
-      color: #c4b5fd; font-size: 11px; line-height: 18px; display: none;
+      border-radius: 8px; border: 1px solid #c4c4c4; background: #e6e6e6;
+      color: #6d3dca; font-size: 11px; line-height: 18px; display: none;
       pointer-events: none;
     }
   </style>

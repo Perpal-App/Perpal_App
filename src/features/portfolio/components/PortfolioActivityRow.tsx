@@ -8,7 +8,7 @@ import { ConcealedValue, CONCEALED_MASK } from '@/components/ui/ConcealedValue';
 import { formatSignedBpsPercent, formatSignedDetailedUsd } from '@/domain/money/amount';
 import { amountTone, type FigureTone } from '@/domain/portfolio/accountFigures';
 import { useLiveUnrealized } from '@/features/portfolio/hooks/useLiveUnrealized';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
 
 /** Tracks the icons' own size, so the slot never crops the glyph it holds. */
@@ -61,7 +61,7 @@ export function PortfolioActivityRow({
   portfolio,
 }: {
   readonly hidden: boolean;
-  readonly portfolio: PacificaPortfolioSnapshot | null;
+  readonly portfolio: PhoenixPortfolioSnapshot | null;
 }) {
   // The cards' own figures, summed, so this and the position cards below agree to the cent — and the rate
   // is taken on the same base as theirs, the margin behind the positions.

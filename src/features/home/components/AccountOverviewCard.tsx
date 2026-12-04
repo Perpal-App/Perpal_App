@@ -9,17 +9,17 @@ import {
   amountTone,
   money,
   percent,
-  privateFunds,
   signedMoney,
-  sumAmounts,
+  totalFunds,
+  tradingEquity,
   unrealizedPnl,
   unrealizedRate,
   walletFunds,
   walletLabel,
 } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { colors, interfaceType, layout, radii, spacing, typography } from '@/theme/tokens';
 
 /** Invisible box around the eye. With `hitSlop` on top it clears the 48pt minimum target. */
 const REVEAL_SIZE = 34;
@@ -27,58 +27,36 @@ const REVEAL_SIZE = 34;
 /**
  * What the account is worth.
  *
- * One combined figure leads: the public wallet and the private side added together, because that
- * is the number someone opens the app to see, and leaving them to add two balances themselves was
- * the previous version's real failure. The move against that combined figure rides the heading as
- * a rate, where it qualifies the label rather than competing with the figure.
- *
- * The parts follow underneath, one step down: the two balances the total is made of and the count
- * of positions open against them. They are the answer to "where is it", which is a different
- * question from "how much is there" and belongs below it, not beside it.
- *
- * Deliberately not a card. No border, no fill, no material — the screen's gradient is the surface.
- * Hierarchy here is size and spacing, which is all it needs.
+ * Total assets lead, with the main wallet balance and current trading figures underneath.
  */
 export function AccountOverviewCard({
-  activationRequired = false,
   balances,
-  onActivate,
   portfolio,
+  walletAction,
 }: {
-  readonly activationRequired?: boolean;
   readonly balances: WalletBalances | null;
-  readonly onActivate?: () => void;
-  readonly portfolio: PacificaPortfolioSnapshot | null;
+  readonly portfolio: PhoenixPortfolioSnapshot | null;
+  readonly walletAction: { readonly label: string; readonly onPress: () => void } | null;
 }) {
   // Session-scoped on purpose: this exists for the moment someone is standing behind you, not as a
   // setting. Persisting it belongs in AppPreferences, and would need to be a deliberate choice
   // rather than a side effect of one tap.
   const [hidden, setHidden] = useState(false);
 
-  const publicBalance = walletFunds(balances?.publicWallet ?? null);
-  const privateBalance = privateFunds(balances, portfolio);
-  const total = sumAmounts(publicBalance, privateBalance);
-  const totalDisplay = money(total);
+  const mainWallet = balances?.mainWallet ?? null;
+  const totalDisplay = money(totalFunds(balances, portfolio));
   const pnl = unrealizedPnl(portfolio);
   const pnlRate = unrealizedRate(portfolio, pnl);
 
-  if (activationRequired && onActivate !== undefined) {
+  if (walletAction !== null) {
     return (
-      <View style={styles.activation}>
-        <Text style={styles.activationTitle}>Activate private trading</Text>
-        <Text style={styles.activationMessage}>
-          Create or restore private trading to hold private funds and sign on this device.
-        </Text>
-        <PressableScale
-          accessibilityHint="Creates or restores private trading"
-          accessibilityLabel="Activate private trading"
-          accessibilityRole="button"
-          onPress={onActivate}
-          style={styles.activate}
-        >
-          <Text style={styles.activateLabel}>Activate private trading</Text>
-        </PressableScale>
-      </View>
+      <PressableScale
+        accessibilityRole="button"
+        onPress={walletAction.onPress}
+        style={styles.activate}
+      >
+        <Text style={styles.activateLabel}>{walletAction.label}</Text>
+      </PressableScale>
     );
   }
 
@@ -103,7 +81,6 @@ export function AccountOverviewCard({
             <ConcealedValue
               accessibilityLiveRegion="polite"
               hidden={hidden}
-              numberOfLines={1}
               style={styles.hero}
               value={totalDisplay}
             />
@@ -130,13 +107,13 @@ export function AccountOverviewCard({
       <View style={styles.parts}>
         <Part
           hidden={hidden}
-          label={walletLabel('Public funds', balances?.publicWallet ?? null)}
-          value={money(publicBalance)}
+          label={walletLabel('Available funds', mainWallet)}
+          value={money(walletFunds(mainWallet))}
         />
         <Part
           hidden={hidden}
-          label={walletLabel('Private funds', balances?.privateWallet ?? null)}
-          value={money(privateBalance)}
+          label="Trading equity"
+          value={money(tradingEquity(portfolio))}
         />
         <Part
           label="Active trades"
@@ -198,7 +175,7 @@ function Rate({ hidden, value }: { readonly hidden: boolean; readonly value: num
   );
 }
 
-/** One of the balances the total is made of, or what is open against them. */
+/** A balance or trading figure. */
 function Part({
   hidden = false,
   label,
@@ -222,7 +199,6 @@ function Part({
           // making it, so the mask alone returns to the plain colour while the value fades out
           // still wearing its own.
           maskStyle={styles.partValue}
-          numberOfLines={1}
           style={[
             styles.partValue,
             tone === 'positive' && styles.positive,
@@ -247,19 +223,18 @@ const styles = StyleSheet.create({
   // The currency sits at the figure's own size and weight. A smaller muted symbol was tried and
   // reads as an annotation on the number rather than as part of it.
   hero: {
-    ...typography.display,
+    ...interfaceType.amountLarge,
+    fontSize: typography.display.fontSize,
+    lineHeight: typography.display.lineHeight,
     color: colors.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
   // Holds the figure's line so the move below does not shift when the number lands.
   heroPending: { height: typography.display.lineHeight, justifyContent: 'center' },
-  activation: { gap: spacing.xs },
-  activationTitle: { ...typography.label, color: colors.textPrimary },
-  activationMessage: { ...typography.bodyCompact, color: colors.textSecondary },
   activate: {
-    minHeight: 44,
+    minHeight: layout.minTouchTarget,
     alignSelf: 'flex-start',
     paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
     justifyContent: 'center',
     borderRadius: radii.sm,
     backgroundColor: colors.accent,

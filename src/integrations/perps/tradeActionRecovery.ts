@@ -61,16 +61,16 @@ export async function reconcilePendingTradeAction(input: {
     ...(record.kind === 'fast-collateral'
       ? {
           instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
-          operation: 'pacifica_fast_deposit_recovery',
+          operation: 'phoenix_fast_deposit_recovery',
         }
       : {}),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   if (status === 'confirmed') {
-    // A Pacifica collateral transaction is not finished when Solana confirms it. Keep its duplicate
+    // A Phoenix collateral transaction is not finished when Solana confirms it. Keep its duplicate
     // lock until the provider balance reflects the exact expected increase; the root settlement monitor
     // owns that second boundary.
-    if (tracksPacificaCredit(record)) return 'indexing';
+    if (tracksPhoenixCredit(record)) return 'indexing';
     await removePendingTradeAction(input.owner, input.provider);
     return 'confirmed';
   }
@@ -93,6 +93,8 @@ export async function reconcilePendingTradeAction(input: {
   }
 
   const versioned = record.kind === 'conversion' || record.kind === 'trade';
+  const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'collateral' ||
+    record.kind === 'withdraw-with-fee-payer' || record.kind === 'phoenix-order';
   const current = versioned
     ? await storedVersionedTransactionIsCurrent({
         rpcUrl: input.rpcUrl,
@@ -112,6 +114,8 @@ export async function reconcilePendingTradeAction(input: {
     return 'expired';
   }
 
+  if (record.kind === 'phoenix-registration') return 'pending';
+
   // The original submission already asks each provider for bounded rebroadcasts. This resend covers
   // app/network interruption and carries the record's idempotency key, so it is the same request and
   // exact signed bytes rather than a second financial action.
@@ -126,7 +130,7 @@ export async function reconcilePendingTradeAction(input: {
           signer: input.signer,
           waitForConfirmation: false,
         })
-      : record.kind === 'fast-collateral'
+      : multipleAuthorities
         ? await submitSignedMultiAuthorityLegacyTransaction({
             expectedSignature: record.signature,
             idempotencyKey: record.idempotencyKey,
@@ -146,7 +150,7 @@ export async function reconcilePendingTradeAction(input: {
           waitForConfirmation: false,
         });
     if (result.status === 'confirmed') {
-      if (tracksPacificaCredit(record)) return 'indexing';
+      if (tracksPhoenixCredit(record)) return 'indexing';
       await removePendingTradeAction(input.owner, input.provider);
       return 'confirmed';
     }
@@ -163,12 +167,12 @@ export async function reconcilePendingTradeAction(input: {
   }
 }
 
-function tracksPacificaCredit(record: {
+function tracksPhoenixCredit(record: {
   readonly expectedProviderCreditBaseUnits?: string | null;
   readonly provider: TradeActionScope;
   readonly providerBalanceBeforeBaseUnits?: string | null;
 }): boolean {
-  return record.provider === 'pacifica' &&
+  return record.provider === 'phoenix' &&
     typeof record.providerBalanceBeforeBaseUnits === 'string' &&
     typeof record.expectedProviderCreditBaseUnits === 'string';
 }

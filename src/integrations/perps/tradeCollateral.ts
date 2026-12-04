@@ -1,18 +1,20 @@
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
-  PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS,
-  preparePacificaDeposit,
-  submitPacificaDeposit,
-  type PacificaDepositPlan,
-} from '@/integrations/perps/pacifica/pacificaDeposit';
-import { refreshPacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolioStore';
-import { collateralShortfall, creditedDepositAmount } from '@/integrations/perps/tradeCollateralMath';
+  preparePhoenixDeposit,
+  submitPhoenixDeposit,
+  type PhoenixDepositPlan,
+} from '@/integrations/perps/phoenix/phoenixDeposit';
+import { withPhoenixAction } from '@/integrations/perps/phoenix/phoenixTransactions';
+import { refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
+import { collateralShortfall } from '@/integrations/perps/tradeCollateralMath';
 import {
+  readPendingTradeAction,
   removePendingTradeAction,
   writePendingTradeAction,
   type PendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
 import { readTokenBalance } from '@/integrations/solana/stablecoinSwap';
+import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import type { SubmittedTransactionResult } from '@/integrations/solana/signedLegacyTransaction';
 
 export type TradeFundingRequirement = {
@@ -22,30 +24,28 @@ export type TradeFundingRequirement = {
 
 export class TradeFundingRequirementError extends Error {
   constructor(readonly requirement: TradeFundingRequirement) {
-    super('Private USDC is below the required Pacifica deposit.');
+    super('Available USDC is below the required Phoenix deposit.');
     this.name = 'TradeFundingRequirementError';
   }
 }
 
 export type TradeCollateralStep = {
-  readonly kind: 'pacifica-deposit';
-  readonly provider: 'pacifica';
-  readonly plan: PacificaDepositPlan;
+  readonly kind: 'phoenix-deposit';
+  readonly provider: 'phoenix';
+  readonly plan: PhoenixDepositPlan;
 };
 
-export async function preparePacificaTradeCollateral(input: {
+export async function preparePhoenixTradeCollateral(input: {
   readonly apiOrigin: string;
-  readonly centralState: string;
+  readonly feePayer: string;
   readonly owner: string;
-  readonly programId: string;
   readonly requiredBaseUnits: bigint;
   readonly rpcUrl: string;
   readonly signal: AbortSignal;
   readonly signer: GatewayRequestSigner;
   readonly usdcMint: string;
-  readonly vault: string;
 }): Promise<TradeCollateralStep | null> {
-  const portfolio = await refreshPacificaPortfolioSnapshot({
+  const portfolio = await refreshPhoenixPortfolioSnapshot({
     account: input.owner,
     apiOrigin: input.apiOrigin,
     forceNetwork: true,
@@ -57,10 +57,6 @@ export async function preparePacificaTradeCollateral(input: {
   );
   if (shortfall === 0n) return null;
 
-  const depositAmount = creditedDepositAmount(
-    shortfall,
-    PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS,
-  );
   const privateUsdc = await readTokenBalance({
     mint: input.usdcMint,
     owner: input.owner,
@@ -68,27 +64,26 @@ export async function preparePacificaTradeCollateral(input: {
     signer: input.signer,
     signal: input.signal,
   });
-  if (privateUsdc < depositAmount) {
+  if (!portfolio.initialized || privateUsdc < shortfall) {
     throw new TradeFundingRequirementError({
-      minimumBaseUnits: depositAmount,
+      minimumBaseUnits: shortfall,
       usdcAvailableBaseUnits: privateUsdc,
     });
   }
 
   return {
-    kind: 'pacifica-deposit',
-    provider: 'pacifica',
-    plan: await preparePacificaDeposit({
-      amountBaseUnits: depositAmount,
-      centralState: input.centralState,
+    kind: 'phoenix-deposit',
+    provider: 'phoenix',
+    plan: await preparePhoenixDeposit({
+      amountBaseUnits: shortfall,
+      apiOrigin: input.apiOrigin,
+      feePayer: input.feePayer,
       mint: input.usdcMint,
       owner: input.owner,
-      programId: input.programId,
       providerBalanceBeforeBaseUnits: usdc(portfolio.balance),
       rpcUrl: input.rpcUrl,
       signer: input.signer,
       signal: input.signal,
-      vault: input.vault,
     }),
   };
 }
@@ -99,24 +94,30 @@ export async function submitTradeCollateralStep(input: {
   readonly signal: AbortSignal;
   readonly signer: GatewayRequestSigner;
   readonly step: TradeCollateralStep;
+  readonly publicSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
 }): Promise<SubmittedTransactionResult> {
-  if (Date.now() >= input.step.plan.expiresAtMs) {
-    throw new Error('Trade preparation expired. Prepare it again.');
-  }
-  const result = await submitPacificaDeposit({
-    plan: input.step.plan,
-    rpcUrl: input.rpcUrl,
-    signer: input.signer,
-    signal: input.signal,
-    onSigned: (signature, signedTransactionBase64) => writePendingTradeAction(
-      pendingRecord(input.owner, input.step, signature, signedTransactionBase64),
-    ),
-    onSubmissionRejected: () => removePendingTradeAction(
-      input.owner,
-      input.step.provider,
-    ),
+  return withPhoenixAction(input.owner, async () => {
+    if (await readPendingTradeAction(input.owner, input.step.provider) !== null) {
+      throw new Error('Your previous Phoenix transaction is still settling.');
+    }
+    if (Date.now() >= input.step.plan.expiresAtMs) {
+      throw new Error('Trade preparation expired. Prepare it again.');
+    }
+    return submitPhoenixDeposit({
+      plan: input.step.plan,
+      publicSigner: input.publicSigner,
+      rpcUrl: input.rpcUrl,
+      signer: input.signer,
+      signal: input.signal,
+      onSigned: (signature, signedTransactionBase64) => writePendingTradeAction(
+        pendingRecord(input.owner, input.step, signature, signedTransactionBase64),
+      ),
+      onSubmissionRejected: () => removePendingTradeAction(
+        input.owner,
+        input.step.provider,
+      ),
+    });
   });
-  return result;
 }
 
 export function tradeCollateralStepCanSubmit(step: TradeCollateralStep): boolean {
@@ -147,7 +148,7 @@ function pendingRecord(
 
 function usdc(value: string): bigint {
   if (!/^\d+(?:\.\d{1,6})?$/u.test(value)) {
-    throw new Error('Pacifica balance is invalid.');
+    throw new Error('Phoenix balance is invalid.');
   }
   const [whole = '0', fraction = ''] = value.split('.');
   return BigInt(`${whole}${fraction.padEnd(6, '0')}`);

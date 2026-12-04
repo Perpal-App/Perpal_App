@@ -4,11 +4,11 @@ import { unrealizedPnl } from '@/domain/portfolio/accountFigures';
 import { positionFigures, totalPositionFigures } from '@/domain/portfolio/positionFigures';
 import { useLivePositions } from '@/features/trade/public';
 import type {
-  PacificaPortfolioSnapshot,
-  PacificaPosition,
-} from '@/integrations/perps/pacifica/pacificaPortfolio';
+  PhoenixPortfolioSnapshot,
+  PhoenixPosition,
+} from '@/integrations/perps/phoenix/phoenixPortfolio';
 
-const NO_POSITIONS: readonly PacificaPosition[] = [];
+const NO_POSITIONS: readonly PhoenixPosition[] = [];
 
 export type LiveUnrealized = {
   /** Worked out from the live mark, as every position card is. `false` while the account snapshot stands in. */
@@ -33,15 +33,15 @@ export type LiveUnrealized = {
  * Until every position has a live mark it falls back to the snapshot's figure, which is the venue's own and
  * the best there is, rather than to a blank.
  */
-export function useLiveUnrealized(portfolio: PacificaPortfolioSnapshot | null): LiveUnrealized {
+export function useLiveUnrealized(portfolio: PhoenixPortfolioSnapshot | null): LiveUnrealized {
   const config = readAppConfig();
   const perps = config.ok ? config.value.perps : null;
   const positions = portfolio === null ? NO_POSITIONS : portfolio.positions;
   const live = useLivePositions({
-    apiOrigin: perps?.pacificaApiOrigin ?? '',
-    assetOrigin: perps?.pacificaAssetOrigin ?? '',
+    apiOrigin: perps?.phoenixApiOrigin ?? '',
+    assetOrigin: perps?.phoenixAssetOrigin ?? '',
     positions,
-    wsOrigin: perps?.pacificaWsOrigin ?? '',
+    wsOrigin: perps?.phoenixWsOrigin ?? '',
   });
 
   if (portfolio === null) return { live: false, pnl: null, positionRateBps: null };

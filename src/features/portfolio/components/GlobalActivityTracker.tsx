@@ -16,7 +16,7 @@ import {
   matchesActivityQuery,
   mergeActivity,
 } from '@/features/portfolio/components/activityItems';
-import { usePacificaActivity } from '@/features/portfolio/hooks/usePacificaActivity';
+import { usePhoenixActivity } from '@/features/portfolio/hooks/usePhoenixActivity';
 import { useSolanaWalletActivity } from '@/features/portfolio/hooks/useSolanaWalletActivity';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
@@ -43,9 +43,9 @@ export function GlobalActivityTracker({
   account,
   apiOrigin,
   generation,
-  pacificaProgramId,
+  phoenixProgramId,
   paused,
-  publicAccount,
+  mainAccount,
   rpcUrl,
   signer,
   usdcMint,
@@ -54,7 +54,7 @@ export function GlobalActivityTracker({
   readonly account: string;
   readonly apiOrigin: string;
   readonly generation: number;
-  readonly pacificaProgramId: string;
+  readonly phoenixProgramId: string;
   /**
    * Stops wallet-history RPC while a funding sheet owns the user's attention.
    *
@@ -62,17 +62,17 @@ export function GlobalActivityTracker({
    * withdrawal uses. History is non-critical and the transfer is not, so the sheet wins this resource.
    */
   readonly paused: boolean;
-  readonly publicAccount: string | null;
+  readonly mainAccount: string | null;
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner | null;
   readonly usdcMint: string;
   readonly usdtMint: string;
 }) {
-  const remote = usePacificaActivity(apiOrigin, account);
+  const remote = usePhoenixActivity(apiOrigin, account);
   const wallet = useSolanaWalletActivity({
-    pacificaProgramId,
-    privateAddress: account,
-    publicAddress: publicAccount,
+    phoenixProgramId,
+    tradingAddress: account,
+    mainAddress: mainAccount,
     paused,
     rpcUrl,
     signer,

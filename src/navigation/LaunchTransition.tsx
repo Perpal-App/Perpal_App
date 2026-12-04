@@ -1,0 +1,250 @@
+import { StatusBar } from 'expo-status-bar';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  runOnUI,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { PerpalMascotMotion } from '@/components/brand/PerpalMascotMotion';
+import { colors, light, motion } from '@/theme/tokens';
+
+// 0 → 717 ms: the centred face blinks twice while the session restores. Then, on the UI thread, a
+// fade-through: the face squashes and shrinks into the centre as the next screen's surface grows
+// out of it, and the character pops in on the frame the surface covers the screen.
+const RECOVER_MISSING_BLINK_MS = 1300;
+const { launch } = motion;
+// Drawn small and scaled up, so the reveal is a transform rather than a growing layout box.
+const BLOB_SIZE = 120;
+const BLOB_EASING = Easing.bezierFn(0.3, 0, 0.1, 1);
+const SQUASH_EASING = Easing.out(Easing.quad);
+// Swells a touch before it goes, so the exit reads as a pop rather than a fade.
+const EXIT_EASING = Easing.in(Easing.back(1.8));
+
+/**
+ * One logical size on every phone. The mascot is decoration, so it is capped rather than scaled
+ * from the window: short screens scroll instead of shrinking the form.
+ */
+const WAVE_WIDTH = 176;
+const UNITS = WAVE_WIDTH / 300;
+const MASCOT = {
+  waveWidth: WAVE_WIDTH,
+  waveHeight: 322 * UNITS,
+  faceWidth: 232 * UNITS * 1.3,
+  faceHeight: 236 * UNITS * 1.3,
+} as const;
+
+type Destination = 'pending' | 'auth' | 'app' | 'error';
+type Phase = 'blink' | 'waiting' | 'finished';
+
+type LaunchMotion = {
+  phase: Phase;
+  mascot: typeof MASCOT;
+  /** Springs 0 → ~1 as the sign-in character pops in. */
+  heroIn: SharedValue<number>;
+  /** Springs 0 → ~1 as the sign-in content rises in a beat behind the character. */
+  reveal: SharedValue<number>;
+  /** Sign-in reports its first layout, so the pop never starts before there is a screen to show. */
+  onHeroLayout: () => void;
+};
+
+const LaunchMotionContext = createContext<LaunchMotion | null>(null);
+
+export function useLaunchMotion() {
+  const value = useContext(LaunchMotionContext);
+  if (value === null) throw new Error('Sign-in must render under LaunchTransition.');
+  return value;
+}
+
+export function LaunchTransition({
+  children,
+  destination,
+}: {
+  children: ReactNode;
+  destination: Destination;
+}) {
+  const reduceMotion = useReducedMotion();
+  const [phase, setPhase] = useState<Phase>(reduceMotion ? 'waiting' : 'blink');
+  const [heroReady, setHeroReady] = useState(false);
+  const [coverScale, setCoverScale] = useState(0);
+  const started = useRef(false);
+
+  const squash = useSharedValue(0);
+  const faceScale = useSharedValue(1);
+  const blob = useSharedValue(0);
+  const wobble = useSharedValue(0);
+  const overlayOpacity = useSharedValue(1);
+  const heroIn = useSharedValue(reduceMotion ? 1 : 0);
+  const reveal = useSharedValue(reduceMotion ? 1 : 0);
+
+  const onHeroLayout = useCallback(() => setHeroReady(true), []);
+  const finishBlink = useCallback(() => {
+    setPhase((current) => (current === 'blink' ? 'waiting' : current));
+  }, []);
+  const finish = useCallback(() => setPhase('finished'), []);
+  // Height feeds a transform scale only, never a layout size.
+  const measureOverlay = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
+    const { width, height } = nativeEvent.layout;
+    setCoverScale((Math.hypot(width, height) / BLOB_SIZE) * 1.08);
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'blink') return;
+    const recovery = setTimeout(finishBlink, RECOVER_MISSING_BLINK_MS);
+    return () => clearTimeout(recovery);
+  }, [finishBlink, phase]);
+
+  useEffect(() => {
+    if (destination === 'pending' || phase === 'finished' || started.current) return;
+    if (reduceMotion || destination === 'error') {
+      started.current = true;
+      heroIn.set(1);
+      reveal.set(1);
+      finish();
+      return;
+    }
+    if (phase !== 'waiting' || coverScale === 0) return;
+    const toAuth = destination === 'auth';
+    if (toAuth && !heroReady) return;
+    started.current = true;
+
+    const play = (popHero: boolean, cover: number) => {
+      'worklet';
+      squash.set(withTiming(1, { duration: launch.squash.ms, easing: SQUASH_EASING }));
+      faceScale.set(
+        withDelay(launch.squash.ms, withTiming(0, { duration: launch.exitMs, easing: EXIT_EASING })),
+      );
+      wobble.set(
+        withDelay(
+          launch.blobDelayMs,
+          withSequence(withTiming(1, { duration: 0 }), withSpring(0, launch.wobbleSpring)),
+        ),
+      );
+      blob.set(
+        withDelay(
+          launch.blobDelayMs,
+          withTiming(cover, { duration: launch.blobMs, easing: BLOB_EASING }, () => {
+            if (!popHero) {
+              // The tab shell has its own content under the surface, so it is uncovered gently.
+              overlayOpacity.set(
+                withTiming(0, { duration: launch.fadeMs }, () => runOnJS(finish)()),
+              );
+              return;
+            }
+            // The surface now covers everything and matches the sign-in stage (its sheet is still
+            // below the screen), so dropping the overlay on this frame is invisible. The face is
+            // already gone: the character pops in alone and the sheet slides up under it.
+            overlayOpacity.set(0);
+            heroIn.set(withSpring(1, launch.pop));
+            reveal.set(withDelay(launch.enterDelayMs, withSpring(1, launch.enter)));
+            runOnJS(finish)();
+          }),
+        ),
+      );
+    };
+    runOnUI(play)(toAuth, coverScale);
+  }, [
+    blob, coverScale, destination, faceScale, finish, heroIn, heroReady, overlayOpacity, phase,
+    reduceMotion, reveal, squash, wobble,
+  ]);
+
+  const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.get() }));
+  const blobStyle = useAnimatedStyle(() => {
+    const size = blob.get();
+    const jiggle = wobble.get() * launch.blobWobble;
+    return {
+      transform: [{ scaleX: size * (1 + jiggle) }, { scaleY: size * (1 - jiggle) }],
+    };
+  });
+  const faceStyle = useAnimatedStyle(() => {
+    const s = squash.get();
+    const scale = faceScale.get();
+    return {
+      transform: [
+        // Sink a little while squashed so the face reads as pressing down before it pops.
+        { translateY: s * MASCOT.faceHeight * 0.04 },
+        { scaleX: scale * (1 + s * launch.squash.scaleX) },
+        { scaleY: scale * (1 - s * launch.squash.scaleY) },
+      ],
+    };
+  });
+
+  const showSplash =
+    phase !== 'finished' && destination !== 'error' && !(reduceMotion && destination !== 'pending');
+  const blobColor = destination === 'app' ? colors.background : light.stage;
+
+  const context = useMemo(
+    () => ({ phase, mascot: MASCOT, heroIn, reveal, onHeroLayout }),
+    [phase, heroIn, reveal, onHeroLayout],
+  );
+
+  return (
+    <LaunchMotionContext.Provider value={context}>
+      <View style={styles.container}>
+        <View
+          accessibilityElementsHidden={showSplash}
+          importantForAccessibility={showSplash ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={showSplash ? 'none' : 'auto'}
+          style={styles.container}
+        >
+          {children}
+        </View>
+        {showSplash ? (
+          <Animated.View
+            accessible
+            accessibilityLabel="Starting Perpal"
+            accessibilityRole="progressbar"
+            onLayout={measureOverlay}
+            pointerEvents="none"
+            style={[styles.overlay, overlayStyle]}
+          >
+            <StatusBar style="dark" />
+            <View style={[StyleSheet.absoluteFill, styles.backdrop]} />
+            <Animated.View style={[styles.blob, { backgroundColor: blobColor }, blobStyle]} />
+            <Animated.View style={[styles.face, faceStyle]}>
+              <PerpalMascotMotion
+                height={MASCOT.faceHeight}
+                onFinish={finishBlink}
+                playing={phase === 'blink'}
+                variant="blink"
+                width={MASCOT.faceWidth}
+              />
+            </Animated.View>
+          </Animated.View>
+        ) : null}
+      </View>
+    </LaunchMotionContext.Provider>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  overlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  backdrop: { backgroundColor: colors.launchBackdrop },
+  blob: {
+    position: 'absolute',
+    width: BLOB_SIZE,
+    height: BLOB_SIZE,
+    borderRadius: BLOB_SIZE / 2,
+    transform: [{ scale: 0 }],
+  },
+  // Above the blob, so the surface grows out from behind the face.
+  face: { zIndex: 1 },
+});

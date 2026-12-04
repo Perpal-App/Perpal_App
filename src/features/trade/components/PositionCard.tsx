@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View, type AccessibilityActionEvent } from 'react-native';
 
-import { IOSLoader } from '@/components/feedback/IOSLoader';
+import { Loader } from '@/components/feedback/Loader';
 import { PressableScale } from '@/components/ui/PressableScale';
 import {
   formatAmountWithCommas,
@@ -14,8 +14,8 @@ import {
 import { positionFigures, type LiquidationLevel } from '@/domain/portfolio/positionFigures';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { formatPositionPrice, tickPlaces } from '@/features/trade/components/positionText';
-import type { PacificaMarketSnapshot } from '@/integrations/perps/pacifica/pacificaMarketData';
-import type { PacificaPosition } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
 
 /** Printed where a figure cannot be read or valued. */
@@ -95,9 +95,9 @@ export function PositionCard({
    * Close — and a chevron after the title says so. Left out where the card already sits on a market.
    */
   readonly onOpen?: () => void;
-  readonly position: PacificaPosition;
+  readonly position: PhoenixPosition;
   /** The live market for this position's instrument, or `null` until the feed has it. */
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly snapshot: PhoenixMarketSnapshot | null;
 }) {
   const figures = positionFigures(position, snapshot?.price ?? null, leverage);
   const long = position.side === 'long';
@@ -249,7 +249,7 @@ function CloseButton({
       onPress={onPress}
       style={[styles.close, disabled && !closing && styles.closeIdle]}
     >
-      {closing ? <IOSLoader color={colors.negative} /> : <Text style={styles.closeLabel}>Close</Text>}
+      {closing ? <Loader color={colors.negative} /> : <Text style={styles.closeLabel}>Close</Text>}
     </PressableScale>
   );
 }

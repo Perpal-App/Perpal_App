@@ -5,5 +5,5 @@
 export { MarketLogo } from '@/features/trade/components/MarketLogo';
 export { PositionCard } from '@/features/trade/components/PositionCard';
 export { useLivePositions } from '@/features/trade/hooks/useLivePositions';
-export { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
-export { positionKey, usePacificaPositionClose } from '@/features/trade/hooks/usePacificaPositionClose';
+export { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
+export { positionKey, usePhoenixPositionClose } from '@/features/trade/hooks/usePhoenixPositionClose';

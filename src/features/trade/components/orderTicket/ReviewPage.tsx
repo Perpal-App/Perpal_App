@@ -7,7 +7,7 @@ import { PreparedOrderSummary } from '@/features/trade/components/orderTicket/Pr
 import { TicketActionButton } from '@/features/trade/components/orderTicket/TicketActionButton';
 import { TicketPageLayout } from '@/features/trade/components/orderTicket/TicketPageLayout';
 import { useQuoteExpiry } from '@/features/trade/hooks/useQuoteExpiry';
-import type { PacificaOrderPlan } from '@/integrations/perps/pacifica/pacificaOrder';
+import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
 import {
   tradeCollateralStepCanSubmit,
   type TradeCollateralStep,
@@ -16,7 +16,7 @@ import { colors, interfaceType } from '@/theme/tokens';
 
 /** What the review is showing: the prepared order, or a transfer that must come first. */
 export type ReviewContent =
-  | { readonly kind: 'order'; readonly plan: PacificaOrderPlan }
+  | { readonly kind: 'order'; readonly plan: PhoenixOrderPlan }
   | { readonly kind: 'collateral'; readonly step: TradeCollateralStep };
 
 /**

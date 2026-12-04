@@ -15,9 +15,9 @@ type State = {
 const REFRESH_AFTER_MS = 60_000;
 
 export function useSolanaWalletActivity(input: {
-  readonly pacificaProgramId: string;
-  readonly privateAddress: string;
-  readonly publicAddress: string | null;
+  readonly phoenixProgramId: string;
+  readonly tradingAddress: string;
+  readonly mainAddress: string | null;
   /** True while a higher-priority funding or withdrawal interaction is open. */
   readonly paused: boolean;
   readonly rpcUrl: string;
@@ -44,9 +44,9 @@ export function useSolanaWalletActivity(input: {
     updatedAtMs.current = 0;
     setState({ data: [], status: 'loading' });
   }, [
-    input.pacificaProgramId,
-    input.privateAddress,
-    input.publicAddress,
+    input.phoenixProgramId,
+    input.tradingAddress,
+    input.mainAddress,
     input.rpcUrl,
     signerReady,
     input.usdcMint,
@@ -57,9 +57,9 @@ export function useSolanaWalletActivity(input: {
     const signer = signerRef.current;
     if (
       input.paused
-      || input.publicAddress === null
-      || input.pacificaProgramId.length === 0
-      || input.privateAddress.length === 0
+      || input.mainAddress === null
+      || input.phoenixProgramId.length === 0
+      || input.tradingAddress.length === 0
       || input.rpcUrl.length === 0
       || signer === null
       || input.usdcMint.length === 0
@@ -71,9 +71,9 @@ export function useSolanaWalletActivity(input: {
 
     const controller = new AbortController();
     void fetchSolanaWalletActivity({
-      pacificaProgramId: input.pacificaProgramId,
-      privateAddress: input.privateAddress,
-      publicAddress: input.publicAddress,
+      phoenixProgramId: input.phoenixProgramId,
+      tradingAddress: input.tradingAddress,
+      mainAddress: input.mainAddress,
       rpcUrl: input.rpcUrl,
       signal: controller.signal,
       signer,
@@ -98,10 +98,10 @@ export function useSolanaWalletActivity(input: {
 
     return () => controller.abort();
   }, [
-    input.pacificaProgramId,
+    input.phoenixProgramId,
     input.paused,
-    input.privateAddress,
-    input.publicAddress,
+    input.tradingAddress,
+    input.mainAddress,
     input.rpcUrl,
     input.usdcMint,
     input.usdtMint,

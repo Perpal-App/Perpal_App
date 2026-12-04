@@ -26,9 +26,9 @@ import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/Underlin
 import { formatCompactTokenPrice, formatSignedBpsPercent } from '@/domain/money/amount';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import type {
-  PacificaMarket,
-  PacificaMarketSnapshot,
-} from '@/integrations/perps/pacifica/pacificaMarketData';
+  PhoenixMarket,
+  PhoenixMarketSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   readMarketBookmarks,
   subscribeMarketBookmarks,
@@ -54,8 +54,8 @@ const BOOKMARK_PATH =
 
 /** One market and the venue's current reading for it. */
 export type MoverEntry = {
-  readonly market: PacificaMarket;
-  readonly snapshot: PacificaMarketSnapshot;
+  readonly market: PhoenixMarket;
+  readonly snapshot: PhoenixMarketSnapshot;
 };
 
 type MoverFilter = 'gainers' | 'losers' | 'bookmarks';
@@ -152,7 +152,7 @@ export function MarketMoversSection({
             <Text accessibilityLiveRegion="polite" style={styles.empty}>
               {filter === 'bookmarks'
                 ? 'No bookmarks yet. Tap the ribbon on any market to keep it here.'
-                : 'No markets reported by Pacifica.'}
+                : 'No markets reported by Phoenix.'}
             </Text>
           ) : (
             visible.map(({ market, snapshot }) => (
@@ -186,9 +186,9 @@ function MoverRow({
   snapshot,
 }: {
   readonly bookmarked: boolean;
-  readonly market: PacificaMarket;
+  readonly market: PhoenixMarket;
   readonly onSelect: (venueRef: string) => void;
-  readonly snapshot: PacificaMarketSnapshot;
+  readonly snapshot: PhoenixMarketSnapshot;
 }) {
   const change = snapshot.change24hBps;
   const price = formatCompactTokenPrice(snapshot.price);

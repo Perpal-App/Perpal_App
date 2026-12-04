@@ -32,7 +32,7 @@ export const WITHDRAW_CTA_HEIGHT = 52;
  * by exactly one of the four files that duplicated it.
  */
 export const withdrawSheetStyles = StyleSheet.create({
-  /** The sheet's one title. Sub-sections are labelled, not titled — see `WithdrawChoice`. */
+  /** The sheet's title. */
   title: { ...typography.heading, color: colors.textPrimary },
   panel: { gap: spacing.md },
   /** Wider than the gap inside a field, so the fields read as separate decisions. */

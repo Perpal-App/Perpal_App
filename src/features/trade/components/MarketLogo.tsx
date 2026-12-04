@@ -14,7 +14,7 @@ export const MARKET_LOGO_SIZE = 26;
  * Round venue icon for one market.
  *
  * The URL travels with provider metadata, so this component never invents an image
- * origin. Pacifica's current catalog is verified against its official asset service, and
+ * origin. Phoenix's current catalog is verified against its official asset service, and
  * this component deliberately renders no synthetic fallback.
  *
  * Decoding belongs to `expo-image` rather than to `react-native-svg`'s `SvgUri`, which

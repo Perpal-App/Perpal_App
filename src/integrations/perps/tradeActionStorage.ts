@@ -20,10 +20,11 @@ export type PendingTradeAction = {
    * `conversion` is live, despite reading like residue of the same era — `walletStablecoinSwap` writes
    * it and `tradeActionRecovery` treats it as one of the two versioned kinds.
    */
-  readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' | 'withdraw';
+  readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' |
+    'withdraw' | 'withdraw-with-fee-payer' | 'phoenix-registration' | 'phoenix-order';
   /**
-   * Pacifica balance immediately before a collateral deposit and the expected exact increase.
-   * Present only for collateral records that remain locked through Pacifica's indexing phase.
+   * Phoenix balance immediately before a collateral deposit and the expected exact increase.
+   * Present only for collateral records that remain locked through Phoenix's indexing phase.
    */
   readonly providerBalanceBeforeBaseUnits?: string | null;
   readonly expectedProviderCreditBaseUnits?: string | null;
@@ -92,7 +93,10 @@ function valid(
   const record = value as Record<string, unknown>;
   return record.version === 1 && record.owner === owner &&
     record.provider === provider &&
-    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw'].includes(String(record.kind)) &&
+    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw', 'withdraw-with-fee-payer', 'phoenix-registration', 'phoenix-order']
+      .includes(String(record.kind)) &&
+    (record.kind !== 'withdraw-with-fee-payer' || provider === 'wallet-withdrawal') &&
+    (!['phoenix-registration', 'phoenix-order'].includes(String(record.kind)) || provider === 'phoenix') &&
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
     typeof record.amountBaseUnits === 'string' &&

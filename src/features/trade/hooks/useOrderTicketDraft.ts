@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 
 import { amountFromBaseUnits, formatAmount, truncateAmount } from '@/domain/money/amount';
-import type { PacificaOrderDraft } from '@/features/trade/hooks/usePacificaOrderFlow';
+import type { PhoenixOrderDraft } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import type {
-  PacificaMarginMode,
-  PacificaOrderSide,
-} from '@/integrations/perps/pacifica/pacificaOrder';
+  PhoenixMarginMode,
+  PhoenixOrderSide,
+} from '@/integrations/perps/phoenix/phoenixOrder';
 
 /** Where leverage starts on a fresh ticket, capped by what the market allows. */
 const DEFAULT_LEVERAGE = 5;
@@ -78,13 +78,11 @@ export function autoCloseOn(draft: AutoClosePrices): boolean {
 /**
  * The share of a balance a preset commits, as a keypad entry.
  *
- * Integer arithmetic, truncated to the cent: a preset can come in under its share and never over it, so
- * `Max` is never more than what is there — and it is exactly the balance the collateral card prints,
- * which is truncated to the cent the same way.
+ * Integer arithmetic at the active form’s precision keeps Max within the available balance.
  */
-export function presetEntry(availableBaseUnits: bigint, percent: number): string {
+export function presetEntry(availableBaseUnits: bigint, percent: number, decimals: 2 | 6): string {
   const share = BigInt(Math.max(0, Math.min(100, Math.round(percent))));
-  return formatAmount(truncateAmount(amountFromBaseUnits((availableBaseUnits * share) / 100n, 6), 2));
+  return formatAmount(truncateAmount(amountFromBaseUnits((availableBaseUnits * share) / 100n, 6), decimals));
 }
 
 /**
@@ -96,9 +94,9 @@ export function presetEntry(availableBaseUnits: bigint, percent: number): string
  */
 export function marketOrderDraft(
   draft: OrderTicketDraft,
-  side: PacificaOrderSide,
-  marginMode: PacificaMarginMode,
-): PacificaOrderDraft {
+  side: PhoenixOrderSide,
+  marginMode: PhoenixMarginMode,
+): PhoenixOrderDraft {
   return {
     action: 'open',
     collateral: entryAmount(draft.entry),

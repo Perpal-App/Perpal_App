@@ -8,6 +8,34 @@
 - Do not start a local development server. After completing implementation, run only the TypeScript syntax/type check (`npm run typecheck` or `npx tsc --noEmit`) and report its result. Do not run lint, builds, exports, tests, doctor/dependency checks, Git inspection, or other terminal commands unless the user explicitly requests that specific check.
 - Treat wallet addresses, transaction bytes, signatures, circuit inputs, proofs, authorization headers, and secure-storage contents as sensitive. Never log secrets, private keys, seed material, raw proof data, or full authorization headers.
 
+## Required mobile layout skill
+
+- Before building, editing, or reviewing mobile UI that affects layout, sizing, controls, scrolling, or insets, read and follow [Perpal mobile layout](.agents/skills/perpal-mobile-layout/SKILL.md). Open that file directly if the agent does not discover skills automatically. Apply its verification matrix to the changed surface and report the configurations checked and any visual checks still pending.
+- For mobile typography changes, follow [Perpal typography](TYPOGRAPHY.md). Use the shared brand, interface, and tabular financial roles and verify the license of any new bundled face.
+
+## Required colour and visual design skill
+
+- Before adding or editing colours, surfaces, borders, button states, gradients, opacity, shadows, illustrations, or decorative backgrounds, or reviewing them, read and follow [Perpal colour and visual design](.agents/skills/perpal-color-design/SKILL.md). Open that file directly if the agent does not discover skills automatically. Use the roles in `src/theme/palette.ts` instead of new hex values, apply its review checklist, and report the measured contrast of the pairings you changed.
+
+## Required typography skill
+
+- Before adding or restyling text, choosing or adding a font, or creating or editing the wordmark or any lettering, or reviewing them, read and follow [Perpal typography](.agents/skills/perpal-typography/SKILL.md). Open that file directly if the agent does not discover skills automatically. Use the styles in `typography` instead of ad hoc sizes, apply its review checklist, and report what was checked at real size and what still needs a device.
+- Do not write filler subtext. A subtitle, description, or helper line appears only when it adds information the title or control does not already give. Remove duplicate or restating subtext whenever you find it.
+
+## Required motion skill (60 fps by default)
+
+- Every animation, transition, gesture-driven motion, Lottie playback, and loader must hold the display's frame rate (60 fps, or 120 on high-refresh displays). Before adding, editing, or reviewing one, read and follow [Perpal motion](.agents/skills/perpal-motion/SKILL.md). Open that file directly if the agent does not discover skills automatically. Run motion on the UI thread with Reanimated, animate transform and opacity only, keep durations in `src/theme/motion.ts`, and report which animations were measured on a device and which are unverified.
+
+## Required game icon skill
+
+- Every new or changed in-app icon is a 3D object from `Icon3D` (`src/assets/svg/icons3d/`) with no container, at the full size of its slot: one upper-left light, a dropped side, a soft contact shadow, gradient-only shading. Before adding, redrawing, recolouring, or reviewing an icon, read and follow [Perpal game icons](.agents/skills/perpal-icons/SKILL.md).
+
+## Task commits
+
+- Make one local Git commit after each completed, coherent codebase change. This applies to every coding agent working in this repository. Use the permitted TypeScript check before committing and report its result. Review-only work, incomplete tasks, and individual saves do not trigger a commit.
+- From the repository root, run `npm run task:commit -- "Describe the completed change" -- path/to/file path/to/other-file` with only the exact files owned by the task. The script stages and commits those files. Leave pre-existing edits, credentials, generated files, and local plans out of the change. If work overlaps a pre-existing edit within the same file, resolve ownership before committing.
+- With a trusted project completion hook, add `--ready` before the message to queue the reviewed commit for that hook. Run `npm run task:commit -- --finish` if the hook did not run. If hook support or trust is unknown, use the immediate command. The workflow never pushes.
+
 ## Code organization and file limits
 
 - Keep every hand-authored source file at or below 500 physical lines, including imports, comments, tests, and styles. Split a file before it approaches the limit; do not compress formatting or move unrelated code into comments to pass it. Generated native files, lockfiles, vendored code, and generated types are exempt.
@@ -20,8 +48,8 @@
 
 ## Perpal product constraints
 
-- Build a private, non-custodial perpetuals client. The backend must never hold a user's signing key or funds; all signing stays on the device after an explicit confirmation.
-- Keep the fast trade path separate from funding and privacy work. A trade may build, independently verify, sign, submit, and confirm; it must not wait for proving, funding settlement, long polling, or unrelated screen data.
+- Build a non-custodial perpetuals client. The backend must never hold a user's signing key or funds; all signing stays on the device after an explicit confirmation.
+- Keep the fast trade path separate from funding. A trade may build, independently verify, sign, submit, and confirm; it must not wait for funding settlement, long polling, or unrelated screen data.
 - Treat the sub-50 ms execution goal as a real-device target to benchmark, not a promise inferred from an SDK. Measure intent-to-submission and submission-to-rollup acknowledgement separately.
 - Funding is a staged, resumable, idempotent state machine. Persist each confirmed stage before advancing, resume safely after interruption, and never report an unresolved stage as complete.
 - Before every signature, independently decode and verify the returned transaction against the user-confirmed intent: wallet, network, program, accounts, side, size, price, leverage, collateral, mint, fee, and expiry. Reject any mismatch or stale blockhash/quote.
@@ -33,7 +61,7 @@
 
 - Target the current stable Expo SDK 57. Do not use a canary release for a financial production build. Upgrade one Expo SDK at a time, read its release notes, and rebuild native binaries after every SDK or native-module change.
 - Install Expo and React Native dependencies with `npx expo install`, never hand-picked versions. Run `npx expo install --check` in CI and `npx expo-doctor` before release; use `npx expo install --fix` only in a reviewed upgrade change.
-- Use a custom development build and a release-like build for all native integrations. Expo Go is not a compatibility test for Privy, native proving, custom native modules, production observability, or a wallet handoff.
+- Use a custom development build and a release-like build for all native integrations. Expo Go is not a compatibility test for Privy, custom native modules, production observability, or a wallet handoff.
 - Keep `react`, `react-native`, all `expo-*` packages, Router, Reanimated, Gesture Handler, Screens, Safe Area Context, and Worklets on the versions resolved by Expo SDK 57. Do not use `expo.install.exclude` to silence a mismatch unless the package owner documents the supported override and a native build has passed.
 
 | Need | Dependency choice | Compatibility rule |
@@ -48,13 +76,12 @@
 | Production app metrics | `expo-observe` and EAS Observe | Requires Expo SDK 55+ and a native development or production build; install with Expo and use it for startup metrics. |
 | Updates | `expo-updates` only when using EAS Update | Use a `fingerprint` runtime-version policy; configure all update endpoints through build configuration, never source literals. |
 | Privy | `@privy-io/expo`, `@privy-io/expo-native-extensions`, plus Privy's Expo peer dependencies | Install the complete official peer set with Expo and test provider initialization in a custom build. |
-| Solana client | Choose `@solana/kit` or `@solana/web3.js` per the selected Flash/Umbra/MagicBlock integration | Do not mix transaction models in screen code. Isolate any unavoidable adapter at the protocol boundary. |
+| Solana client | Choose `@solana/kit` or `@solana/web3.js` per the selected protocol integration | Do not mix transaction models in screen code. Isolate any unavoidable adapter at the protocol boundary. |
 | Optional external mobile wallet | `@wallet-ui/react-native-kit` and `react-native-quick-crypto` only when that wallet path is required | Follow the exact official sample/template compatibility set and initialize crypto before all Solana imports. |
-| Umbra | Umbra SDK, native prover, and generated client from one verified compatibility set | Pin the exact compatible set; do not use independent `@latest` upgrades. Validate native proof generation and verification in a release-like build. |
 | MagicBlock and Flash | Official client packages required by the selected execution design | Add only the required SDKs, lock their tested versions, and validate transaction semantics and rollup behavior on-device. |
 | Cloudflare backend | `wrangler`, `hono`, and Workers type definitions | Keep a pinned, reviewed Worker toolchain; set a deliberate compatibility date and test every binding in a deployed environment. |
 
-- Load required cryptographic polyfills before the Router and before any Privy, Solana, Umbra, or MagicBlock import. Privy's Expo setup requires `fast-text-encoding`, `react-native-get-random-values`, and `@ethersproject/shims`; add `buffer` only when the selected Solana client requires it.
+- Load required cryptographic polyfills before the Router and before any Privy, Solana, or MagicBlock import. Privy's Expo setup requires `fast-text-encoding`, `react-native-get-random-values`, and `@ethersproject/shims`; add `buffer` only when the selected Solana client requires it.
 - Use TypeScript `moduleResolution: "Bundler"` and preserve Metro package exports unless an upstream package documents a narrow resolver workaround. Keep each workaround isolated, commented with the upstream cause, and covered by a native build test.
 - Use one Solana client model per transaction path. If a protocol requires a different model, convert only at its adapter boundary; never expose both transaction representations to feature screens.
 
@@ -107,30 +134,6 @@
 - Bind every signing request to the currently selected wallet and explicit user confirmation. Never silently change wallet identity, retry a rejected signature, or treat a missing signature as a submitted transaction.
 - Store only the minimum sensitive client material in platform secure storage. Clear identity-scoped caches and in-flight work when the active wallet or network changes.
 
-## Umbra SDK and native Groth16 proving
-
-### Non-negotiable prover rules
-
-- Keep the Umbra SDK, native prover, generated client, deployed programs, circuit assets, and asset manifest compatible as one release unit. An upgrade is a native-build change, not a JavaScript-only change.
-- Create dedicated integration modules for signer adaptation, provider construction, native proving, proof-error classification, and execution orchestration. Screens and hooks orchestrate state; they must not construct circuit inputs, SDK clients, or proof flows.
-- Check native prover availability before enabling a proving action. Initialize the native module once. A missing or incompatible module requires a rebuilt native app; never substitute web proving, JavaScript proving, a different native crate, or a silent fallback.
-- Generate with Rapidsnark first and use Arkworks only as the fallback. Return proof bytes only after the same native backend verifies the generated proof locally. A locally invalid proof must never be submitted.
-- Keep circuit wrappers and input shapes explicit. Receiver claims may use their supported batch variants; self-claims use a dedicated `n1` wrapper with `maxUtxoCapacity: 1`. Never reuse a receiver-claim prover or infer a larger self-claim capacity.
-- Treat every proving asset as versioned native compatibility data. Resolve its manifest endpoint from typed configuration. Cache the manifest version, asset version, expected byte count, and local path; reject missing, undersized, truncated, or size-mismatched files before proving.
-- Reconcile the local manifest with the remote manifest before trusting a cache entry. Invalidate the asset cache when its top-level manifest version changes. A non-empty file is not sufficient evidence that an asset is usable.
-- Refresh an asset once only when there is stale-asset evidence, such as a native Rust panic. Preserve both the original failure and refresh failure in redacted diagnostics. Do not repeatedly clear caches or retry generic proof, signing, relayer, or RPC errors.
-- Keep proving out of render, animation, and press-feedback paths. Enforce a single in-flight prove/submit action per wallet and request, show deterministic progress, and retain unresolved action state across an app interruption.
-- Never log circuit inputs, witness data, raw proofs, secret material, or wallet signing payloads. Safe diagnostics are circuit/asset label, manifest version, file byte count, native backend, duration, and redacted error class.
-
-### Groth16 claim failure classification
-
-- A Groth16 verification failure is a hard claim failure, never a transient relayer failure. Detect `UnableToVerifyGroth16Proof`, custom error `14005`, and program error `0x36b5` in plain messages and nested RPC/JSON error structures.
-- Implement one `isGroth16ProofVerificationFailure()` guard. It must run before every generic relayer, RPC, timeout, or retry classification, including the helper that decides whether a relayer error is transient.
-- A wrapped transaction-pipeline or send-transaction error does not make a contained Groth16 failure retryable. Identify proof verification in the user-safe error, stop automatic retry, and preserve the redacted underlying reason for diagnosis.
-- A failed batch remains unresolved. Never mark it completed, claimed, or removable because a relayer omitted per-item IDs. A non-null failure reason is authoritative and must block every success fallback.
-- Account for receiver and self-claim results independently. In a partial result, resolve only confirmed indices and return unresolved indices with the first failure reason. In a total failure, throw that reason rather than returning a success-shaped result.
-- Test each proof marker alone and inside relayer/RPC wording, nested `Custom`/`InstructionError` values, invalid local verification, backend fallback, stale-asset refresh, and the self-claim `n1` route.
-
 ## MagicBlock execution
 
 - Isolate transaction construction, plan validation, signing, broadcast, and confirmation in one protocol module. Screens select a route, request an action, and render state; they do not duplicate protocol logic.
@@ -140,6 +143,10 @@
 - Classify failures by phase: preparation, user rejection, signing, broadcast, confirmation, or protocol rejection. Do not report a phase failure as a generic success, and do not resend unless idempotency is proven.
 
 ## Product UX direction and accessibility
+
+- Use the repository’s `lottie-creator` MCP server for authoring and refining Perpal’s Lottie animations when the client is connected. Sign in through the client’s LottieFiles OAuth flow. Keep credentials out of the repository. Use the existing Perpal mascot as the art reference and review animation frames before shipping. If the MCP is unavailable, author original Lottie JSON locally.
+- Bundle approved Lottie JSON or `.lottie` assets with the app and use the installed `lottie-react-native` runtime. Ship animations without vendor splash screens, watermarks, or branding. Keep playback responsive to reduced motion and preserve the accessible text for any state the animation illustrates.
+- Use [IconScout](https://iconscout.com/) as a source of downloadable assets only. Check the [specific asset license](https://iconscout.com/licenses) for commercial app use, source redistribution, and any required notices. Record the asset URL and license when adding it. Commit an original or third-party asset only when its terms allow it to be distributed in this repository.
 
 - Direction: quiet, industrial trading workstation — compact where decisions are made, calm elsewhere. The trade ticket, current position, and live risk have visual priority; learning and analysis use a more comfortable reading density.
 - Use a restrained semantic palette with one accent for the primary action and clear risk colors reserved for actual states. Choose typography, radii, spacing, and elevation intentionally before implementation; do not default every section to an identical rounded card.

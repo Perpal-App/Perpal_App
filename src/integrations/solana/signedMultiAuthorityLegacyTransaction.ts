@@ -18,7 +18,7 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 export const FAST_DEPOSIT_INSTRUCTION_NAMES = [
   'ata-create',
   'transfer-checked',
-  'pacifica-deposit',
+  'phoenix-deposit',
 ] as const;
 
 /** A public-wallet provider that signs one slot of a two-authority legacy transaction. */
@@ -30,13 +30,12 @@ export type PublicMultiAuthorityLegacySigner = {
 /**
  * Signs one exact message with Privy M and local T, persists it, then broadcasts it.
  *
- * Kept separate from the one-authority signer because its invariants are deliberately different: M is
- * fee payer and public transfer authority, while T owns the Pacifica account. Broadening the existing
- * signer to tolerate an extra slot would weaken every withdrawal that currently requires exactly one.
+ * The first signer pays the fee and the second authorizes the operation.
  */
 export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly feePayerAddress: string;
   readonly idempotencyKey: string;
+  readonly operation?: 'withdrawal' | 'phoenix_order' | 'phoenix_release' | 'phoenix_collateral';
   readonly onSigned?: (signature: string, signedTransactionBase64: string) => Promise<void>;
   readonly onSubmissionRejected?: () => Promise<void>;
   readonly publicSigner: PublicMultiAuthorityLegacySigner;
@@ -47,6 +46,9 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly unsignedTransaction: Uint8Array;
   readonly verifyTransaction: (transaction: Transaction) => void;
 }): Promise<SubmittedTransactionResult> {
+  const operation = input.operation ?? 'phoenix_fast_deposit';
+  const label = operation === 'withdrawal' ? 'The withdrawal'
+    : operation === 'phoenix_fast_deposit' ? 'The deposit' : 'The Phoenix transaction';
   const feePayer = new PublicKey(input.feePayerAddress);
   const tradingOwner = new PublicKey(input.tradingOwnerAddress);
   const publicKey = new PublicKey(input.publicSigner.publicKey);
@@ -54,12 +56,12 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   const transaction = Transaction.from(input.unsignedTransaction);
 
   if (!publicKey.equals(feePayer) || !localKey.equals(tradingOwner)) {
-    throw new TransactionSigningError('The fast-deposit signers changed.', 'signer_mismatch');
+    throw new TransactionSigningError('The transaction signers changed.', 'signer_mismatch');
   }
   assertSignerSlots(transaction, feePayer, tradingOwner, false);
 
   // The review does not have to race a blockhash. Install a fresh one beside the signatures, then let
-  // the operation owner reconstruct all three instructions against it before either authority signs.
+  // the operation owner reconstruct the reviewed instructions before either authority signs.
   const latest = await signedSolanaRpc<{
     readonly value: { readonly blockhash: string };
   }>({
@@ -77,11 +79,12 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     verifySignatures: false,
   });
   const message = transaction.serializeMessage();
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
   const publicSigned = await input.publicSigner.signTransaction(Transaction.from(unsigned));
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
   input.verifyTransaction(publicSigned);
   if (!Buffer.from(publicSigned.serializeMessage()).equals(Buffer.from(message))) {
-    throw new TransactionSigningError('The public wallet changed the fast deposit.', 'signature_invalid');
+    throw new TransactionSigningError('The fee payer returned a different transaction.', 'signature_invalid');
   }
 
   const publicSignature = signatureFor(publicSigned, feePayer);
@@ -94,6 +97,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     throw new TransactionSigningError('The public-wallet signature is invalid.', 'signature_invalid');
   }
 
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
   const localSignature = await input.requestSigner.sign(message);
   if (
     localSignature.length !== 64 ||
@@ -130,7 +134,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   if (preview.value.err !== null) {
-    throw new TransactionSigningError('Fast deposit final check failed.', 'simulation_failed');
+    throw new TransactionSigningError('The final transaction check failed.', 'simulation_failed');
   }
 
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
@@ -149,16 +153,14 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   } catch (cause) {
     if (cause instanceof SolanaRpcError) {
       if (cause.code.startsWith('rpc_-')) {
-        console.error('[Perpal fast deposit submission]', JSON.stringify({
+        console.error('[Perpal transaction submission]', JSON.stringify({
           code: cause.code,
-          detail: cause.diagnostic?.detail ?? null,
           event: 'preflight_rejected',
-          logs: cause.diagnostic?.logs ?? [],
-          message: cause.diagnostic?.message ?? cause.message,
+          operation,
         }));
         await input.onSubmissionRejected?.();
         throw new TransactionSigningError(
-          'Solana rejected the fast deposit before submission.',
+          'Solana rejected the transaction before submission.',
           'submission_rejected',
         );
       }
@@ -170,9 +172,9 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   return {
     signature: expectedSignature,
     status: await confirmSignature({
-      failureMessage: 'The fast deposit failed on-chain.',
-      instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
-      operation: 'pacifica_fast_deposit',
+      failureMessage: `${label} failed on-chain.`,
+      operation: operation === 'withdrawal' ? 'wallet_withdrawal' : operation,
+      ...(operation === 'phoenix_fast_deposit' ? { instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES } : {}),
       rpcUrl: input.rpcUrl,
       signature: expectedSignature,
       signer: input.requestSigner,
@@ -195,7 +197,7 @@ export async function submitSignedMultiAuthorityLegacyTransaction(input: {
   const tradingOwner = new PublicKey(input.owner);
   const feePayer = transaction.feePayer;
   if (feePayer === undefined || !new PublicKey(input.requestSigner.publicKey).equals(tradingOwner)) {
-    throw new TransactionSigningError('The stored fast deposit is invalid.', 'signature_invalid');
+    throw new TransactionSigningError('The stored transaction is invalid.', 'signature_invalid');
   }
   assertSignerSlots(transaction, feePayer, tradingOwner, true);
 
@@ -209,7 +211,7 @@ export async function submitSignedMultiAuthorityLegacyTransaction(input: {
     !ed25519.verify(feePayerSignature, message, feePayer.toBytes()) ||
     !ed25519.verify(ownerSignature, message, tradingOwner.toBytes())
   ) {
-    throw new TransactionSigningError('The stored fast-deposit signatures are invalid.', 'signature_invalid');
+    throw new TransactionSigningError('The stored transaction signatures are invalid.', 'signature_invalid');
   }
 
   const submitted = await sendSignedTransaction({
@@ -224,7 +226,7 @@ export async function submitSignedMultiAuthorityLegacyTransaction(input: {
       ? input.waitForConfirmation === false
         ? 'submitted'
         : await confirmSignature({
-          failureMessage: 'The fast deposit failed on-chain.',
+          failureMessage: 'The transaction failed on-chain.',
           rpcUrl: input.rpcUrl,
           signature: input.expectedSignature,
           signer: input.requestSigner,
@@ -248,7 +250,7 @@ function assertSignerSlots(
     !second?.publicKey.equals(tradingOwner) ||
     (!allowPublicSignature && transaction.signatures.some((entry) => entry.signature !== null))
   ) {
-    throw new TransactionSigningError('The fast deposit requested unexpected signers.', 'signer_mismatch');
+    throw new TransactionSigningError('The transaction requested unexpected signers.', 'signer_mismatch');
   }
 }
 

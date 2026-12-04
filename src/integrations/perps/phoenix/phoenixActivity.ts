@@ -1,0 +1,153 @@
+import { PhoenixHttpError, Side } from '@ellipsis-labs/rise';
+
+import { phoenixClient } from './phoenixClient';
+import { fetchPhoenixMarketCatalog, phoenixFormatLots } from './phoenixMarketData';
+import { phoenixOrderKey } from './phoenixOrderReconciliation';
+
+export type PhoenixTradeActivity = {
+  readonly amount: string;
+  readonly cause: 'normal' | 'market_liquidation' | 'backstop_liquidation' | 'settlement';
+  readonly clientOrderId: string | null;
+  readonly createdAtMs: number;
+  readonly fee: string;
+  readonly historyId: string;
+  readonly orderId: string | null;
+  readonly pnl: string;
+  readonly price: string;
+  readonly side: 'open_long' | 'open_short' | 'close_long' | 'close_short';
+  readonly symbol: string;
+};
+
+export type PhoenixOrderActivity = {
+  readonly amount: string;
+  readonly averageFilledPrice: string;
+  readonly clientOrderId: string | null;
+  readonly createdAtMs: number;
+  readonly filledAmount: string;
+  readonly initialPrice: string;
+  readonly orderId: string;
+  readonly orderStatus: string;
+  readonly orderType: string;
+  readonly reason: string | null;
+  readonly reduceOnly: boolean;
+  readonly side: 'ask' | 'bid';
+  readonly symbol: string;
+  readonly updatedAtMs: number;
+};
+
+export type PhoenixBalanceActivity = {
+  readonly amount: string;
+  readonly balance: string;
+  readonly createdAtMs: number;
+  readonly eventType: string;
+};
+
+export type PhoenixActivity = {
+  readonly balances: readonly PhoenixBalanceActivity[];
+  readonly incomplete: boolean;
+  readonly orders: readonly PhoenixOrderActivity[];
+  readonly trades: readonly PhoenixTradeActivity[];
+  readonly truncated: boolean;
+};
+
+export async function fetchPhoenixActivity(
+  apiOrigin: string,
+  account: string,
+  signal?: AbortSignal,
+  mode: 'backfill' | 'latest' = 'latest',
+  _freshness: 'cached' | 'network' = 'cached',
+): Promise<PhoenixActivity> {
+  const api = phoenixClient(apiOrigin).api;
+  const limit = mode === 'backfill' ? 100 : 25;
+  const settled = await Promise.allSettled([
+    api.trades().getTraderTradesHistory(account, { pdaIndex: 0, limit }),
+    api.orders().getTraderOrderHistory(account, { traderPdaIndex: 0, limit }),
+    api.collateral().getTraderCollateralHistory(account, { pdaIndex: 0, limit }),
+    fetchPhoenixMarketCatalog(apiOrigin),
+  ]);
+  if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
+  const [trades, orders, balances, catalog] = settled;
+  const configs = catalog.status === 'fulfilled' ? catalog.value.configs : undefined;
+  const histories = [trades, orders, balances];
+  const missing = (result: (typeof histories)[number]): boolean =>
+    result.status === 'rejected' && result.reason instanceof PhoenixHttpError && result.reason.status === 404;
+  if (histories.every((item) => item.status === 'rejected') && !histories.every(missing)) {
+    throw histories.find((item) => item.status === 'rejected' && !missing(item))?.reason;
+  }
+
+  return {
+    incomplete: histories.some((item) => item.status === 'rejected' && !missing(item)) ||
+      (trades.status === 'fulfilled' && trades.value.data.some((fill) => !configs?.has(fill.marketSymbol))),
+    truncated: mode === 'backfill' && histories.some((item) => item.status === 'fulfilled' && item.value.hasMore),
+    trades: trades.status !== 'fulfilled' ? [] : trades.value.data.flatMap((fill): PhoenixTradeActivity[] => {
+      const market = configs?.get(fill.marketSymbol);
+      if (market === undefined) return [];
+      const delta = BigInt(fill.baseLotsDelta);
+      const before = BigInt(fill.baseLotsBefore);
+      const after = BigInt(fill.baseLotsAfter);
+      const reducing = delta < 0n ? before > 0n && after >= 0n : before < 0n && after <= 0n;
+      const order = fill.orderSequenceNumber;
+      return [{
+        amount: phoenixFormatLots(delta < 0n ? -delta : delta, market.baseLotsDecimals),
+        cause: fill.tradeType === 'liquidation' ? 'market_liquidation' :
+          fill.tradeType === 'adl' ? 'settlement' : 'normal',
+        clientOrderId: null,
+        createdAtMs: ms(fill.timestamp),
+        fee: fill.fees,
+        historyId: fill.fillId ?? `${fill.slot}:${fill.slotIndex}:${fill.eventIndex}`,
+        orderId: order !== null && Number.isSafeInteger(order) ? String(order) : null,
+        pnl: fill.realizedPnl,
+        price: fill.price,
+        side: delta < 0n ? (reducing ? 'close_long' : 'open_short') : (reducing ? 'close_short' : 'open_long'),
+        symbol: fill.marketSymbol,
+      }];
+    }),
+    orders: orders.status !== 'fulfilled' ? [] : orders.value.data.flatMap((order) => {
+      const createdAt = order.placedAt ?? order.completedAt;
+      if (createdAt === null) return [];
+      return [{
+        amount: order.baseQty,
+        averageFilledPrice: '0',
+        clientOrderId: null,
+        createdAtMs: ms(createdAt),
+        filledAmount: order.filledBaseQty,
+        initialPrice: order.price,
+        orderId: order.orderSequenceNumber,
+        orderStatus: order.status === 'active' ? 'open' : order.status,
+        orderType: order.isStopLoss ? 'stop' : 'limit',
+        reason: null,
+        reduceOnly: order.isReduceOnly,
+        side: order.side === Side.Bid ? 'bid' : 'ask',
+        symbol: order.marketSymbol,
+        updatedAtMs: ms(order.completedAt ?? createdAt),
+      }];
+    }),
+    balances: balances.status !== 'fulfilled' ? [] : balances.value.data.map((row) => ({
+      amount: String(row.amount),
+      balance: String(row.collateralAfter),
+      createdAtMs: ms(row.timestamp),
+      eventType: row.eventType === 'withdrawal' ? 'withdraw' : row.eventType,
+    })),
+  };
+}
+
+export function mergePhoenixActivity(previous: PhoenixActivity, latest: PhoenixActivity): PhoenixActivity {
+  return {
+    incomplete: latest.incomplete,
+    truncated: previous.truncated || latest.truncated,
+    balances: merge(previous.balances, latest.balances, (entry) => `${entry.createdAtMs}:${entry.eventType}:${entry.amount}`),
+    orders: merge(previous.orders, latest.orders, phoenixOrderKey),
+    trades: merge(previous.trades, latest.trades, (entry) => entry.historyId),
+  };
+}
+
+function merge<T extends { readonly createdAtMs: number }>(
+  previous: readonly T[], latest: readonly T[], key: (row: T) => string,
+): readonly T[] {
+  return Array.from(new Map([...previous, ...latest].map((row) => [key(row), row])).values())
+    .sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, 1_000);
+}
+
+function ms(timestamp: number): number {
+  return timestamp < 10_000_000_000 ? timestamp * 1_000 : timestamp;
+}

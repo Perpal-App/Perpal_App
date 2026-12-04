@@ -1,24 +1,13 @@
-import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import {
-  WalletScopeSlider,
-  type WalletScope,
-} from '@/features/portfolio/components/WalletScopeSlider';
 import { WalletTokenList } from '@/features/portfolio/components/WalletTokenList';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
-import { colors, motion, spacing, typography } from '@/theme/tokens';
+import { colors, spacing, typography } from '@/theme/tokens';
 
 const EMPTY_METADATA: TokenMetadataMap = new Map();
 
@@ -27,87 +16,47 @@ export function WalletAssetsPanel({
   snapshot,
 }: {
   readonly balances: WalletBalances | null;
-  readonly snapshot: PacificaPortfolioSnapshot | null;
+  readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
-  const reduceMotion = useReducedMotion();
-  const [scope, setScope] = useState<WalletScope>('public');
-  const [width, setWidth] = useState(0);
-  const progress = useSharedValue(0);
-
-  const select = useCallback((next: WalletScope) => {
-    setScope(next);
-    const target = next === 'public' ? 0 : 1;
-    progress.set(reduceMotion ? target : withSpring(target, motion.spring));
-  }, [progress, reduceMotion]);
-
-  const pagesStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -progress.value * width }],
-  }));
-
-  const onLayout = useCallback((event: LayoutChangeEvent) => {
-    setWidth(event.nativeEvent.layout.width);
-  }, []);
-
+  const metadata = balances?.tokenMetadata ?? EMPTY_METADATA;
   return (
     <View style={styles.container}>
-      <View style={styles.heading}>
-        <Text accessibilityRole="header" style={styles.title}>Assets</Text>
-        <Text style={styles.subtitle}>Balances by wallet</Text>
+      <Text accessibilityRole="header" style={styles.title}>Assets</Text>
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Available funds</Text>
+        <WalletTokenList metadata={metadata} wallet={balances?.mainWallet ?? null} />
       </View>
-
-      <WalletScopeSlider onSelect={select} progress={progress} selected={scope} />
-
-      <View onLayout={onLayout} style={styles.viewport}>
-        {width > 0 ? (
-          <Animated.View style={[styles.pages, { width: width * 2 }, pagesStyle]}>
-            <View style={[styles.page, { width }]}>
-              <WalletTokenList
-                metadata={balances?.tokenMetadata ?? EMPTY_METADATA}
-                wallet={balances?.publicWallet ?? null}
-              />
-            </View>
-            <View style={[styles.page, { width }]}>
-              <PacificaBalance balances={balances} snapshot={snapshot} />
-              <WalletTokenList
-                metadata={balances?.tokenMetadata ?? EMPTY_METADATA}
-                wallet={balances?.privateWallet ?? null}
-              />
-            </View>
-          </Animated.View>
-        ) : null}
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Funds set aside for trading</Text>
+        <WalletTokenList metadata={metadata} wallet={balances?.tradingWallet ?? null} />
       </View>
+      <PhoenixBalance metadata={metadata} snapshot={snapshot} />
     </View>
   );
 }
 
-function PacificaBalance({
-  balances,
+function PhoenixBalance({
+  metadata,
   snapshot,
 }: {
-  readonly balances: WalletBalances | null;
-  readonly snapshot: PacificaPortfolioSnapshot | null;
+  readonly metadata: TokenMetadataMap;
+  readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const config = readAppConfig();
   const imageUrl = config.ok
-    ? balances?.tokenMetadata.get(config.value.perps.usdcMint)?.imageUrl ?? null
+    ? metadata.get(config.value.perps.usdcMint)?.imageUrl ?? null
     : null;
   return (
     <View style={styles.providerRow}>
       <TokenLogo url={imageUrl} />
       <View style={styles.providerCopy}>
         <Text style={styles.providerLabel}>Trading equity</Text>
-        <Text style={styles.providerName}>Pacifica</Text>
+        <Text style={styles.providerName}>Phoenix</Text>
       </View>
       {snapshot === null ? (
         <SkeletonText role="label" width={88} />
       ) : (
-        <Text
-          adjustsFontSizeToFit
-          minimumFontScale={0.75}
-          numberOfLines={1}
-          selectable
-          style={styles.providerValue}
-        >
+        <Text selectable style={styles.providerValue}>
           {decimal(snapshot.accountEquity)} USDC
         </Text>
       )}
@@ -129,12 +78,9 @@ function decimal(value: string): string {
 
 const styles = StyleSheet.create({
   container: { gap: spacing.lg },
-  heading: { gap: 2 },
   title: { ...typography.heading, color: colors.textPrimary },
-  subtitle: { ...typography.bodyCompact, color: colors.textSecondary },
-  viewport: { minHeight: 128, overflow: 'hidden' },
-  pages: { flexDirection: 'row', alignItems: 'flex-start' },
-  page: { gap: spacing.sm },
+  section: { gap: spacing.sm },
+  sectionTitle: { ...typography.label, color: colors.textPrimary },
   providerRow: {
     minHeight: 56,
     flexDirection: 'row',
@@ -147,7 +93,7 @@ const styles = StyleSheet.create({
   },
   providerCopy: { flex: 1, minWidth: 0, gap: 1 },
   providerLabel: { ...typography.label, color: colors.textPrimary },
-  providerName: { ...typography.eyebrow, color: colors.textMuted },
+  providerName: { ...typography.caption, color: colors.textSecondary },
   providerValue: {
     ...typography.label,
     maxWidth: '58%',

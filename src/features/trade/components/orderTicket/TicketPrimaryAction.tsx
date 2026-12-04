@@ -2,8 +2,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { TicketActionButton } from '@/features/trade/components/orderTicket/TicketActionButton';
 import type { TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
-import type { PacificaOrderPhase } from '@/features/trade/hooks/usePacificaOrderFlow';
-import type { PacificaOrderSide } from '@/integrations/perps/pacifica/pacificaOrder';
+import type { PhoenixOrderPhase } from '@/features/trade/hooks/usePhoenixOrderFlow';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 import { spacing } from '@/theme/tokens';
 
 /** `ActionButton` always takes a handler; a disabled one never reaches it. */
@@ -36,10 +36,10 @@ export function TicketPrimaryAction({
   readonly deposit: boolean;
   readonly onRequestFunding?: (() => void) | undefined;
   readonly onReview: () => void;
-  readonly phase: PacificaOrderPhase;
+  readonly phase: PhoenixOrderPhase;
   /** A deposit from an earlier session is still landing. */
   readonly recoveryPending: boolean;
-  readonly side: PacificaOrderSide;
+  readonly side: PhoenixOrderSide;
   /** The ticket's colour, shared with the presets so a chosen share and the action agree. */
   readonly tone: TicketTone;
 }) {
@@ -47,7 +47,7 @@ export function TicketPrimaryAction({
     return (
       <TicketActionButton
         disabled
-        label={phase === 'indexing' ? 'Pacifica crediting funds' : 'Deposit confirming'}
+        label={phase === 'indexing' ? 'Phoenix crediting funds' : 'Deposit confirming'}
         loading
         onPress={noop}
         tone="neutral"
@@ -63,7 +63,7 @@ export function TicketPrimaryAction({
         <TicketActionButton disabled label="Insufficient funds" onPress={noop} style={styles.grow} tone="negative" />
         {onRequestFunding === undefined ? null : (
           <TicketActionButton
-            accessibilityHint="Opens the private funding flow"
+            accessibilityHint="Opens the deposit form"
             label="Add funds"
             onPress={onRequestFunding}
             tone="accent"

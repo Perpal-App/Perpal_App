@@ -27,7 +27,7 @@ export type DerivationVersion = 1 | typeof DERIVATION_VERSION;
 
 /**
  * Domain-separated message M signs. It is fixed and contains the version, so a
- * v1 signature can never be reinterpreted as a v2 input.
+ * v1 signature can never be reinterpreted as a v2 input. Keep the exact wording for existing wallets.
  */
 export const DERIVATION_MESSAGE =
   'perpal.trading-wallet.derivation.v2\n' +
@@ -35,7 +35,8 @@ export const DERIVATION_MESSAGE =
   'It authorises no transaction and moves no funds.';
 
 const HKDF_INFO = 'perpal/trading-wallet/v2/ed25519';
-const ROTATION_HKDF_INFO = 'perpal/trading-wallet/v2/rotation';
+// Preserve the domain for identities already stored at a later generation.
+const GENERATION_HKDF_INFO = 'perpal/trading-wallet/v2/rotation';
 
 /** Ed25519 signatures are deterministic (RFC 8032), which is what makes this work. */
 const EXPECTED_SIGNATURE_BYTES = 64;
@@ -162,8 +163,8 @@ export function deriveTradingWallet(
   };
 }
 
-/** Derives a new T from the activated root without another Privy signature. */
-export function deriveRotatedTradingWallet(
+/** Recreates a saved generation from the activated root. */
+export function deriveTradingWalletGeneration(
   rootSeed: Uint8Array,
   salt: string,
   generation: number,
@@ -177,10 +178,10 @@ export function deriveRotatedTradingWallet(
   }
 
   if (!Number.isSafeInteger(generation) || generation < 1) {
-    throw new DerivationError('Rotation generation must be a positive integer.');
+    throw new DerivationError('Saved wallet generation must be a positive integer.');
   }
 
-  const info = utf8ToBytes(`${ROTATION_HKDF_INFO}/${generation}`);
+  const info = utf8ToBytes(`${GENERATION_HKDF_INFO}/${generation}`);
   const seed = hkdf(sha512, rootSeed, utf8ToBytes(salt), info, 32);
 
   return {

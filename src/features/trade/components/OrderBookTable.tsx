@@ -54,7 +54,7 @@ export function orderBookTableHeight(depth: number): number {
  * Asks descending into the spread, then bids, then how the resting depth divides.
  *
  * `depth` is the number of levels rendered per side, and it matters more than it looks:
- * Pacifica returns up to a thousand and this table used to render every one of them, so
+ * Phoenix returns up to a thousand and this table used to render every one of them, so
  * beside a ticket that ends after one screen the book ran several screens past it and the
  * two columns shared no baseline at all.
  */

@@ -3,13 +3,11 @@ const { defineConfig } = require('eslint/config');
 const expoConfig = require('eslint-config-expo/flat');
 
 const FLASH_SDK = ['@flash_trade/*'];
-const UMBRA_SDK = ['@umbra-privacy/*'];
 const MAGICBLOCK_SDK = ['@magicblock-labs/*'];
 const SOLANA_SDK = ['@solana/web3.js', '@solana/kit', '@coral-xyz/*'];
 
 const PROTOCOL_SDKS = [
   ...FLASH_SDK,
-  ...UMBRA_SDK,
   ...MAGICBLOCK_SDK,
   ...SOLANA_SDK,
 ];

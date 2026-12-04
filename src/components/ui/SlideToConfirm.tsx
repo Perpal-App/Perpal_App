@@ -20,7 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
-import { IOSLoader } from '@/components/feedback/IOSLoader';
+import { Loader } from '@/components/feedback/Loader';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { colors, gradients, motion, radii, spacing, typography } from '@/theme/tokens';
 
@@ -216,7 +216,7 @@ export function SlideToConfirm({
             style={[styles.thumbFill, { borderRadius: radius - INSET }]}
           >
             {confirming
-              ? <IOSLoader color={colors.onAccent} />
+              ? <Loader color={colors.onAccent} />
               : <SlideArrow color={colors.onAccent} />}
           </LinearGradient>
         </Animated.View>

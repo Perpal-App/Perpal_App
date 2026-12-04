@@ -7,25 +7,25 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { StatusRowSkeleton } from '@/components/ui/StatusRow';
 import { readAppConfig } from '@/config/appConfig';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { PacificaPortfolioContent } from '@/features/portfolio/components/PacificaPortfolioContent';
-import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
+import { PhoenixPortfolioContent } from '@/features/portfolio/components/PhoenixPortfolioContent';
+import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function PortfolioScreen() {
   const router = useRouter();
   const config = readAppConfig();
-  const publicWallet = useWalletProvisioning();
+  const mainWallet = useWalletProvisioning();
   const session = useTradingSession();
-  const portfolio = usePacificaPortfolio(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
+  const portfolio = usePhoenixPortfolio(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
     session.status === 'ready' ? session.address : null,
   );
   const walletBalances = useWalletBalances({
-    privateAddress: session.status === 'ready' ? session.address : null,
-    publicAddress: publicWallet.embeddedWalletAddress,
+    tradingAddress: session.status === 'ready' ? session.address : null,
+    mainAddress: mainWallet.embeddedWalletAddress,
     signer: session.status === 'ready' ? session.signer : null,
   });
 
@@ -34,14 +34,14 @@ export function PortfolioScreen() {
   }
 
   if (session.status === 'waiting-for-wallet') {
-    if (publicWallet.status !== 'error' && publicWallet.status !== 'needs-recovery') {
-      return <LoadingState label="Restoring wallets" />;
+    if (mainWallet.status !== 'error' && mainWallet.status !== 'needs-recovery') {
+      return <LoadingState label="Restoring portfolio access" />;
     }
     return (
       <PortfolioState
-        action={{ label: 'Set up public wallet', onPress: () => void publicWallet.retry() }}
-        message="Create or restore your Privy public wallet before activating private trading."
-        title="Set up your public wallet"
+        action={{ label: 'Restore access', onPress: () => void mainWallet.retry() }}
+        message="Restore access to view balances and transfer funds."
+        title="Portfolio unavailable"
       />
     );
   }
@@ -49,19 +49,18 @@ export function PortfolioScreen() {
   if (session.status === 'inactive') {
     return (
       <PortfolioState
-        action={{ label: 'Activate private trading', onPress: () => void session.activate() }}
-        message="Activate private trading to view private funds, positions, and activity."
-        title="Activate private trading"
+        action={{ label: 'Finish setup', onPress: () => void session.activate() }}
+        message="Finish setup to view positions and account activity."
+        title="Trading setup"
       />
     );
   }
 
   if (
     session.status === 'restoring' ||
-    session.status === 'activating' ||
-    session.status === 'rotating'
+    session.status === 'activating'
   ) {
-    return <LoadingState label="Preparing private trading" />;
+    return <LoadingState label="Preparing portfolio" />;
   }
 
   if (session.status !== 'ready') {
@@ -70,24 +69,24 @@ export function PortfolioScreen() {
       <PortfolioState
         action={recoveryRequired
           ? { label: 'Review recovery', onPress: () => router.navigate('/account') }
-          : { label: 'Retry private trading', onPress: session.retryRestore }}
+          : { label: 'Retry setup', onPress: session.retryRestore }}
         message={recoveryRequired
-          ? 'The derived trading wallet does not match the recorded identity. No new identity was adopted.'
-          : 'Restore private trading to view funds, positions, and activity.'}
-        title={recoveryRequired ? 'Private trading recovery required' : 'Private trading setup paused'}
+          ? 'Verify your account to restore access to the saved trading identity.'
+          : 'Retry setup to restore portfolio access.'}
+        title={recoveryRequired ? 'Account recovery required' : 'Setup paused'}
       />
     );
   }
 
   if (session.address === null || session.signer === null) {
-    return <LoadingState label="Restoring private trading" />;
+    return <LoadingState label="Restoring portfolio access" />;
   }
 
   return (
-    <PacificaPortfolioContent
+    <PhoenixPortfolioContent
       balances={walletBalances.balances}
       onBalancesChanged={walletBalances.refresh}
-      onPacificaRefresh={portfolio.refresh}
+      onPhoenixRefresh={portfolio.refresh}
       snapshot={portfolio.snapshot}
     />
   );
@@ -122,7 +121,7 @@ const SUMMARY_ROWS: readonly (readonly [number, number])[] = [
 ];
 
 /**
- * Stands in for `PacificaPortfolioContent`'s header and summary at the same type
+ * Stands in for `PhoenixPortfolioContent`'s header and summary at the same type
  * sizes and gaps, so the real figures land without moving anything.
  *
  * No spinner: a wheel says only "wait", while the shape of the screen that is coming
@@ -165,7 +164,7 @@ const styles = StyleSheet.create({
     // The floating tab bar draws over this screen, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
   },
-  // Mirrors PacificaPortfolioContent's own header and summary spacing exactly.
+  // Mirrors PhoenixPortfolioContent's own header and summary spacing exactly.
   loadingHeader: { paddingBottom: spacing.lg },
   loadingSummary: { gap: spacing.md },
 });

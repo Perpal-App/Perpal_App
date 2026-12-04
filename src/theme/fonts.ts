@@ -1,31 +1,10 @@
-/**
- * Font tokens — the single place font faces are named.
- *
- * Import a face directly wherever one is needed:
- *   `import { fonts } from '@/theme/fonts';`  →  `fontFamily: fonts.semiBold`
- * or take a whole role from the scale:
- *   `import { typography } from '@/theme/fonts';`  →  `...typography.label`
- * (`@/theme/tokens` re-exports both, so either import path works.)
- *
- * Two rules hold this file together:
- *
- * 1. A face is selected by name, never by `fontWeight`. Google's Poppins ships
- *    Medium and SemiBold under their own legacy family names ("Poppins Medium"),
- *    so `fontFamily: 'Poppins'` + `fontWeight: '600'` resolves to Regular on iOS
- *    and to a synthetically emboldened Regular on Android. Naming the exact face
- *    ("Poppins-SemiBold") resolves the real file on both platforms: iOS matches
- *    the PostScript name, Android matches the family registered by the expo-font
- *    plugin in app.config.ts. Never add `fontWeight` next to these families.
- *
- * 2. Every line leads at ~1.5x its size. Poppins' glyph box is 1.4em tall
- *    (ascender 1.05em + descender 0.35em) and its natural line is 1.5em; Android
- *    crops a line whose `lineHeight` is shorter than the glyph box, which is how
- *    descenders and accents get shaved. Keep any local override on the same ratio.
- *
- * Every face named here is embedded natively by `app.config.ts`, and only these:
- * a face that nothing renders is dead weight in every build.
- */
+import { Platform } from 'react-native';
+import { interfaceType } from './interfaceType';
 
+/**
+ * Bundled Poppins faces. Select the exact PostScript name without a fontWeight
+ * override. The Expo font plugin registers the matching Android families.
+ */
 export const fonts = {
   regular: 'Poppins-Regular',
   medium: 'Poppins-Medium',
@@ -35,18 +14,9 @@ export const fonts = {
 
 export type FontFace = (typeof fonts)[keyof typeof fonts];
 
+/** Brand display roles and the shared app type scale. See TYPOGRAPHY.md. */
 export const typography = {
   wordmark: {
-    // Bold Poppins rather than the handwriting face. Sized to read as a brand mark
-    // without competing with the headline below it.
-    //
-    // Two numbers moved with the family and had to. The leading was 63 — 1.37x,
-    // which is Patrick Hand's 1.36em glyph box; Poppins' box is 1.4em and Android
-    // crops any line shorter than the box, so this now leads at the 1.5x every
-    // other role in this file uses. And the tracking flipped sign: a handwriting
-    // face needs a breathable gap or its flow breaks, where a geometric sans at
-    // display size needs pulling in, on the same ramp as `display` (-1 at 36) and
-    // `title` (-0.6 at 26).
     fontFamily: fonts.bold,
     fontSize: 46,
     lineHeight: 69,
@@ -58,101 +28,162 @@ export const typography = {
     lineHeight: 54,
     letterSpacing: -1,
   },
-  title: {
+  /**
+   * A welcome, onboarding, or celebration headline, such as `Get Started` or `You’re in`. Poppins
+   * Bold, pulled in slightly as display type is. One per screen.
+   */
+  welcome: {
     fontFamily: fonts.bold,
+    fontSize: 28,
+    lineHeight: 38,
+    letterSpacing: -0.5,
+  },
+  /** A raised brand button's label: Poppins Bold in sentence case. Weight carries the emphasis. */
+  button: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  /**
+   * Text typed into a field on a brand surface, and its placeholder, which inherits the input's
+   * face. No line height: Android sizes the caret box from the font's own metrics, and a forced
+   * one clips typed text.
+   */
+  field: {
+    fontFamily: fonts.regular,
+    fontSize: 16,
+  },
+  /** A toast's one sentence: Poppins SemiBold, white on the toast's solid outcome colour. */
+  toast: {
+    fontFamily: fonts.semiBold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  /** A short separator word between groups of actions, such as `or`. Lowercase, semibold, small. */
+  separatorLabel: {
+    fontFamily: fonts.semiBold,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  /**
+   * A tab screen's greeting, such as `Good evening` on Home: Poppins SemiBold at heading size.
+   * The line height is Poppins' own (about 1.45×), so the text centres on the avatar beside it
+   * instead of riding high in a clipped box.
+   */
+  greeting: {
+    fontFamily: fonts.semiBold,
+    fontSize: 18,
+    lineHeight: 26,
+    letterSpacing: -0.1,
+  },
+  /** A small progress line under a greeting, such as `Progress: 40%`. Poppins Medium. */
+  progressLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  /** The person's name on Profile. Poppins Bold. */
+  profileName: {
+    fontFamily: fonts.bold,
+    fontSize: 22,
+    lineHeight: 30,
+    letterSpacing: -0.2,
+  },
+  /** A micro card's label and value on the Profile stat card. */
+  statLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  statValue: {
+    fontFamily: fonts.bold,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  /** The large sign-off tagline at the end of a screen. Poppins Bold, tight and heavy. */
+  signoff: {
+    fontFamily: fonts.bold,
+    fontSize: 40,
+    lineHeight: 46,
+    letterSpacing: -1.2,
+  },
+  /** A card's title, such as `Receive`. Poppins Bold. */
+  cardTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 20,
+    lineHeight: 28,
+    letterSpacing: -0.2,
+  },
+  /** A wallet address shown in full: the platform monospace, so characters can be checked. */
+  address: {
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  /**
+   * The selected tab's name in its chip. Navigation is interface chrome, so it uses the platform's
+   * own face (SF Pro on iOS, Roboto on Android) rather than the Poppins brand voice of buttons and
+   * menus. Bold (700), not semibold: Android's system Roboto has no 600 and falls back to Regular,
+   * which is why the label rendered thin there. 700 exists on both platforms.
+   */
+  tabLabel: {
+    ...interfaceType.controlCompact,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  /** A quick action's name in the tab bar's menu: large and bold, one or two words. */
+  menuAction: {
+    fontFamily: fonts.bold,
+    fontSize: 20,
+    lineHeight: 28,
+    letterSpacing: -0.2,
+  },
+  title: {
+    ...interfaceType.largeTitle,
     fontSize: 26,
     lineHeight: 39,
-    letterSpacing: -0.6,
   },
   heading: {
-    fontFamily: fonts.semiBold,
+    ...interfaceType.headline,
     fontSize: 18,
     lineHeight: 27,
     letterSpacing: -0.2,
   },
   body: {
-    fontFamily: fonts.regular,
-    fontSize: 15,
+    ...interfaceType.body,
     lineHeight: 23,
-    letterSpacing: 0,
   },
   bodyCompact: {
-    fontFamily: fonts.regular,
+    ...interfaceType.body,
     fontSize: 14,
     lineHeight: 21,
-    letterSpacing: 0,
   },
   label: {
-    fontFamily: fonts.semiBold,
-    fontSize: 14,
+    ...interfaceType.controlCompact,
     lineHeight: 21,
-    letterSpacing: 0,
   },
-  /**
-   * Secondary line inside a dense row: the figure that qualifies the value
-   * above it (a 24h move under a price, open interest under volume) or the
-   * instrument name under its symbol.
-   */
   caption: {
-    fontFamily: fonts.medium,
+    ...interfaceType.overline,
     fontSize: 12,
-    lineHeight: 18,
-    letterSpacing: 0,
   },
-  /**
-   * The subject of a settings or menu row: the words you scan a list by.
-   *
-   * Medium at 15, against the SemiBold 14 these rows used. A grouped list is read by running down it,
-   * and SemiBold on every line means nothing in the column is emphasised relative to anything else —
-   * the weight stops being emphasis and becomes the baseline, which is what made the panel shout. One
-   * step down and one point up is lighter *and* more legible at the same time.
-   *
-   * Still a point heavier than `body`, because these labels sit beside secondary values and have to
-   * stay the thing the eye lands on first.
-   */
   rowLabel: {
-    fontFamily: fonts.medium,
+    ...interfaceType.rowTitle,
     fontSize: 15,
     lineHeight: 23,
-    letterSpacing: 0,
   },
-  /**
-   * The label on a screen's primary action, where that action is the reason the screen exists.
-   *
-   * A step above `label`, which is the role for a control sitting beside data. A pinned Buy and Sell
-   * pair is not beside anything — it is the thing being reached for — and at 14 it read as another
-   * row of the page rather than as the end of it.
-   *
-   * 16 rather than `heading`'s 18, and the difference is measured: at 18 the wider of the two labels
-   * comes to 99pt, which at the 1.2x cap buttons allow is 119pt against the 106pt a 320pt screen
-   * leaves each of a pair. It would ellipsise the word "Short" on the narrowest device the app
-   * supports. At 16 the same worst case is 106pt and fits.
-   */
   action: {
-    fontFamily: fonts.semiBold,
+    ...interfaceType.action,
     fontSize: 16,
     lineHeight: 24,
-    letterSpacing: 0,
   },
-  /**
-   * The digits on the order ticket's keypad.
-   *
-   * Medium rather than the bold `title`: twelve keys set in a display weight turn the bottom third of
-   * the sheet into the loudest thing on it, when the figure they are writing is what should be. Large
-   * enough that a key reads as a key at arm's length, one-handed.
-   */
   keypad: {
-    fontFamily: fonts.medium,
+    ...interfaceType.keypad,
     fontSize: 24,
     lineHeight: 36,
-    letterSpacing: 0,
+    fontWeight: '500',
   },
-  /**
-   * All-caps column headers and metric labels. Caps have no descenders, so this
-   * is the one role that can lead slightly under 1.5x without cropping.
-   */
   eyebrow: {
-    fontFamily: fonts.semiBold,
+    ...interfaceType.headline,
     fontSize: 11,
     lineHeight: 16,
     letterSpacing: 1,

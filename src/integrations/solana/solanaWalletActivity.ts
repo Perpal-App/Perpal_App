@@ -27,7 +27,7 @@ type SignatureEntry = {
 
 type HistorySource = {
   readonly entries: readonly SignatureEntry[];
-  readonly wallet: 'private' | 'public';
+  readonly wallet: 'trading' | 'main';
 };
 
 const HISTORY_LIMIT = 40;
@@ -46,16 +46,16 @@ type CachedTransaction = {
 const transactionCache = new Map<string, CachedTransaction>();
 
 export async function fetchSolanaWalletActivity(input: {
-  readonly pacificaProgramId: string;
-  readonly privateAddress: string;
-  readonly publicAddress: string;
+  readonly phoenixProgramId: string;
+  readonly tradingAddress: string;
+  readonly mainAddress: string;
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
   readonly usdcMint: string;
   readonly usdtMint: string;
 }): Promise<readonly SolanaWalletActivity[]> {
-  const addresses = uniqueAddresses(input.publicAddress, input.privateAddress);
+  const addresses = uniqueAddresses(input.mainAddress, input.tradingAddress);
   const results = await Promise.allSettled(addresses.map(({ address }) =>
     signedSolanaRpc<readonly SignatureEntry[]>({
       method: 'getSignaturesForAddress',
@@ -68,7 +68,7 @@ export async function fetchSolanaWalletActivity(input: {
 
   const fulfilled = results.flatMap((result, index): readonly HistorySource[] => (
     result.status === 'fulfilled'
-      ? [{ entries: result.value, wallet: addresses[index]?.wallet ?? 'private' }]
+      ? [{ entries: result.value, wallet: addresses[index]?.wallet ?? 'trading' }]
       : []
   ));
   if (fulfilled.length === 0) {
@@ -93,9 +93,9 @@ export async function fetchSolanaWalletActivity(input: {
     const transaction = transactions.values.get(signature);
     if (transaction === undefined || transaction === null) return [];
     const action = parseSolanaWalletAction({
-      pacificaProgramId: input.pacificaProgramId,
-      privateAddress: input.privateAddress,
-      publicAddress: input.publicAddress,
+      phoenixProgramId: input.phoenixProgramId,
+      tradingAddress: input.tradingAddress,
+      mainAddress: input.mainAddress,
       transaction,
       usdcMint: input.usdcMint,
       usdtMint: input.usdtMint,
@@ -244,14 +244,14 @@ function chunks<T>(values: readonly T[], size: number): readonly (readonly T[])[
 }
 
 function uniqueAddresses(
-  publicAddress: string,
-  privateAddress: string,
-): readonly { readonly address: string; readonly wallet: 'private' | 'public' }[] {
-  return publicAddress === privateAddress
-    ? [{ address: publicAddress, wallet: 'public' }]
+  mainAddress: string,
+  tradingAddress: string,
+): readonly { readonly address: string; readonly wallet: 'trading' | 'main' }[] {
+  return mainAddress === tradingAddress
+    ? [{ address: mainAddress, wallet: 'main' }]
     : [
-        { address: publicAddress, wallet: 'public' },
-        { address: privateAddress, wallet: 'private' },
+        { address: mainAddress, wallet: 'main' },
+        { address: tradingAddress, wallet: 'trading' },
       ];
 }
 

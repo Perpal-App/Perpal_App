@@ -1,174 +1,195 @@
-import { useEffect } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, {
-  Easing,
+  Extrapolation,
+  interpolate,
+  LayoutAnimationConfig,
+  LinearTransition,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withTiming,
+  withDelay,
+  withSpring,
 } from 'react-native-reanimated';
-
-import { DirectionIcon } from '@/assets/svg/DirectionIcon';
-import { BrandMark } from '@/components/brand/BrandMark';
+import Svg, { Path } from 'react-native-svg';
+import { PerpalMascotMotion } from '@/components/brand/PerpalMascotMotion';
 import { SuccessView } from '@/components/feedback/SuccessView';
 import { AppScreen } from '@/components/layout/AppScreen';
-import { FadeInView } from '@/components/motion/FadeInView';
 import { PresenceView } from '@/components/motion/PresenceView';
-import { ScaleInView } from '@/components/motion/ScaleInView';
-import { Card } from '@/components/ui/Card';
-import { IconButton } from '@/components/ui/IconButton';
 import { AuthFlowCard } from '@/features/auth/components/AuthFlowCard';
-import { OnboardingBackdrop } from '@/features/onboarding/components/OnboardingBackdrop';
+import { AuthBrandHeader } from '@/features/auth/components/AuthBrandHeader';
 import { useAuthHandoff } from '@/navigation/authHandoff';
-import { useAppPreferences } from '@/storage/AppPreferencesProvider';
-import { colors, layout, motion, spacing, typography } from '@/theme/tokens';
+import { useLaunchMotion } from '@/navigation/LaunchTransition';
+import { dismissAppToast, readAppToast, showAppToast } from '@/storage/appToast';
+import { layout, light, motion, radii, spacing } from '@/theme/tokens';
 
-const successCopy = {
-  title: 'You’re in',
-  message: "You're logged in and ready to trade.",
-} as const;
-
-/** Vertical travel for the success sheet's slide in / slide out, in px. */
 const SUCCESS_SHEET_TRAVEL = 48;
+// Height of the gentle hill the sheet's top edge rises into.
+const HILL = 28;
+// The brand block rises this far as it fades in, a beat after the character lands.
+const BRAND_TRAVEL = 12;
+// Until the sheet reports its height, assume it is tall enough to start fully below the screen.
+const UNMEASURED_TRAVEL = 900;
+// When a step changes the sheet's height, the sheet's top glides to its new place instead of jumping.
+const RESIZE = LinearTransition.springify().duration(420).dampingRatio(0.85);
 
 /**
- * The logo and text begin as the backdrop is settling, then cascade a step
- * apart. Kept short so the reveal never feels like a wait.
- */
-const revealDelay = (step: number) =>
-  motion.backdropSlide.contentDelay + step * motion.rise.stagger;
-
-/**
- * Account-access screen. Privy identity and wallet wiring belongs to the
- * integration boundary and is intentionally not invoked from this screen.
- * AuthNavigationGate replaces this route as soon as Privy confirms a session,
- * so successful login never depends on a local button or stack mutation.
- *
- * On entry the landing gradient (flipped so the bloom sits at the top) slides up
- * fast-then-smooth. The brand mark rides near the top over it, and the access
- * actions live in a bottom-sheet card.
+ * Bottom-anchored sign-in: the character, logo, and tagline centred on a plain solid stage, and the
+ * form on a white sheet whose top edge curves up into a gentle hill. The stage takes whatever
+ * height the sheet leaves; on a short window there is none and the screen scrolls instead of
+ * shrinking the form.
  */
 export function AuthAccessScreen() {
   const { isAwaitingEntry, confirmEntry } = useAuthHandoff();
-  const { showOnboardingIntro } = useAppPreferences();
-  const { width, height } = useWindowDimensions();
-  const compact = width < 360;
+  const { phase, mascot, heroIn, reveal, onHeroLayout } = useLaunchMotion();
   const reduceMotion = useReducedMotion();
-
-  const markSize = compact ? 112 : 132;
-
-  // 0 = entering (shifted down, transparent), 1 = settled in place.
-  const slide = useSharedValue(reduceMotion ? 1 : 0);
-  const slideOffset = height * motion.backdropSlide.offsetRatio;
-
-  useEffect(() => {
-    if (reduceMotion) {
-      slide.set(1);
+  const { width } = useWindowDimensions();
+  // A narrow window buys form width back from the margin, not from the controls.
+  const gutter = width < layout.compactWidth ? layout.screenPaddingCompact : layout.screenPadding;
+  // Mounted after launch (for example after signing out): there is no splash to hand over from,
+  // so the screen runs the same entrance on its own.
+  const [mountedAfterLaunch] = useState(phase === 'finished');
+  // Sign-in errors go through the app's one toast. Clearing the error (the user edits the field, or
+  // the form leaves) takes down the toast it raised, and only that one.
+  const raisedToast = useRef<number | null>(null);
+  const onMessageChange = useCallback((message: string | null) => {
+    if (message === null) {
+      if (raisedToast.current !== null) dismissAppToast(raisedToast.current);
+      raisedToast.current = null;
       return;
     }
+    showAppToast({ message, outcome: 'error' });
+    raisedToast.current = readAppToast()?.id ?? null;
+  }, []);
+  // Off while the splash is up, so the first layout never animates under it.
+  const resize = phase === 'finished' ? { layout: RESIZE } : null;
+  // Measured heights drive the slide only, as transforms. They never size anything.
+  const sheetTravel = useSharedValue(UNMEASURED_TRAVEL);
+  const baseTravel = useSharedValue(UNMEASURED_TRAVEL);
+  const measureSheet = useCallback(
+    ({ nativeEvent }: LayoutChangeEvent) => sheetTravel.set(nativeEvent.layout.height + HILL),
+    [sheetTravel],
+  );
+  const measureBase = useCallback(
+    ({ nativeEvent }: LayoutChangeEvent) => baseTravel.set(nativeEvent.layout.height),
+    [baseTravel],
+  );
 
-    slide.set(0);
-    slide.set(
-      withTiming(1, {
-        duration: motion.backdropSlide.duration,
-        easing: Easing.out(Easing.cubic),
-      }),
-    );
-  }, [reduceMotion, slide]);
+  useEffect(() => {
+    if (!mountedAfterLaunch) return;
+    if (reduceMotion) {
+      heroIn.set(1);
+      reveal.set(1);
+      return;
+    }
+    heroIn.set(0);
+    reveal.set(0);
+    heroIn.set(withSpring(1, motion.launch.pop));
+    reveal.set(withDelay(motion.launch.enterDelayMs, withSpring(1, motion.launch.enter)));
+  }, [heroIn, mountedAfterLaunch, reduceMotion, reveal]);
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: slide.value,
-    transform: [{ translateY: (1 - slide.value) * slideOffset }],
+  // Pops up from its feet with an overshoot; the opacity only hides the first few frames.
+  const heroStyle = useAnimatedStyle(() => {
+    const value = heroIn.get();
+    const { popFrom, popFadeMs, pop } = motion.launch;
+    return {
+      opacity: interpolate(value, [0, popFadeMs / pop.duration], [0, 1], Extrapolation.CLAMP),
+      transform: [{ scale: popFrom + (1 - popFrom) * value }],
+    };
+  });
+  // Follows the sheet's spring, so the brand settles as the form arrives rather than on its own beat.
+  const brandStyle = useAnimatedStyle(() => {
+    const value = reveal.get();
+    return {
+      opacity: interpolate(value, [0, 0.6], [0, 1], Extrapolation.CLAMP),
+      transform: [{ translateY: (1 - Math.min(value, 1)) * BRAND_TRAVEL }],
+    };
+  });
+  // The sheet springs up from below the screen and may overshoot a little; the white base under the
+  // home indicator follows it but is clamped at rest, so the overshoot never opens a gap below it.
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - reveal.get()) * sheetTravel.get() }],
+  }));
+  const baseStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: Math.max(0, 1 - reveal.get()) * baseTravel.get() }],
   }));
 
-  const handleBack = () => {
-    showOnboardingIntro();
-  };
+  const background = (
+    <View style={styles.backdrop}>
+      <Animated.View onLayout={measureBase} style={[styles.backdropBase, baseStyle]} />
+    </View>
+  );
 
   return (
-    <AppScreen
-      background={
-        <Animated.View style={[styles.backdropSlide, backdropStyle]}>
-          {/* Vertical flip places the landing bloom at the top instead of the
-              bottom, while reusing the exact same gradient stack. */}
-          <View style={styles.backdropFlip}>
-            <OnboardingBackdrop />
-          </View>
-        </Animated.View>
-      }
-    >
-      <View style={styles.content}>
-        <View style={[styles.top, compact && styles.compactTop]}>
-          <FadeInView style={styles.topBar}>
-            {/* Hidden during the success handoff: going back after signing in
-                is not a valid action. */}
-            {isAwaitingEntry ? null : (
-              <IconButton
-                accessibilityHint="Returns to the Perpal introduction"
-                accessibilityLabel="Go back"
-                onPress={handleBack}
-                size={48}
-              >
-                <DirectionIcon direction="left" size={22} />
-              </IconButton>
-            )}
-          </FadeInView>
-
-          {/* The brand settles from a larger scale as the screen pushes in, so
-              it reads as the onboarding hero shrinking into this header — a
-              shared-element-style handoff done with composited transforms
-              rather than the experimental native shared-element API. */}
-          <View style={styles.brand}>
-            <ScaleInView delay={revealDelay(0)} fromScale={1.22}>
-              <BrandMark size={markSize} />
-            </ScaleInView>
-
-            <ScaleInView
-              delay={revealDelay(1)}
-              fromScale={1.12}
-              offsetY={motion.rise.offsetY}
-            >
-              <Text style={[styles.wordmark, compact && styles.compactWordmark]}>
-                Perpal
-              </Text>
-            </ScaleInView>
-          </View>
+    <AppScreen background={background}>
+      <StatusBar style="dark" />
+      <View style={styles.page}>
+        <View style={styles.stage}>
+          <Animated.View
+            onLayout={onHeroLayout}
+            style={[
+              styles.hero,
+              { width: mascot.waveWidth, height: mascot.waveHeight },
+              heroStyle,
+            ]}
+          >
+            <PerpalMascotMotion
+              height={mascot.waveHeight}
+              playing={phase === 'finished'}
+              variant="wave"
+              width={mascot.waveWidth}
+            />
+          </Animated.View>
+          <Animated.View style={[styles.brand, { paddingHorizontal: gutter }, brandStyle]}>
+            <AuthBrandHeader />
+          </Animated.View>
         </View>
-
         {isAwaitingEntry ? null : (
-          <View style={styles.cardArea}>
-            <Card style={styles.authCard}>
-              <AuthFlowCard />
-            </Card>
-          </View>
+          <Animated.View {...resize}>
+            <Animated.View onLayout={measureSheet} style={[styles.sheet, sheetStyle]}>
+              <Svg
+                accessibilityElementsHidden
+                height={HILL}
+                importantForAccessibility="no-hide-descendants"
+                pointerEvents="none"
+                preserveAspectRatio="none"
+                style={styles.hill}
+                viewBox="0 0 100 28"
+                width="100%"
+              >
+                <Path d="M0 28 Q50 -28 100 28 Z" fill={light.sheet} />
+              </Svg>
+              {/* The first step is in place before the sheet rises; only later steps spring in. */}
+              <LayoutAnimationConfig skipEntering>
+                <View style={[styles.sheetContent, { paddingHorizontal: gutter }]}>
+                  <AuthFlowCard onMessageChange={onMessageChange} />
+                </View>
+              </LayoutAnimationConfig>
+            </Animated.View>
+          </Animated.View>
         )}
-
-        {/* Scrim and sheet stay inside AppScreen's content, so the safe-area
-            inset bounds them. Both are absolute siblings: the scrim dims the
-            content above while the sheet sits flush at the inset bottom. As
-            absolute layers they are decoupled from the auth card's flow, so the
-            auth card can reclaim its space without shifting the sheet. */}
         <PresenceView
           duration={motion.fade.duration}
           style={styles.scrim}
-          toOpacity={0.72}
+          toOpacity={0.4}
           visible={isAwaitingEntry}
         />
-
         <PresenceView
           accessibilityViewIsModal
           offsetY={SUCCESS_SHEET_TRAVEL}
           style={styles.successSheet}
           visible={isAwaitingEntry}
         >
-          <Card>
-            <SuccessView
-              actionLabel="Enter Perpal"
-              message={successCopy.message}
-              onAction={confirmEntry}
-              title={successCopy.title}
-            />
-          </Card>
+          <View style={styles.successCard}>
+            <View style={styles.successContent}>
+              <SuccessView
+                actionLabel="Let’s go"
+                onAction={confirmEntry}
+                title="You’re in"
+              />
+            </View>
+          </View>
         </PresenceView>
       </View>
     </AppScreen>
@@ -176,82 +197,75 @@ export function AuthAccessScreen() {
 }
 
 const styles = StyleSheet.create({
-  backdropSlide: {
+  // Stage colour behind the status bar; white behind the home indicator, under the sheet.
+  backdrop: {
     flex: 1,
+    backgroundColor: light.stage,
   },
-  backdropFlip: {
-    flex: 1,
-    transform: [{ scaleY: -1 }],
-  },
-  content: {
-    // No horizontal padding here so the card can bleed edge to edge; the top
-    // block adds its own padding instead.
-    flexGrow: 1,
-    width: '100%',
-    maxWidth: layout.maxContentWidth,
-    alignSelf: 'center',
-  },
-  // `flex` (basis 0) on this and the card area splits the safe content area
-  // ~72/28, so the card stays a compact bottom sheet with little idle space.
-  // Expressed as flex rather than a percentage or a window measurement, so it
-  // stays correct on any inset without reintroducing viewport-height math.
-  top: {
-    flex: 72,
-    paddingHorizontal: layout.screenPadding,
-    paddingTop: spacing.xs,
-  },
-  cardArea: {
-    flex: 28,
-  },
-  authCard: {
-    flex: 1,
-    // Match Privy's compact 16-point inline gutters while retaining the shared
-    // Card's single outer surface and square bottom edge. A faint violet wash
-    // of the brand accent keeps the light sheet from reading as plain white.
-    backgroundColor: '#FCFBFF',
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-  },
-  compactTop: {
-    paddingHorizontal: spacing.lg,
-  },
-  topBar: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  brand: {
-    alignItems: 'center',
-    paddingTop: spacing.xl,
-  },
-  wordmark: {
-    ...typography.wordmark,
-    marginTop: spacing.md,
-    color: colors.textPrimary,
-    textAlign: 'center',
-    textShadowColor: colors.glassTextShadow,
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 12,
-  },
-  compactWordmark: {
-    fontSize: 40,
-    // Poppins needs 1.5x its size to keep the "p" descender off Android's crop.
-    lineHeight: 60,
-  },
-  // Absolute within the inset content: dims the screen above the sheet without
-  // reaching past the safe area. Final translucency comes from the fade's
-  // toOpacity, not a static value here.
-  scrim: {
+  backdropBase: {
     position: 'absolute',
-    top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: colors.scrim,
+    height: '50%',
+    backgroundColor: light.sheet,
   },
-  // Bottom-anchored overlay for the success sheet. Absolute (not in flow) so its
-  // exit animation is independent of the auth card reclaiming its layout slot.
+  page: {
+    flexGrow: 1,
+  },
+  // Plain and solid; the character and brand centre in whatever height the sheet leaves, with the
+  // hill's rise added below so nothing sits on it.
+  stage: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: light.stage,
+    paddingTop: spacing.xl,
+    paddingBottom: HILL + spacing.md,
+  },
+  brand: {
+    alignSelf: 'stretch',
+    marginTop: spacing.md,
+  },
+  hero: {
+    alignItems: 'center',
+    transformOrigin: 'bottom',
+  },
+  sheet: {
+    backgroundColor: light.sheet,
+  },
+  hill: {
+    position: 'absolute',
+    right: 0,
+    bottom: '100%',
+    left: 0,
+  },
+  sheetContent: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 440,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.lg,
+  },
+  scrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: light.scrim,
+  },
+  // The same white sheet as the form it replaces, with rounded top corners. It sits on the white
+  // base under the home indicator, so there is no seam below it.
+  successCard: {
+    backgroundColor: light.sheet,
+    borderTopLeftRadius: radii.panel,
+    borderTopRightRadius: radii.panel,
+    paddingHorizontal: layout.screenPadding,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.lg,
+  },
+  successContent: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 440,
+  },
   successSheet: {
     position: 'absolute',
     left: 0,

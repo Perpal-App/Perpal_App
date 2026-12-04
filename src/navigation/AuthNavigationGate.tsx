@@ -5,9 +5,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { AuthHandoffProvider } from '@/navigation/authHandoff';
+import { LaunchTransition } from '@/navigation/LaunchTransition';
 import { resolveRootRouteMode } from '@/navigation/rootRouteMode';
 import { globalScreenOptions } from '@/navigation/screenOptions';
-import { useAppPreferences } from '@/storage/AppPreferencesProvider';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
 
 type ResolvedSession = 'authenticated' | 'unauthenticated';
@@ -26,7 +26,6 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
  */
 export function AuthNavigationGate() {
   const { initializationError, isAuthenticated, isReady } = usePrivyAuth();
-  const preferences = useAppPreferences();
   const currentSession: ResolvedSession | null = isAuthenticated
     ? 'authenticated'
     : isReady && initializationError === null
@@ -65,78 +64,44 @@ export function AuthNavigationGate() {
     [confirmEntry, isAwaitingEntry],
   );
 
-  if (initializationError !== null) {
-    return <SessionResolutionState hasError />;
-  }
-
-  if (
-    session === null ||
-    (session === 'unauthenticated' && !preferences.isReady)
-  ) {
-    return <SessionResolutionState />;
-  }
-
   const routeMode = resolveRootRouteMode({
-    hasSeenOnboardingIntro: preferences.hasSeenOnboardingIntro,
     isAuthenticated: session === 'authenticated',
     isAwaitingEntry,
   });
-  const initialRouteName =
-    routeMode === 'app'
-      ? '(tabs)'
-      : routeMode === 'auth'
-        ? '(auth)'
-        : 'index';
+  const destination = initializationError !== null
+    ? 'error'
+    : session === null ? 'pending' : routeMode;
+  const showApp = destination === 'app';
 
   return (
-    <AuthHandoffProvider value={handoff}>
-      <Stack
-        key={routeMode === 'app' ? 'authenticated' : 'unauthenticated'}
-        initialRouteName={initialRouteName}
-        screenOptions={globalScreenOptions}
-      >
-        <Stack.Protected guard={routeMode === 'onboarding'}>
-          <Stack.Screen name="index" />
-        </Stack.Protected>
+    <LaunchTransition destination={destination}>
+      {destination === 'error' ? <SessionError /> : null}
+      {destination === 'auth' || showApp ? (
+        <AuthHandoffProvider value={handoff}>
+          <Stack
+            key={showApp ? 'authenticated' : 'unauthenticated'}
+            initialRouteName={showApp ? '(tabs)' : '(auth)'}
+            screenOptions={globalScreenOptions}
+          >
+            <Stack.Protected guard={!showApp}>
+              <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
+              <Stack.Screen name="index" options={{ animation: 'none' }} />
+            </Stack.Protected>
 
-        <Stack.Protected guard={routeMode === 'auth'}>
-          <Stack.Screen name="(auth)" />
-        </Stack.Protected>
-
-        {/* The market screens sit here rather than inside the Markets tab, and that placement is
-            load-bearing. The detail screen used to be `(tabs)/trade/[venueRef]`, so opening a market
-            from Home pushed onto the Markets tab's own stack — it switched tabs and left a screen
-            behind in one move. Going back returned to Home but the residue stayed, so the next tap on
-            Markets restored that tab to where it had been left: straight back into the market the
-            reader had just dismissed from a different tab.
-            Pushed on this stack instead, a market is a destination reached from wherever you were and
-            popped back to the same place. Neither tab accumulates anything, and Home and Markets now
-            open a market by exactly the same route. */}
-        <Stack.Protected guard={routeMode === 'app'}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="market/[venueRef]" />
-          <Stack.Screen name="market-chart/[venueRef]" />
-        </Stack.Protected>
-      </Stack>
-    </AuthHandoffProvider>
+            {/* Market details are root destinations so opening one never switches tabs. */}
+            <Stack.Protected guard={showApp}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="market/[venueRef]" />
+              <Stack.Screen name="market-chart/[venueRef]" />
+            </Stack.Protected>
+          </Stack>
+        </AuthHandoffProvider>
+      ) : null}
+    </LaunchTransition>
   );
 }
 
-function SessionResolutionState({ hasError = false }: { hasError?: boolean }) {
-  if (!hasError) {
-    // Deliberately empty. The launch screen is a flat fill of this same background,
-    // so an empty screen here is indistinguishable from the one the OS was already
-    // showing — restoring a session looks like the app still starting up, which is
-    // what it is. A spinner would be the only thing announcing a wait that is
-    // normally over before anyone could read it, and it would appear and vanish for
-    // a few frames on every cold start.
-    return (
-      <AppScreen scroll={false}>
-        <View style={styles.restoring} />
-      </AppScreen>
-    );
-  }
-
+function SessionError() {
   return (
     <AppScreen>
       <View accessibilityRole="alert" style={styles.state}>
@@ -151,8 +116,6 @@ function SessionResolutionState({ hasError = false }: { hasError?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  // Holds the screen's height so the background fills it rather than collapsing.
-  restoring: { flexGrow: 1 },
   state: {
     flexGrow: 1,
     width: '100%',

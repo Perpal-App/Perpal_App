@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { positionSizeEstimate } from '@/features/trade/components/PacificaOrderTicketFormatting';
+import { positionSizeEstimate } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { LeverageSlider } from '@/features/trade/components/orderTicket/LeverageSlider';
 import { LeverageStepper } from '@/features/trade/components/orderTicket/LeverageStepper';
 import { TicketChips, type ChipOption } from '@/features/trade/components/orderTicket/TicketChips';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
 import type { TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
-import type { PacificaMarginMode } from '@/integrations/perps/pacifica/pacificaOrder';
+import type { PhoenixMarginMode } from '@/integrations/perps/phoenix/phoenixOrder';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
 
 /** Round figures below the market's ceiling, offered as one-tap picks alongside the ceiling itself. */
@@ -40,7 +40,7 @@ export function LeverageEditor({
   readonly collateral: string;
   /** An open position or order on this market, which pins leverage at the venue. */
   readonly hasExposure: boolean;
-  readonly marginMode: PacificaMarginMode;
+  readonly marginMode: PhoenixMarginMode;
   readonly max: number;
   readonly onChange: (next: number) => void;
   readonly tone: TicketTone;

@@ -1,0 +1,152 @@
+import { Circle, G, Path, Rect } from 'react-native-svg';
+import { Object3D, type Object3DProps } from '@/assets/svg/icons3d/Object3D';
+import { XTile3D } from '@/assets/svg/icons3d/XTile3D';
+import { light } from '@/theme/tokens';
+
+type Spec = Omit<Object3DProps, 'size'>;
+
+const WHITE = '#FFFFFF';
+const round = { strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+
+/**
+ * The 3D icon set. Each is a recognisable object rather than a glyph on a plate, coloured by what it
+ * means. Add an icon here, not as a one-off drawing.
+ */
+const ICONS = {
+  mail: {
+    shape: 'M5.7 5h12.6A3.2 3.2 0 0 1 21.5 8.2v7.6A3.2 3.2 0 0 1 18.3 19H5.7a3.2 3.2 0 0 1-3.2-3.2V8.2A3.2 3.2 0 0 1 5.7 5Z',
+    tone: light.object3dBlue,
+    details: () => (
+      <Path d="M5 7.8 12 12.6l7-4.8" fill="none" opacity={0.9} stroke={WHITE} strokeWidth={1.9} {...round} />
+    ),
+  },
+  signOut: {
+    shape:
+      'M9 10.2h5.2V7.4c0-.9 1.1-1.4 1.8-.7l5 4.6c.5.4.5 1.1 0 1.5l-5 4.6c-.7.6-1.8.2-1.8-.7v-2.8H9c-.9 0-1.6-.7-1.6-1.6v-.5c0-.9.7-1.6 1.6-1.6ZM4 6.5A2.5 2.5 0 0 1 6.5 4H10a1.3 1.3 0 0 1 0 2.6H6.6v10.8H10A1.3 1.3 0 0 1 10 20H6.5A2.5 2.5 0 0 1 4 17.5Z',
+    tone: light.object3dRed,
+  },
+  info: {
+    shape: 'M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19Z',
+    tone: light.object3dViolet,
+    details: () => (
+      <G fill={WHITE}>
+        <Circle cx={12} cy={7.9} r={1.65} />
+        <Rect height={7.2} rx={1.4} width={2.8} x={10.6} y={10.5} />
+      </G>
+    ),
+  },
+  retry: {
+    shape: 'M18.6 13.2A6.8 6.8 0 1 1 16.4 7',
+    strokeWidth: 3.4,
+    tone: light.object3dOrange,
+    extruded: (paint: string) => (
+      <Path d="M17.4 3.6v4.4H13" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
+  bolt: {
+    shape:
+      'M12.83 2.32Q14.6 1.6 13.83 3.4L12.31 7.77Q11.7 9.8 13.9 9.8H18.2Q20.4 9.8 19.03 11.53L10.77 21.94Q9.6 23.4 9.93 21.56L10.85 15.83Q11.2 13.4 8.8 13.4H5.8Q3.6 13.4 5.07 11.63L11.83 3.54Q12.4 2.8 12.83 2.32Z',
+    tone: light.object3dGold,
+  },
+  bag: {
+    shape:
+      'M9.3 8.7C5.3 10.7 3.5 14 3.7 16.7 4 20.1 7.3 21.6 12 21.6s8-1.5 8.3-4.9c.2-2.7-1.6-6-5.6-8Z' +
+      'M9.3 6.3h5.4v2.7H9.3Z' +
+      'M8.9 6.7C7.3 5.3 7.6 2.9 9.5 2.9c1 0 1.6.8 2.5.8s1.5-.8 2.5-.8c1.9 0 2.2 2.4.6 3.8Z',
+    tone: light.object3dGreen,
+    details: () => (
+      <G>
+        <Rect fill={light.object3dGreen.deep} height={1.9} opacity={0.55} rx={0.95} width={6.8} x={8.6} y={6.2} />
+        <G fill="none" stroke={WHITE} strokeWidth={1.7} {...round}>
+          <Path d="M14 13.6c-.35-.85-1.1-1.3-2.1-1.3-1.3 0-2.1.7-2.1 1.6 0 2.3 4.5 1.2 4.5 3.5 0 1-.95 1.6-2.3 1.6-1.1 0-2-.5-2.35-1.4" />
+          <Path d="M12 11v1.1M12 19.2v.9" />
+        </G>
+      </G>
+    ),
+  },
+  // Receive is a QR code, as in Phantom, Coinbase, and Trust Wallet: the screen it opens shows one.
+  receive: {
+    shape: 'M6.4 2.8h11.2A3.6 3.6 0 0 1 21.2 6.4v11.2a3.6 3.6 0 0 1-3.6 3.6H6.4a3.6 3.6 0 0 1-3.6-3.6V6.4A3.6 3.6 0 0 1 6.4 2.8Z',
+    tone: light.object3dGreen,
+    details: () => (
+      <G>
+        {[5.2, 13.4].flatMap((x) => [5.2, 13.4].map((y) => [x, y] as const))
+          .filter(([x, y]) => !(x === 13.4 && y === 13.4))
+          .map(([x, y]) => (
+            <G key={`${x}-${y}`}>
+              <Rect fill="none" height={5.4} rx={1.5} stroke={WHITE} strokeWidth={1.5} width={5.4} x={x} y={y} />
+              <Rect fill={WHITE} height={1.8} rx={0.5} width={1.8} x={x + 1.8} y={y + 1.8} />
+            </G>
+          ))}
+        <G fill={WHITE}>
+          <Rect height={2} rx={0.6} width={2} x={13.6} y={13.6} />
+          <Rect height={2} rx={0.6} width={2} x={16.8} y={13.6} />
+          <Rect height={2} rx={0.6} width={2} x={15.2} y={15.2} />
+          <Rect height={2} rx={0.6} width={2} x={13.6} y={16.8} />
+          <Rect height={2} rx={0.6} width={2} x={16.8} y={16.8} />
+        </G>
+      </G>
+    ),
+  },
+  // Withdraw is a paper plane, the send mark wallets use for moving funds out to another address.
+  // Symmetric about its flight axis; the lower wing is a deeper facet, which is the fold.
+  withdraw: {
+    shape: 'M19.08 4.67Q20.4 4.2 19.93 5.52L15.07 19.14Q14.6 20.46 14.2 19.12L12.4 13.07Q12.2 12.4 11.53 12.2L5.48 10.4Q4.14 10 5.46 9.53Z',
+    tone: light.object3dOrange,
+    facet: 'M19.41 5.19Q20.4 4.2 19.93 5.52L15.07 19.14Q14.6 20.46 14.2 19.12L12.4 13.07Q12.2 12.4 12.69 11.91Z',
+  },
+  swap: {
+    shape: 'M5.4 11A6.6 6.6 0 0 1 16.9 7.1',
+    strokeWidth: 3.4,
+    tone: light.object3dViolet,
+    extruded: (paint: string) => (
+      <G fill="none" stroke={paint} strokeWidth={3.4} {...round}>
+        <Path d="M17.4 3.4v4.2h-4.2M18.6 13A6.6 6.6 0 0 1 7.1 16.9M6.6 20.6v-4.2h4.2" />
+      </G>
+    ),
+  },
+  trend: {
+    shape: 'M3.8 17.2 9.2 11.8l3.4 3.4 6.6-6.6',
+    strokeWidth: 3.4,
+    tone: light.object3dGreen,
+    extruded: (paint: string) => (
+      <Path d="M14.3 7.6h5.2v5.2" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
+  calendar: {
+    shape: 'M6.4 5h11.2A3.4 3.4 0 0 1 21 8.4v9.2a3.4 3.4 0 0 1-3.4 3.4H6.4A3.4 3.4 0 0 1 3 17.6V8.4A3.4 3.4 0 0 1 6.4 5Z',
+    tone: light.object3dSky,
+    details: () => (
+      <G>
+        <Path
+          d="M6.4 5h11.2A3.4 3.4 0 0 1 21 8.4v1.2H3V8.4A3.4 3.4 0 0 1 6.4 5Z"
+          fill={light.object3dSky.deep}
+          opacity={0.45}
+        />
+        <G fill={WHITE}>
+          <Rect height={5} rx={1.3} width={2.6} x={7} y={2.6} />
+          <Rect height={5} rx={1.3} width={2.6} x={14.4} y={2.6} />
+        </G>
+        <G fill={WHITE} opacity={0.92}>
+          <Rect height={2.6} rx={0.9} width={3} x={6.6} y={12} />
+          <Rect height={2.6} rx={0.9} width={3} x={10.5} y={12} />
+          <Rect height={2.6} rx={0.9} width={3} x={14.4} y={12} />
+          <Rect height={2.6} rx={0.9} width={3} x={6.6} y={15.8} />
+          <Rect height={2.6} rx={0.9} width={3} x={10.5} y={15.8} />
+        </G>
+      </G>
+    ),
+  },
+} satisfies Record<string, Spec>;
+
+export type Icon3DName = keyof typeof ICONS | 'x';
+
+/**
+ * A named 3D icon at its full size: no plate, no padding taken from the slot. The X mark is the one
+ * exception: a brand logo, it keeps the dark rounded plate it is always shown on. Decorative; the
+ * label beside it carries the meaning.
+ */
+export function Icon3D({ name, size = 28 }: { readonly name: Icon3DName; readonly size?: number }) {
+  if (name === 'x') return <XTile3D size={size} />;
+  return <Object3D {...ICONS[name]} size={size} />;
+}

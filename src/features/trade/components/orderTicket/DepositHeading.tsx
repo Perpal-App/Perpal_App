@@ -14,7 +14,7 @@ export function DepositHeading() {
   return (
     <View style={styles.heading}>
       <Text accessibilityRole="header" style={styles.title}>Deposit collateral</Text>
-      <Text style={styles.note}>Pacifica holds margin in its own vault.</Text>
+      <Text style={styles.note}>Phoenix holds margin in its own vault.</Text>
     </View>
   );
 }

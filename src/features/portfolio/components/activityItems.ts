@@ -1,9 +1,10 @@
 import type {
-  PacificaActivity,
-  PacificaBalanceActivity,
-  PacificaOrderActivity,
-  PacificaTradeActivity,
-} from '@/integrations/perps/pacifica/pacificaActivity';
+  PhoenixActivity,
+  PhoenixBalanceActivity,
+  PhoenixOrderActivity,
+  PhoenixTradeActivity,
+} from '@/integrations/perps/phoenix/phoenixActivity';
+import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 import { formatAmountWithCommas } from '@/domain/money/amount';
 import type { SolanaWalletActivity } from '@/integrations/solana/solanaWalletActivity';
 import type { WalletAssetAmount } from '@/integrations/solana/solanaWalletActivityParser';
@@ -23,7 +24,7 @@ export type ActivityItem = {
   /**
    * A second line, only when it says something the title and the amount do not.
    *
-   * Null for almost every wallet movement, because those lines were ceremony: "Public wallet · Confirmed
+   * Null for almost every wallet movement, because those lines were ceremony: "Main wallet · Confirmed
    * on Solana · Sep 4, 4:12 PM" restated the wallet the reader had already filtered to, asserted a
    * confirmation that is the precondition for the row existing at all, and repeated the timestamp
    * that now sits under the amount. A trade keeps its line — size, price and fee are figures, not
@@ -41,13 +42,13 @@ export type ActivityItem = {
 /**
  * The venue's history and this device's own log, as one list newest first.
  *
- * Local events are included because a private funding or withdrawal step confirmed on the device is
+ * Local events are included because a transfer confirmed on the device is
  * real before the venue reports it, and dropping it until the next poll would show a reader nothing
  * for an action they just completed. Ties break on id so the order is stable across polls rather
  * than reshuffling equal timestamps on every refresh.
  */
 export function mergeActivity(
-  remote: PacificaActivity | null,
+  remote: PhoenixActivity | null,
   local: readonly InAppNotification[],
   walletActivity: readonly SolanaWalletActivity[] = [],
 ): readonly ActivityItem[] {
@@ -57,11 +58,11 @@ export function mergeActivity(
   const detailedTradeTimes = new Set(
     remote?.trades.map((trade) => trade.createdAtMs) ?? [],
   );
-  const filledOrderIds = new Set(remote?.trades.map((trade) => trade.orderId) ?? []);
+  const filledOrderIds = new Set(remote?.trades.map(phoenixOrderKey) ?? []);
   const items: ActivityItem[] = [
     ...(remote?.trades.map(tradeItem) ?? []),
     ...(remote?.orders
-      .filter((order) => order.orderStatus !== 'filled' || !filledOrderIds.has(order.orderId))
+      .filter((order) => order.orderStatus !== 'filled' || !filledOrderIds.has(phoenixOrderKey(order)))
       .map(orderItem) ?? []),
     ...(remote?.balances
       .filter((item) => shouldShowBalanceEvent(item, detailedTradeTimes))
@@ -80,25 +81,25 @@ export function mergeActivity(
 }
 
 function authoritativeCorrelationKeys(
-  remote: PacificaActivity | null,
+  remote: PhoenixActivity | null,
 ): ReadonlySet<string> {
   const keys = new Set<string>();
   for (const trade of remote?.trades ?? []) {
-    keys.add(correlationKey('pacifica-trade', String(trade.historyId)));
-    keys.add(correlationKey('pacifica-order', String(trade.orderId)));
+    keys.add(correlationKey('phoenix-trade', String(trade.historyId)));
+    if (trade.orderId !== null) keys.add(correlationKey('phoenix-order', phoenixOrderKey(trade)));
     if (trade.clientOrderId !== null) {
-      keys.add(correlationKey('pacifica-order', trade.clientOrderId));
+      keys.add(correlationKey('phoenix-order', trade.clientOrderId));
     }
   }
   for (const order of remote?.orders ?? []) {
-    keys.add(correlationKey('pacifica-order', String(order.orderId)));
+    keys.add(correlationKey('phoenix-order', phoenixOrderKey(order)));
     if (order.clientOrderId !== null) {
-      keys.add(correlationKey('pacifica-order', order.clientOrderId));
+      keys.add(correlationKey('phoenix-order', order.clientOrderId));
     }
   }
   for (const balance of remote?.balances ?? []) {
     keys.add(correlationKey(
-      'pacifica-balance',
+      'phoenix-balance',
       `${balance.createdAtMs}:${balance.eventType}:${balance.amount}:${balance.balance}`,
     ));
   }
@@ -106,7 +107,7 @@ function authoritativeCorrelationKeys(
 }
 
 function correlationKey(
-  namespace: 'pacifica-balance' | 'pacifica-order' | 'pacifica-trade',
+  namespace: 'phoenix-balance' | 'phoenix-order' | 'phoenix-trade',
   value: string,
 ): string {
   return `${namespace}:${privateIdentifier(namespace, value)}`;
@@ -129,7 +130,7 @@ export function matchesActivityQuery(item: ActivityItem, query: string): boolean
     || item.value?.toLowerCase().includes(needle) === true;
 }
 
-function tradeItem(trade: PacificaTradeActivity): ActivityItem {
+function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
   const direction = trade.side.endsWith('long') ? 'long' : 'short';
   const opening = trade.side.startsWith('open');
   const title = trade.cause === 'market_liquidation'
@@ -151,7 +152,7 @@ function tradeItem(trade: PacificaTradeActivity): ActivityItem {
   };
 }
 
-function orderItem(order: PacificaOrderActivity): ActivityItem {
+function orderItem(order: PhoenixOrderActivity): ActivityItem {
   const side = order.side === 'bid' ? 'Buy' : 'Sell';
   const status = words(order.orderStatus).toLowerCase();
   const price = nonZero(order.averageFilledPrice)
@@ -166,7 +167,7 @@ function orderItem(order: PacificaOrderActivity): ActivityItem {
   return {
     createdAtMs: order.updatedAtMs,
     detail: qualifiers.join(' · '),
-    id: `order:${order.orderId}:${order.updatedAtMs}`,
+    id: `order:${phoenixOrderKey(order)}:${order.updatedAtMs}`,
     kind: 'trade',
     outcome: order.orderStatus === 'rejected'
       ? 'error'
@@ -176,7 +177,7 @@ function orderItem(order: PacificaOrderActivity): ActivityItem {
   };
 }
 
-function balanceItem(item: PacificaBalanceActivity): ActivityItem {
+function balanceItem(item: PhoenixBalanceActivity): ActivityItem {
   const kind = balanceKind(item);
 
   return {
@@ -238,28 +239,28 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
       detail: null,
       kind: 'transfer',
       // No symbol: the amount beside it already carries one, and spelling it out here is what made
-      // "Moved SOL to public wallet" wrap onto a second line for no added information.
+      // "Moved SOL to main wallet" wrap onto a second line for no added information.
       title: `Moved to ${action.to} wallet`,
       value: assetAmount(action.amount),
     };
   }
 
-  if (action.type === 'pacifica_deposit') {
+  if (action.type === 'phoenix_deposit') {
     return {
       ...shared,
       detail: null,
       kind: 'funding',
-      title: 'Deposited to Pacifica',
+      title: 'Deposited to Phoenix',
       value: `-${assetAmount(action.amount)}`,
     };
   }
 
-  if (action.type === 'pacifica_withdrawal') {
+  if (action.type === 'phoenix_withdrawal') {
     return {
       ...shared,
       detail: null,
       kind: 'withdrawal',
-      title: 'Withdrew from Pacifica',
+      title: 'Withdrew from Phoenix',
       value: `+${assetAmount(action.amount)}`,
     };
   }
@@ -284,13 +285,13 @@ function assetAmount(amount: WalletAssetAmount): string {
  * timestamp; otherwise keeping it is preferable to hiding confirmed account history.
  */
 function shouldShowBalanceEvent(
-  item: PacificaBalanceActivity,
+  item: PhoenixBalanceActivity,
   detailedTradeTimes: ReadonlySet<number>,
 ): boolean {
   return !isTradeBalanceEvent(item.eventType) || !detailedTradeTimes.has(item.createdAtMs);
 }
 
-function balanceKind(item: PacificaBalanceActivity): ActivityKind {
+function balanceKind(item: PhoenixBalanceActivity): ActivityKind {
   if (isTradeBalanceEvent(item.eventType)) return 'trade';
   if (
     item.eventType === 'withdraw'

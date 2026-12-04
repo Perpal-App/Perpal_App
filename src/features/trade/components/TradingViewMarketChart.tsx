@@ -10,12 +10,12 @@ import type { DialogOrigin } from '@/components/ui/ConfirmDialog';
 import { MarketChartTimeframes } from '@/features/trade/components/MarketChartTimeframes';
 import { tickPlaces } from '@/features/trade/components/positionText';
 import { TRADING_VIEW_CHART_HTML } from '@/features/trade/generated/tradingViewChartHtml';
-import type { MarketHistoryStatus } from '@/features/trade/hooks/usePacificaMarketHistory';
+import type { MarketHistoryStatus } from '@/features/trade/hooks/usePhoenixMarketHistory';
 import {
   MARKET_TIMEFRAMES,
   type MarketCandle,
   type MarketTimeframe,
-} from '@/integrations/perps/pacifica/pacificaHistory';
+} from '@/integrations/perps/phoenix/phoenixHistory';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 
 const CHART_SOURCE = { html: TRADING_VIEW_CHART_HTML };

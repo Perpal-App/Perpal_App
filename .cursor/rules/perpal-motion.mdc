@@ -1,0 +1,5 @@
+---
+description: Require Perpal's 60 fps motion skill for animations, transitions, and loaders.
+alwaysApply: true
+---
+For work that adds or edits an animation, transition, gesture-driven motion, Lottie playback, or loader, open `.agents/skills/perpal-motion/SKILL.md` from the repository root before editing or reviewing. Every animation must hold 60 fps (or the display's native rate): Reanimated on the UI thread, transform and opacity only, duration-based springs, entrances of 200–350 ms and faster exits, timing in `src/theme/motion.ts`. Apply the verification limits in `AGENTS.md`.

@@ -1,6 +1,6 @@
 {
   "name": "perpal",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -26,8 +26,8 @@
     "clean:modules": "node scripts/clean.mjs --modules",
     "emu:list": "emulator -list-avds",
     "emu:start": "emulator -avd",
-    "postinstall": "patch-package",
     "typecheck": "tsc --noEmit",
+    "task:commit": "node scripts/task-commit.mjs",
     "test": "jest",
     "smoke:gateway": "node scripts/smoke-gateway.mjs",
     "env:mainnet": "node scripts/use-env.mjs mainnet",
@@ -39,6 +39,7 @@
     "generate:chart": "node scripts/generate-tradingview-chart.mjs"
   },
   "dependencies": {
+    "@ellipsis-labs/rise": "0.12.1",
     "@ethersproject/shims": "^5.8.0",
     "@expo/vector-icons": "^15.0.2",
     "@noble/curves": "^2.2.0",
@@ -46,12 +47,8 @@
     "@privy-io/expo": "0.70.6",
     "@privy-io/expo-native-extensions": "0.0.12",
     "@scure/base": "^2.2.0",
-    "@solana/kit": "2.3.0",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "1.98.0",
-    "@solana/webcrypto-ed25519-polyfill": "^7.0.0",
-    "@umbra-privacy/rn-zk-prover": "5.0.0",
-    "@umbra-privacy/sdk": "5.0.0-rc.6",
     "buffer": "6.0.3",
     "events": "3.3.0",
     "expo": "~57.0.31",
@@ -98,7 +95,6 @@
     "react-native-svg": "15.15.4",
     "react-native-webview": "13.16.1",
     "react-native-worklets": "0.10.1",
-    "snarkjs": "0.7.6",
     "viem": "2.55.5"
   },
   "devDependencies": {
@@ -108,7 +104,6 @@
     "eslint-config-expo": "~57.0.2",
     "jest": "29.7.0",
     "jest-expo": "~57.0.6",
-    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   }
 }

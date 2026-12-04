@@ -16,10 +16,8 @@ export const PROFILE_GLYPH_SIZE = 23;
 export type ProfileGlyphName =
   | 'info'
   | 'mail'
-  | 'rotate'
-  | 'shield'
+  | 'retry'
   | 'signOut'
-  | 'wallet'
   | 'x';
 
 /**
@@ -28,9 +26,6 @@ export type ProfileGlyphName =
  * Chosen over Feather and Material for the reason the reference asks for: Ionicons is the rounded
  * family of the three — round caps, round joins, and circular bowls — where Feather is geometric and
  * Material is squared. Outline only, so nothing in this set carries a fill.
- *
- * `shield-checkmark-outline` rather than a bare shield: this row is the wallet the device derived and
- * verified, and the check is the part that says verified.
  */
 /**
  * Typed off the component rather than as `string`, so a renamed or misspelled glyph is a compile
@@ -41,10 +36,8 @@ type IoniconName = ComponentProps<typeof Ionicons>['name'];
 const IONICONS: Readonly<Record<Exclude<ProfileGlyphName, 'x'>, IoniconName>> = {
   info: 'information-circle-outline',
   mail: 'mail-outline',
-  rotate: 'refresh-outline',
-  shield: 'shield-checkmark-outline',
+  retry: 'refresh-outline',
   signOut: 'log-out-outline',
-  wallet: 'wallet-outline',
 };
 
 /**

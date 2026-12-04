@@ -1,0 +1,269 @@
+import { decodeGlobalConfiguration, decodeWithdrawQueueHeader } from '@ellipsis-labs/rise';
+import { base64 } from '@scure/base';
+import { getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { PublicKey, Transaction } from '@solana/web3.js';
+import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
+
+import { parseAmount } from '@/domain/money/amount';
+import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { storedLegacyTransactionIsCurrent } from '@/integrations/solana/signedLegacyTransaction';
+import {
+  signAndSubmitMultiAuthorityLegacyTransaction,
+  type PublicMultiAuthorityLegacySigner,
+} from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
+import { readSwapTokenAccount } from '@/integrations/solana/stablecoinSwapBalances';
+import { readSubmittedTransactionStatus } from '@/integrations/solana/transactionConfirmation';
+
+import { getPhoenixWithdrawalInstructions } from './phoenixCollateralInstructions';
+import { fetchFreshPhoenixAccount } from './phoenixPortfolio';
+import {
+  assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, quotePhoenixTransaction, unsignedBytes,
+  verifiedPhoenixClient, type PhoenixRpc,
+} from './phoenixTransactions';
+
+const PREFIX = 'perpal.phoenix.release.v1.';
+const active = new Set<string>();
+const listeners = new Map<string, Set<() => void>>();
+
+export type PhoenixReleaseReceipt = {
+  readonly creditedBaseUnits: bigint;
+  readonly feeBaseUnits: bigint;
+  readonly requestedBaseUnits: bigint;
+};
+
+type WithdrawalInput = PhoenixRpc & {
+  readonly account: string;
+  readonly apiOrigin: string;
+  readonly mint: string;
+};
+
+type PendingRelease = {
+  readonly amount: string;
+  readonly fee: string;
+  readonly signature: string;
+  readonly transaction: string;
+};
+
+export function availablePhoenixReturnBaseUnits(available: bigint, fee: bigint): bigint {
+  return available > fee ? available - fee : 0n;
+}
+
+type PhoenixWithdrawalTerms = {
+  readonly feeBaseUnits: bigint;
+  readonly queued: boolean;
+};
+
+export async function fetchPhoenixWithdrawalTerms(apiOrigin: string, input: PhoenixRpc): Promise<PhoenixWithdrawalTerms> {
+  return readWithdrawalTerms(await verifiedPhoenixClient(apiOrigin), input);
+}
+
+async function readWithdrawalTerms(
+  exchange: Awaited<ReturnType<typeof verifiedPhoenixClient>>,
+  input: PhoenixRpc,
+): Promise<PhoenixWithdrawalTerms> {
+  const { keys, client } = exchange;
+  type Account = { readonly owner: string; readonly data: readonly [string, string] };
+  const { value: [global, queue] } = await signedSolanaRpc<{ readonly value: readonly (Account | null)[] }>({
+    method: 'getMultipleAccounts',
+    params: [[keys.globalConfig, keys.withdrawQueue], { encoding: 'base64', commitment: 'confirmed' }],
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  const program = client.pda.getProgramAddress();
+  if (global?.owner !== program || queue?.owner !== program) {
+    throw new Error('Phoenix withdrawal fee is unavailable.');
+  }
+  const config = decodeGlobalConfiguration(base64.decode(global.data[0]));
+  if (config.withdrawQueueKey !== keys.withdrawQueue || config.quoteDecimals !== 6) {
+    throw new Error('Phoenix withdrawal settings could not be verified.');
+  }
+  const state = decodeWithdrawQueueHeader(base64.decode(queue.data[0]));
+  return { feeBaseUnits: BigInt(state.withdrawalFee), queued: state.totalQueuedAmount > 0n };
+}
+
+export async function ensurePhoenixCollateralInWallet(
+  targetBalance: bigint,
+  input: WithdrawalInput & {
+    readonly feePayer: string;
+    readonly publicSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
+    readonly reviewedGross: bigint;
+    readonly reviewedFeeBaseUnits: bigint;
+  },
+): Promise<PhoenixReleaseReceipt | null> {
+  if (active.has(input.account)) throw new Error('A Phoenix withdrawal is already in progress.');
+  active.add(input.account);
+  try {
+    const pending = await read(input.account);
+    if (pending !== null) throw new Error('Resume the saved Phoenix withdrawal.');
+    const exchange = await verifiedPhoenixClient(input.apiOrigin);
+    const [usdc, canonical, portfolio, terms] = await Promise.all([
+      readSwapTokenAccount({ ...input, owner: input.account, decimals: 6 }),
+      readSwapTokenAccount({ ...input, owner: input.account, mint: exchange.keys.canonicalMint, decimals: 6 }),
+      fetchFreshPhoenixAccount(input.apiOrigin, input.account, input.signal),
+      readWithdrawalTerms(exchange, input),
+    ]);
+    if (targetBalance <= usdc.amountBaseUnits) return null;
+    const fee = terms.feeBaseUnits;
+    if (fee !== input.reviewedFeeBaseUnits || input.reviewedGross <= fee) {
+      throw new Error('Phoenix withdrawal fee changed. Review the release again.');
+    }
+    const amount = input.reviewedGross - fee;
+    if (targetBalance - usdc.amountBaseUnits > amount || !portfolio.initialized ||
+        parseAmount(portfolio.availableToWithdraw, 6).baseUnits < input.reviewedGross) {
+      throw new Error('Phoenix withdrawable balance changed. Review the release again.');
+    }
+    if (!usdc.exists || !canonical.exists || canonical.amountBaseUnits !== 0n) {
+      throw new Error('Phoenix withdrawal accounts need reconciliation before releasing funds.');
+    }
+    if (terms.queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
+
+    const instructions = await getPhoenixWithdrawalInstructions({
+      apiOrigin: input.apiOrigin, owner: input.account, payer: input.feePayer, mint: input.mint, amount,
+    });
+    if (!instructions.some((instruction) => instruction.keys.some(
+      ({ pubkey, isWritable }) => isWritable && pubkey.toBase58() === exchange.keys.withdrawQueue,
+    ))) throw new Error('The Phoenix transaction uses a different withdrawal queue.');
+    const transaction = new Transaction({
+      feePayer: new PublicKey(input.feePayer), recentBlockhash: await phoenixBlockhash(input),
+    }).add(...instructions);
+    const quote = await quotePhoenixTransaction(transaction, input);
+    if (quote.feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS) {
+      throw new Error('Phoenix network fee changed. Review the release again.');
+    }
+    const idempotencyKey = Crypto.randomUUID();
+    const result = await signAndSubmitMultiAuthorityLegacyTransaction({
+      operation: 'phoenix_release',
+      feePayerAddress: input.feePayer,
+      idempotencyKey,
+      requestSigner: input.signer,
+      publicSigner: await input.publicSigner(),
+      rpcUrl: input.rpcUrl,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      tradingOwnerAddress: input.account,
+      unsignedTransaction: unsignedBytes(transaction),
+      verifyTransaction: (tx) => assertReviewedInstructions(tx, input.feePayer, instructions),
+      onSigned: (signature, signedTransactionBase64) => write(input.account, {
+        amount: amount.toString(), fee: fee.toString(), signature, transaction: signedTransactionBase64,
+      }),
+      onSubmissionRejected: () => clear(input.account),
+    });
+    if (result.status !== 'confirmed') throw new Error('Phoenix release is pending. Resume the saved release.');
+    const saved = await read(input.account);
+    if (saved === null) throw new Error('Phoenix release receipt is unavailable.');
+    return await settle(input, saved);
+  } finally {
+    active.delete(input.account);
+  }
+}
+
+export async function resumePhoenixCollateralWithdrawalToWallet(input: WithdrawalInput): Promise<PhoenixReleaseReceipt> {
+  if (active.has(input.account)) throw new Error('A Phoenix withdrawal is already in progress.');
+  active.add(input.account);
+  try {
+    const pending = await read(input.account);
+    if (pending === null) throw new Error('No Phoenix release is waiting to resume.');
+    return await settle(input, pending);
+  } finally {
+    active.delete(input.account);
+  }
+}
+
+async function settle(input: WithdrawalInput, pending: PendingRelease): Promise<PhoenixReleaseReceipt> {
+  const status = await readSubmittedTransactionStatus({
+    rpcUrl: input.rpcUrl, signer: input.signer, signature: pending.signature,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  if (status === 'confirmed') {
+    const credited = await readReleaseCredit(input, pending.signature);
+    if (credited === null) throw new Error('Phoenix release is confirmed. Its USDC receipt is still loading.');
+    const expected = BigInt(pending.amount);
+    const fee = BigInt(pending.fee);
+    if (credited !== expected) throw new Error('Phoenix USDC credit differs from the reviewed release.');
+    await clear(input.account);
+    return { creditedBaseUnits: expected, feeBaseUnits: fee, requestedBaseUnits: expected + fee };
+  }
+  if (status === 'failed') {
+    await clear(input.account);
+    throw new Error('Phoenix release failed on Solana. The network fee may apply.');
+  }
+  if (status !== 'processed' && !await storedLegacyTransactionIsCurrent({
+    rpcUrl: input.rpcUrl, signer: input.signer, signedTransactionBase64: pending.transaction,
+  })) {
+    await clear(input.account);
+    throw new Error('The Phoenix release expired. Review a new withdrawal.');
+  }
+  throw new Error('Phoenix release is pending. Resume the saved release.');
+}
+
+type TokenBalance = { accountIndex: number; mint: string; uiTokenAmount: { amount: string } };
+
+async function readReleaseCredit(input: WithdrawalInput, signature: string): Promise<bigint | null> {
+  const tx = await signedSolanaRpc<null | {
+    transaction: { message: { accountKeys: readonly string[] } };
+    meta: {
+      err: unknown;
+      preTokenBalances?: readonly TokenBalance[];
+      postTokenBalances?: readonly TokenBalance[];
+    } | null;
+  }>({
+    method: 'getTransaction',
+    params: [signature, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 }],
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  if (tx === null || tx.meta === null || tx.meta.err !== null) return null;
+  const token = getAssociatedTokenAddressSync(new PublicKey(input.mint), new PublicKey(input.account));
+  const index = tx.transaction.message.accountKeys.indexOf(token.toBase58());
+  const matches = ({ accountIndex, mint }: TokenBalance) => accountIndex === index && mint === input.mint;
+  const pre = tx.meta.preTokenBalances?.find(matches)?.uiTokenAmount.amount;
+  const post = tx.meta.postTokenBalances?.find(matches)?.uiTokenAmount.amount;
+  return pre === undefined || post === undefined ? null : BigInt(post) - BigInt(pre);
+}
+
+export async function hasPendingPhoenixWithdrawal(account: string): Promise<boolean> {
+  return await read(account) !== null;
+}
+
+export async function pendingPhoenixWithdrawalBaseUnits(account: string): Promise<bigint | null> {
+  const pending = await read(account);
+  return pending === null ? null : BigInt(pending.amount) + BigInt(pending.fee);
+}
+
+export function subscribePhoenixWithdrawal(account: string, listener: () => void): () => void {
+  const set = listeners.get(account) ?? new Set<() => void>();
+  listeners.set(account, set);
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) listeners.delete(account);
+  };
+}
+
+async function key(account: string): Promise<string> {
+  return PREFIX + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, account);
+}
+
+async function read(account: string): Promise<PendingRelease | null> {
+  const value = await SecureStore.getItemAsync(await key(account));
+  if (value === null) return null;
+  const row = JSON.parse(value) as Partial<PendingRelease>;
+  if (typeof row.amount !== 'string' || !/^\d+$/u.test(row.amount) ||
+      typeof row.fee !== 'string' || !/^\d+$/u.test(row.fee) ||
+      typeof row.signature !== 'string' || typeof row.transaction !== 'string') {
+    throw new Error('The saved Phoenix release is invalid.');
+  }
+  return { amount: row.amount, fee: row.fee, signature: row.signature, transaction: row.transaction };
+}
+
+async function write(account: string, release: PendingRelease): Promise<void> {
+  await SecureStore.setItemAsync(await key(account), JSON.stringify(release));
+  for (const listener of listeners.get(account) ?? []) listener();
+}
+
+async function clear(account: string): Promise<void> {
+  await SecureStore.deleteItemAsync(await key(account));
+  for (const listener of listeners.get(account) ?? []) listener();
+}

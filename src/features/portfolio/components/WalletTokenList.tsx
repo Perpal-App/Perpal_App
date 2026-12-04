@@ -54,13 +54,7 @@ export function WalletTokenList({
               {token.asset.kind === 'native' ? 'Solana' : short(token.asset.mint)}
             </Text>
           </View>
-          <Text
-            adjustsFontSizeToFit
-            minimumFontScale={0.72}
-            numberOfLines={1}
-            selectable
-            style={styles.amount}
-          >
+          <Text selectable style={styles.amount}>
             {token.baseUnits === null
               ? '--'
               : formatTokenAmount(token.baseUnits, token.asset.decimals)}

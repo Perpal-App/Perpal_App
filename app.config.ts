@@ -4,7 +4,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * Perpal — private, non-custodial perpetuals client.
  *
  * This app is a custom native build only. It is not supported under Expo Go:
- * Privy, secure storage, biometrics and (later) native proving all require a
+ * Privy, secure storage, and biometrics require a
  * custom development build or a release-like build.
  *
  * Identity values (name, slug, bundle identifiers, scheme) live here because
@@ -18,15 +18,8 @@ const URL_SCHEME = 'perpal';
 
 // Surface-level brand colors only. Semantic design tokens live in the app.
 const BACKGROUND = '#0B0D10';
-/**
- * Launch screen fill. Kept identical to `colors.background` in `src/theme/tokens.ts`
- * rather than sharing `BACKGROUND` with the adaptive icon: the app draws nothing but
- * this colour while the saved session is being restored, so the two surfaces have to
- * match exactly or the handoff from launch screen to first frame reads as a flicker.
- * Duplicated because this file is evaluated by the Expo CLI, outside the app's module
- * graph and path aliases.
- */
-const LAUNCH_BACKGROUND = '#07060B';
+// Match colors.launchBackdrop so the system splash and the first React frame blend.
+const LAUNCH_BACKGROUND = '#A78BFA';
 
 /**
  * Every font the app is allowed to render, embedded natively at build time so
@@ -48,25 +41,15 @@ const APP_FONTS = [
   { family: 'Poppins-Bold', path: './assets/fonts/poppins/Poppins-Bold.ttf' },
 ] as const;
 
-/**
- * The published Umbra native prover declares a consumer ProGuard file but does
- * not ship it. Its JNI entry points use the `com.moproffi` class names, so this
- * is the only app-owned keep rule required beyond the rules supplied by Expo,
- * React Native, Reanimated and Worklets themselves.
- */
-const ANDROID_PROGUARD_RULES = `
--keep class com.moproffi.** { *; }
-`;
-
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Perpal',
   slug: 'perpal',
   owner: 'perpal',
-  version: '0.1.0',
+  version: '0.1.2',
   scheme: URL_SCHEME,
   orientation: 'default',
-  userInterfaceStyle: 'dark',
+  userInterfaceStyle: 'light',
   // New architecture is always enabled on SDK 57; the config key no longer exists.
   icon: './assets/icon.png',
   ios: {
@@ -87,8 +70,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   updates: {
     url: 'https://u.expo.dev/0eadd12d-2151-4907-931e-774656309e72',
   },
-  // Expo's native fingerprint is the OTA compatibility authority. The two
-  // deterministic-install exceptions are documented narrowly in .fingerprintignore.
+  // Expo's native fingerprint is the OTA compatibility authority.
   runtimeVersion: { policy: 'fingerprint' },
   plugins: [
     'expo-router',
@@ -97,7 +79,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-navigation-bar',
       {
-        style: 'light',
+        // Dark buttons on the light theme.
+        style: 'dark',
         enforceContrast: false,
       },
     ],
@@ -118,13 +101,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-splash-screen',
       {
-        // Deliberately blank launch screen: flat background, no mark.
-        //
-        // expo-splash-screen requires an image, and Android 12+ requires a
-        // splash icon drawable, so `splash-icon.png` is a fully transparent
-        // 1024x1024 RGBA asset that satisfies both without rendering anything.
-        // Replace that file with real art to bring a launch logo back; the
-        // config does not need to change.
+        // Keep the system surface solid until React can draw the animated face.
         image: './assets/splash-icon.png',
         imageWidth: 200,
         resizeMode: 'contain',
@@ -144,7 +121,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           buildArchs: ['arm64-v8a'],
           enableMinifyInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,
-          extraProguardRules: ANDROID_PROGUARD_RULES,
           useLegacyPackaging: false,
         },
       },

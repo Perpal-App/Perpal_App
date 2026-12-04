@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "lottie-creator": {
+      "httpUrl": "https://creator.mcp.lottiefiles.com/mcp"
+    }
+  },
+  "hooks": {
+    "AfterAgent": [{
+      "hooks": [{
+        "name": "perpal-task-commit",
+        "type": "command",
+        "command": "node \"$(git rev-parse --show-toplevel)/scripts/task-commit.mjs\" --hook"
+      }]
+    }]
+  }
+}

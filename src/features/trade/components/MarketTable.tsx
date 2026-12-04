@@ -21,7 +21,7 @@ import {
   MARKET_LOGO_SIZE,
   MarketLogo,
 } from '@/features/trade/components/MarketLogo';
-import { colors, gradients, layout, radii, spacing, typography } from '@/theme/tokens';
+import { colors, gradients, interfaceType, layout, radii, spacing, typography } from '@/theme/tokens';
 
 /**
  * Printed wherever the venue has not published a usable value yet. Shaped like
@@ -420,16 +420,15 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
   },
   leverageText: { ...typography.eyebrow, letterSpacing: 0, color: colors.accentSoft },
-  // No `fontVariant: ['tabular-nums']`: Poppins ships proportional figures and
-  // no `tnum` feature, so the declaration would be inert. Column alignment comes
-  // from the fixed shares above and right-aligned text, not from glyph widths.
   primaryValue: {
     ...typography.label,
+    fontVariant: interfaceType.figureStrong.fontVariant,
     color: colors.textPrimary,
     textAlign: 'right',
   },
   secondaryValue: {
     ...typography.caption,
+    fontVariant: interfaceType.figureFootnote.fontVariant,
     color: colors.textMuted,
     textAlign: 'right',
   },

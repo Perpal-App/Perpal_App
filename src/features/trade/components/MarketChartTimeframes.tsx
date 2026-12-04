@@ -15,7 +15,7 @@ import {
 import {
   MARKET_TIMEFRAMES,
   type MarketTimeframe,
-} from '@/integrations/perps/pacifica/pacificaHistory';
+} from '@/integrations/perps/phoenix/phoenixHistory';
 import { colors, layout, radii, spacing } from '@/theme/tokens';
 
 /**
@@ -79,7 +79,7 @@ const RANKED = [...MARKET_TIMEFRAMES].sort((a, b) => PRIORITY[a.id] - PRIORITY[b
  *
  * `1M` is the one row where the two say different things, because its chip is `ALL` and a reader is
  * owed the resolution behind that: monthly candles over a 300-month window, which is the whole of any
- * Pacifica market's history. See the entry's note in `pacificaHistory`.
+ * Phoenix market's history. See the entry's note in `phoenixHistory`.
  */
 const MENU_ROWS: Record<MarketTimeframe, { readonly detail: string; readonly label: string }> = {
   '1m': { detail: '1m', label: '1 minute' },
