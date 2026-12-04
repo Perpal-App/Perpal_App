@@ -117,17 +117,14 @@ export function PhoenixOrderTicket(props: {
     actions: ticket,
     disabled: account.fundingOnly,
     draft,
-    mark: props.snapshot.price,
     onEdit: reset,
-    side: props.side,
-    tickSize: props.market.tickSize,
   });
 
   // A new market or a new identity starts the ticket over, and abandons anything in flight for the old one.
   useEffect(() => {
     reset();
     restart(props.market.maxLeverage);
-    editing.restart();
+    editing.close();
     return flow.abortPending;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- market or identity change only
   }, [props.market.maxLeverage, props.market.venueRef, session.address, session.status]);
@@ -226,7 +223,7 @@ export function PhoenixOrderTicket(props: {
                 label={deposit ? 'Deposit' : 'Collateral'}
                 onPress={editor === null ? undefined : editing.close}
                 over={available !== null && committed !== null && committed > available}
-                rejectSignal={editing.rejects.collateral}
+                rejectSignal={editing.rejectSignal}
               />
             )}
             <FundingRequirementRows requirement={flow.fundingRequirement} />
@@ -236,7 +233,7 @@ export function PhoenixOrderTicket(props: {
                   accessibilityHint="Opens leverage"
                   expanded={editor === 'leverage'}
                   icon={(glyph) => <Ionicons {...glyph} name="speedometer-outline" />}
-                  onToggle={() => editing.toggle('leverage')}
+                  onToggle={editing.toggle}
                   subtitle={`${marginMode === 'cross' ? 'Cross' : 'Isolated'} margin · up to ${props.market.maxLeverage}×`}
                   title="Leverage"
                   value={`${draft.leverage}×`}
@@ -260,8 +257,7 @@ export function PhoenixOrderTicket(props: {
               mounted or unmounted would hold still while the cards above sprang past it, and sit across them.
               Folded on the same spring, each is always exactly the room its neighbours are giving up. */}
           <MorphView style={[styles.bottom, editor === 'leverage' && styles.fit]}>
-            {/* Only while nothing is open: the leverage editor carries its own position size, and the
-                auto-close editor puts the mark in its header. The size is approximate — review rounds it down
+            {/* The leverage editor carries its own position size. Review rounds the estimate down
                 to the market's lot.
 
                 The widest break in the column is under these rather than above them. The figures read with
@@ -275,8 +271,7 @@ export function PhoenixOrderTicket(props: {
             <Collapsible collapsed={cannotFund || editor !== null} spaceAfter={spacing.sm}>
               <PercentPresets onSelect={pickPreset} selected={draft.preset} tone={tone} />
             </Collapsible>
-            {/* The keypad stays for auto close, which it types into, and folds away for leverage, whose card
-                takes its room. */}
+            {/* The keypad folds away while the leverage editor is open. */}
             <Collapsible collapsed={cannotFund || editor === 'leverage'} grow spaceAfter={spacing.xs}>
               <AmountKeypad onClear={editing.clearKey} onKey={editing.pressKey} />
             </Collapsible>

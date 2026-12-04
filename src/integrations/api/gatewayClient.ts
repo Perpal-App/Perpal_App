@@ -35,7 +35,6 @@ type SignedGatewayRequest = {
   readonly idempotencyKey?: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
-  readonly authorizationToken?: string;
 };
 
 type GatewayHeaderRequest = {
@@ -44,17 +43,15 @@ type GatewayHeaderRequest = {
   readonly operation: string;
   readonly signer: GatewayRequestSigner;
   readonly idempotencyKey?: string;
-  readonly useBodyHashAsIdempotencyKey?: boolean;
 };
 
 /** Signs an already-serialized body without changing the bytes sent on the wire. */
-export async function createGatewayRequestHeaders({
+async function createGatewayRequestHeaders({
   body,
   cluster,
   operation,
   signer,
-  idempotencyKey: suppliedIdempotencyKey,
-  useBodyHashAsIdempotencyKey = false,
+  idempotencyKey,
 }: GatewayHeaderRequest): Promise<Record<string, string>> {
   if (signer.publicKey.length !== 32) {
     throw new GatewayError('Trading signer is unavailable.', 0, 'signer_invalid');
@@ -64,9 +61,6 @@ export async function createGatewayRequestHeaders({
     Crypto.CryptoDigestAlgorithm.SHA256,
     body,
   );
-  const idempotencyKey = useBodyHashAsIdempotencyKey
-    ? bodyHash
-    : suppliedIdempotencyKey;
   const timestamp = Date.now().toString();
   const nonce = Crypto.randomUUID();
   const signature = await signer.sign(
@@ -113,7 +107,6 @@ export async function postSignedGatewayRequest<T>({
   idempotencyKey,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   signal,
-  authorizationToken,
 }: SignedGatewayRequest): Promise<T> {
   const body = JSON.stringify(bodyValue);
   const headers = await createGatewayRequestHeaders({
@@ -136,12 +129,7 @@ export async function postSignedGatewayRequest<T>({
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: {
-        ...headers,
-        ...(authorizationToken === undefined
-          ? {}
-          : { authorization: `Bearer ${authorizationToken}` }),
-      },
+      headers,
       body,
       signal: controller.signal,
     });

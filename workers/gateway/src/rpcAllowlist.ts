@@ -53,6 +53,3 @@ export function isHedgeable(methodClass: MethodClass): boolean {
   return methodClass === 'read';
 }
 
-export function allowlistedMethods(): readonly string[] {
-  return Object.keys(METHODS);
-}
