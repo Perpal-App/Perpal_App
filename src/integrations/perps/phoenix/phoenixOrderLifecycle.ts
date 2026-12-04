@@ -20,7 +20,7 @@ import { PHOENIX_LAUNCH_MARKET } from './phoenixClient';
 import { fetchPhoenixPrice } from './phoenixMarketData';
 import type { PhoenixOrderPlan } from './phoenixOrder';
 import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
-import { formatDecimal, parseDecimal } from './phoenixOrderValidation';
+import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio } from './phoenixPortfolio';
 import {
   assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, phoenixInstruction, quotePhoenixTransaction,
@@ -79,6 +79,10 @@ export async function submitPhoenixOrder(input: OrderInput & {
       fresh.priceStale || market.isolatedOnly || market.leverageTiers[0]?.maxLeverage !== plan.maxLeverage) {
     throw new Error('The Phoenix account or SOL-PERP market changed. Review the order again.');
   }
+  const fee = estimatePhoenixOrderFee(plan.notionalBaseUnits, plan.orderType, portfolio);
+  if (fee > plan.estimatedFeeBaseUnits) {
+    throw new Error('The Phoenix trading fee changed. Review the order again.');
+  }
   if (plan.reduceOnly) {
     const current = portfolio.positions.find((position) =>
       position.symbol === plan.symbol && position.side === plan.side && position.marginMode === 'cross');
@@ -86,11 +90,9 @@ export async function submitPhoenixOrder(input: OrderInput & {
       throw new Error('Your position size changed. Review the close again.');
     }
   } else {
-    const feeRate = parseDecimal(portfolio.takerFee, 8);
-    const fee = (plan.notionalBaseUnits * feeRate + 99_999_999n) / 100_000_000n;
     const available = parseDecimal(portfolio.availableToSpend, 6);
-    if (fee > plan.estimatedFeeBaseUnits || available < plan.collateralBaseUnits + fee) {
-      throw new Error('The available balance or trading fee changed. Review the order again.');
+    if (available < plan.collateralBaseUnits + fee) {
+      throw new Error('The available balance changed. Review the order again.');
     }
   }
 

@@ -78,13 +78,11 @@ export function autoCloseOn(draft: AutoClosePrices): boolean {
 /**
  * The share of a balance a preset commits, as a keypad entry.
  *
- * Integer arithmetic, truncated to the cent: a preset can come in under its share and never over it, so
- * `Max` is never more than what is there — and it is exactly the balance the collateral card prints,
- * which is truncated to the cent the same way.
+ * Integer arithmetic at the active form’s precision keeps Max within the available balance.
  */
-export function presetEntry(availableBaseUnits: bigint, percent: number): string {
+export function presetEntry(availableBaseUnits: bigint, percent: number, decimals: 2 | 6): string {
   const share = BigInt(Math.max(0, Math.min(100, Math.round(percent))));
-  return formatAmount(truncateAmount(amountFromBaseUnits((availableBaseUnits * share) / 100n, 6), 2));
+  return formatAmount(truncateAmount(amountFromBaseUnits((availableBaseUnits * share) / 100n, 6), decimals));
 }
 
 /**

@@ -4,13 +4,17 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
+import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
 import { readAppConfig } from '@/config/appConfig';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 
 import { phoenixClient } from './phoenixClient';
 
+// Perpal's approval ceiling for these two-signature transactions. Solana quotes the actual fee.
 export const PHOENIX_NETWORK_FEE_CAP_LAMPORTS = 10_000n;
+export const PHOENIX_NETWORK_FEE_CAP_TEXT =
+  `${formatAmount(amountFromBaseUnits(PHOENIX_NETWORK_FEE_CAP_LAMPORTS, 9))} SOL`;
 
 const inFlight = new Set<string>();
 

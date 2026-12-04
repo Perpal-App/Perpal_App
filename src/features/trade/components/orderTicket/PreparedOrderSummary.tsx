@@ -1,3 +1,4 @@
+import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -50,7 +51,7 @@ function orderRows(plan: PhoenixOrderPlan, baseAsset: string): readonly Row[] {
     { label: 'Mark price', value: `$${priceText(plan.markPrice)}` },
     { label: 'Sizing leverage', value: `${plan.leverage}× · ${plan.marginMode === 'cross' ? 'Cross' : 'Isolated'}` },
     { label: 'Est. fee', spoken: 'Estimated trading fee', value: usdcText(plan.estimatedFeeBaseUnits) },
-    { label: 'Network fee', spoken: 'Maximum network fee', value: '0.00001 SOL' },
+    { label: 'Max network fee', spoken: 'Maximum network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
     { label: 'Max slippage', value: `${plan.slippagePercent}%` },
     ...(plan.takeProfit === null
       ? []

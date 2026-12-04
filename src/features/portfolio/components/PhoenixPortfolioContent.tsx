@@ -1,3 +1,4 @@
+import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
@@ -73,7 +74,7 @@ export function PhoenixPortfolioContent({
 
   const cancel = (order: PhoenixOpenOrder) => Alert.alert(
     `Cancel ${order.symbol} order?`,
-    `${order.side === 'bid' ? 'Buy' : 'Sell'} ${order.initialAmount} at ${order.price}. Network fee up to 0.00001 SOL.`,
+    `${order.side === 'bid' ? 'Buy' : 'Sell'} ${order.initialAmount} at ${order.price}. Network fee up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}.`,
     [
       { text: 'Keep order', style: 'cancel' },
       {

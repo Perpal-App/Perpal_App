@@ -113,7 +113,7 @@ export function useTicketEditing(input: {
       if (errors[focus] !== null) setErrors((shown) => ({ ...shown, [focus]: null }));
       return;
     }
-    const next = applyKeypadKey(draft.entry, key, COLLATERAL_DECIMALS);
+    const next = applyKeypadKey(draft.entry, key, disabled ? 6 : COLLATERAL_DECIMALS);
     if (next === draft.entry) {
       reject('collateral');
       return;

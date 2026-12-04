@@ -15,7 +15,6 @@ import {
 import {
   availablePhoenixReturnBaseUnits,
   pendingPhoenixWithdrawalBaseUnits,
-  PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS,
   type PhoenixReleaseReceipt,
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
@@ -156,9 +155,7 @@ export async function preparePhoenixReleaseRequirement(input: {
 
   const { feeBaseUnits, queued } = await input.fetchTerms();
   if (queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
-  const grossRequired = shortfall + feeBaseUnits;
-  const amountBaseUnits = grossRequired < PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS
-    ? PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS : grossRequired;
+  const amountBaseUnits = shortfall + feeBaseUnits;
   if (amountBaseUnits > input.grossAvailableBaseUnits) {
     throw new Error('Phoenix withdrawal amount changed. Review the updated maximum.');
   }

@@ -1,13 +1,12 @@
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
-  PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS,
   preparePhoenixDeposit,
   submitPhoenixDeposit,
   type PhoenixDepositPlan,
 } from '@/integrations/perps/phoenix/phoenixDeposit';
 import { withPhoenixAction } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
-import { collateralShortfall, creditedDepositAmount } from '@/integrations/perps/tradeCollateralMath';
+import { collateralShortfall } from '@/integrations/perps/tradeCollateralMath';
 import {
   readPendingTradeAction,
   removePendingTradeAction,
@@ -58,10 +57,6 @@ export async function preparePhoenixTradeCollateral(input: {
   );
   if (shortfall === 0n) return null;
 
-  const depositAmount = creditedDepositAmount(
-    shortfall,
-    PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS,
-  );
   const privateUsdc = await readTokenBalance({
     mint: input.usdcMint,
     owner: input.owner,
@@ -69,9 +64,9 @@ export async function preparePhoenixTradeCollateral(input: {
     signer: input.signer,
     signal: input.signal,
   });
-  if (!portfolio.initialized || privateUsdc < depositAmount) {
+  if (!portfolio.initialized || privateUsdc < shortfall) {
     throw new TradeFundingRequirementError({
-      minimumBaseUnits: depositAmount,
+      minimumBaseUnits: shortfall,
       usdcAvailableBaseUnits: privateUsdc,
     });
   }
@@ -80,7 +75,7 @@ export async function preparePhoenixTradeCollateral(input: {
     kind: 'phoenix-deposit',
     provider: 'phoenix',
     plan: await preparePhoenixDeposit({
-      amountBaseUnits: depositAmount,
+      amountBaseUnits: shortfall,
       apiOrigin: input.apiOrigin,
       feePayer: input.feePayer,
       mint: input.usdcMint,

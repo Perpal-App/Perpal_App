@@ -10,9 +10,6 @@ import * as Crypto from 'expo-crypto';
 
 import { parseAmount } from '@/domain/money/amount';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
-import {
-  PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS,
-} from '@/integrations/perps/phoenix/phoenixDeposit';
 import { preparePhoenixRegistration, submitPhoenixRegistration, type PhoenixRegistration } from './phoenixRegistration';
 import { getPhoenixDepositInstructions, phoenixCollateralMint } from './phoenixCollateralInstructions';
 import { phoenixBlockhash, phoenixNetworkFee, quotePhoenixTransaction, unsignedBytes, withPhoenixAction } from './phoenixTransactions';
@@ -151,14 +148,8 @@ export async function prepareFastPhoenixDeposit(input: {
     ]);
 
   const depositAmountBaseUnits = input.amountBaseUnits + tradingToken.amountBaseUnits;
-  if (
-    depositAmountBaseUnits < PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS ||
-    depositAmountBaseUnits > U64_MAX
-  ) {
-    throw new FastPhoenixDepositError(
-      'The top-up and staged USDC must total at least 1 USDC.',
-      'amount_below_minimum',
-    );
+  if (depositAmountBaseUnits > U64_MAX) {
+    throw new FastPhoenixDepositError('The combined deposit amount is too large.', 'amount_invalid');
   }
 
   const intent = {

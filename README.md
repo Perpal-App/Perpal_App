@@ -110,7 +110,7 @@ Open Receive from Portfolio or the quick actions menu to copy or scan the Solana
 
 ### Deposits
 
-Enter a USDC amount in **Fund trades**. The first transfer reviews the Phoenix account setup fee and rent, then reviews the deposit after setup confirms. Perpal applies a 1 USDC top-up minimum. The USDC transfer and Phoenix credit are in the same public Solana transaction. The app waits for the venue balance to reflect the credit before using it to trade.
+Enter a USDC amount in **Fund trades**. The first transfer reviews the Phoenix account setup fee and rent, then reviews the deposit after setup confirms. The app checks the entered USDC amount by simulating the Phoenix transaction. The USDC transfer and Phoenix credit are in the same public Solana transaction. The app waits for the venue balance to reflect the credit before using it to trade.
 
 ### Withdrawals
 
@@ -126,7 +126,7 @@ Funding steps and orders save their progress to SecureStore before each send, an
 
 ## Trading
 
-SOL-PERP is the initial market. The ticket sizes a cross-margin order from a USDC amount and the selected sizing leverage. Phoenix applies its market leverage tiers to the whole trading account. The review shows the estimated risk, fees and slippage. The device checks the live quote and simulates the exact transaction before broadcasting. Users pay the Solana network fee with SOL at their Receive address.
+SOL-PERP is the initial market. The ticket sizes a cross-margin order from a USDC amount and the selected sizing leverage. Phoenix applies its market leverage tiers to the whole trading account. The review shows the estimated risk, fees and slippage. The device checks the live quote and simulates the exact transaction before broadcasting. Users pay the fee quoted by Solana with SOL at their Receive address. Perpal shows the maximum network fee it will accept.
 
 The launch ticket submits bounded market orders. Take-profit and stop-loss controls are unavailable in this integration. A close uses a full-size reduce-only order and asks for confirmation after verifying the current side and size.
 

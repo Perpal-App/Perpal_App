@@ -3,7 +3,6 @@ import { availableTradingFundsBaseUnits } from '@/features/trade/components/Phoe
 import { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
 import { useTradingStablecoinBalances } from '@/features/trade/hooks/useTradingStablecoinBalances';
-import { PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS } from '@/integrations/perps/phoenix/phoenixDeposit';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -48,20 +47,7 @@ export function usePhoenixTicketAccount(input: {
   // for the number rather than assuming zero — a ticket that flashed "Insufficient funds" on every open
   // and then corrected itself would be worse than the button it replaces.
   const tradingWalletUsdc = walletBalances.balances?.usdcBaseUnits ?? null;
-  /**
-   * The deposit on offer cannot be paid, whatever amount is typed.
-   *
-   * Phoenix does not credit deposits below its minimum, so the trading wallet USDC balance under that floor cannot
-   * produce a valid deposit at any size. A primary action that is the brightest thing on the card and
-   * cannot succeed is the wrong shape for that state, so the ticket shows the block instead.
-   */
-  const cannotFund = fundingOnly && tradingWalletUsdc !== null &&
-    tradingWalletUsdc < PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS;
-  // Shown up front rather than only after a failed attempt, so the two figures that explain the block are
-  // on screen with it. The flow's own requirement wins once it has one: that came from the venue.
-  const belowMinimum = cannotFund && tradingWalletUsdc !== null
-    ? { minimumBaseUnits: PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS, usdcAvailableBaseUnits: tradingWalletUsdc }
-    : null;
+  const cannotFund = fundingOnly && (!portfolio.initialized || tradingWalletUsdc === 0n);
   /**
    * Both facts or neither.
    *
@@ -80,7 +66,6 @@ export function usePhoenixTicketAccount(input: {
 
   return {
     availableBaseUnits,
-    belowMinimum,
     cannotFund,
     fundingOnly,
     portfolio,

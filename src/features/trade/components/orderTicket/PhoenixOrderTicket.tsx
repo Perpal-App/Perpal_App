@@ -12,6 +12,7 @@ import { formatAmountWithCommas } from '@/domain/money/amount';
 import {
   positionSizeEstimate,
   usdCentsText,
+  usdFromBaseUnits,
 } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { AmountKeypad } from '@/features/trade/components/orderTicket/AmountKeypad';
 import { CollateralCard } from '@/features/trade/components/orderTicket/CollateralCard';
@@ -27,7 +28,6 @@ import { ReviewPage, type ReviewContent } from '@/features/trade/components/orde
 import {
   entryBaseUnits,
   reviewBlock,
-  usdcBaseUnits,
 } from '@/features/trade/components/orderTicket/reviewBlock';
 import { TicketActionButton } from '@/features/trade/components/orderTicket/TicketActionButton';
 import { TicketBalanceState } from '@/features/trade/components/orderTicket/TicketBalanceState';
@@ -43,11 +43,8 @@ import {
 import { usePhoenixOrderFlow } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { usePhoenixTicketAccount } from '@/features/trade/hooks/usePhoenixTicketAccount';
 import { useTicketEditing } from '@/features/trade/hooks/useTicketEditing';
-import { PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS } from '@/integrations/perps/phoenix/phoenixDeposit';
-import type {
-  PhoenixMarket,
-  PhoenixMarketSnapshot,
-} from '@/integrations/perps/phoenix/phoenixMarketData';
+import { minimumPhoenixOrderNotional } from '@/integrations/perps/phoenix/phoenixOrderValidation';
+import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type {
   PhoenixMarginMode,
   PhoenixOrderSide,
@@ -171,12 +168,12 @@ export function PhoenixOrderTicket(props: {
   const collateral = entryAmount(draft.entry);
   const committed = entryBaseUnits(draft.entry);
   const block = reviewBlock({
-    autoCloseValid: true,
     availableBaseUnits: available,
     entry: draft.entry,
-    minimum: deposit
-      ? { baseUnits: PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS, kind: 'deposit' }
-      : { baseUnits: usdcBaseUnits(props.market.minOrderSize), kind: 'position', leverage: draft.leverage },
+    minimum: deposit ? null : {
+      baseUnits: minimumPhoenixOrderNotional(props.market, props.snapshot.price),
+      leverage: draft.leverage,
+    },
   });
   // The condition the order builder checks before it accepts a leverage change, read from the cached
   // portfolio so the editor can say it up front. Review re-reads it from a fresh one.
@@ -190,7 +187,7 @@ export function PhoenixOrderTicket(props: {
   const pickPreset = (percent: number) => {
     if (available === null) return;
     reset();
-    setPreset(percent, presetEntry(available, percent));
+    setPreset(percent, presetEntry(available, percent, deposit ? 6 : 2));
   };
 
   const startReview = () => {
@@ -223,7 +220,7 @@ export function PhoenixOrderTicket(props: {
             {deposit ? <DepositHeading /> : null}
             {cannotFund ? null : (
               <CollateralCard
-                available={available === null ? '--' : usdCentsText(available)}
+                available={available === null ? '--' : deposit ? usdFromBaseUnits(available) : usdCentsText(available)}
                 entry={draft.entry}
                 label={deposit ? 'Deposit' : 'Collateral'}
                 onPress={editor === null ? undefined : editing.close}
@@ -231,7 +228,7 @@ export function PhoenixOrderTicket(props: {
                 rejectSignal={editing.rejects.collateral}
               />
             )}
-            <FundingRequirementRows requirement={flow.fundingRequirement ?? account.belowMinimum} />
+            <FundingRequirementRows requirement={flow.fundingRequirement} />
             {deposit ? null : (
               <>
                 <OptionCard

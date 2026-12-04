@@ -15,17 +15,9 @@ import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry
  * build can only be smaller than this, and a figure under the minimum here is certainly under it there.
  */
 export function reviewBlock(input: {
-  /**
-   * Both auto-close prices pass the order builder's check against the current mark. The mark keeps moving,
-   * so a price set a minute ago can stop passing — and review would refuse it — without anything typed.
-   */
-  readonly autoCloseValid: boolean;
   readonly availableBaseUnits: bigint | null;
   readonly entry: string;
-  /** The floor the entry is measured against: a deposit's own size, or the position it opens. */
-  readonly minimum:
-    | { readonly kind: 'deposit'; readonly baseUnits: bigint }
-    | { readonly kind: 'position'; readonly baseUnits: bigint | null; readonly leverage: number };
+  readonly minimum: { readonly baseUnits: bigint; readonly leverage: number } | null;
 }): string | null {
   const committed = entryBaseUnits(input.entry);
   if (committed === null || committed <= 0n) return 'Enter an amount';
@@ -34,15 +26,9 @@ export function reviewBlock(input: {
   }
 
   const { minimum } = input;
-  if (minimum.kind === 'deposit') {
-    return committed < minimum.baseUnits
-      ? `Minimum deposit ${usdFromBaseUnits(minimum.baseUnits)}`
-      : null;
-  }
-  if (minimum.baseUnits !== null && committed * BigInt(minimum.leverage) < minimum.baseUnits) {
-    return `Minimum position ${usdFromBaseUnits(minimum.baseUnits)}`;
-  }
-  return input.autoCloseValid ? null : 'Check auto close';
+  return minimum !== null && committed * BigInt(minimum.leverage) < minimum.baseUnits
+    ? `Minimum position ${usdFromBaseUnits(minimum.baseUnits)}`
+    : null;
 }
 
 /** The keypad entry in USDC base units, or `null` when it is empty or not a valid amount. */

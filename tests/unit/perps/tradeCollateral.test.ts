@@ -13,10 +13,9 @@ import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoe
  * asks the venue what it already holds. Every case here is about that arithmetic being right in base
  * units, plus the two rejections that must happen before a transaction is ever built.
  *
- * The deposit builder is mocked with Perpal’s 1 USDC launch minimum.
+ * The deposit builder and portfolio reads are mocked.
  */
 jest.mock('@/integrations/perps/phoenix/phoenixDeposit', () => ({
-  PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS: 1_000_000n,
   preparePhoenixDeposit: jest.fn(),
   submitPhoenixDeposit: jest.fn(),
 }));
@@ -84,7 +83,7 @@ describe('preparePhoenixTradeCollateral', () => {
     await expect(preparePhoenixTradeCollateral(request(20_000_000n))).resolves.toBeNull();
   });
 
-  it('deposits only the shortfall once it clears the venue minimum', async () => {
+  it('deposits only the shortfall', async () => {
     fetchFreshPhoenixPortfolio.mockResolvedValue(portfolio('5'));
 
     await preparePhoenixTradeCollateral(request(30_000_000n));
@@ -92,20 +91,20 @@ describe('preparePhoenixTradeCollateral', () => {
     expect(depositAmountPassedToChain()).toBe(25_000_000n);
   });
 
-  it('rounds a shortfall under the venue minimum up to it', async () => {
+  it('preserves a sub-USDC shortfall', async () => {
     fetchFreshPhoenixPortfolio.mockResolvedValue(portfolio('0'));
 
     await preparePhoenixTradeCollateral(request(300_000n));
 
-    expect(depositAmountPassedToChain()).toBe(1_000_000n);
+    expect(depositAmountPassedToChain()).toBe(300_000n);
   });
 
-  it('subtracts the credited balance before applying the minimum', async () => {
+  it('subtracts the credited balance even for small top-ups', async () => {
     fetchFreshPhoenixPortfolio.mockResolvedValue(portfolio('5'));
 
     await preparePhoenixTradeCollateral(request(5_700_000n));
 
-    expect(depositAmountPassedToChain()).toBe(1_000_000n);
+    expect(depositAmountPassedToChain()).toBe(700_000n);
   });
 
   it('rejects before building a transaction when the trading wallet cannot pay', async () => {

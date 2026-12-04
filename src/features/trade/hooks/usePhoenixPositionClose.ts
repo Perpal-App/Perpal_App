@@ -1,3 +1,4 @@
+import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { Alert } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -222,7 +223,7 @@ function reviewClose(plan: PhoenixOrderPlan, asset: string, signal: AbortSignal)
       `${plan.amount} ${asset} at mark $${plan.markPrice}\n` +
       `${plan.slippagePercent}% slippage limit\n` +
       `Estimated trading fee ${formatAmount(amountFromBaseUnits(plan.estimatedFeeBaseUnits, 6))} USDC\n` +
-      'Network fee up to 0.00001 SOL.',
+      `Network fee up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}.`,
       [
         { text: 'Keep position', style: 'cancel', onPress: () => done(false) },
         { text: 'Confirm and sign', onPress: () => done(true) },

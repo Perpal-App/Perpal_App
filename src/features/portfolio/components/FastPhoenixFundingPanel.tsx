@@ -11,7 +11,6 @@ import {
   withdrawSheetStyles,
 } from '@/features/portfolio/components/withdrawSheetStyles';
 import { readAppConfig } from '@/config/appConfig';
-import { PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS } from '@/integrations/perps/phoenix/phoenixDeposit';
 import {
   fastDepositErrorMessage,
   prepareFastPhoenixDeposit,
@@ -55,7 +54,6 @@ export function FastPhoenixFundingPanel({
   const [plan, setPlan] = useState<FastPhoenixDepositPlan | null>(null);
   const controller = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
-  const prefilledMinimum = useRef(false);
   const preserveAmount = useRef(false);
   const publicUsdc = balances?.mainWallet?.usdcBaseUnits ?? null;
   const stagedUsdc = balances?.tradingWallet?.usdcBaseUnits ?? null;
@@ -63,21 +61,6 @@ export function FastPhoenixFundingPanel({
 
   useEffect(() => () => controller.current?.abort(), []);
   useLayoutEffect(() => onReviewingChange(plan !== null), [onReviewingChange, plan]);
-
-  // Fill the minimum top-up once, after both balances are available.
-  useEffect(() => {
-    if (
-      prefilledMinimum.current ||
-      amount.length > 0 ||
-      publicUsdc === null ||
-      stagedUsdc === null
-    ) return;
-    prefilledMinimum.current = true;
-    const minimumTopUp = stagedUsdc >= PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS
-      ? 0n
-      : PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS - stagedUsdc;
-    if (minimumTopUp > 0n) setAmount(token(minimumTopUp));
-  }, [amount.length, publicUsdc, stagedUsdc]);
 
   // A fully signed operation can outlive this sheet. Reconcile it on mount and keep checking while its
   // chain/indexing lock exists; the root monitor removes that lock only after Phoenix reflects credit.
@@ -340,7 +323,7 @@ export function FastPhoenixFundingPanel({
             editable={!busy}
             inputMode="decimal"
             onChangeText={setAmount}
-            placeholder="1.00"
+            placeholder="0.00"
             placeholderTextColor={colors.textMuted}
             style={[withdrawSheetStyles.input, styles.input]}
             value={amount}
@@ -355,15 +338,9 @@ export function FastPhoenixFundingPanel({
             tone="neutral"
           />
         </View>
-        <Text style={styles.hint}>
-          {stagedUsdc === null
-            ? 'Checking balances'
-            : stagedUsdc >= PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS
-              ? 'Your trading funds cover the 1 USDC minimum'
-              : `Minimum top-up ${token(
-                PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS - stagedUsdc,
-              )} USDC`}
-        </Text>
+        {stagedUsdc !== null && stagedUsdc > 0n ? (
+          <Text style={styles.hint}>{token(stagedUsdc)} USDC already set aside</Text>
+        ) : null}
       </View>
       <ActionButton
         disabled={busy || publicUsdc === null || stagedUsdc === null}

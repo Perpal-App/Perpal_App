@@ -1,3 +1,4 @@
+import type { Amount } from '@/domain/money/amount';
 import type {
   PhoenixMarket,
   PhoenixMarketSnapshot,
@@ -151,6 +152,29 @@ export function signedSide(action: PhoenixOrderAction, side: PhoenixOrderSide): 
 
 export function isStopOrder(orderType: PhoenixOrderType): boolean {
   return orderType === 'stop-market' || orderType === 'stop-limit';
+}
+
+export function minimumPhoenixOrderNotional(
+  market: Pick<PhoenixMarket, 'minOrderSize'>,
+  mark: Amount,
+): bigint {
+  const sizeDecimals = 10;
+  const lot = parseDecimal(market.minOrderSize, sizeDecimals);
+  const scale = 10n ** BigInt(sizeDecimals + mark.decimals - 6);
+  return (lot * mark.baseUnits + scale - 1n) / scale;
+}
+
+/** A limit order can fill as maker, as taker, or both. Review the higher live rate. */
+export function estimatePhoenixOrderFee(
+  notionalBaseUnits: bigint,
+  orderType: PhoenixOrderType,
+  fees: { readonly makerFee: string; readonly takerFee: string },
+): bigint {
+  const taker = parseDecimal(fees.takerFee, 8);
+  const maker = fees.makerFee.startsWith('-') ? 0n : parseDecimal(fees.makerFee, 8);
+  const rate = orderType === 'limit' && maker > taker ? maker : taker;
+  const scale = 100_000_000n;
+  return (notionalBaseUnits * rate + scale - 1n) / scale;
 }
 
 export function parseDecimal(value: string, decimals: number): bigint {

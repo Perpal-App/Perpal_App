@@ -14,6 +14,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixOrderRisk';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import {
+  estimatePhoenixOrderFee,
   formatDecimal,
   isStopOrder,
   orderPrices,
@@ -219,10 +220,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
       `Phoenix requires ${input.market.minOrderSize}–${input.market.maxOrderSize} ${input.market.baseAsset} for this market.`,
     );
   }
-  const feeRate = parseRate(input.portfolio.takerFee);
-  const estimatedFeeBaseUnits = (
-    notionalBaseUnits * feeRate + 99_999_999n
-  ) / 100_000_000n;
+  const estimatedFeeBaseUnits = estimatePhoenixOrderFee(notionalBaseUnits, input.orderType, input.portfolio);
   const reviewedSetting = input.action === 'open' ? input.reviewedSetting : null;
   if (input.action === 'open' && reviewedSetting === null) {
     throw new Error('Phoenix margin settings are unavailable. Refresh before preparing the order.');
@@ -293,11 +291,5 @@ function triggerOrder(
 
 function usdNotional(amount: string, priceBaseUnits: bigint): bigint {
   return (parseDecimal(amount, SIZE_DECIMALS) * priceBaseUnits) / 10n ** 14n;
-}
-
-function parseRate(value: string): bigint {
-  const rate = parseDecimal(value, 8);
-  if (rate <= 0n) throw new Error('Phoenix fee data is unavailable. Refresh the portfolio.');
-  return rate;
 }
 

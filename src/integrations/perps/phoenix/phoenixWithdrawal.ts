@@ -22,7 +22,6 @@ import {
   verifiedPhoenixClient, type PhoenixRpc,
 } from './phoenixTransactions';
 
-export const PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS = 1_000_000n;
 const PREFIX = 'perpal.phoenix.release.v1.';
 const active = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
@@ -47,8 +46,7 @@ type PendingRelease = {
 };
 
 export function availablePhoenixReturnBaseUnits(available: bigint, fee: bigint): bigint {
-  if (available < PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS || available <= fee) return 0n;
-  return available - fee;
+  return available > fee ? available - fee : 0n;
 }
 
 type PhoenixWithdrawalTerms = {

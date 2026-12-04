@@ -7,8 +7,9 @@ describe('availablePhoenixReturnBaseUnits', () => {
     expect(availablePhoenixReturnBaseUnits(1_000_000n, 0n)).toBe(1_000_000n);
   });
 
-  it('requires the gross minimum and a positive payout', () => {
-    expect(availablePhoenixReturnBaseUnits(999_999n, 0n)).toBe(0n);
+  it('allows sub-USDC payouts when collateral covers the live fee', () => {
+    expect(availablePhoenixReturnBaseUnits(500_001n, 500_000n)).toBe(1n);
+    expect(availablePhoenixReturnBaseUnits(1n, 0n)).toBe(1n);
     expect(availablePhoenixReturnBaseUnits(1_000_000n, 1_000_000n)).toBe(0n);
   });
 });

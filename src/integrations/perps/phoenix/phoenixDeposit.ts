@@ -22,9 +22,6 @@ import {
 
 const PLAN_LIFETIME_MS = 45_000;
 
-// Perpal's launch minimum for a USDC top-up. Order size and margin have their own checks.
-export const PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS = 1_000_000n;
-
 type DepositIntent = {
   readonly apiOrigin: string;
   readonly amountBaseUnits: bigint;
@@ -48,9 +45,9 @@ export type PhoenixDepositPlan = DepositIntent & {
 export async function preparePhoenixDeposit(input: DepositIntent & PhoenixRpc & {
   readonly providerBalanceBeforeBaseUnits: bigint;
 }): Promise<PhoenixDepositPlan> {
-  if (input.amountBaseUnits < PHOENIX_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS ||
+  if (input.amountBaseUnits <= 0n ||
       input.amountBaseUnits > 0xffff_ffff_ffff_ffffn) {
-    throw new Error('Enter a deposit of at least 1 USDC.');
+    throw new Error('Enter a valid USDC deposit amount.');
   }
   if (!new PublicKey(input.owner).equals(new PublicKey(input.signer.publicKey))) {
     throw new Error('The trading account changed. Review the deposit again.');
