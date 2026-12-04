@@ -26,6 +26,10 @@
 
 - Every animation, transition, gesture-driven motion, Lottie playback, and loader must hold the display's frame rate (60 fps, or 120 on high-refresh displays). Before adding, editing, or reviewing one, read and follow [Perpal motion](.agents/skills/perpal-motion/SKILL.md). Open that file directly if the agent does not discover skills automatically. Run motion on the UI thread with Reanimated, animate transform and opacity only, keep durations in `src/theme/motion.ts`, and report which animations were measured on a device and which are unverified.
 
+## Required game icon skill
+
+- Every in-app icon follows one game-icon style: a full chunky silhouette with geometrically rounded corners, a cel shade along the lower right, one highlight, and flat palette colours. Before adding, redrawing, recolouring, or reviewing an icon, read and follow [Perpal game icons](.agents/skills/perpal-icons/SKILL.md). The reference is `src/assets/svg/game/BoltIcon.tsx`.
+
 ## Task commits
 
 - Make one local Git commit after each completed, coherent codebase change. This applies to every coding agent working in this repository. Use the permitted TypeScript check before committing and report its result. Review-only work, incomplete tasks, and individual saves do not trigger a commit.

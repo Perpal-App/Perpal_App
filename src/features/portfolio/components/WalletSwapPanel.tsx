@@ -240,11 +240,10 @@ export function WalletSwapPanel({
     <View style={styles.container}>
       <View style={styles.headingBlock}>
         <Text accessibilityRole="header" style={styles.title}>Swap</Text>
-        <Text style={styles.subtitle}>Exchange USDC and SOL in either wallet.</Text>
       </View>
 
       <View style={styles.controlBlock}>
-        <Text style={styles.fieldLabel}>Wallet</Text>
+        <Text style={styles.fieldLabel}>Spend from</Text>
         <View accessibilityRole="radiogroup" style={styles.selector}>
           {(['main', 'trading'] as const).map((value) => (
             <ActionButton
@@ -444,7 +443,6 @@ const styles = StyleSheet.create({
   container: { gap: spacing.md },
   headingBlock: { gap: spacing.xxs },
   title: { ...typography.heading, color: colors.textPrimary },
-  subtitle: { ...typography.bodyCompact, color: colors.textSecondary },
   controlBlock: { gap: spacing.xs },
   selector: { flexDirection: 'row', gap: spacing.sm },
   selectorButton: { flex: 1 },

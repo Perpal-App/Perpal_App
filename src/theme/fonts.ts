@@ -64,10 +64,57 @@ export const typography = {
     fontSize: 13,
     lineHeight: 20,
   },
-  /** The selected tab's name in its chip: Poppins Bold, sentence case. */
-  tabLabel: {
+  /**
+   * A tab screen's greeting, such as `Good evening` on Home: Poppins SemiBold at heading size.
+   * The line height is Poppins' own (about 1.45×), so the text centres on the avatar beside it
+   * instead of riding high in a clipped box.
+   */
+  greeting: {
+    fontFamily: fonts.semiBold,
+    fontSize: 18,
+    lineHeight: 26,
+    letterSpacing: -0.1,
+  },
+  /** A small progress line under a greeting, such as `Progress: 40%`. Poppins Medium. */
+  progressLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  /** The person's name on Profile. Poppins Bold. */
+  profileName: {
     fontFamily: fonts.bold,
-    fontSize: 14,
+    fontSize: 22,
+    lineHeight: 30,
+    letterSpacing: -0.2,
+  },
+  /** A micro card's label and value on the Profile stat card. */
+  statLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  statValue: {
+    fontFamily: fonts.bold,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  /** The large sign-off tagline at the end of a screen. Poppins Bold, tight and heavy. */
+  signoff: {
+    fontFamily: fonts.bold,
+    fontSize: 40,
+    lineHeight: 46,
+    letterSpacing: -1.2,
+  },
+  /**
+   * The selected tab's name in its chip. Navigation is interface chrome, so it uses the platform's
+   * own face (SF Pro on iOS, Roboto on Android) rather than the Poppins brand voice of buttons and
+   * menus. Bold (700), not semibold: Android's system Roboto has no 600 and falls back to Regular,
+   * which is why the label rendered thin there. 700 exists on both platforms.
+   */
+  tabLabel: {
+    ...interfaceType.controlCompact,
+    fontWeight: '700',
     lineHeight: 20,
   },
   /** A quick action's name in the tab bar's menu: large and bold, one or two words. */

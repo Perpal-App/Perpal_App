@@ -24,6 +24,10 @@ import {
   type SubmittedTransactionResult,
 } from '@/integrations/solana/signedLegacyTransaction';
 import {
+  signAndSubmitMultiAuthorityLegacyTransaction,
+  type PublicMultiAuthorityLegacySigner,
+} from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
+import {
   accountInfo,
   latestBlockhash,
   minimumRent,
@@ -76,6 +80,7 @@ export type DirectWithdrawalPlan = {
   readonly decimals: number;
   readonly expiresAtMs: number;
   readonly feeLamports: bigint;
+  readonly feePayer: string;
   readonly idempotencyKey: string;
   readonly kind: 'native' | 'spl';
   readonly mint: string;
@@ -95,6 +100,7 @@ export async function prepareDirectWithdrawal(input: {
   readonly amountBaseUnits: bigint | 'max';
   readonly decimals: number;
   readonly destinationAddress: string;
+  readonly feePayerAddress?: string;
   readonly kind: 'native' | 'spl';
   readonly mint: string;
   readonly owner: string;
@@ -106,20 +112,22 @@ export async function prepareDirectWithdrawal(input: {
 }): Promise<DirectWithdrawalPlan> {
   const owner = publicKey(input.owner, 'Source wallet');
   const destination = publicKey(input.destinationAddress, 'Destination wallet');
+  const feePayer = publicKey(input.feePayerAddress ?? input.owner, 'Fee payer');
   if (
     (input.amountBaseUnits !== 'max' && input.amountBaseUnits <= 0n) ||
     owner.equals(destination) ||
     !PublicKey.isOnCurve(destination.toBytes()) ||
-    !new PublicKey(input.transactionAuthorityPublicKey ?? input.signer.publicKey).equals(owner)
+    !new PublicKey(input.transactionAuthorityPublicKey ?? input.signer.publicKey).equals(owner) ||
+    (!feePayer.equals(owner) && (input.kind !== 'spl' || input.transactionAuthorityPublicKey !== undefined))
   ) {
     throw new DirectWithdrawalError('Review the amount and destination wallet.', 'plan_invalid');
   }
 
   const [blockhash, solBalance] = await Promise.all([
     latestBlockhash(input),
-    readSolBalance(input.owner, input),
+    readSolBalance(feePayer.toBase58(), input),
   ]);
-  const transaction = new Transaction({ feePayer: owner, recentBlockhash: blockhash });
+  const transaction = new Transaction({ feePayer, recentBlockhash: blockhash });
   let amountBaseUnits = input.amountBaseUnits === 'max'
     ? solBalance
     : input.amountBaseUnits;
@@ -194,7 +202,7 @@ export async function prepareDirectWithdrawal(input: {
     sourceTokenAccounts = allocateTokenSources(usableAccounts, amountBaseUnits);
     destinationTokenAccount = destinationAccount.toBase58();
     transaction.add(createAssociatedTokenAccountIdempotentInstruction(
-      owner,
+      feePayer,
       destinationAccount,
       destination,
       mint,
@@ -237,7 +245,7 @@ export async function prepareDirectWithdrawal(input: {
     throw new DirectWithdrawalError(
       input.kind === 'native'
         ? 'Not enough SOL for the amount and network fee.'
-        : 'Not enough SOL for the network fee and account rent.',
+        : 'Add SOL using Receive to cover the network fee and account rent.',
       'insufficient_sol',
     );
   }
@@ -250,6 +258,7 @@ export async function prepareDirectWithdrawal(input: {
     decimals: input.decimals,
     expiresAtMs: Date.now() + PLAN_LIFETIME_MS,
     feeLamports,
+    feePayer: feePayer.toBase58(),
     idempotencyKey: Crypto.randomUUID(),
     kind: input.kind,
     mint: input.mint,
@@ -280,6 +289,7 @@ function serializeWithdrawal(transaction: Transaction, splitAcrossAccounts: bool
 }
 
 export async function submitDirectWithdrawal(input: {
+  readonly feePayerAuthority?: PublicMultiAuthorityLegacySigner;
   readonly plan: DirectWithdrawalPlan;
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner;
@@ -289,6 +299,13 @@ export async function submitDirectWithdrawal(input: {
     throw new DirectWithdrawalError('The withdrawal preview expired. Review it again.', 'plan_expired');
   }
   assertReviewedTransaction(input.plan);
+  const separateFeePayer = input.plan.feePayer !== input.plan.owner;
+  if (
+    separateFeePayer !== (input.feePayerAuthority !== undefined) ||
+    (separateFeePayer && input.transactionAuthority !== undefined)
+  ) {
+    throw new DirectWithdrawalError('The withdrawal signers changed. Review it again.', 'signer_mismatch');
+  }
 
   // All three reads at once. The destination lookup used to be awaited on its own before the balances
   // were even requested, which put a whole gateway round trip in front of them for no ordering reason —
@@ -297,14 +314,17 @@ export async function submitDirectWithdrawal(input: {
     input.plan.destinationTokenAccount === null
       ? Promise.resolve(null)
       : readAccount(input.plan.destinationTokenAccount, input),
-    readSolBalance(input.plan.owner, input),
+    readSolBalance(input.plan.feePayer, input),
     Promise.all(input.plan.sourceTokenAccounts.map((source) =>
       readTokenBalance(source.address, input),
     )),
   ]);
   const destinationExists = input.plan.destinationTokenAccount === null || destination !== null;
-  const requiredSol = input.plan.feeLamports +
-    (destinationExists ? 0n : input.plan.tokenAccountRentLamports) +
+  const currentRent = destinationExists ? 0n : input.plan.tokenAccountRentLamports;
+  if (currentRent > input.plan.rentLamports) {
+    throw new DirectWithdrawalError('Account rent changed. Review the withdrawal again.', 'balance_changed');
+  }
+  const requiredSol = input.plan.feeLamports + currentRent +
     (input.plan.kind === 'native' ? input.plan.amountBaseUnits : 0n);
   if (solBalance < requiredSol) {
     throw new DirectWithdrawalError('The SOL balance changed. Review a fresh withdrawal.', 'balance_changed');
@@ -320,13 +340,13 @@ export async function submitDirectWithdrawal(input: {
   }
 
   try {
-    const result = await signAndSubmitLegacyTransaction({
+    const submission = {
       idempotencyKey: input.plan.idempotencyKey,
-      onSigned: (signature, signedTransactionBase64) => writePendingTradeAction({
+      onSigned: (signature: string, signedTransactionBase64: string) => writePendingTradeAction({
         amountBaseUnits: input.plan.amountBaseUnits.toString(),
         expiresAtMs: Date.now() + SUBMISSION_RECORD_LIFETIME_MS,
         idempotencyKey: input.plan.idempotencyKey,
-        kind: 'withdraw',
+        kind: separateFeePayer ? 'withdraw-with-fee-payer' : 'withdraw',
         owner: input.plan.owner,
         provider: 'wallet-withdrawal',
         signature,
@@ -338,19 +358,26 @@ export async function submitDirectWithdrawal(input: {
         input.plan.owner,
         'wallet-withdrawal',
       ),
-      owner: input.plan.owner,
-      refreshBlockhashBeforeSigning: true,
       rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.transactionAuthority === undefined
-        ? {}
-        : { transactionAuthority: input.transactionAuthority }),
       unsignedTransaction: input.plan.unsignedTransaction,
-      // This runs on the final transaction after its new blockhash is installed. It reconstructs every
-      // instruction from the reviewed plan, so refreshing freshness cannot change owner, destination,
-      // mint, amount, token program or source allocations under the user's confirmation.
-      verifyTransaction: (transaction) => assertReviewedTransaction(input.plan, transaction),
-    });
+      verifyTransaction: (transaction: Transaction) => assertReviewedTransaction(input.plan, transaction),
+    };
+    const result = input.feePayerAuthority === undefined
+      ? await signAndSubmitLegacyTransaction({
+          ...submission,
+          owner: input.plan.owner,
+          refreshBlockhashBeforeSigning: true,
+          signer: input.signer,
+          ...(input.transactionAuthority === undefined ? {} : { transactionAuthority: input.transactionAuthority }),
+        })
+      : await signAndSubmitMultiAuthorityLegacyTransaction({
+          ...submission,
+          feePayerAddress: input.plan.feePayer,
+          operation: 'withdrawal',
+          publicSigner: input.feePayerAuthority,
+          requestSigner: input.signer,
+          tradingOwnerAddress: input.plan.owner,
+        });
     if (result.status === 'confirmed') {
       await removePendingTradeAction(input.plan.owner, 'wallet-withdrawal');
     }
@@ -374,8 +401,9 @@ function assertReviewedTransaction(
     throw new DirectWithdrawalError('The withdrawal transaction is invalid.', 'transaction_invalid');
   }
   const owner = new PublicKey(plan.owner);
+  const feePayer = new PublicKey(plan.feePayer);
   const destination = new PublicKey(plan.destinationAddress);
-  const expected = new Transaction({ feePayer: owner, recentBlockhash: actual.recentBlockhash });
+  const expected = new Transaction({ feePayer, recentBlockhash: actual.recentBlockhash });
 
   if (plan.kind === 'native') {
     expected.add(SystemProgram.transfer({
@@ -395,7 +423,7 @@ function assertReviewedTransaction(
     const programId = new PublicKey(plan.tokenProgramId);
     const destinationAccount = new PublicKey(plan.destinationTokenAccount);
     expected.add(createAssociatedTokenAccountIdempotentInstruction(
-      owner,
+      feePayer,
       destinationAccount,
       destination,
       mint,

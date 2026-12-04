@@ -282,7 +282,7 @@ export function FastPacificaFundingPanel({
       <WithdrawReviewStep
         confirming={phase === 'submitting' || phase === 'pending'}
         headline={`${token(plan.amountBaseUnits)} USDC`}
-        note="Visible on Solana. This transfer links your main and trading wallets."
+        note="This transfer publicly links your funding and trading accounts on Solana."
         onBack={() => {
           controller.current?.abort();
           setPlan(null);
@@ -290,9 +290,9 @@ export function FastPacificaFundingPanel({
         }}
         onConfirm={() => void submit(plan)}
         rows={[
-          { label: 'From main wallet', value: `${token(plan.publicTransferBaseUnits)} USDC` },
+          { label: 'From available funds', value: `${token(plan.publicTransferBaseUnits)} USDC` },
           ...(plan.stagedUsdcBaseUnits > 0n
-            ? [{ label: 'From trading wallet', value: `${token(plan.stagedUsdcBaseUnits)} USDC` }]
+            ? [{ label: 'Already set aside', value: `${token(plan.stagedUsdcBaseUnits)} USDC` }]
             : []),
           { label: 'To', value: 'Pacifica trading balance' },
           { label: 'Network fee', value: `${sol(plan.feeLamports)} SOL` },
@@ -341,9 +341,9 @@ export function FastPacificaFundingPanel({
         </View>
         <Text style={styles.hint}>
           {stagedUsdc === null
-            ? 'Checking trading wallet'
+            ? 'Checking balances'
             : stagedUsdc >= PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS
-              ? 'Trading wallet meets the 10 USDC minimum'
+              ? 'Your trading funds cover the 10 USDC minimum'
               : `Minimum top-up ${token(
                 PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS - stagedUsdc,
               )} USDC`}

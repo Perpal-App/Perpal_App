@@ -20,7 +20,8 @@ export type PendingTradeAction = {
    * `conversion` is live, despite reading like residue of the same era — `walletStablecoinSwap` writes
    * it and `tradeActionRecovery` treats it as one of the two versioned kinds.
    */
-  readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' | 'withdraw';
+  readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' |
+    'withdraw' | 'withdraw-with-fee-payer';
   /**
    * Pacifica balance immediately before a collateral deposit and the expected exact increase.
    * Present only for collateral records that remain locked through Pacifica's indexing phase.
@@ -92,7 +93,9 @@ function valid(
   const record = value as Record<string, unknown>;
   return record.version === 1 && record.owner === owner &&
     record.provider === provider &&
-    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw'].includes(String(record.kind)) &&
+    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw', 'withdraw-with-fee-payer']
+      .includes(String(record.kind)) &&
+    (record.kind !== 'withdraw-with-fee-payer' || provider === 'wallet-withdrawal') &&
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
     typeof record.amountBaseUnits === 'string' &&

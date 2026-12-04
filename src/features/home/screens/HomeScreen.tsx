@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { avatarForAddress } from '@/components/brand/catAvatars';
 import { AppScreen } from '@/components/layout/AppScreen';
@@ -8,6 +8,7 @@ import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
+import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { AccountOverviewCard } from '@/features/home/components/AccountOverviewCard';
@@ -18,6 +19,7 @@ import {
 } from '@/features/home/components/MarketMoversSection';
 import { MarketNewsSection } from '@/features/home/components/MarketNewsSection';
 import { NotificationsPanel } from '@/features/home/components/NotificationsPanel';
+import { LessonProgress } from '@/features/home/components/LessonProgress';
 import { useFearGreed } from '@/features/home/hooks/useFearGreed';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
@@ -28,7 +30,7 @@ import { colors, layout, motion, radii, spacing, typography } from '@/theme/toke
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /** The avatar disc, matched to the bell's touch target so the header's two ends are the same size. */
-const AVATAR_SIZE = 48;
+const AVATAR_SIZE = layout.minTouchTarget;
 
 /**
  * Landing screen: what the venue is doing right now, and the ways into it.
@@ -40,6 +42,9 @@ const AVATAR_SIZE = 48;
  */
 export function HomeScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  // A narrow window buys width back from the margin, not from the content (`layout.compactWidth`).
+  const gutter = width < layout.compactWidth ? layout.screenPaddingCompact : layout.screenPadding;
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
   const Avatar = avatarForAddress(mainWallet.embeddedWalletAddress);
@@ -64,11 +69,11 @@ export function HomeScreen() {
   );
   const mainWalletPending = mainWallet.status === 'provisioning';
   const walletAction = tradingSession.status === 'inactive'
-    ? { label: 'Set up trading wallet', onPress: () => void tradingSession.activate() }
+    ? { label: 'Finish trading setup', onPress: () => void tradingSession.activate() }
     : tradingSession.status === 'error'
-      ? { label: 'Retry wallet setup', onPress: tradingSession.retryRestore }
+      ? { label: 'Retry trading setup', onPress: tradingSession.retryRestore }
       : tradingSession.status === 'recovery-required'
-        ? { label: 'Review wallet recovery', onPress: () => router.navigate('/account') }
+        ? { label: 'Review account recovery', onPress: () => router.navigate('/account') }
         : null;
 
   // Indexed, not scanned. Every price message hands back a new snapshot array, so this
@@ -102,7 +107,7 @@ export function HomeScreen() {
   );
 
   return (
-    <AppScreen contentContainerStyle={styles.content}>
+    <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
       <RiseInView style={styles.header}>
         <View style={styles.identity}>
           {/* Assigned from the wallet address, so a given wallet always wears the same face. */}
@@ -110,18 +115,18 @@ export function HomeScreen() {
             <Avatar size={AVATAR_SIZE} />
           </View>
           <View style={styles.headingCopy}>
-            <Text accessibilityRole="header" numberOfLines={2} style={styles.greeting}>
+            <Text accessibilityRole="header" style={styles.greeting}>
               {greeting()}
             </Text>
+            {/* Placeholder until lessons exist; wire to the lesson store then. */}
+            <LessonProgress percent={LESSON_PROGRESS_PLACEHOLDER} />
             {/* Shown only when there is something to do: the address itself is not. */}
             {mainWallet.embeddedWalletAddress === null && !mainWalletPending ? (
               <PressableScale
-                accessibilityHint="Creates or restores your main wallet"
-                accessibilityLabel="Set up main wallet"
                 accessibilityRole="button"
                 onPress={() => void mainWallet.retry()}
               >
-                <Text style={styles.walletAction}>Set up main wallet</Text>
+                <Text style={styles.walletAction}>Restore access</Text>
               </PressableScale>
             ) : null}
           </View>
@@ -188,7 +193,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: layout.maxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.md,
     // The floating bar draws over this screen, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
@@ -200,7 +204,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
   },
-  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // Solid surface, no gradient or glass: the home screen is a plain background awaiting its revamp.
   // Clipped, because the figures are drawn square and rely on the caller to crop them.
   avatar: {
@@ -212,9 +216,10 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceElevated,
   },
-  headingCopy: { flex: 1, minWidth: 0, gap: spacing.xxs, alignItems: 'flex-start' },
+  // Centred on the avatar; wraps rather than truncating at large text sizes.
+  headingCopy: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'flex-start', gap: 2 },
   // The screen's title: the brand face, bold, one line on any phone at default text size.
-  greeting: { ...typography.greeting, color: colors.textPrimary },
+  greeting: { ...typography.greeting, flexShrink: 1, color: colors.textPrimary },
   walletAction: { ...typography.label, color: colors.accentSoft },
   summary: { width: '100%' },
   sentiment: { marginTop: spacing.xs, marginBottom: spacing.xs },

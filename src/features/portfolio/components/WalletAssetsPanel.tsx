@@ -23,11 +23,11 @@ export function WalletAssetsPanel({
     <View style={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>Assets</Text>
       <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>Main wallet</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Available funds</Text>
         <WalletTokenList metadata={metadata} wallet={balances?.mainWallet ?? null} />
       </View>
       <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>Trading wallet</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Funds set aside for trading</Text>
         <WalletTokenList metadata={metadata} wallet={balances?.tradingWallet ?? null} />
       </View>
       <PacificaBalance metadata={metadata} snapshot={snapshot} />

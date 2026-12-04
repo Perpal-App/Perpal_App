@@ -11,15 +11,12 @@ import {
 } from 'react';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
-import { readAppConfig } from '@/config/appConfig';
 import {
   readActivatedTradingWallet,
   readTradingWalletIdentity,
   writeActivatedTradingWallet,
   writeTradingWalletIdentity,
-  type ActivatedTradingWallet,
 } from '@/storage/trading-wallet-identity';
-import { readTradingWalletRotation } from '@/storage/trading-wallet-rotation';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -27,22 +24,12 @@ import {
 import {
   DERIVATION_MESSAGE,
   checkTradingWalletIdentity,
-  deriveRotatedTradingWallet,
   deriveTradingWallet,
   verifyDerivationSignature,
   zeroize,
   type DerivedTradingWallet,
 } from '@/wallet/trading/derivation';
-import {
-  finalizeTradingWalletRotation,
-  prepareTradingWalletRotation,
-  submitTradingWalletRotation,
-  type TradingWalletRotationPlan,
-} from '@/wallet/trading/rotationSafety';
-import {
-  reconcileActivatedTradingWallet,
-  type RecoveryCandidate,
-} from '@/wallet/trading/rotationRecovery';
+import type { RecoveryCandidate } from '@/wallet/trading/recordedTradingIdentity';
 import {
   TradingSessionContext,
   type TradingSessionRecovery,
@@ -71,12 +58,10 @@ export function TradingSessionProvider({
   );
   const [address, setAddress] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<TradingSessionRecovery | null>(null);
-  const [rotationPending, setRotationPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const seedRef = useRef<Uint8Array | null>(null);
-  const rootSeedRef = useRef<Uint8Array | null>(null);
   const recoveryCandidateRef = useRef<RecoveryCandidate | null>(null);
   const walletAddressRef = useRef(mainWalletAddress);
   const activatingRef = useRef(false);
@@ -86,10 +71,6 @@ export function TradingSessionProvider({
     if (seedRef.current !== null) {
       zeroize(seedRef.current);
       seedRef.current = null;
-    }
-    if (rootSeedRef.current !== null) {
-      zeroize(rootSeedRef.current);
-      rootSeedRef.current = null;
     }
     const candidate = recoveryCandidateRef.current;
     if (candidate !== null) {
@@ -106,7 +87,6 @@ export function TradingSessionProvider({
     clearSecret();
     setAddress(null);
     setRecovery(null);
-    setRotationPending(false);
     setError(null);
     setGeneration(0);
 
@@ -133,7 +113,6 @@ export function TradingSessionProvider({
         }
 
         let retained = false;
-        let selected: ActivatedTradingWallet = activated;
 
         try {
           const recorded = await readTradingWalletIdentity(mainWalletAddress);
@@ -166,47 +145,33 @@ export function TradingSessionProvider({
             await writeTradingWalletIdentity(mainWalletAddress, activated);
           }
 
-          const config = readAppConfig();
-          if (!config.ok) throw new Error('Trading wallet configuration is unavailable.');
-          const rotation = await reconcileActivatedTradingWallet({
-            activated,
-            config: config.value,
-            mainWalletAddress,
-          });
-          selected = rotation.wallet;
-
           if (cancelled) {
             return;
           }
 
-          seedRef.current = selected.secretKey;
-          rootSeedRef.current = selected.rootSecretKey;
+          seedRef.current = activated.secretKey;
+          activated.rootSecretKey.fill(0);
           retained = true;
-          setAddress(selected.address);
-          setGeneration(selected.generation);
-          setRotationPending(rotation.rotationPending);
+          setAddress(activated.address);
+          setGeneration(activated.generation);
           setStatus('ready');
         } finally {
           if (!retained) {
-            selected.secretKey.fill(0);
-            selected.rootSecretKey.fill(0);
-            if (selected !== activated) {
-              activated.secretKey.fill(0);
-              activated.rootSecretKey.fill(0);
-            }
+            activated.secretKey.fill(0);
+            activated.rootSecretKey.fill(0);
           }
         }
       })
       .catch((cause) => {
         if (!cancelled) {
-          setError('The saved trading wallet could not be verified.');
+          setError('Trading access could not be verified.');
           setStatus('error');
           logTradingWalletError('restore', cause);
           publishInAppNotification({
             kind: 'wallet',
             outcome: 'error',
             scopeToken,
-            title: 'Trading wallet restore paused',
+            title: 'Account recovery needed',
             message: 'Retry from your profile.',
           });
         }
@@ -291,7 +256,6 @@ export function TradingSessionProvider({
 
       clearSecret();
       seedRef.current = derived.secretKey;
-      rootSeedRef.current = derived.secretKey.slice();
       setAddress(derived.address);
       setGeneration(derived.generation);
       setRecovery(null);
@@ -300,20 +264,20 @@ export function TradingSessionProvider({
         kind: 'wallet',
         outcome: 'success',
         scopeToken,
-        title: 'Trading wallet activated',
+        title: 'Trading setup complete',
         message: 'Ready to fund and trade.',
       });
     } catch (cause) {
       clearSecret();
       setAddress(null);
-      setError('Trading wallet activation was not completed. Try again.');
+      setError('Trading setup paused. Try again.');
       setStatus('error');
       logTradingWalletError('activate', cause);
       publishInAppNotification({
         kind: 'wallet',
         outcome: 'error',
         scopeToken,
-        title: 'Trading wallet setup paused',
+        title: 'Trading setup paused',
         message: 'Retry from your profile.',
       });
     } finally {
@@ -349,13 +313,11 @@ export function TradingSessionProvider({
     mainWalletAddress,
     recovery,
     recoveryCandidateRef,
-    rootSeedRef,
     seedRef,
     setAddress,
     setError,
     setGeneration,
     setRecovery,
-    setRotationPending,
     setStatus,
     status,
     wallet,
@@ -381,94 +343,6 @@ export function TradingSessionProvider({
     };
   }, [address, status]);
 
-  const prepareRotation = useCallback(async (): Promise<TradingWalletRotationPlan> => {
-    const config = readAppConfig();
-    const rootSeed = rootSeedRef.current;
-    if (
-      !config.ok ||
-      status !== 'ready' ||
-      mainWalletAddress === null ||
-      address === null ||
-      signer === null ||
-      rootSeed === null
-    ) throw new Error('Trading wallet is not ready to review rotation.');
-    const checkpoint = await readTradingWalletRotation(mainWalletAddress);
-    const destinationGeneration = checkpoint?.destinationGeneration ?? generation + 1;
-    const next = deriveRotatedTradingWallet(rootSeed, mainWalletAddress, destinationGeneration);
-    try {
-      if (checkpoint !== null && checkpoint.destinationWalletAddress !== next.address) {
-        throw new Error('Saved rotation destination does not match the trading wallet root.');
-      }
-      return await prepareTradingWalletRotation({
-        config: config.value,
-        destinationGeneration,
-        mainWalletAddress,
-        nextWalletAddress: next.address,
-        signer,
-        tradingWalletAddress: address,
-      });
-    } finally {
-      zeroize(next.secretKey);
-    }
-  }, [address, generation, mainWalletAddress, signer, status]);
-
-  const rotate = useCallback(async (plan: TradingWalletRotationPlan) => {
-    const config = readAppConfig();
-    const rootSeed = rootSeedRef.current;
-    if (
-      !config.ok || status !== 'ready' || mainWalletAddress === null ||
-      address === null || signer === null || rootSeed === null
-    ) return;
-    const scopeToken = captureInAppNotificationScope();
-    setStatus('rotating');
-    setError(null);
-    let next: DerivedTradingWallet | null = null;
-    let adopted = false;
-    try {
-      next = deriveRotatedTradingWallet(rootSeed, mainWalletAddress, plan.destinationGeneration);
-      if (next.address !== plan.nextWalletAddress || plan.sourceWalletAddress !== address) {
-        throw new Error('The reviewed rotation identities changed. Review it again.');
-      }
-      await submitTradingWalletRotation(plan, {
-        config: config.value,
-        mainWalletAddress,
-        signer,
-        tradingWalletAddress: address,
-      });
-      await writeActivatedTradingWallet(mainWalletAddress, next, rootSeed);
-      seedRef.current?.fill(0);
-      seedRef.current = next.secretKey;
-      adopted = true;
-      setAddress(next.address);
-      setGeneration(next.generation);
-      setRotationPending(false);
-      setStatus('ready');
-      await finalizeTradingWalletRotation(mainWalletAddress);
-      publishInAppNotification({
-        kind: 'wallet',
-        outcome: 'success',
-        scopeToken,
-        title: 'Trading wallet rotated',
-        message: 'Recovered SOL is available.',
-      });
-    } catch (cause) {
-      if (next !== null && !adopted) zeroize(next.secretKey);
-      const pending = await readTradingWalletRotation(mainWalletAddress).catch(() => null);
-      setRotationPending(pending !== null);
-      setError(cause instanceof Error ? cause.message : 'Rotation safety could not be verified.');
-      setStatus('ready');
-      publishInAppNotification({
-        kind: 'wallet',
-        outcome: 'error',
-        scopeToken,
-        title: 'Trading wallet not rotated',
-        message: pending === null
-          ? 'Balances or pending activity may still block rotation.'
-          : 'Rotation is safely checkpointed. Resume it after the pending step settles.',
-      });
-    }
-  }, [address, mainWalletAddress, signer, status]);
-
   const value = useMemo(
     () => ({
       activate,
@@ -476,18 +350,15 @@ export function TradingSessionProvider({
       error,
       generation,
       mainWalletAddress,
-      prepareRotation,
       recovery,
       recover,
-      rotate,
-      rotationPending,
       retryRestore,
       signer,
       status,
     }),
     [
-      activate, address, error, generation, mainWalletAddress, prepareRotation,
-      recover, recovery, retryRestore, rotate, rotationPending, signer, status,
+      activate, address, error, generation, mainWalletAddress,
+      recover, recovery, retryRestore, signer, status,
     ],
   );
 

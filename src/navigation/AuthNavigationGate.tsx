@@ -91,6 +91,7 @@ export function AuthNavigationGate() {
             {/* Market details are root destinations so opening one never switches tabs. */}
             <Stack.Protected guard={showApp}>
               <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="receive" />
               <Stack.Screen name="market/[venueRef]" />
               <Stack.Screen name="market-chart/[venueRef]" />
             </Stack.Protected>

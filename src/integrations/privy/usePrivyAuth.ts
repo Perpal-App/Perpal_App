@@ -25,8 +25,17 @@ export type PrivyAuthErrorKind =
   | 'unavailable'
   | 'unknown';
 
+/** What the profile shows about the signed-in person. Never an address. */
+export type PrivyProfile = {
+  /** From the linked Google or X account, else the part of the email before the @. */
+  name: string | null;
+  /** When the Privy account was created, in milliseconds. */
+  joinedAtMs: number | null;
+};
+
 type PrivyAuth = {
   isReady: boolean;
+  profile: PrivyProfile;
   isAuthenticated: boolean;
   initializationError: Error | null;
   emailState: OtpFlowState;
@@ -120,6 +129,33 @@ function getErrorKind(error: unknown): PrivyAuthErrorKind {
  * login-or-sign-up action. OAuth cancellation is thrown by SDK 0.70.6 and is
  * categorized so the UI can dismiss it quietly.
  */
+type LinkedAccountLike = {
+  type?: string;
+  name?: string | null;
+  username?: string | null;
+  address?: string;
+};
+
+function readProfile(
+  user: { created_at?: number; linked_accounts?: readonly unknown[] } | null,
+): PrivyProfile {
+  if (user === null) return { name: null, joinedAtMs: null };
+  const accounts = (user.linked_accounts ?? []) as readonly LinkedAccountLike[];
+  const social = accounts.find((account) =>
+    (account.type === 'google_oauth' || account.type === 'twitter_oauth') &&
+    typeof account.name === 'string' && account.name.trim().length > 0);
+  const handle = accounts.find((account) =>
+    account.type === 'twitter_oauth' && typeof account.username === 'string');
+  const email = accounts.find((account) => account.type === 'email');
+  const name = social?.name?.trim()
+    ?? (handle?.username ? `@${handle.username}` : null)
+    ?? (typeof email?.address === 'string' ? email.address.split('@')[0] ?? null : null);
+  return {
+    name: name !== null && name.length > 0 ? name : null,
+    joinedAtMs: typeof user.created_at === 'number' ? user.created_at * 1000 : null,
+  };
+}
+
 export function usePrivyAuth(): PrivyAuth {
   const { error, isReady, logout, user } = usePrivy();
   const emailLogin = useLoginWithEmail();
@@ -151,6 +187,7 @@ export function usePrivyAuth(): PrivyAuth {
 
   return {
     isReady,
+    profile: readProfile(user),
     isAuthenticated: user !== null,
     initializationError: error,
     emailState: emailLogin.state,

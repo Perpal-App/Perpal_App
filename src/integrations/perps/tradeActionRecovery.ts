@@ -93,6 +93,7 @@ export async function reconcilePendingTradeAction(input: {
   }
 
   const versioned = record.kind === 'conversion' || record.kind === 'trade';
+  const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'withdraw-with-fee-payer';
   const current = versioned
     ? await storedVersionedTransactionIsCurrent({
         rpcUrl: input.rpcUrl,
@@ -126,7 +127,7 @@ export async function reconcilePendingTradeAction(input: {
           signer: input.signer,
           waitForConfirmation: false,
         })
-      : record.kind === 'fast-collateral'
+      : multipleAuthorities
         ? await submitSignedMultiAuthorityLegacyTransaction({
             expectedSignature: record.signature,
             idempotencyKey: record.idempotencyKey,

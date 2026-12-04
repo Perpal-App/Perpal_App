@@ -4,7 +4,7 @@
  * keeps a red on a falling price and a red on an extreme-fear reading the same red.
  */
 const NEGATIVE = '#C2272D';
-const POSITIVE = '#00823A';
+const POSITIVE = '#137738';
 
 /**
  * Semantic colours, light theme. Values come from the scales in `./palette` (neutral and violet at
@@ -12,22 +12,22 @@ const POSITIVE = '#00823A';
  * Price colours are the darker light-theme green and red (positive 4.9:1, negative 5.8:1 on white).
  */
 export const colors = {
-  background: '#F9F8FE',
-  surface: '#FFFFFF',
-  surfaceElevated: '#F2F1F7',
+  background: '#EEEEEE',
+  surface: '#F8F8F8',
+  surfaceElevated: '#E6E6E6',
   /**
    * A secondary control's fill on a surface that is already raised — a dialog, a sheet: one step above
    * `surfaceElevated`, so it reads as a raised object beside a lit one rather than as a hole cut in it.
    */
-  controlFill: '#EAE9F1',
+  controlFill: '#E1E1E1',
 
-  backgroundTinted: '#F2F0FE',
-  surfaceTinted: '#F2F0FE',
-  border: '#E3E2EA',
-  borderStrong: '#CBC9D5',
-  textPrimary: '#1D1A2A',
-  textSecondary: '#636172',
-  textMuted: '#737181',
+  backgroundTinted: '#EAEAEA',
+  surfaceTinted: '#F2F2F2',
+  border: '#DCDCDC',
+  borderStrong: '#C4C4C4',
+  textPrimary: '#1D1D1D',
+  textSecondary: '#525252',
+  textMuted: '#636363',
   accent: '#7F45EC',
   accentPressed: '#7034D8',
   accentSoft: '#6D3DCA',
@@ -81,7 +81,7 @@ export const colors = {
 
   onAccent: '#FFFFFF',
   onLight: '#111116',
-  lightAction: '#F2F1F7',
+  lightAction: '#E6E6E6',
   scrim: '#050509',
 
   // Onboarding backdrop ramp: black -> indigo -> violet -> off-white bloom.
@@ -93,22 +93,22 @@ export const colors = {
   bloomCore: '#F4ECFA',
 
   // Hairline strokes for the cropped arcs.
-  hairline: '#1D1A2A',
+  hairline: '#1D1D1D',
 
   // Dark circular action that sits on top of the bloom.
-  darkAction: '#1D1A2A',
+  darkAction: '#1D1D1D',
 
   // Translucent action surfaces.
-  glassTextShadow: 'rgba(29, 26, 42, 0.25)',
+  glassTextShadow: 'rgba(29, 29, 29, 0.25)',
   /**
    * Edge for glass surfaces. Tinted with the violet ramp rather than plain
    * white, so it defines the rim without drawing a hard outline around it.
    */
-  glassEdge: '#D9D8E2',
+  glassEdge: '#D2D2D2',
 
   /** Floating tab-bar tint, rim, selected pill, and selected glyph. */
-  glassTint: 'rgba(255, 255, 255, 0.86)',
-  glassRim: '#E3E2EA',
+  glassTint: 'rgba(248, 248, 248, 0.86)',
+  glassRim: '#DCDCDC',
   glassHighlight: '#EBE8FE',
   /** Chip fill on a violet panel. Lighter and denser than `glassHighlight`, which sank into it. */
   /**
@@ -119,7 +119,7 @@ export const colors = {
    * close — a wide, soft, offset shadow is what makes a control read as hovering, where a short one
    * directly beneath it reads as seated on the surface.
    */
-  raisedHalo: 'rgba(29, 26, 42, 0.16)',
+  raisedHalo: 'rgba(29, 29, 29, 0.16)',
   glassSelected: '#6D3DCA',
 } as const;
 
@@ -232,7 +232,7 @@ export const gradients = {
    * row of a table it stops reading as a surface and starts reading as stripes.
    */
   surfaceRaise: {
-    colors: ['#FFFFFF', '#F6F5FA'],
+    colors: ['#F8F8F8', '#F0F0F0'],
     locations: [0, 1],
   },
   /**
@@ -366,10 +366,10 @@ export const gradients = {
    */
   chromeScrim: {
     colors: [
-      'rgba(249, 248, 254, 0.92)',
-      'rgba(249, 248, 254, 0.6)',
-      'rgba(249, 248, 254, 0.2)',
-      'rgba(249, 248, 254, 0)',
+      'rgba(238, 238, 238, 0.92)',
+      'rgba(238, 238, 238, 0.6)',
+      'rgba(238, 238, 238, 0.2)',
+      'rgba(238, 238, 238, 0)',
     ],
     locations: [0, 0.42, 0.68, 0.88],
   },

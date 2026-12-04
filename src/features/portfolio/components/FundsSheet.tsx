@@ -25,7 +25,7 @@ import type { WalletBalances } from '@/features/account/hooks/useWalletBalances'
 import { DepositFundingPanel } from '@/features/portfolio/components/DepositFundingPanel';
 import { WalletAssetsPanel } from '@/features/portfolio/components/WalletAssetsPanel';
 import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
-import { WalletWithdrawPanel } from '@/features/portfolio/components/WalletWithdrawPanel';
+import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
 import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
 import { colors, layout, motion, radii, spacing } from '@/theme/tokens';
 
@@ -278,7 +278,7 @@ export function FundsSheet({
                     />
                   ) : null}
                   {displayedRequest?.mode === 'withdraw' ? (
-                    <WalletWithdrawPanel
+                    <DirectWithdrawPanel
                       balances={balances}
                       onBalancesChanged={onBalancesChanged}
                       onPacificaRefresh={onPacificaRefresh}

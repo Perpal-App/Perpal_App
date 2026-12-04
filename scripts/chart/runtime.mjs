@@ -22,21 +22,21 @@ const chart = TV.createChart(host, {
   autoSize: true,
   layout: {
     attributionLogo: true,
-    background: { type: TV.ColorType.Solid, color: '#f9f8fe' },
-    textColor: '#737181',
+    background: { type: TV.ColorType.Solid, color: '#eeeeee' },
+    textColor: '#636363',
     fontFamily: 'system-ui, -apple-system, sans-serif',
   },
   // Price rules only. Levels are what the eye reads across a chart; the vertical rules were noise
   // between the candles.
-  grid: { vertLines: { visible: false }, horzLines: { color: '#f2f1f7' } },
+  grid: { vertLines: { visible: false }, horzLines: { color: '#e6e6e6' } },
   crosshair: {
     mode: TV.CrosshairMode.Normal,
     vertLine: { color: '#7f45ec', labelBackgroundColor: '#7f45ec' },
     horzLine: { color: '#7f45ec', labelBackgroundColor: '#7f45ec' },
   },
-  rightPriceScale: { borderColor: '#e3e2ea', scaleMargins: { top: 0.14, bottom: 0.08 } },
+  rightPriceScale: { borderColor: '#dcdcdc', scaleMargins: { top: 0.14, bottom: 0.08 } },
   timeScale: {
-    borderColor: '#e3e2ea', timeVisible: true, secondsVisible: false,
+    borderColor: '#dcdcdc', timeVisible: true, secondsVisible: false,
     rightOffset: 4, barSpacing: 8, minBarSpacing: 2,
   },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },

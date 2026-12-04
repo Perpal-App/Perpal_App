@@ -14,8 +14,6 @@ export type WithdrawableToken = {
   readonly asset: WithdrawalAsset;
   /** Maximum amount that can reach the destination after source-specific fees. */
   readonly baseUnits: bigint | null;
-  /** Balance shown in the token menu when it differs from the net destination maximum. */
-  readonly displayBaseUnits?: bigint;
   readonly id?: string;
   readonly pacificaRelease?: {
     readonly feeBaseUnits: bigint;

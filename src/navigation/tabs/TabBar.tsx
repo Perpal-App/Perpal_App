@@ -16,7 +16,7 @@ import {
   BAR_MARGIN,
   CHIP_HEIGHT,
 } from '@/navigation/tabs/tabBarGeometry';
-import { light, spacing } from '@/theme/tokens';
+import { light } from '@/theme/tokens';
 
 export { TAB_BAR_CLEARANCE, type TabItem } from '@/navigation/tabs/tabBarGeometry';
 
@@ -89,7 +89,9 @@ const styles = StyleSheet.create({
     marginBottom: ACTION_LIP,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xxs,
+    // Equal space between every tab, with the chip's inset from the pill's ends matching its inset
+    // from the top and bottom.
+    justifyContent: 'space-between',
     paddingHorizontal: (BAR_HEIGHT - CHIP_HEIGHT) / 2,
     borderRadius: BAR_HEIGHT / 2,
     borderCurve: 'continuous',

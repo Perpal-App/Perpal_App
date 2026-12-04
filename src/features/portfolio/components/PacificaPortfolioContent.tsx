@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
@@ -44,6 +44,7 @@ export function PacificaPortfolioContent({
   onPacificaRefresh,
   snapshot,
 }: Props) {
+  const router = useRouter();
   const config = readAppConfig();
   const session = useTradingSession();
   const positions = snapshot?.positions ?? [];
@@ -154,7 +155,10 @@ export function PacificaPortfolioContent({
 
       <PortfolioSummaryCard
         balances={balances}
-        onAction={(action) => setFundsRequest({ mode: action })}
+        onAction={(action) => {
+          if (action === 'receive') router.push('/receive');
+          else setFundsRequest({ mode: action });
+        }}
         onViewAssets={() => setFundsRequest({ mode: 'assets' })}
         portfolio={snapshot}
       />

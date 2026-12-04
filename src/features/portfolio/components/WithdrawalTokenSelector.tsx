@@ -10,10 +10,8 @@ import {
   type MenuOption,
 } from '@/components/ui/AnchoredMenu';
 import { PressableScale } from '@/components/ui/PressableScale';
-import {
-  formatTokenAmount,
-  type WithdrawableToken,
-} from '@/features/portfolio/components/withdrawalAssets';
+import type { WithdrawalOption } from '@/features/portfolio/components/directWithdrawPanelSupport';
+import { formatTokenAmount } from '@/features/portfolio/components/withdrawalAssets';
 import { WITHDRAW_RADIUS } from '@/features/portfolio/components/withdrawSheetStyles';
 import { colors, gradients, layout, spacing, typography } from '@/theme/tokens';
 
@@ -30,22 +28,22 @@ export function WithdrawalTokenSelector({
   readonly onSelect: (mint: string) => void;
   readonly selectedMint: string;
   readonly symbol: string;
-  readonly tokens: readonly WithdrawableToken[];
+  readonly tokens: readonly WithdrawalOption[];
 }) {
   const anchorRef = useRef<View>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const [open, setOpen] = useState(false);
   const options = useMemo<readonly MenuOption<string>[]>(
     () => tokens.map((token) => ({
-      id: token.id ?? token.asset.mint,
+      id: token.id,
       label: token.asset.symbol,
       ...(token.baseUnits === null
         ? {}
         : {
-            detail: formatTokenAmount(
-              token.displayBaseUnits ?? token.baseUnits,
-              token.asset.decimals,
-            ),
+            detail: [
+              token.balanceLabel,
+              formatTokenAmount(token.baseUnits, token.asset.decimals),
+            ].filter(Boolean).join(' · '),
           }),
     })),
     [tokens],

@@ -7,7 +7,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 ## Features
 
 - Sign in with an email code, Google or X.
-- **Main wallet** (M, a Privy embedded wallet) and **Trading wallet** (T, derived and kept on the device).
+- Receive funds at one Solana address. The app manages its funding and trading signers internally.
 - Live Pacifica markets: chart with your position lines, order book, trades, liquidations and funding.
 - Market orders with leverage and optional take profit and stop loss.
 - Close a position in one tap from its card, or from the chart's × after a confirmation.
@@ -24,8 +24,9 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | Markets tab | `TradeScreen` | Search and the live market table |
 | `market/[venueRef]` | `MarketDetailScreen` | Price header, chart, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
 | `market-chart/[venueRef]` | `MarketChartScreen` | Full-screen chart with a landscape toggle |
-| Portfolio tab | `PortfolioScreen` | Total balance, Deposit, Swap, Withdraw, Assets by wallet, live unrealized PnL, activity, positions and open orders |
-| Profile tab | `AccountScreen` | Wallets (rotate, retry, recovery), support, log out, version |
+| Portfolio tab | `PortfolioScreen` | Total balance, Receive, Fund trades, Swap, Withdraw, assets, PnL, activity, positions and open orders |
+| Profile tab | `AccountScreen` | Profile, support, sign out, version, and account recovery when needed |
+| `/receive` | `ReceiveScreen` | Solana mainnet address, QR code and Copy address |
 
 Route files in `app/` only select a screen from `src/features/`.
 
@@ -89,7 +90,7 @@ sequenceDiagram
   alt T saved
     Store-->>App: T
     App->>Store: Check the identity record
-    App->>App: Select the current rotation generation
+    App->>App: Restore the saved signing identity
   else Nothing saved
     App->>M: Sign the fixed derivation message
     M-->>App: Signature
@@ -99,11 +100,13 @@ sequenceDiagram
   Note over App: ready if the identity matches, otherwise recovery-required
 ```
 
-**Rotate wallet** (Profile) derives the next generation of T, moves T's tokens and SOL to it, and switches only once the old wallet is empty. An interrupted rotation can be resumed from Profile.
-
 ## Funding
 
-Balances are read through the gateway, and USD values come from Jupiter prices. The portfolio total includes both wallets and Pacifica equity. Assets lists each wallet’s on-chain holdings and shows Pacifica equity separately.
+Balances are read through the gateway, and USD values come from Jupiter prices. The portfolio total includes both signers’ holdings and Pacifica equity.
+
+### Receive
+
+Open Receive from Portfolio or the quick actions menu to copy or scan the Solana mainnet address. Use **Fund trades** in Portfolio to move USDC to Pacifica.
 
 ### Deposits
 
@@ -111,7 +114,7 @@ Perpal moves USDC from your login wallet to your trading wallet and deposits it 
 
 ### Withdrawals
 
-Either wallet can send funds directly on Solana. If USDC is still in Pacifica, release it to the trading wallet before sending it to a destination. Pacifica charges its configured venue fee (`EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC`). Perpal confirms the release over WebSocket with balance polling as a fallback.
+Choose the asset, enter an amount and a Solana address, and review the fees before signing. When the same asset is available from two sources, the picker lists each source’s spendable amount separately. If the withdrawal needs USDC held by Pacifica, approve the release first. Perpal confirms that release before preparing the Solana transfer. Network fees and account rent for trading token withdrawals are paid with the user’s available SOL at the Receive address. Pacifica charges its configured venue fee (`EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC`).
 
 ### Swaps
 
@@ -221,7 +224,7 @@ npm run tail:mainnet                                   # live logs
 Local storage:
 
 - **MMKV**: preferences, notifications, bookmarks, the account monitor checkpoint and the telemetry queue.
-- **SecureStore**: T's seed and identity, rotation state, pending orders and trade actions, and withdrawal records.
+- **SecureStore**: T's seed and identity, pending orders and trade actions, and withdrawal records.
 
 ## Getting started
 
@@ -275,7 +278,7 @@ src/
   navigation/        route gate and tabs
   storage/           MMKV and SecureStore adapters
   theme/             design tokens, fonts, motion
-  wallet/trading/    wallet T derivation, session and rotation
+  wallet/trading/    wallet T derivation, session and recovery
 workers/gateway/     Cloudflare Worker
 scripts/             env switch, clean, chart generator, smoke test, file-size check
 tests/               unit and integration tests
@@ -292,6 +295,5 @@ Perpal keeps your trading wallet separate from your login wallet. It does not ma
 - Privy holds M's key. If Privy can see the derivation signature, it could derive T (noted in `derivation.ts`).
 - A deposit moves funds from M to T in one public transaction, which links them.
 - The app signs gateway RPC requests with T, including balance reads for M, so the gateway operator can link the two.
-- Rotation moves funds directly from the old T to the new T on chain.
 - Pacifica sees every order and position of T.
 - Telemetry is off by default.

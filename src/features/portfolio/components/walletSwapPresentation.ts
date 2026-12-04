@@ -7,7 +7,7 @@ import {
 } from '@/integrations/solana/walletStablecoinSwap';
 
 export function walletLabel(scope: WalletSwapScope): string {
-  return scope === 'main' ? 'Main wallet' : 'Trading wallet';
+  return scope === 'main' ? 'Available funds' : 'Trading funds';
 }
 
 export function formatSwapAmount(value: bigint, asset: SwapAsset): string {

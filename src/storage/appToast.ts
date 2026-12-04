@@ -2,8 +2,8 @@
  * One toast: one line.
  *
  * There used to be a `title` as well, and the pair was always the same shape — a category on the first
- * line and the actual cause on the second. "Rotation unavailable" over "A token migration preview
- * failed." The category was derivable from what the reader had just pressed, so it spent the wider,
+ * line and the actual cause on the second. The category was derivable from what the reader had just
+ * pressed, so it spent the wider,
  * bolder line restating context they already had, and pushed the one useful sentence into a quieter
  * one underneath.
  *

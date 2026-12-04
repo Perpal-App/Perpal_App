@@ -20,12 +20,47 @@ import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pa
 import { listTradingCollateralOptions } from '@/integrations/perps/providerCollateral';
 import {
   createPrivyLegacyTransactionAuthority,
+  createPrivyMultiAuthorityLegacySigner,
   isPrivyWalletAddress,
 } from '@/integrations/privy/privySolanaTransactionAuthority';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawal';
 import { TransactionSigningError } from '@/integrations/solana/signedLegacyTransaction';
 
 export type DirectWithdrawalSource = 'trading' | 'main';
+
+export type WithdrawalOption = WithdrawableToken & {
+  readonly id: string;
+  readonly source: DirectWithdrawalSource;
+  readonly balanceLabel?: string;
+};
+
+export function directWithdrawalOptions(
+  balances: WalletBalances | null,
+  snapshot: PacificaPortfolioSnapshot | null,
+): readonly WithdrawalOption[] {
+  const main = directWithdrawalTokens(balances, 'main', null);
+  const trading = directWithdrawalTokens(balances, 'trading', snapshot);
+  const tokenId = (token: WithdrawableToken) => token.id ?? token.asset.mint;
+  const mainIds = new Set(main.map(tokenId));
+  const tradingIds = new Set(trading.map(tokenId));
+
+  return [
+    ...main.map((token): WithdrawalOption => ({
+      ...token,
+      id: `main:${tokenId(token)}`,
+      source: 'main',
+      ...(tradingIds.has(tokenId(token)) ? { balanceLabel: 'Available funds' } : {}),
+    })),
+    ...trading.map((token): WithdrawalOption => ({
+      ...token,
+      id: `trading:${tokenId(token)}`,
+      source: 'trading',
+      ...(mainIds.has(tokenId(token)) || token.pacificaRelease !== undefined
+        ? { balanceLabel: 'Trading funds' }
+        : {}),
+    })),
+  ];
+}
 
 export type PacificaReleaseRequirement =
   | {
@@ -39,7 +74,7 @@ export type PacificaReleaseRequirement =
       readonly kind: 'resume';
     };
 
-export function directWithdrawalTokens(
+function directWithdrawalTokens(
   balances: WalletBalances | null,
   source: DirectWithdrawalSource,
   snapshot: PacificaPortfolioSnapshot | null,
@@ -73,7 +108,6 @@ export function directWithdrawalTokens(
     tokens[index] = {
       ...existing,
       baseUnits: walletBaseUnits + provider.netBaseUnits,
-      displayBaseUnits: walletBaseUnits + provider.grossBaseUnits,
       pacificaRelease: release,
     };
     return tokens;
@@ -82,7 +116,6 @@ export function directWithdrawalTokens(
   const providerToken: WithdrawableToken = {
     asset: { ...usdc, kind: 'spl' },
     baseUnits: provider.netBaseUnits,
-    displayBaseUnits: provider.grossBaseUnits,
     id: `spl:${usdc.mint}`,
     pacificaRelease: release,
   };
@@ -128,15 +161,36 @@ export async function publicTransactionAuthority(
   owner: string,
   wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
 ) {
-  if (!isConnected(wallet)) throw new Error('The main wallet is not connected.');
-  const publicWallet = wallet.wallets.find((candidate) => candidate.walletIndex === 0);
-  if (publicWallet === undefined || !isPrivyWalletAddress(owner, publicWallet.address)) {
-    throw new Error('The active main wallet changed. Review a fresh transfer.');
-  }
   return createPrivyLegacyTransactionAuthority({
     address: owner,
-    provider: await publicWallet.getProvider(),
+    provider: await withdrawalProvider(owner, wallet),
   });
+}
+
+export async function publicFeePayerAuthority(
+  feePayer: string,
+  owner: string,
+  wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
+) {
+  return createPrivyMultiAuthorityLegacySigner({
+    address: feePayer,
+    coSignerAddress: owner,
+    provider: await withdrawalProvider(feePayer, wallet),
+  });
+}
+
+async function withdrawalProvider(
+  owner: string,
+  wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
+) {
+  if (!isConnected(wallet)) {
+    throw new DirectWithdrawalError('Reconnect your account to withdraw.', 'signer_unavailable');
+  }
+  const publicWallet = wallet.wallets.find((candidate) => candidate.walletIndex === 0);
+  if (publicWallet === undefined || !isPrivyWalletAddress(owner, publicWallet.address)) {
+    throw new DirectWithdrawalError('Account changed. Review the withdrawal again.', 'signer_mismatch');
+  }
+  return publicWallet.getProvider();
 }
 
 /**
@@ -198,11 +252,6 @@ export function maxAmountMessage(input: {
   return input.kind === 'native' ? `${amount} Fee reserved.` : amount;
 }
 
-/** Raised by both Max and Review when balances have not arrived, so it is written once. */
-export function loadingMessage(source: DirectWithdrawalSource): string {
-  return `${source === 'main' ? 'Public' : 'Private'} balances still loading.`;
-}
-
 /**
  * Why "Max" had nothing to offer, as the missing prerequisite rather than a range to type into.
  *
@@ -246,6 +295,8 @@ export function directReviewRows(
     readonly amountBaseUnits: bigint;
     readonly destinationAddress: string;
     readonly feeLamports: bigint;
+    readonly feePayer: string;
+    readonly owner: string;
     readonly rentLamports: bigint;
   },
   release: PacificaReleaseReceipt | null = null,
@@ -265,14 +316,17 @@ export function directReviewRows(
           { label: 'From Pacifica', value: usdc(release.creditedBaseUnits) },
         ]),
     ...(walletContribution > 0n
-      ? [{ label: 'From trading wallet', value: usdc(walletContribution) }]
+      ? [{ label: 'From available funds', value: usdc(walletContribution) }]
       : []),
     ...(retainedCredit > 0n
-      ? [{ label: 'Left in trading wallet', value: usdc(retainedCredit) }]
+      ? [{ label: 'Remaining in app', value: usdc(retainedCredit) }]
       : []),
     { label: 'To', value: shortAddress(plan.destinationAddress) },
     { label: 'Route', value: 'Public on Solana' },
     { label: 'Network fee', value: sol(plan.feeLamports) },
+    ...(plan.feePayer !== plan.owner
+      ? [{ label: 'Network costs from', value: 'Available SOL' }]
+      : []),
     ...(plan.rentLamports > 0n
       ? [{ label: 'Account rent', value: sol(plan.rentLamports) }]
       : []),

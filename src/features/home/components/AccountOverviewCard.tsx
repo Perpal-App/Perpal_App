@@ -107,7 +107,7 @@ export function AccountOverviewCard({
       <View style={styles.parts}>
         <Part
           hidden={hidden}
-          label={walletLabel('Main wallet', mainWallet)}
+          label={walletLabel('Available funds', mainWallet)}
           value={money(walletFunds(mainWallet))}
         />
         <Part

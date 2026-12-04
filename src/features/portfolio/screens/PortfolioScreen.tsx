@@ -35,13 +35,13 @@ export function PortfolioScreen() {
 
   if (session.status === 'waiting-for-wallet') {
     if (mainWallet.status !== 'error' && mainWallet.status !== 'needs-recovery') {
-      return <LoadingState label="Restoring wallets" />;
+      return <LoadingState label="Restoring portfolio access" />;
     }
     return (
       <PortfolioState
-        action={{ label: 'Set up wallet', onPress: () => void mainWallet.retry() }}
-        message="You’ll need your main wallet to view balances and set up trading."
-        title="Set up your main wallet"
+        action={{ label: 'Restore access', onPress: () => void mainWallet.retry() }}
+        message="Restore access to view balances and transfer funds."
+        title="Portfolio unavailable"
       />
     );
   }
@@ -49,19 +49,18 @@ export function PortfolioScreen() {
   if (session.status === 'inactive') {
     return (
       <PortfolioState
-        action={{ label: 'Set up trading wallet', onPress: () => void session.activate() }}
-        message="Set up your trading wallet to view positions and account activity."
-        title="Set up trading wallet"
+        action={{ label: 'Finish setup', onPress: () => void session.activate() }}
+        message="Finish setup to view positions and account activity."
+        title="Trading setup"
       />
     );
   }
 
   if (
     session.status === 'restoring' ||
-    session.status === 'activating' ||
-    session.status === 'rotating'
+    session.status === 'activating'
   ) {
-    return <LoadingState label="Preparing trading wallet" />;
+    return <LoadingState label="Preparing portfolio" />;
   }
 
   if (session.status !== 'ready') {
@@ -70,17 +69,17 @@ export function PortfolioScreen() {
       <PortfolioState
         action={recoveryRequired
           ? { label: 'Review recovery', onPress: () => router.navigate('/account') }
-          : { label: 'Retry wallet setup', onPress: session.retryRestore }}
+          : { label: 'Retry setup', onPress: session.retryRestore }}
         message={recoveryRequired
-          ? 'The derived trading wallet does not match the recorded identity. No new identity was adopted.'
-          : 'Retry setup to restore your trading wallet.'}
-        title={recoveryRequired ? 'Trading wallet recovery required' : 'Trading wallet setup paused'}
+          ? 'Verify your account to restore access to the saved trading identity.'
+          : 'Retry setup to restore portfolio access.'}
+        title={recoveryRequired ? 'Account recovery required' : 'Setup paused'}
       />
     );
   }
 
   if (session.address === null || session.signer === null) {
-    return <LoadingState label="Restoring trading wallet" />;
+    return <LoadingState label="Restoring portfolio access" />;
   }
 
   return (

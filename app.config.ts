@@ -46,7 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: 'Perpal',
   slug: 'perpal',
   owner: 'perpal',
-  version: '0.1.0',
+  version: '0.1.2',
   scheme: URL_SCHEME,
   orientation: 'default',
   userInterfaceStyle: 'light',

@@ -3,31 +3,23 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import {
   DepositPlusIcon,
+  ReceiveArrowIcon,
   SwapIcon,
   WithdrawArrowIcon,
 } from '@/assets/svg/FundingActionIcons';
 import { RaisedChip } from '@/components/ui/RaisedChip';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
 
-export type FundingAction = 'deposit' | 'swap' | 'withdraw';
+export type FundingAction = 'receive' | 'deposit' | 'swap' | 'withdraw';
 
 /**
- * Medium: tall enough to hit with the pill's curve eating into both ends, short enough that three of
- * them do not become the card's centre of gravity. `RaisedChip` carries `hitSlop` for the gap to the
- * 48pt minimum, rather than inflating a chip that has to fit two others beside it.
+ * `RaisedChip` adds hit slop around each 44pt visual control.
  */
 const CHIP_HEIGHT = 44;
 const GLYPH_SIZE = 16;
 
 /**
- * The three funding actions, as raised chips on the card.
- *
- * The material — ramp, inset top light, halo — lives in `RaisedChip`, shared with the assets control in
- * the card's header. Only the sizing and the content are here.
- *
- * Sized by content and allowed to wrap. Equal thirds would fit "Withdraw" at default type and truncate
- * it at the reader's larger settings; growing from a content floor and wrapping when the row runs out
- * means the label stays whole and the layout gives way instead.
+ * Funding actions grow with their labels and wrap as the column narrows.
  */
 export function FundingActions({
   onAction,
@@ -37,9 +29,15 @@ export function FundingActions({
   return (
     <View accessibilityRole="toolbar" style={styles.row}>
       <ActionChip
-        hint="Opens the deposit options"
+        hint="Shows your Solana address and QR code"
+        icon={<ReceiveArrowIcon size={GLYPH_SIZE} />}
+        label="Receive"
+        onPress={() => onAction('receive')}
+      />
+      <ActionChip
+        hint="Moves available USDC into trading"
         icon={<DepositPlusIcon size={GLYPH_SIZE} />}
-        label="Deposit"
+        label="Fund trades"
         onPress={() => onAction('deposit')}
       />
       <ActionChip
@@ -49,7 +47,7 @@ export function FundingActions({
         onPress={() => onAction('swap')}
       />
       <ActionChip
-        hint="Opens the withdrawal options"
+        hint="Sends funds to a Solana address"
         icon={<WithdrawArrowIcon size={GLYPH_SIZE} />}
         label="Withdraw"
         onPress={() => onAction('withdraw')}
@@ -84,7 +82,7 @@ function ActionChip({
       >
         {icon}
       </View>
-      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} style={styles.label}>
+      <Text style={styles.label}>
         {label}
       </Text>
     </RaisedChip>
@@ -101,7 +99,5 @@ const styles = StyleSheet.create({
     flexBasis: 'auto',
     flexShrink: 0,
   },
-  // The interface face at its compact control size, like every word on the portfolio: three of these sit
-  // abreast, so they take a step under the sheet's controls.
   label: { ...interfaceType.controlCompact, color: colors.textPrimary },
 });

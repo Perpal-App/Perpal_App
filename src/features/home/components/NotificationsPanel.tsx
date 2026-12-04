@@ -291,8 +291,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
-    // Solid surface, no gradient or glass: the home screen is a plain background awaiting its revamp.
-    backgroundColor: colors.surfaceElevated,
+    // A white disc with a hairline edge, the same material as the tab bar.
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   badge: {
     position: 'absolute',

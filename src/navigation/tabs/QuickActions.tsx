@@ -19,7 +19,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import {
-  DepositPlusIcon,
+  ReceiveArrowIcon,
   SwapIcon,
   WithdrawArrowIcon,
 } from '@/assets/svg/FundingActionIcons';
@@ -36,11 +36,11 @@ const GLYPH = 24;
 const PLUS_BAR = 4;
 const PLUS_LENGTH = 24;
 
-export type QuickAction = 'deposit' | 'swap' | 'withdraw';
+export type QuickAction = 'receive' | 'swap' | 'withdraw';
 export type QuickActionsHandle = { close: () => void };
 
 const ACTIONS: readonly { id: QuickAction; label: string; tile: string; icon: ReactNode }[] = [
-  { id: 'deposit', label: 'Deposit', tile: light.tileDeposit, icon: <DepositPlusIcon color={light.textOnSolid} size={GLYPH} /> },
+  { id: 'receive', label: 'Receive', tile: light.tileDeposit, icon: <ReceiveArrowIcon color={light.textOnSolid} size={GLYPH} /> },
   { id: 'swap', label: 'Swap', tile: light.tileSwap, icon: <SwapIcon color={light.textOnSolid} size={GLYPH} /> },
   { id: 'withdraw', label: 'Withdraw', tile: light.tileWithdraw, icon: <WithdrawArrowIcon color={light.textOnSolid} size={GLYPH} /> },
 ];

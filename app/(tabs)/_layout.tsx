@@ -58,13 +58,17 @@ export default function TabsLayout() {
   const isPushedScreen =
     segments.length > 1 && TABS.every((tab) => tab.name !== leafSegment);
 
-  // Every quick action is a funds flow, which the Portfolio tab owns. `at` makes each request new,
-  // so choosing the same action twice opens it twice.
   const openQuickAction = useCallback(
-    (action: QuickAction) => router.navigate({
-      pathname: '/(tabs)/portfolio',
-      params: { funds: action, at: String(Date.now()) },
-    }),
+    (action: QuickAction) => {
+      if (action === 'receive') {
+        router.push('/receive');
+        return;
+      }
+      router.navigate({
+        pathname: '/(tabs)/portfolio',
+        params: { funds: action, at: String(Date.now()) },
+      });
+    },
     [router],
   );
 

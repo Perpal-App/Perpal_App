@@ -5,7 +5,7 @@ import { base58, base64 } from '@scure/base';
 
 import {
   parseTradingWalletIdentity,
-  deriveRotatedTradingWallet,
+  deriveTradingWalletGeneration,
   serializeTradingWalletIdentity,
   type DerivedTradingWallet,
   type TradingWalletIdentity,
@@ -109,7 +109,7 @@ export async function readActivatedTradingWallet(
       throw new Error('activation identity mismatch');
     }
     if (identity.generation > 0) {
-      const expected = deriveRotatedTradingWallet(
+      const expected = deriveTradingWalletGeneration(
         rootSecretKey,
         mainWalletAddress,
         identity.generation,

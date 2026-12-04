@@ -16,9 +16,8 @@ export const PROFILE_GLYPH_SIZE = 23;
 export type ProfileGlyphName =
   | 'info'
   | 'mail'
-  | 'rotate'
+  | 'retry'
   | 'signOut'
-  | 'wallet'
   | 'x';
 
 /**
@@ -37,9 +36,8 @@ type IoniconName = ComponentProps<typeof Ionicons>['name'];
 const IONICONS: Readonly<Record<Exclude<ProfileGlyphName, 'x'>, IoniconName>> = {
   info: 'information-circle-outline',
   mail: 'mail-outline',
-  rotate: 'refresh-outline',
+  retry: 'refresh-outline',
   signOut: 'log-out-outline',
-  wallet: 'wallet-outline',
 };
 
 /**

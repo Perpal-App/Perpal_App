@@ -18,7 +18,7 @@ export function showPacificaReleaseConfirmation(input: {
     ? `An earlier ${amountLabel} Pacifica request is still pending. ` +
       'Resume the same request, then review the Solana transfer.'
     : `Pacifica request: ${amountLabel}\n` +
-      `Credited to wallet: ${formatTokenAmount(creditedBaseUnits, 6)} USDC\n` +
+      `Available after release: ${formatTokenAmount(creditedBaseUnits, 6)} USDC\n` +
       `Required shortfall: ${formatTokenAmount(input.release.shortfallBaseUnits, 6)} USDC\n` +
       `Withdrawal fee: ${formatTokenAmount(input.feeBaseUnits, 6)} USDC\n\n` +
       (input.release.amountBaseUnits > input.release.shortfallBaseUnits
@@ -27,7 +27,7 @@ export function showPacificaReleaseConfirmation(input: {
           6,
         )} USDC per release. `
         : '') +
-      'After the USDC reaches your trading wallet, review the destination and Solana costs before signing.';
+      'When the USDC is available in Perpal, review the destination and network fee before signing.';
 
   Alert.alert(
     input.release.kind === 'resume' ? 'Resume USDC release?' : 'Release USDC from Pacifica?',

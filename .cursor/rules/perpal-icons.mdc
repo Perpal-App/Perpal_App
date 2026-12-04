@@ -1,0 +1,5 @@
+---
+description: Require Perpal's game icon style for every in-app icon.
+alwaysApply: true
+---
+For work that adds, redraws, recolours, or reviews an in-app icon, open `.agents/skills/perpal-icons/SKILL.md` from the repository root first. Icons are full chunky silhouettes on a 24 grid with corners rounded in the path, a clipped cel shade along the lower right, one highlight stroke, and flat base/shade/light colours from `src/theme/palette.ts`. The reference is `src/assets/svg/game/BoltIcon.tsx`.

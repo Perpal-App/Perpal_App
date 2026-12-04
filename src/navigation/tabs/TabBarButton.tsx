@@ -24,8 +24,10 @@ const PRESSED_SCALE = 0.9;
 
 /**
  * One tab. The selected tab grows into a violet chip with its icon and name; the others are icons
- * only. The width change is a Reanimated layout transition on this small view, and the label fades
- * in after the chip has started to open, so the row glides instead of jumping.
+ * only. Every slot is exactly as wide as its content and the bar spaces them evenly, so the gaps
+ * between tabs are equal whichever one is selected. The slot and the chip both carry the same
+ * layout spring, so neighbours glide aside as the chip opens instead of jumping; the label fades in
+ * just after.
  */
 export function TabBarButton({
   isFocused = false,
@@ -40,52 +42,53 @@ export function TabBarButton({
   }));
 
   return (
-    <Pressable
-      {...props}
-      accessibilityLabel={item.label}
-      accessibilityRole="tab"
-      accessibilityState={{ selected: isFocused }}
-      onPress={(event) => {
-        if (!isFocused && Platform.OS === 'ios') void Haptics.selectionAsync();
-        onPress?.(event);
-      }}
-      onPressIn={() => pressed.set(withSpring(1, tabBar.press))}
-      onPressOut={() => pressed.set(withSpring(0, tabBar.press))}
-      style={isFocused ? styles.focusedSlot : styles.slot}
-    >
-      <Animated.View
-        {...(reduceMotion ? null : { layout: CHIP_LAYOUT })}
-        style={[styles.chip, isFocused && styles.chipActive, pressStyle]}
+    <Animated.View {...(reduceMotion ? null : { layout: CHIP_LAYOUT })} style={styles.slot}>
+      <Pressable
+        {...props}
+        accessibilityLabel={item.label}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: isFocused }}
+        onPress={(event) => {
+          if (!isFocused && Platform.OS === 'ios') void Haptics.selectionAsync();
+          onPress?.(event);
+        }}
+        onPressIn={() => pressed.set(withSpring(1, tabBar.press))}
+        onPressOut={() => pressed.set(withSpring(0, tabBar.press))}
+        style={styles.hit}
       >
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <TabBarIcon
-            color={isFocused ? light.tabActiveInk : light.tabInk}
-            filled={isFocused}
-            name={item.icon}
-            size={ICON_SIZE}
-          />
-        </View>
-        {isFocused ? (
-          <Animated.View {...(reduceMotion ? null : { entering: LABEL_IN, exiting: LABEL_OUT })}>
-            <Text numberOfLines={1} style={styles.label}>{item.label}</Text>
-          </Animated.View>
-        ) : null}
-      </Animated.View>
-    </Pressable>
+        <Animated.View
+          {...(reduceMotion ? null : { layout: CHIP_LAYOUT })}
+          style={[styles.chip, isFocused && styles.chipActive, pressStyle]}
+        >
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <TabBarIcon
+              color={isFocused ? light.tabActiveInk : light.tabInk}
+              filled={isFocused}
+              name={item.icon}
+              size={ICON_SIZE}
+            />
+          </View>
+          {isFocused ? (
+            <Animated.View {...(reduceMotion ? null : { entering: LABEL_IN, exiting: LABEL_OUT })}>
+              <Text numberOfLines={1} style={styles.label}>{item.label}</Text>
+            </Animated.View>
+          ) : null}
+        </Animated.View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  // Sized by its content, never stretched: a slot that grew to fill the bar left the chip at one
+  // end of it and an empty gap at the other.
   slot: {
     minWidth: layout.minTouchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // The selected tab takes the spare width, so the chip has room for its label.
-  focusedSlot: {
-    flexGrow: 1,
     flexShrink: 1,
-    alignItems: 'flex-start',
+  },
+  hit: {
+    minWidth: layout.minTouchTarget,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   chip: {

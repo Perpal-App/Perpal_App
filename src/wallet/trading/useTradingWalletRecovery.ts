@@ -13,14 +13,12 @@ import {
   verifyDerivationSignature,
   type DerivedTradingWallet,
 } from '@/wallet/trading/derivation';
-import {
-  assertTradingWalletIdentityRetired,
-} from '@/wallet/trading/rotationSafety';
+import { assertTradingWalletIdentityRetired } from '@/wallet/trading/identityReadiness';
 import {
   deriveRecordedTradingWallet,
   signerForDerivedWallet,
   type RecoveryCandidate,
-} from '@/wallet/trading/rotationRecovery';
+} from '@/wallet/trading/recordedTradingIdentity';
 import type {
   TradingSessionRecovery,
   TradingSessionStatus,
@@ -34,13 +32,11 @@ export function useTradingWalletRecovery(input: {
   readonly mainWalletAddress: string | null;
   readonly recovery: TradingSessionRecovery | null;
   readonly recoveryCandidateRef: MutableRefObject<RecoveryCandidate | null>;
-  readonly rootSeedRef: MutableRefObject<Uint8Array | null>;
   readonly seedRef: MutableRefObject<Uint8Array | null>;
   readonly setAddress: Dispatch<SetStateAction<string | null>>;
   readonly setError: Dispatch<SetStateAction<string | null>>;
   readonly setGeneration: Dispatch<SetStateAction<number>>;
   readonly setRecovery: Dispatch<SetStateAction<TradingSessionRecovery | null>>;
-  readonly setRotationPending: Dispatch<SetStateAction<boolean>>;
   readonly setStatus: Dispatch<SetStateAction<TradingSessionStatus>>;
   readonly status: TradingSessionStatus;
   readonly wallet: EmbeddedWalletState;
@@ -80,9 +76,7 @@ export function useTradingWalletRecovery(input: {
       );
       if (recordedWallet === null) {
         await assertTradingWalletIdentityRetired({
-          candidateWalletAddress: candidate.wallet.address,
           config: config.value,
-          mainWalletAddress: input.mainWalletAddress,
           signer: signerForDerivedWallet(candidate.wallet),
           tradingWalletAddress: input.recovery.recorded.address,
         });
@@ -98,11 +92,10 @@ export function useTradingWalletRecovery(input: {
       input.recoveryCandidateRef.current = null;
       input.clearSecret();
       input.seedRef.current = selected.secretKey;
-      input.rootSeedRef.current = candidate.rootSecretKey;
+      if (candidate.rootSecretKey !== selected.secretKey) candidate.rootSecretKey.fill(0);
       input.setAddress(selected.address);
       input.setGeneration(selected.generation);
       input.setRecovery(null);
-      input.setRotationPending(false);
       input.setStatus('ready');
       publishInAppNotification({
         kind: 'wallet',
