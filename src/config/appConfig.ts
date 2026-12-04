@@ -5,20 +5,20 @@ import { readRawAppEnv, type RawAppEnv } from '@/config/rawAppEnv';
 
 export type { RawAppEnv } from '@/config/rawAppEnv';
 
-export type PerpsProviderId = 'pacifica';
+export type PerpsProviderId = 'phoenix';
 export type SolanaCluster = 'mainnet';
 
 export type AppConfig = {
   readonly cluster: SolanaCluster;
   readonly privy: PrivyPublicConfig;
   readonly perps: {
-    readonly pacificaApiOrigin: string;
-    readonly pacificaAssetOrigin: string;
-    readonly pacificaWsOrigin: string;
-    readonly pacificaProgramId: string;
-    readonly pacificaCentralState: string;
-    readonly pacificaVault: string;
-    readonly pacificaWithdrawalFeeBaseUnits: bigint;
+    readonly phoenixApiOrigin: string;
+    readonly phoenixAssetOrigin: string;
+    readonly phoenixWsOrigin: string;
+    readonly phoenixProgramId: string;
+    readonly phoenixCentralState: string;
+    readonly phoenixVault: string;
+    readonly phoenixWithdrawalFeeBaseUnits: bigint;
     readonly usdcMint: string;
     readonly usdtMint: string;
   };
@@ -114,9 +114,9 @@ function validatePath(
 function validateAddress(
   raw: string,
   variable:
-    | 'EXPO_PUBLIC_PACIFICA_PROGRAM_ID'
-    | 'EXPO_PUBLIC_PACIFICA_CENTRAL_STATE'
-    | 'EXPO_PUBLIC_PACIFICA_VAULT'
+    | 'EXPO_PUBLIC_PHOENIX_PROGRAM_ID'
+    | 'EXPO_PUBLIC_PHOENIX_CENTRAL_STATE'
+    | 'EXPO_PUBLIC_PHOENIX_VAULT'
     | 'EXPO_PUBLIC_USDC_MINT'
     | 'EXPO_PUBLIC_USDT_MINT',
   issues: ConfigIssue[],
@@ -135,7 +135,7 @@ function validateAddress(
 
 function validateWebSocketOrigin(
   raw: string,
-  variable: 'EXPO_PUBLIC_PACIFICA_WS_ORIGIN',
+  variable: 'EXPO_PUBLIC_PHOENIX_WS_ORIGIN',
   issues: ConfigIssue[],
 ): string {
   try {
@@ -166,8 +166,8 @@ function validateWebSocketOrigin(
 function validatePublicServiceOrigin(
   raw: string,
   variable:
-    | 'EXPO_PUBLIC_PACIFICA_API_ORIGIN'
-    | 'EXPO_PUBLIC_PACIFICA_ASSET_ORIGIN',
+    | 'EXPO_PUBLIC_PHOENIX_API_ORIGIN'
+    | 'EXPO_PUBLIC_PHOENIX_ASSET_ORIGIN',
   issues: ConfigIssue[],
 ): string {
   try {
@@ -197,7 +197,7 @@ function validatePublicServiceOrigin(
 function validateUsdcFee(raw: string, issues: ConfigIssue[]): bigint {
   if (!/^\d+(?:\.\d{1,6})?$/u.test(raw)) {
     issues.push({
-      variable: 'EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC',
+      variable: 'EXPO_PUBLIC_PHOENIX_WITHDRAWAL_FEE_USDC',
       problem: 'must be a non-negative USDC amount with at most 6 decimals',
     });
     return 0n;
@@ -271,19 +271,19 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
     'EXPO_PUBLIC_SWAP_BUILD_PATH',
     issues,
   );
-  const pacificaProgramId = validateAddress(
-    raw.pacificaProgramId,
-    'EXPO_PUBLIC_PACIFICA_PROGRAM_ID',
+  const phoenixProgramId = validateAddress(
+    raw.phoenixProgramId,
+    'EXPO_PUBLIC_PHOENIX_PROGRAM_ID',
     issues,
   );
-  const pacificaCentralState = validateAddress(
-    raw.pacificaCentralState,
-    'EXPO_PUBLIC_PACIFICA_CENTRAL_STATE',
+  const phoenixCentralState = validateAddress(
+    raw.phoenixCentralState,
+    'EXPO_PUBLIC_PHOENIX_CENTRAL_STATE',
     issues,
   );
-  const pacificaVault = validateAddress(
-    raw.pacificaVault,
-    'EXPO_PUBLIC_PACIFICA_VAULT',
+  const phoenixVault = validateAddress(
+    raw.phoenixVault,
+    'EXPO_PUBLIC_PHOENIX_VAULT',
     issues,
   );
   const usdcMint = validateAddress(raw.usdcMint, 'EXPO_PUBLIC_USDC_MINT', issues);
@@ -292,23 +292,23 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
     'EXPO_PUBLIC_USDT_MINT',
     issues,
   );
-  const pacificaApiOrigin = validatePublicServiceOrigin(
-    raw.pacificaApiOrigin,
-    'EXPO_PUBLIC_PACIFICA_API_ORIGIN',
+  const phoenixApiOrigin = validatePublicServiceOrigin(
+    raw.phoenixApiOrigin,
+    'EXPO_PUBLIC_PHOENIX_API_ORIGIN',
     issues,
   );
-  const pacificaAssetOrigin = validatePublicServiceOrigin(
-    raw.pacificaAssetOrigin,
-    'EXPO_PUBLIC_PACIFICA_ASSET_ORIGIN',
+  const phoenixAssetOrigin = validatePublicServiceOrigin(
+    raw.phoenixAssetOrigin,
+    'EXPO_PUBLIC_PHOENIX_ASSET_ORIGIN',
     issues,
   );
-  const pacificaWsOrigin = validateWebSocketOrigin(
-    raw.pacificaWsOrigin,
-    'EXPO_PUBLIC_PACIFICA_WS_ORIGIN',
+  const phoenixWsOrigin = validateWebSocketOrigin(
+    raw.phoenixWsOrigin,
+    'EXPO_PUBLIC_PHOENIX_WS_ORIGIN',
     issues,
   );
-  const pacificaWithdrawalFeeBaseUnits = validateUsdcFee(
-    raw.pacificaWithdrawalFeeUsdc,
+  const phoenixWithdrawalFeeBaseUnits = validateUsdcFee(
+    raw.phoenixWithdrawalFeeUsdc,
     issues,
   );
   const sampleRate = validateSampleRate(raw.telemetrySampleRate, issues);
@@ -334,13 +334,13 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
       cluster: 'mainnet',
       privy: { appId: raw.privyAppId, clientId: raw.privyClientId },
       perps: {
-        pacificaApiOrigin,
-        pacificaAssetOrigin,
-        pacificaWsOrigin,
-        pacificaProgramId,
-        pacificaCentralState,
-        pacificaVault,
-        pacificaWithdrawalFeeBaseUnits,
+        phoenixApiOrigin,
+        phoenixAssetOrigin,
+        phoenixWsOrigin,
+        phoenixProgramId,
+        phoenixCentralState,
+        phoenixVault,
+        phoenixWithdrawalFeeBaseUnits,
         usdcMint,
         usdtMint,
       },

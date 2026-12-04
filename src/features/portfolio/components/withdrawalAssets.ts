@@ -15,7 +15,7 @@ export type WithdrawableToken = {
   /** Maximum amount that can reach the destination after source-specific fees. */
   readonly baseUnits: bigint | null;
   readonly id?: string;
-  readonly pacificaRelease?: {
+  readonly phoenixRelease?: {
     readonly feeBaseUnits: bigint;
     readonly grossBaseUnits: bigint;
     readonly netBaseUnits: bigint;

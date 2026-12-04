@@ -2,17 +2,17 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { FastPacificaFundingPanel } from '@/features/portfolio/components/FastPacificaFundingPanel';
+import { FastPhoenixFundingPanel } from '@/features/portfolio/components/FastPhoenixFundingPanel';
 import { withdrawSheetStyles } from '@/features/portfolio/components/withdrawSheetStyles';
 
 export function DepositFundingPanel({
   balances,
   onBalancesChanged,
-  onPacificaRefresh,
+  onPhoenixRefresh,
 }: {
   readonly balances: WalletBalances | null;
   readonly onBalancesChanged: () => void;
-  readonly onPacificaRefresh: () => void;
+  readonly onPhoenixRefresh: () => void;
 }) {
   const [reviewing, setReviewing] = useState(false);
 
@@ -21,10 +21,10 @@ export function DepositFundingPanel({
       {reviewing ? null : (
         <Text accessibilityRole="header" style={withdrawSheetStyles.title}>Deposit to trading</Text>
       )}
-      <FastPacificaFundingPanel
+      <FastPhoenixFundingPanel
         balances={balances}
         onBalancesChanged={onBalancesChanged}
-        onPacificaRefresh={onPacificaRefresh}
+        onPhoenixRefresh={onPhoenixRefresh}
         onReviewingChange={setReviewing}
       />
     </View>

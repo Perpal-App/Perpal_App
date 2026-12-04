@@ -18,7 +18,7 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 export const FAST_DEPOSIT_INSTRUCTION_NAMES = [
   'ata-create',
   'transfer-checked',
-  'pacifica-deposit',
+  'phoenix-deposit',
 ] as const;
 
 /** A public-wallet provider that signs one slot of a two-authority legacy transaction. */
@@ -35,7 +35,7 @@ export type PublicMultiAuthorityLegacySigner = {
 export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly feePayerAddress: string;
   readonly idempotencyKey: string;
-  readonly operation?: 'withdrawal';
+  readonly operation?: 'withdrawal' | 'phoenix_order' | 'phoenix_release' | 'phoenix_collateral';
   readonly onSigned?: (signature: string, signedTransactionBase64: string) => Promise<void>;
   readonly onSubmissionRejected?: () => Promise<void>;
   readonly publicSigner: PublicMultiAuthorityLegacySigner;
@@ -46,6 +46,9 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly unsignedTransaction: Uint8Array;
   readonly verifyTransaction: (transaction: Transaction) => void;
 }): Promise<SubmittedTransactionResult> {
+  const operation = input.operation ?? 'phoenix_fast_deposit';
+  const label = operation === 'withdrawal' ? 'The withdrawal'
+    : operation === 'phoenix_fast_deposit' ? 'The deposit' : 'The Phoenix transaction';
   const feePayer = new PublicKey(input.feePayerAddress);
   const tradingOwner = new PublicKey(input.tradingOwnerAddress);
   const publicKey = new PublicKey(input.publicSigner.publicKey);
@@ -76,6 +79,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     verifySignatures: false,
   });
   const message = transaction.serializeMessage();
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
   const publicSigned = await input.publicSigner.signTransaction(Transaction.from(unsigned));
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
   input.verifyTransaction(publicSigned);
@@ -93,6 +97,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     throw new TransactionSigningError('The public-wallet signature is invalid.', 'signature_invalid');
   }
 
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
   const localSignature = await input.requestSigner.sign(message);
   if (
     localSignature.length !== 64 ||
@@ -151,7 +156,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
         console.error('[Perpal transaction submission]', JSON.stringify({
           code: cause.code,
           event: 'preflight_rejected',
-          operation: input.operation ?? 'pacifica_fast_deposit',
+          operation,
         }));
         await input.onSubmissionRejected?.();
         throw new TransactionSigningError(
@@ -167,13 +172,9 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   return {
     signature: expectedSignature,
     status: await confirmSignature({
-      ...(input.operation === 'withdrawal'
-        ? { failureMessage: 'The withdrawal failed on-chain.', operation: 'wallet_withdrawal' }
-        : {
-            failureMessage: 'The fast deposit failed on-chain.',
-            instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
-            operation: 'pacifica_fast_deposit',
-          }),
+      failureMessage: `${label} failed on-chain.`,
+      operation: operation === 'withdrawal' ? 'wallet_withdrawal' : operation,
+      ...(operation === 'phoenix_fast_deposit' ? { instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES } : {}),
       rpcUrl: input.rpcUrl,
       signature: expectedSignature,
       signer: input.requestSigner,

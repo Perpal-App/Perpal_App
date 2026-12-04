@@ -13,8 +13,8 @@ import { TriggerPriceField } from '@/features/trade/components/orderTicket/Trigg
 import type { AutoClosePrices } from '@/features/trade/hooks/useOrderTicketDraft';
 import {
   triggerSideOfMark,
-  type PacificaOrderSide,
-} from '@/integrations/perps/pacifica/pacificaOrderValidation';
+  type PhoenixOrderSide,
+} from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
 
 /** Take profit in the gain colour and stop loss in the loss colour, whatever side the ticket is on. */
@@ -59,7 +59,7 @@ export function AutoCloseEditor({
   readonly onFocus: (kind: TriggerKind) => void;
   readonly prices: AutoClosePrices;
   readonly rejects: Readonly<Record<TriggerKind, number>>;
-  readonly side: PacificaOrderSide;
+  readonly side: PhoenixOrderSide;
 }) {
   const hasAny = prices.takeProfit.length > 0 || prices.stopLoss.length > 0;
 

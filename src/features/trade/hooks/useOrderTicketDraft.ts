@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 
 import { amountFromBaseUnits, formatAmount, truncateAmount } from '@/domain/money/amount';
-import type { PacificaOrderDraft } from '@/features/trade/hooks/usePacificaOrderFlow';
+import type { PhoenixOrderDraft } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import type {
-  PacificaMarginMode,
-  PacificaOrderSide,
-} from '@/integrations/perps/pacifica/pacificaOrder';
+  PhoenixMarginMode,
+  PhoenixOrderSide,
+} from '@/integrations/perps/phoenix/phoenixOrder';
 
 /** Where leverage starts on a fresh ticket, capped by what the market allows. */
 const DEFAULT_LEVERAGE = 5;
@@ -96,9 +96,9 @@ export function presetEntry(availableBaseUnits: bigint, percent: number): string
  */
 export function marketOrderDraft(
   draft: OrderTicketDraft,
-  side: PacificaOrderSide,
-  marginMode: PacificaMarginMode,
-): PacificaOrderDraft {
+  side: PhoenixOrderSide,
+  marginMode: PhoenixMarginMode,
+): PhoenixOrderDraft {
   return {
     action: 'open',
     collateral: entryAmount(draft.entry),

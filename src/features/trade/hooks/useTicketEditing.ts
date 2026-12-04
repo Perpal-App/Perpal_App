@@ -18,7 +18,7 @@ import type {
   OrderTicketDraft,
   useOrderTicketDraft,
 } from '@/features/trade/hooks/useOrderTicketDraft';
-import type { PacificaOrderSide } from '@/integrations/perps/pacifica/pacificaOrder';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 
 /** The two options that open in place. */
 export type TicketEditor = 'autoClose' | 'leverage';
@@ -64,7 +64,7 @@ export function useTicketEditing(input: {
   readonly mark: Amount;
   /** Drops anything priced from the draft. Called beside every edit. */
   readonly onEdit: () => void;
-  readonly side: PacificaOrderSide;
+  readonly side: PhoenixOrderSide;
   readonly tickSize: string;
 }) {
   const { actions, disabled, draft, mark, onEdit, side, tickSize } = input;

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton } from '@/components/ui/ActionButton';
-import type { PacificaOpenOrder } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixOpenOrder } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
 
 /**
@@ -39,7 +39,7 @@ export function OrderCard({
   order,
 }: {
   readonly onCancel: () => void;
-  readonly order: PacificaOpenOrder;
+  readonly order: PhoenixOpenOrder;
 }) {
   const bid = order.side === 'bid';
 
@@ -49,7 +49,7 @@ export function OrderCard({
         <Text accessibilityRole="header" numberOfLines={1} style={styles.symbol}>
           {order.symbol}
         </Text>
-        <Text numberOfLines={1} style={styles.mode}>Pacifica</Text>
+        <Text numberOfLines={1} style={styles.mode}>Phoenix</Text>
         <Text style={bid ? styles.long : styles.short}>{bid ? 'Buy' : 'Sell'}</Text>
       </View>
 

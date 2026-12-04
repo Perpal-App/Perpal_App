@@ -3,9 +3,9 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { PresenceView } from '@/components/motion/PresenceView';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { orderPlacedCopy } from '@/features/trade/components/PacificaOrderTicketFormatting';
+import { orderPlacedCopy } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { PlacedCheckmark } from '@/features/trade/components/orderTicket/PlacedCheckmark';
-import type { PacificaOrderPlaced } from '@/features/trade/hooks/usePacificaOrderFlow';
+import type { PhoenixOrderPlaced } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { colors, interfaceType, radii, spacing } from '@/theme/tokens';
 
 /**
@@ -37,7 +37,7 @@ export function OrderPlacedCard({
   readonly baseAsset: string;
   /** Fired after the exit finishes, including under reduce motion. */
   readonly onDismissed: () => void;
-  readonly placed: PacificaOrderPlaced | null;
+  readonly placed: PhoenixOrderPlaced | null;
 }) {
   const [open, setOpen] = useState(false);
 

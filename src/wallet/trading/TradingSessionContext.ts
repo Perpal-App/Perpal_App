@@ -1,3 +1,4 @@
+import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import { createContext, useContext } from 'react';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
@@ -22,6 +23,7 @@ export type TradingSession = {
   readonly status: TradingSessionStatus;
   readonly mainWalletAddress: string | null;
   readonly address: string | null;
+  readonly feePayerSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
   readonly signer: GatewayRequestSigner | null;
   readonly generation: number;
   readonly recovery: TradingSessionRecovery | null;

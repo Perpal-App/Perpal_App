@@ -6,7 +6,7 @@ import {
   subtractAmounts,
   type Amount,
 } from '@/domain/money/amount';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 
 /**
  * Shared balance and PnL calculations. Missing inputs produce an unavailable figure.
@@ -35,7 +35,7 @@ export function walletFunds(wallet: ValuedWallet | null): Amount | null {
     : amountFromBaseUnits(wallet.valuation.usdBaseUnits, USD_DECIMALS);
 }
 
-export function tradingEquity(portfolio: PacificaPortfolioSnapshot | null): Amount | null {
+export function tradingEquity(portfolio: PhoenixPortfolioSnapshot | null): Amount | null {
   if (portfolio === null) return null;
 
   try {
@@ -48,7 +48,7 @@ export function tradingEquity(portfolio: PacificaPortfolioSnapshot | null): Amou
 /** Count both wallet balances and venue equity exactly once. */
 export function totalFunds(
   balances: WalletPair | null,
-  portfolio: PacificaPortfolioSnapshot | null,
+  portfolio: PhoenixPortfolioSnapshot | null,
 ): Amount | null {
   if (balances === null) return null;
   return sumAmounts(
@@ -63,7 +63,7 @@ export function walletLabel(label: string, wallet: ValuedWallet | null): string 
   return count === 0 ? label : `${label} · ${count} unpriced`;
 }
 
-export function unrealizedPnl(portfolio: PacificaPortfolioSnapshot | null): Amount | null {
+export function unrealizedPnl(portfolio: PhoenixPortfolioSnapshot | null): Amount | null {
   if (portfolio === null) return null;
 
   try {
@@ -84,7 +84,7 @@ export function unrealizedPnl(portfolio: PacificaPortfolioSnapshot | null): Amou
  * because a percentage off zero is either infinity or a lie.
  */
 export function unrealizedRate(
-  portfolio: PacificaPortfolioSnapshot | null,
+  portfolio: PhoenixPortfolioSnapshot | null,
   pnl: Amount | null,
 ): number | null {
   if (portfolio === null || pnl === null) return null;

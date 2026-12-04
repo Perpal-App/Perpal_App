@@ -1,5 +1,5 @@
 import { amountFromBaseUnits, parseAmount, type Amount } from '@/domain/money/amount';
-import type { PacificaPosition } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 
 /** Sizes and prices are read at ten places, the precision the venue publishes both in. */
 const VENUE_DECIMALS = 10;
@@ -60,7 +60,7 @@ export type PositionFigures = {
  * for a position the account's cross margin covers all the way down.
  */
 export function positionFigures(
-  position: PacificaPosition,
+  position: PhoenixPosition,
   mark: Amount | null,
   leverage: number | null,
 ): PositionFigures | null {
@@ -145,7 +145,7 @@ export function totalPositionFigures(figures: readonly (PositionFigures | null)[
   };
 }
 
-function marginUsed(position: PacificaPosition, entryValue: bigint, leverage: number | null): bigint | null {
+function marginUsed(position: PhoenixPosition, entryValue: bigint, leverage: number | null): bigint | null {
   if (position.marginMode === 'isolated') {
     try {
       return venueAmount(position.margin).baseUnits / VENUE_TO_USD;

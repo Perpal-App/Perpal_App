@@ -13,7 +13,7 @@ import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { ProfileBackdrop } from '@/features/account/components/ProfileBackdrop';
 import { ProfileHeader } from '@/features/account/components/ProfileHeader';
 import { ProfileSignoff } from '@/features/account/components/ProfileSignoff';
-import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
+import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { TradingWalletRecoveryDialog } from '@/features/account/components/TradingWalletDialogs';
 import {
   SettingsGroup,
@@ -37,8 +37,8 @@ export function AccountScreen() {
   const wallet = useWalletProvisioning();
   const session = useTradingSession();
   const config = readAppConfig();
-  const portfolio = usePacificaPortfolio(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
+  const portfolio = usePhoenixPortfolio(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
     session.status === 'ready' ? session.address : null,
   );
   const signOutInFlight = useRef(false);

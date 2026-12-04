@@ -8,13 +8,13 @@ export function listTradingCollateralOptions(
   usdcMint: string,
   usdtMint: string,
 ): readonly ProviderCollateral[] {
-  return [pacificaCollateral(usdcMint), {
+  return [phoenixCollateral(usdcMint), {
     symbol: 'USDT',
     mint: usdtMint,
     decimals: 6,
   }];
 }
 
-export function pacificaCollateral(usdcMint: string): ProviderCollateral {
+export function phoenixCollateral(usdcMint: string): ProviderCollateral {
   return { symbol: 'USDC', mint: usdcMint, decimals: 6 };
 }

@@ -12,8 +12,8 @@ import {
   MarketTableSkeletonRow,
   type MarketTableEntry,
 } from '@/features/trade/components/MarketTable';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
-import { formatPacificaRatePercent } from '@/integrations/perps/pacifica/pacificaMarketData';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
+import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { useMinimizeOnScroll } from '@/navigation/tabs/minimizeState';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
@@ -24,18 +24,18 @@ export function TradeScreen() {
   const [query, setQuery] = useState('');
   const onScroll = useMinimizeOnScroll();
   const compact = useWindowDimensions().width < layout.compactWidth;
-  const pacifica = usePacificaMarkets(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
-    config.ok ? config.value.perps.pacificaAssetOrigin : '',
-    config.ok ? config.value.perps.pacificaWsOrigin : '',
+  const phoenix = usePhoenixMarkets(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
+    config.ok ? config.value.perps.phoenixAssetOrigin : '',
+    config.ok ? config.value.perps.phoenixWsOrigin : '',
   );
   const entries = useMemo<readonly MarketTableEntry[]>(
     () => {
       const rows = joinMarkets(
-        pacifica.markets,
-        pacifica.snapshots,
+        phoenix.markets,
+        phoenix.snapshots,
         query,
-        (snapshot) => `Next ${formatPacificaRatePercent(snapshot.nextFundingRate)}`,
+        (snapshot) => `Funding ${formatPhoenixRatePercent(snapshot.fundingRate)}`,
       );
       return rows.sort((left, right) => {
         const leftVolume = left.venue?.volume24h?.baseUnits ?? -1n;
@@ -43,9 +43,9 @@ export function TradeScreen() {
         return leftVolume === rightVolume ? 0 : leftVolume > rightVolume ? -1 : 1;
       });
     },
-    [pacifica.markets, pacifica.snapshots, query],
+    [phoenix.markets, phoenix.snapshots, query],
   );
-  const venueStatus = pacifica.status;
+  const venueStatus = phoenix.status;
 
   // Both stable, which is what lets `MarketTableRow`'s memo hold: a `renderItem` or an
   // `onPress` rebuilt inline would hand every row a new prop on every price message and
@@ -91,7 +91,7 @@ export function TradeScreen() {
             />
             {venueStatus === 'error' ? (
               <Text accessibilityRole="alert" style={styles.notice}>
-                Pacifica market data is reconnecting. Trading stays blocked until prices are current.
+                Phoenix market data is reconnecting. Trading stays blocked until prices are current.
               </Text>
             ) : null}
             <MarketTableHeader compact={compact} />
@@ -184,7 +184,7 @@ function MarketListPlaceholder({
   if (status === 'ready') {
     return (
       <Text accessibilityLiveRegion="polite" style={styles.empty}>
-        No markets reported by Pacifica.
+        No markets reported by Phoenix.
       </Text>
     );
   }

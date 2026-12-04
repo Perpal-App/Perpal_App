@@ -7,7 +7,7 @@ import {
 import { TRIGGER_FIELD, type TriggerKind } from '@/features/trade/components/orderTicket/autoCloseCheck';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import type { AutoClosePrices } from '@/features/trade/hooks/useOrderTicketDraft';
-import type { PacificaOrderSide } from '@/integrations/perps/pacifica/pacificaOrderValidation';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 
 /** USDC base units in one cent, at the token's six decimals. */
 const CENT = 10_000n;
@@ -48,7 +48,7 @@ export function estimatedTriggerPnl(input: {
   readonly mark: Amount;
   /** The trigger price, as a plain decimal. */
   readonly price: string;
-  readonly side: PacificaOrderSide;
+  readonly side: PhoenixOrderSide;
 }): bigint | null {
   const { leverage, mark, side } = input;
   if (!Number.isInteger(leverage) || leverage < 1 || mark.baseUnits <= 0n) return null;
@@ -84,7 +84,7 @@ export function autoCloseEstimates(input: {
   readonly mark: Amount;
   /** The keypad entries for the two prices, as the draft holds them. */
   readonly prices: AutoClosePrices;
-  readonly side: PacificaOrderSide;
+  readonly side: PhoenixOrderSide;
 }): readonly AutoCloseEstimate[] {
   const { collateral, leverage, mark, prices, side } = input;
   const estimates: AutoCloseEstimate[] = [];

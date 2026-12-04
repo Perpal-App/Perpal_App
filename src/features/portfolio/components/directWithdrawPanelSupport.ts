@@ -1,3 +1,4 @@
+import { PublicKey } from '@solana/web3.js';
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 
 import { readAppConfig } from '@/config/appConfig';
@@ -12,11 +13,11 @@ import {
   type WithdrawableToken,
 } from '@/features/portfolio/components/withdrawalAssets';
 import {
-  availablePacificaReturnBaseUnits,
-  PACIFICA_MINIMUM_WITHDRAWAL_BASE_UNITS,
-  type PacificaReleaseReceipt,
-} from '@/integrations/perps/pacifica/pacificaWithdrawal';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+  availablePhoenixReturnBaseUnits,
+  PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS,
+  type PhoenixReleaseReceipt,
+} from '@/integrations/perps/phoenix/phoenixWithdrawal';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { listTradingCollateralOptions } from '@/integrations/perps/providerCollateral';
 import {
   createPrivyLegacyTransactionAuthority,
@@ -28,6 +29,12 @@ import { TransactionSigningError } from '@/integrations/solana/signedLegacyTrans
 
 export type DirectWithdrawalSource = 'trading' | 'main';
 
+export function withdrawalDestination(address: string, defaultAddress: string | null): string {
+  const destination = address.trim() || defaultAddress;
+  if (destination === null) throw new Error('Enter a valid Solana address.');
+  return new PublicKey(destination).toBase58();
+}
+
 export type WithdrawalOption = WithdrawableToken & {
   readonly id: string;
   readonly source: DirectWithdrawalSource;
@@ -36,7 +43,7 @@ export type WithdrawalOption = WithdrawableToken & {
 
 export function directWithdrawalOptions(
   balances: WalletBalances | null,
-  snapshot: PacificaPortfolioSnapshot | null,
+  snapshot: PhoenixPortfolioSnapshot | null,
 ): readonly WithdrawalOption[] {
   const main = directWithdrawalTokens(balances, 'main', null);
   const trading = directWithdrawalTokens(balances, 'trading', snapshot);
@@ -55,14 +62,14 @@ export function directWithdrawalOptions(
       ...token,
       id: `trading:${tokenId(token)}`,
       source: 'trading',
-      ...(mainIds.has(tokenId(token)) || token.pacificaRelease !== undefined
+      ...(mainIds.has(tokenId(token)) || token.phoenixRelease !== undefined
         ? { balanceLabel: 'Trading funds' }
         : {}),
     })),
   ];
 }
 
-export type PacificaReleaseRequirement =
+export type PhoenixReleaseRequirement =
   | {
       readonly amountBaseUnits: bigint;
       readonly kind: 'new';
@@ -77,7 +84,7 @@ export type PacificaReleaseRequirement =
 function directWithdrawalTokens(
   balances: WalletBalances | null,
   source: DirectWithdrawalSource,
-  snapshot: PacificaPortfolioSnapshot | null,
+  snapshot: PhoenixPortfolioSnapshot | null,
 ): readonly WithdrawableToken[] {
   const config = readAppConfig();
   const configured = config.ok
@@ -87,9 +94,9 @@ function directWithdrawalTokens(
   const tokens = [...listWalletTokens(wallet, configured)];
   if (source !== 'trading' || !config.ok || snapshot === null) return tokens;
 
-  const provider = pacificaAvailability(
+  const provider = phoenixAvailability(
     snapshot,
-    config.value.perps.pacificaWithdrawalFeeBaseUnits,
+    config.value.perps.phoenixWithdrawalFeeBaseUnits,
   );
   if (provider === null || provider.netBaseUnits <= 0n) return tokens;
 
@@ -98,7 +105,7 @@ function directWithdrawalTokens(
   const index = tokens.findIndex((token) => token.asset.mint === usdc.mint);
   const walletBaseUnits = index >= 0 ? tokens[index]?.baseUnits ?? 0n : 0n;
   const release = {
-    feeBaseUnits: config.value.perps.pacificaWithdrawalFeeBaseUnits,
+    feeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
     grossBaseUnits: provider.grossBaseUnits,
     netBaseUnits: provider.netBaseUnits,
     walletBaseUnits,
@@ -108,7 +115,7 @@ function directWithdrawalTokens(
     tokens[index] = {
       ...existing,
       baseUnits: walletBaseUnits + provider.netBaseUnits,
-      pacificaRelease: release,
+      phoenixRelease: release,
     };
     return tokens;
   }
@@ -117,7 +124,7 @@ function directWithdrawalTokens(
     asset: { ...usdc, kind: 'spl' },
     baseUnits: provider.netBaseUnits,
     id: `spl:${usdc.mint}`,
-    pacificaRelease: release,
+    phoenixRelease: release,
   };
   const nativeIndex = tokens.findIndex((token) => token.asset.kind !== 'native');
   tokens.splice(nativeIndex < 0 ? tokens.length : nativeIndex, 0, providerToken);
@@ -133,12 +140,12 @@ export function walletAssetBalance(
   return wallet.holdings.find((holding) => holding.mint === token.asset.mint)?.baseUnits ?? 0n;
 }
 
-export function pacificaReleaseRequirement(input: {
+export function phoenixReleaseRequirement(input: {
   readonly feeBaseUnits: bigint;
   readonly pendingBaseUnits: bigint | null;
   readonly targetWalletBalanceBaseUnits: bigint;
   readonly walletBaseUnits: bigint;
-}): PacificaReleaseRequirement | null {
+}): PhoenixReleaseRequirement | null {
   // A pending venue release is relevant only when this transfer actually needs venue funds.
   // Wallet-funded USDC and unrelated tokens must remain independently withdrawable.
   if (input.walletBaseUnits >= input.targetWalletBalanceBaseUnits) return null;
@@ -148,8 +155,8 @@ export function pacificaReleaseRequirement(input: {
   const shortfall = input.targetWalletBalanceBaseUnits - input.walletBaseUnits;
   const grossRequired = shortfall + input.feeBaseUnits;
   return {
-    amountBaseUnits: grossRequired < PACIFICA_MINIMUM_WITHDRAWAL_BASE_UNITS
-      ? PACIFICA_MINIMUM_WITHDRAWAL_BASE_UNITS
+    amountBaseUnits: grossRequired < PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS
+      ? PHOENIX_MINIMUM_WITHDRAWAL_BASE_UNITS
       : grossRequired,
     kind: 'new',
     shortfallBaseUnits: shortfall,
@@ -215,11 +222,11 @@ export function directErrorMessage(cause: unknown): string {
     if (cause.code.includes('signature')) return 'Not approved. No funds moved.';
   }
   if (cause instanceof Error && (
-    cause.message.includes('Pacifica') ||
+    cause.message.includes('Phoenix') ||
     cause.message.includes('trading withdrawal')
   )) {
-    if (cause.message.includes('Pacifica status is unavailable')) {
-      return 'Pacifica status is unavailable. Your release is saved to resume.';
+    if (cause.message.includes('Phoenix status is unavailable')) {
+      return 'Phoenix status is unavailable. Your release is saved to resume.';
     }
     return cause.message;
   }
@@ -271,15 +278,15 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 5)}…${address.slice(-5)}`;
 }
 
-function pacificaAvailability(
-  snapshot: PacificaPortfolioSnapshot,
+function phoenixAvailability(
+  snapshot: PhoenixPortfolioSnapshot,
   withdrawalFeeBaseUnits: bigint,
 ): { readonly grossBaseUnits: bigint; readonly netBaseUnits: bigint } | null {
   try {
     const grossBaseUnits = parseAmount(snapshot.availableToWithdraw, 6).baseUnits;
     return {
       grossBaseUnits,
-      netBaseUnits: availablePacificaReturnBaseUnits(
+      netBaseUnits: availablePhoenixReturnBaseUnits(
         grossBaseUnits,
         withdrawalFeeBaseUnits,
       ),
@@ -299,7 +306,7 @@ export function directReviewRows(
     readonly owner: string;
     readonly rentLamports: bigint;
   },
-  release: PacificaReleaseReceipt | null = null,
+  release: PhoenixReleaseReceipt | null = null,
 ): readonly { readonly label: string; readonly value: string }[] {
   const walletContribution = release === null || plan.amountBaseUnits <= release.creditedBaseUnits
     ? 0n
@@ -311,9 +318,9 @@ export function directReviewRows(
     ...(release === null
       ? []
       : [
-          { label: 'Pacifica withdrawal', value: usdc(release.requestedBaseUnits) },
+          { label: 'Phoenix withdrawal', value: usdc(release.requestedBaseUnits) },
           { label: 'Withdrawal fee', value: usdc(release.feeBaseUnits) },
-          { label: 'From Pacifica', value: usdc(release.creditedBaseUnits) },
+          { label: 'From Phoenix', value: usdc(release.creditedBaseUnits) },
         ]),
     ...(walletContribution > 0n
       ? [{ label: 'From available funds', value: usdc(walletContribution) }]

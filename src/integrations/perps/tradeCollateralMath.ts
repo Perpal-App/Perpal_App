@@ -10,7 +10,7 @@ export function creditedDepositAmount(
   minimumCreditedDeposit: bigint,
 ): bigint {
   if (shortfall <= 0n || minimumCreditedDeposit <= 0n) {
-    throw new Error('Pacifica deposit amounts must be positive.');
+    throw new Error('Phoenix deposit amounts must be positive.');
   }
   return shortfall < minimumCreditedDeposit ? minimumCreditedDeposit : shortfall;
 }

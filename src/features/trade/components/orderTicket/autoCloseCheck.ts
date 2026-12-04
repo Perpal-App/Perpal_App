@@ -2,10 +2,10 @@ import type { Amount } from '@/domain/money/amount';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import type { AutoClosePrices } from '@/features/trade/hooks/useOrderTicketDraft';
 import {
-  PacificaOrderValidationError,
+  PhoenixOrderValidationError,
   validateTriggerPrice,
-  type PacificaOrderSide,
-} from '@/integrations/perps/pacifica/pacificaOrderValidation';
+  type PhoenixOrderSide,
+} from '@/integrations/perps/phoenix/phoenixOrderValidation';
 
 export type TriggerKind = 'take-profit' | 'stop-loss';
 
@@ -35,7 +35,7 @@ const NAMES: Readonly<Record<TriggerKind, string>> = {
 export function triggerProblem(
   value: string,
   kind: TriggerKind,
-  side: PacificaOrderSide,
+  side: PhoenixOrderSide,
   mark: Amount,
   tickSize: string,
 ): string | null {
@@ -45,13 +45,13 @@ export function triggerProblem(
     validateTriggerPrice(price, NAMES[kind], side, kind, mark.baseUnits, tickSize, mark.decimals);
     return null;
   } catch (cause) {
-    return cause instanceof PacificaOrderValidationError ? cause.message : 'Enter a valid price.';
+    return cause instanceof PhoenixOrderValidationError ? cause.message : 'Enter a valid price.';
   }
 }
 
 export function autoCloseProblems(
   prices: AutoClosePrices,
-  side: PacificaOrderSide,
+  side: PhoenixOrderSide,
   mark: Amount,
   tickSize: string,
 ): TriggerProblems {

@@ -7,8 +7,8 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { StatusRowSkeleton } from '@/components/ui/StatusRow';
 import { readAppConfig } from '@/config/appConfig';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { PacificaPortfolioContent } from '@/features/portfolio/components/PacificaPortfolioContent';
-import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
+import { PhoenixPortfolioContent } from '@/features/portfolio/components/PhoenixPortfolioContent';
+import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { layout, spacing } from '@/theme/tokens';
@@ -19,8 +19,8 @@ export function PortfolioScreen() {
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
   const session = useTradingSession();
-  const portfolio = usePacificaPortfolio(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
+  const portfolio = usePhoenixPortfolio(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
     session.status === 'ready' ? session.address : null,
   );
   const walletBalances = useWalletBalances({
@@ -83,10 +83,10 @@ export function PortfolioScreen() {
   }
 
   return (
-    <PacificaPortfolioContent
+    <PhoenixPortfolioContent
       balances={walletBalances.balances}
       onBalancesChanged={walletBalances.refresh}
-      onPacificaRefresh={portfolio.refresh}
+      onPhoenixRefresh={portfolio.refresh}
       snapshot={portfolio.snapshot}
     />
   );
@@ -121,7 +121,7 @@ const SUMMARY_ROWS: readonly (readonly [number, number])[] = [
 ];
 
 /**
- * Stands in for `PacificaPortfolioContent`'s header and summary at the same type
+ * Stands in for `PhoenixPortfolioContent`'s header and summary at the same type
  * sizes and gaps, so the real figures land without moving anything.
  *
  * No spinner: a wheel says only "wait", while the shape of the screen that is coming
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     // The floating tab bar draws over this screen, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
   },
-  // Mirrors PacificaPortfolioContent's own header and summary spacing exactly.
+  // Mirrors PhoenixPortfolioContent's own header and summary spacing exactly.
   loadingHeader: { paddingBottom: spacing.lg },
   loadingSummary: { gap: spacing.md },
 });

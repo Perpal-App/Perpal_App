@@ -5,10 +5,10 @@ import {
   orderTypeText,
   priceText,
   usdcText,
-} from '@/features/trade/components/PacificaOrderTicketFormatting';
+} from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
 import { TicketPanel } from '@/features/trade/components/orderTicket/TicketPanel';
-import type { PacificaOrderPlan } from '@/integrations/perps/pacifica/pacificaOrder';
+import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
 
 type Row = {
@@ -29,27 +29,28 @@ export function PreparedOrderSummary({
   plan,
 }: {
   readonly baseAsset: string;
-  readonly plan: PacificaOrderPlan;
+  readonly plan: PhoenixOrderPlan;
 }) {
   const risk = plan.risk;
 
   return (
     <View style={styles.summary}>
       <Section rows={orderRows(plan, baseAsset)} title="Order" />
-      {risk === null ? null : <Section rows={riskRows(risk)} title="Risk" />}
+      {risk === null ? null : <Section rows={riskRows(risk)} title="Estimated risk" />}
     </View>
   );
 }
 
-function orderRows(plan: PacificaOrderPlan, baseAsset: string): readonly Row[] {
+function orderRows(plan: PhoenixOrderPlan, baseAsset: string): readonly Row[] {
   return [
     { label: 'Side', value: `${plan.action === 'open' ? 'Open' : 'Close'} ${plan.side}` },
     { label: 'Type', spoken: 'Order type', value: orderTypeText(plan.orderType) },
     { label: 'Size', value: `${plan.amount} ${baseAsset}` },
     { label: 'Notional', value: usdcText(plan.notionalBaseUnits) },
     { label: 'Mark price', value: `$${priceText(plan.markPrice)}` },
-    { label: 'Leverage', value: `${plan.leverage}× · ${plan.marginMode === 'cross' ? 'Cross' : 'Isolated'}` },
-    { label: 'Est. fee', spoken: 'Estimated fee', value: usdcText(plan.estimatedFeeBaseUnits) },
+    { label: 'Sizing leverage', value: `${plan.leverage}× · ${plan.marginMode === 'cross' ? 'Cross' : 'Isolated'}` },
+    { label: 'Est. fee', spoken: 'Estimated trading fee', value: usdcText(plan.estimatedFeeBaseUnits) },
+    { label: 'Network fee', spoken: 'Maximum network fee', value: '0.00001 SOL' },
     { label: 'Max slippage', value: `${plan.slippagePercent}%` },
     ...(plan.takeProfit === null
       ? []
@@ -60,9 +61,9 @@ function orderRows(plan: PacificaOrderPlan, baseAsset: string): readonly Row[] {
   ];
 }
 
-function riskRows(risk: NonNullable<PacificaOrderPlan['risk']>): readonly Row[] {
+function riskRows(risk: NonNullable<PhoenixOrderPlan['risk']>): readonly Row[] {
   return [
-    { label: 'Initial margin', value: usdcText(risk.initialMarginBaseUnits) },
+    { label: 'Est. added margin', value: usdcText(risk.initialMarginBaseUnits) },
     { label: 'Margin after', value: usdcText(risk.projectedMarginUsedBaseUnits) },
     { label: 'Available after', value: usdcText(risk.projectedAvailableBaseUnits) },
     {
@@ -74,7 +75,7 @@ function riskRows(risk: NonNullable<PacificaOrderPlan['risk']>): readonly Row[] 
     {
       label: 'Projected liq.',
       spoken: 'Projected liquidation price',
-      value: risk.liquidationPrice === null ? 'None above $0' : `$${priceText(risk.liquidationPrice)}`,
+      value: risk.liquidationPrice === null ? 'Unavailable' : `$${priceText(risk.liquidationPrice)}`,
     },
   ];
 }

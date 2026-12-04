@@ -26,7 +26,7 @@ import { DepositFundingPanel } from '@/features/portfolio/components/DepositFund
 import { WalletAssetsPanel } from '@/features/portfolio/components/WalletAssetsPanel';
 import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
 import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, layout, motion, radii, spacing } from '@/theme/tokens';
 
 export type FundsRequest =
@@ -88,7 +88,7 @@ export function FundsSheet({
   request,
   onClose,
   onBalancesChanged,
-  onPacificaRefresh,
+  onPhoenixRefresh,
   snapshot,
 }: {
   /** Forwarded so the withdraw panel lists the tokens actually held, not every supported one. */
@@ -96,8 +96,8 @@ export function FundsSheet({
   readonly request: FundsRequest | null;
   readonly onClose: () => void;
   readonly onBalancesChanged: () => void;
-  readonly onPacificaRefresh: () => void;
-  readonly snapshot: PacificaPortfolioSnapshot | null;
+  readonly onPhoenixRefresh: () => void;
+  readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const reduceMotion = useReducedMotion();
   // `mounted` keeps the modal in the tree; `offset` is where the sheet sits. A dismissal has to finish
@@ -274,14 +274,14 @@ export function FundsSheet({
                     <DepositFundingPanel
                       balances={balances}
                       onBalancesChanged={onBalancesChanged}
-                      onPacificaRefresh={onPacificaRefresh}
+                      onPhoenixRefresh={onPhoenixRefresh}
                     />
                   ) : null}
                   {displayedRequest?.mode === 'withdraw' ? (
                     <DirectWithdrawPanel
                       balances={balances}
                       onBalancesChanged={onBalancesChanged}
-                      onPacificaRefresh={onPacificaRefresh}
+                      onPhoenixRefresh={onPhoenixRefresh}
                       snapshot={snapshot}
                     />
                   ) : null}

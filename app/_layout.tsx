@@ -13,7 +13,7 @@ import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScr
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
-import { PacificaAccountLifecycleMonitor } from '@/integrations/perps/pacifica/PacificaAccountLifecycleMonitor';
+import { PhoenixAccountLifecycleMonitor } from '@/integrations/perps/phoenix/PhoenixAccountLifecycleMonitor';
 import { AuthNavigationGate } from '@/navigation/AuthNavigationGate';
 import { colors } from '@/theme/tokens';
 import { TradingSessionProvider } from '@/wallet/trading/TradingSessionProvider';
@@ -38,7 +38,7 @@ export default function RootLayout() {
             <WalletProvisioningProvider>
               <TradingSessionProvider>
                 <ClientTelemetryBridge />
-                <PacificaAccountLifecycleMonitor />
+                <PhoenixAccountLifecycleMonitor />
                 <AuthNavigationGate />
                 <AppToastHost />
               </TradingSessionProvider>

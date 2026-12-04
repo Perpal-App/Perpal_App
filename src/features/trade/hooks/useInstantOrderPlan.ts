@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { parseAmount } from '@/domain/money/amount';
-import type { PacificaOrderDraft } from '@/features/trade/hooks/usePacificaOrderFlow';
+import type { PhoenixOrderDraft } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import type {
-  PacificaMarket,
-  PacificaMarketSnapshot,
-} from '@/integrations/perps/pacifica/pacificaMarketData';
+  PhoenixMarket,
+  PhoenixMarketSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
-  buildPacificaOrderPlan,
-  type PacificaOrderPlan,
-} from '@/integrations/perps/pacifica/pacificaOrder';
+  buildPhoenixOrderPlan,
+  type PhoenixOrderPlan,
+} from '@/integrations/perps/phoenix/phoenixOrder';
 import {
-  fetchPacificaMarketSetting,
-  type PacificaMarketSetting,
-} from '@/integrations/perps/pacifica/pacificaOrderReconciliation';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+  fetchPhoenixMarketSetting,
+  type PhoenixMarketSetting,
+} from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { collateralShortfall } from '@/integrations/perps/tradeCollateralMath';
 
 /**
@@ -31,7 +31,7 @@ const SETTING_MAX_AGE_MS = 60_000;
 type CachedSetting = {
   readonly account: string;
   readonly readAtMs: number;
-  readonly setting: PacificaMarketSetting;
+  readonly setting: PhoenixMarketSetting;
   readonly symbol: string;
 };
 
@@ -39,7 +39,7 @@ type CachedSetting = {
  * Prices an order on the device, at once, from reads the ticket already holds — so review opens with the
  * real figures the moment it is asked for instead of after a round of network calls.
  *
- * Every figure still comes from the order builder, `buildPacificaOrderPlan`, and it is the same plan that
+ * Every figure still comes from the order builder, `buildPhoenixOrderPlan`, and it is the same plan that
  * would be signed: nothing is estimated for display. What changes is where the inputs come from — the
  * account snapshot the app keeps current, and the account's margin setting for this market, read when the
  * ticket opens and re-read after each order.
@@ -50,27 +50,27 @@ type CachedSetting = {
  * everything afresh. Order-builder refusals — a size under the market's minimum, say — are thrown, exactly
  * as they would be from the full path.
  *
- * Signing trusts none of it: `submitPacificaOrder` re-checks the plan's expiry, the live price against its
+ * Signing trusts none of it: `submitPhoenixOrder` re-checks the plan's expiry, the live price against its
  * slippage limit, and the margin setting against the one the plan was priced with, and refuses the order if
  * any has moved.
  */
 export function useInstantOrderPlan(input: {
   readonly account: string | null;
   readonly apiOrigin: string;
-  readonly market: PacificaMarket;
+  readonly market: PhoenixMarket;
 }) {
   const { account, apiOrigin, market } = input;
   const cached = useRef<CachedSetting | null>(null);
 
   /** Keeps a setting the full path has just read, so the next review can use it. */
-  const remember = useCallback((setting: PacificaMarketSetting | null) => {
+  const remember = useCallback((setting: PhoenixMarketSetting | null) => {
     if (account === null || setting === null) return;
     cached.current = { account, readAtMs: Date.now(), setting, symbol: market.venueRef };
   }, [account, market.venueRef]);
 
   const readSetting = useCallback((signal?: AbortSignal) => {
     if (account === null || apiOrigin.length === 0) return;
-    void fetchPacificaMarketSetting({
+    void fetchPhoenixMarketSetting({
       account,
       apiOrigin,
       maxLeverage: market.maxLeverage,
@@ -92,12 +92,12 @@ export function useInstantOrderPlan(input: {
   }, [readSetting]);
 
   const build = useCallback((args: {
-    readonly draft: PacificaOrderDraft;
-    readonly portfolio: PacificaPortfolioSnapshot | null;
+    readonly draft: PhoenixOrderDraft;
+    readonly portfolio: PhoenixPortfolioSnapshot | null;
     /** A recovery check has run for this identity and found nothing still in flight. */
     readonly recoveryClear: boolean;
-    readonly snapshot: PacificaMarketSnapshot;
-  }): PacificaOrderPlan | null => {
+    readonly snapshot: PhoenixMarketSnapshot;
+  }): PhoenixOrderPlan | null => {
     const { draft, portfolio, snapshot } = args;
     const setting = cached.current;
     const now = Date.now();
@@ -115,8 +115,8 @@ export function useInstantOrderPlan(input: {
     }
     if (collateralShortfall(collateral, available) > 0n) return null;
 
-    // The same inputs, field for field, as the full path hands `preparePacificaOrder`.
-    return buildPacificaOrderPlan({
+    // The same inputs, field for field, as the full path hands `preparePhoenixOrder`.
+    return buildPhoenixOrderPlan({
       action: draft.action,
       collateralBaseUnits: collateral,
       leverage: Number(draft.leverage),

@@ -1,0 +1,166 @@
+import { EMBER_PROGRAM_ADDRESS } from '@ellipsis-labs/rise';
+import { base64 } from '@scure/base';
+import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token';
+import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { Buffer } from 'buffer';
+
+import { readAppConfig } from '@/config/appConfig';
+import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+
+import { phoenixClient } from './phoenixClient';
+
+export const PHOENIX_NETWORK_FEE_CAP_LAMPORTS = 10_000n;
+
+const inFlight = new Set<string>();
+
+export async function withPhoenixAction<T>(owner: string, operation: () => Promise<T>): Promise<T> {
+  if (inFlight.has(owner)) throw new Error('A Phoenix action is already in progress.');
+  inFlight.add(owner);
+  try {
+    return await operation();
+  } finally {
+    inFlight.delete(owner);
+  }
+}
+
+export type PhoenixRpc = {
+  readonly rpcUrl: string;
+  readonly signer: GatewayRequestSigner;
+  readonly signal?: AbortSignal;
+};
+
+type RiseInstruction = {
+  readonly programAddress: string;
+  readonly accounts: readonly { readonly address: string; readonly role: number }[];
+  readonly data: ArrayLike<number>;
+};
+
+export function phoenixInstruction(ix: RiseInstruction): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: new PublicKey(ix.programAddress),
+    keys: ix.accounts.map(({ address, role }) => ({
+      pubkey: new PublicKey(address),
+      isSigner: role === 2 || role === 3,
+      isWritable: role === 1 || role === 3,
+    })),
+    data: Buffer.from(ix.data),
+  });
+}
+
+export async function verifiedPhoenixClient(origin: string) {
+  const config = readAppConfig();
+  if (!config.ok) throw new Error('Phoenix configuration is unavailable.');
+  const { phoenixCentralState, phoenixProgramId, phoenixVault, usdcMint } = config.value.perps;
+  const client = phoenixClient(origin);
+  const keys = await client.api.exchange().getKeys();
+  const [canonicalVault, globalConfig] = await Promise.all([
+    client.pda.getGlobalVaultAddress({ mint: keys.canonicalMint as Parameters<typeof client.pda.getGlobalVaultAddress>[0]['mint'] }),
+    client.pda.getGlobalConfigurationAddress(),
+  ]);
+  if (
+    client.pda.getProgramAddress() !== phoenixProgramId ||
+    keys.globalConfig !== phoenixCentralState ||
+    keys.globalConfig !== globalConfig ||
+    keys.globalVault !== phoenixVault ||
+    keys.globalVault !== canonicalVault
+  ) throw new Error('Phoenix mainnet accounts failed verification.');
+  return { client, keys, usdcMint };
+}
+
+export function verifyPhoenixInstructions(
+  instructions: readonly TransactionInstruction[],
+  signerAddresses: readonly string[],
+): void {
+  const config = readAppConfig();
+  if (!config.ok) throw new Error('Phoenix configuration is unavailable.');
+  const perps = config.value.perps;
+  const allowed: readonly string[] = [
+    perps.phoenixProgramId, EMBER_PROGRAM_ADDRESS, TOKEN_PROGRAM_ID.toBase58(),
+    ASSOCIATED_TOKEN_PROGRAM_ID.toBase58(), SystemProgram.programId.toBase58(),
+  ];
+  const core = instructions.filter((ix) => ix.programId.toBase58() === perps.phoenixProgramId);
+  if (core.length === 0 || core.some((ix) =>
+    !ix.keys.some(({ pubkey }) => pubkey.toBase58() === perps.phoenixCentralState)
+  ) || instructions.some((ix) =>
+    !allowed.includes(ix.programId.toBase58()) ||
+    ix.keys.some(({ isSigner, pubkey }) => isSigner && !signerAddresses.includes(pubkey.toBase58()))
+  )) {
+    throw new Error('The Phoenix transaction requests unexpected accounts or authorities.');
+  }
+}
+
+export async function phoenixBlockhash(input: PhoenixRpc): Promise<string> {
+  const result = await rpc<{ value: { blockhash: string } }>(
+    input, 'getLatestBlockhash', [{ commitment: 'confirmed' }],
+  );
+  return result.value.blockhash;
+}
+
+export function unsignedBytes(transaction: Transaction): Uint8Array {
+  return transaction.serialize({ requireAllSignatures: false, verifySignatures: false });
+}
+
+export function assertReviewedInstructions(
+  transaction: Transaction,
+  payer: string,
+  instructions: readonly TransactionInstruction[],
+): void {
+  if (!transaction.recentBlockhash) throw new Error('The Phoenix transaction has expired.');
+  const expected = new Transaction({
+    feePayer: new PublicKey(payer),
+    recentBlockhash: transaction.recentBlockhash,
+  }).add(...instructions);
+  if (!expected.serializeMessage().equals(transaction.serializeMessage())) {
+    throw new Error('The Phoenix transaction changed after review.');
+  }
+}
+
+export async function phoenixNetworkFee(transaction: Transaction, input: PhoenixRpc): Promise<bigint> {
+  const { value } = await rpc<{ value: number | null }>(input, 'getFeeForMessage', [
+    base64.encode(transaction.serializeMessage()), { commitment: 'confirmed' },
+  ]);
+  if (value === null || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('The Solana network fee is unavailable.');
+  }
+  return BigInt(value);
+}
+
+export async function quotePhoenixTransaction(
+  transaction: Transaction,
+  input: PhoenixRpc,
+  accounts: readonly string[] = [],
+): Promise<{ readonly feeLamports: bigint; readonly accountLamports: readonly (bigint | null)[] }> {
+  type Simulation = {
+    readonly value: {
+      readonly err: unknown;
+      readonly accounts?: readonly (null | { readonly lamports: number })[];
+    };
+  };
+  const [fee, simulation] = await Promise.all([
+    phoenixNetworkFee(transaction, input),
+    rpc<Simulation>(input, 'simulateTransaction', [
+      base64.encode(unsignedBytes(transaction)),
+      {
+        sigVerify: false, encoding: 'base64', commitment: 'confirmed',
+        ...(accounts.length > 0 ? { accounts: { encoding: 'base64', addresses: accounts } } : {}),
+      },
+    ]),
+  ]);
+  if (simulation.value.err !== null) {
+    throw new Error('Solana could not verify this Phoenix transaction. Check your balance and try again.');
+  }
+  const accountLamports = (simulation.value.accounts ?? []).map((account) =>
+    account === null ? null : BigInt(account.lamports));
+  return { feeLamports: fee, accountLamports };
+}
+
+function rpc<T>(input: PhoenixRpc, method: string, params: readonly unknown[]): Promise<T> {
+  return signedSolanaRpc<T>({
+    method,
+    params: [...params],
+    signer: input.signer,
+    rpcUrl: input.rpcUrl,
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
+}

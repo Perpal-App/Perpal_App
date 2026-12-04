@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { createPrivyMultiAuthorityLegacySigner } from '@/integrations/privy/privySolanaTransactionAuthority';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   readActivatedTradingWallet,
@@ -343,12 +344,26 @@ export function TradingSessionProvider({
     };
   }, [address, status]);
 
+  const feePayerSigner = useCallback(async () => {
+    if (primaryWallet === undefined || address === null || status !== 'ready') {
+      throw new Error('Your fee-paying wallet is unavailable.');
+    }
+    const provider = await primaryWallet.getProvider();
+    if (walletAddressRef.current !== primaryWallet.address) {
+      throw new Error('The active fee-paying wallet changed.');
+    }
+    return createPrivyMultiAuthorityLegacySigner({
+      address: primaryWallet.address, coSignerAddress: address, provider,
+    });
+  }, [address, primaryWallet, status]);
+
   const value = useMemo(
     () => ({
       activate,
       address,
       error,
       generation,
+      feePayerSigner,
       mainWalletAddress,
       recovery,
       recover,
@@ -357,7 +372,7 @@ export function TradingSessionProvider({
       status,
     }),
     [
-      activate, address, error, generation, mainWalletAddress,
+      activate, address, error, feePayerSigner, generation, mainWalletAddress,
       recover, recovery, retryRestore, signer, status,
     ],
   );

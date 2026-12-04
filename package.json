@@ -39,6 +39,7 @@
     "generate:chart": "node scripts/generate-tradingview-chart.mjs"
   },
   "dependencies": {
+    "@ellipsis-labs/rise": "0.12.1",
     "@ethersproject/shims": "^5.8.0",
     "@expo/vector-icons": "^15.0.2",
     "@noble/curves": "^2.2.0",

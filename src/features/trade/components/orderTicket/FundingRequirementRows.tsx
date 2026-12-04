@@ -1,13 +1,13 @@
 import { StyleSheet } from 'react-native';
 
-import { usdcText } from '@/features/trade/components/PacificaOrderTicketFormatting';
+import { usdcText } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
 import { TicketPanel } from '@/features/trade/components/orderTicket/TicketPanel';
 import type { TradeFundingRequirement } from '@/integrations/perps/tradeCollateral';
 import { spacing } from '@/theme/tokens';
 
 /**
- * The two figures behind a deposit that cannot be paid: what Pacifica needs, and what there is.
+ * The two figures behind a deposit that cannot be paid: what Phoenix needs, and what there is.
  *
  * Just the numbers. The remedy is the action's own `Add funds`, beside the block it answers, where a
  * reader looking at "Insufficient funds" finds it without reading past it.

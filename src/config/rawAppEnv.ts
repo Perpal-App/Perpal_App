@@ -9,13 +9,13 @@ export type RawAppEnv = {
   readonly marketBriefingPath: string;
   readonly tokenPricesPath: string;
   readonly swapBuildPath: string;
-  readonly pacificaApiOrigin: string;
-  readonly pacificaAssetOrigin: string;
-  readonly pacificaWsOrigin: string;
-  readonly pacificaProgramId: string;
-  readonly pacificaCentralState: string;
-  readonly pacificaVault: string;
-  readonly pacificaWithdrawalFeeUsdc: string;
+  readonly phoenixApiOrigin: string;
+  readonly phoenixAssetOrigin: string;
+  readonly phoenixWsOrigin: string;
+  readonly phoenixProgramId: string;
+  readonly phoenixCentralState: string;
+  readonly phoenixVault: string;
+  readonly phoenixWithdrawalFeeUsdc: string;
   readonly usdcMint: string;
   readonly usdtMint: string;
   readonly telemetryEnabled: string;
@@ -36,14 +36,14 @@ export function readRawAppEnv(): RawAppEnv {
     marketBriefingPath: process.env.EXPO_PUBLIC_MARKET_BRIEFING_PATH?.trim() ?? '',
     tokenPricesPath: process.env.EXPO_PUBLIC_TOKEN_PRICES_PATH?.trim() ?? '',
     swapBuildPath: process.env.EXPO_PUBLIC_SWAP_BUILD_PATH?.trim() ?? '',
-    pacificaApiOrigin: process.env.EXPO_PUBLIC_PACIFICA_API_ORIGIN?.trim() ?? '',
-    pacificaAssetOrigin: process.env.EXPO_PUBLIC_PACIFICA_ASSET_ORIGIN?.trim() ?? '',
-    pacificaWsOrigin: process.env.EXPO_PUBLIC_PACIFICA_WS_ORIGIN?.trim() ?? '',
-    pacificaProgramId: process.env.EXPO_PUBLIC_PACIFICA_PROGRAM_ID?.trim() ?? '',
-    pacificaCentralState: process.env.EXPO_PUBLIC_PACIFICA_CENTRAL_STATE?.trim() ?? '',
-    pacificaVault: process.env.EXPO_PUBLIC_PACIFICA_VAULT?.trim() ?? '',
-    pacificaWithdrawalFeeUsdc:
-      process.env.EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC?.trim() ?? '',
+    phoenixApiOrigin: process.env.EXPO_PUBLIC_PHOENIX_API_ORIGIN?.trim() ?? '',
+    phoenixAssetOrigin: process.env.EXPO_PUBLIC_PHOENIX_ASSET_ORIGIN?.trim() ?? '',
+    phoenixWsOrigin: process.env.EXPO_PUBLIC_PHOENIX_WS_ORIGIN?.trim() ?? '',
+    phoenixProgramId: process.env.EXPO_PUBLIC_PHOENIX_PROGRAM_ID?.trim() ?? '',
+    phoenixCentralState: process.env.EXPO_PUBLIC_PHOENIX_CENTRAL_STATE?.trim() ?? '',
+    phoenixVault: process.env.EXPO_PUBLIC_PHOENIX_VAULT?.trim() ?? '',
+    phoenixWithdrawalFeeUsdc:
+      process.env.EXPO_PUBLIC_PHOENIX_WITHDRAWAL_FEE_USDC?.trim() ?? '',
     usdcMint: process.env.EXPO_PUBLIC_USDC_MINT?.trim() ?? '',
     usdtMint: process.env.EXPO_PUBLIC_USDT_MINT?.trim() ?? '',
     telemetryEnabled: process.env.EXPO_PUBLIC_TELEMETRY_ENABLED?.trim() ?? '',

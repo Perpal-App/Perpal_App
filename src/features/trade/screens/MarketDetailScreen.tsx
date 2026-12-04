@@ -15,8 +15,8 @@ import {
   ORDER_BAR_CLEARANCE,
   OrderActionBar,
 } from '@/features/trade/components/OrderActionBar';
-import { PacificaTradingWorkspace } from '@/features/trade/components/PacificaTradingWorkspace';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
+import { PhoenixTradingWorkspace } from '@/features/trade/components/PhoenixTradingWorkspace';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /**
@@ -32,18 +32,18 @@ export function MarketDetailScreen() {
     venueRef?: string | string[];
   }>();
   const venueRef = Array.isArray(params.venueRef) ? params.venueRef[0] : params.venueRef;
-  return <PacificaMarketDetailScreen venueRef={venueRef ?? ''} />;
+  return <PhoenixMarketDetailScreen venueRef={venueRef ?? ''} />;
 }
 
-function PacificaMarketDetailScreen({ venueRef }: { readonly venueRef: string }) {
+function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) {
   const compact = useWindowDimensions().width < layout.compactWidth;
   const router = useRouter();
   const config = readAppConfig();
   const perps = config.ok ? config.value.perps : null;
-  const venue = usePacificaMarkets(
-    perps?.pacificaApiOrigin ?? '',
-    perps?.pacificaAssetOrigin ?? '',
-    perps?.pacificaWsOrigin ?? '',
+  const venue = usePhoenixMarkets(
+    perps?.phoenixApiOrigin ?? '',
+    perps?.phoenixAssetOrigin ?? '',
+    perps?.phoenixWsOrigin ?? '',
   );
   const market = useMemo(
     () => venue.markets.find((candidate) => candidate.venueRef === venueRef),
@@ -70,7 +70,7 @@ function PacificaMarketDetailScreen({ venueRef }: { readonly venueRef: string })
         <EmptyState
           action={{ label: 'Back to markets', onPress: () => router.replace('/(tabs)/trade') }}
           message={config.ok
-            ? 'This Pacifica market is not present in the current public catalog.'
+            ? 'This Phoenix market is not present in the current public catalog.'
             : 'Market configuration is missing from this build.'}
           title="Market not found"
         />
@@ -93,7 +93,7 @@ function PacificaMarketDetailScreen({ venueRef }: { readonly venueRef: string })
       <MarketDetailHeader market={market} snapshot={snapshot} />
 
       <RiseInView delay={motion.rise.stagger * 2}>
-        <PacificaTradingWorkspace
+        <PhoenixTradingWorkspace
           config={config.value}
           market={market}
           onExpandChart={expandChart}

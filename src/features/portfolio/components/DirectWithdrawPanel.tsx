@@ -6,7 +6,7 @@ import { PublicKey } from '@solana/web3.js';
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { DirectWithdrawForm } from '@/features/portfolio/components/DirectWithdrawForm';
-import { PacificaPendingReleaseCard } from '@/features/portfolio/components/PacificaPendingReleaseCard';
+import { PhoenixPendingReleaseCard } from '@/features/portfolio/components/PhoenixPendingReleaseCard';
 import {
   formatTokenAmount,
   parseTokenAmount,
@@ -19,12 +19,13 @@ import {
   directWithdrawalOptions,
   emptyBalanceMessage,
   maxAmountMessage,
-  pacificaReleaseRequirement,
+  phoenixReleaseRequirement,
   publicFeePayerAuthority,
   publicTransactionAuthority,
   shortAddress,
   walletAssetBalance,
-  type PacificaReleaseRequirement,
+  withdrawalDestination,
+  type PhoenixReleaseRequirement,
   type WithdrawalOption,
 } from '@/features/portfolio/components/directWithdrawPanelSupport';
 import { withdrawSheetStyles } from '@/features/portfolio/components/withdrawSheetStyles';
@@ -33,14 +34,14 @@ import {
   useDirectWithdrawalRecovery,
   type DirectWithdrawalPhase,
 } from '@/features/portfolio/hooks/useDirectWithdrawalRecovery';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
-import { showPacificaReleaseConfirmation } from '@/features/portfolio/components/pacificaReleaseConfirmation';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { showPhoenixReleaseConfirmation } from '@/features/portfolio/components/phoenixReleaseConfirmation';
 import {
-  ensurePacificaCollateralInWallet,
-  pendingPacificaWithdrawalBaseUnits,
-  resumePacificaCollateralWithdrawalToWallet,
-  type PacificaReleaseReceipt,
-} from '@/integrations/perps/pacifica/pacificaWithdrawal';
+  ensurePhoenixCollateralInWallet,
+  pendingPhoenixWithdrawalBaseUnits,
+  resumePhoenixCollateralWithdrawalToWallet,
+  type PhoenixReleaseReceipt,
+} from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
 import {
   prepareDirectWithdrawal,
@@ -57,13 +58,13 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 export function DirectWithdrawPanel({
   balances,
   onBalancesChanged,
-  onPacificaRefresh,
+  onPhoenixRefresh,
   snapshot,
 }: {
   readonly balances: WalletBalances | null;
   readonly onBalancesChanged: () => void | Promise<void>;
-  readonly onPacificaRefresh: () => void | Promise<void>;
-  readonly snapshot: PacificaPortfolioSnapshot | null;
+  readonly onPhoenixRefresh: () => void | Promise<void>;
+  readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const config = readAppConfig();
   const embeddedWallet = useEmbeddedSolanaWallet();
@@ -74,7 +75,7 @@ export function DirectWithdrawPanel({
   const [mainPhase, setMainPhase] = useState<DirectWithdrawalPhase>('idle');
   const [tradingPhase, setTradingPhase] = useState<DirectWithdrawalPhase>('idle');
   const [pending, setPending] = useState<DirectWithdrawalPlan | null>(null);
-  const [releaseReceipt, setReleaseReceipt] = useState<PacificaReleaseReceipt | null>(null);
+  const [releaseReceipt, setReleaseReceipt] = useState<PhoenixReleaseReceipt | null>(null);
   const controller = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
   const tokens = useMemo(
@@ -89,7 +90,7 @@ export function DirectWithdrawPanel({
   const phase = source === 'main' ? mainPhase : tradingPhase;
   const setPhase = source === 'main' ? setMainPhase : setTradingPhase;
   const asset = selected?.asset ?? null;
-  const pacificaRelease = selected?.pacificaRelease ?? null;
+  const phoenixRelease = selected?.phoenixRelease ?? null;
   const maxBaseUnits = selected === null ? null : spendableMaximum(selected);
   const amountHint = asset === null || maxBaseUnits === null
     ? undefined
@@ -133,7 +134,7 @@ export function DirectWithdrawPanel({
   const buildSolanaReview = async (input: {
     readonly amountBaseUnits: bigint;
     readonly destinationAddress: string;
-    readonly releaseReceipt?: PacificaReleaseReceipt | null;
+    readonly releaseReceipt?: PhoenixReleaseReceipt | null;
     readonly signal: AbortSignal;
   }) => {
     if (!config.ok || owner === null || feePayer === null || session.signer === null || asset === null) {
@@ -159,35 +160,37 @@ export function DirectWithdrawPanel({
     review(plan, input.releaseReceipt ?? null);
   };
 
-  const releasePacificaAndContinue = async (input: {
+  const releasePhoenixAndContinue = async (input: {
     readonly amountBaseUnits: bigint;
     readonly destinationAddress: string;
-    readonly release: PacificaReleaseRequirement;
+    readonly release: PhoenixReleaseRequirement;
     readonly signal: AbortSignal;
   }) => {
-    if (!config.ok || session.address === null || session.signer === null) return;
+    if (!config.ok || session.address === null || session.mainWalletAddress === null || session.signer === null) return;
     setPhase('preparing');
     const withdrawalInput = {
       account: session.address,
-      apiOrigin: config.value.perps.pacificaApiOrigin,
+      apiOrigin: config.value.perps.phoenixApiOrigin,
       mint: config.value.perps.usdcMint,
       rpcUrl: config.value.api.rpcUrl,
       signer: session.signer,
       signal: input.signal,
-      withdrawalFeeBaseUnits: config.value.perps.pacificaWithdrawalFeeBaseUnits,
-      wsOrigin: config.value.perps.pacificaWsOrigin,
+      withdrawalFeeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
+      feePayer: session.mainWalletAddress,
+      publicSigner: session.feePayerSigner,
+      reviewedGross: input.release.amountBaseUnits,
     };
     try {
       const receipt = input.release.kind === 'resume'
-        ? await resumePacificaCollateralWithdrawalToWallet(withdrawalInput)
-        : await ensurePacificaCollateralInWallet(
+        ? await resumePhoenixCollateralWithdrawalToWallet(withdrawalInput)
+        : await ensurePhoenixCollateralInWallet(
             input.release.targetWalletBalanceBaseUnits,
             withdrawalInput,
           );
       if (input.signal.aborted) return;
       await Promise.all([
         onBalancesChanged(),
-        onPacificaRefresh(),
+        onPhoenixRefresh(),
       ]);
       await buildSolanaReview({
         amountBaseUnits: input.amountBaseUnits,
@@ -199,7 +202,7 @@ export function DirectWithdrawPanel({
       if (!input.signal.aborted) {
         setPhase('idle');
         onBalancesChanged();
-        onPacificaRefresh();
+        onPhoenixRefresh();
         showAppToast({
           outcome: 'error',
           message: directErrorMessage(cause),
@@ -221,7 +224,7 @@ export function DirectWithdrawPanel({
     setAmount(formatTokenAmount(maxBaseUnits, asset.decimals));
     showAppToast({
       outcome: 'info',
-      message: pacificaRelease === null
+      message: phoenixRelease === null
         ? maxAmountMessage({
             decimals: asset.decimals,
             kind: asset.kind,
@@ -229,7 +232,7 @@ export function DirectWithdrawPanel({
             symbol: asset.symbol,
           })
         : `Withdraw all ${formatTokenAmount(
-            pacificaRelease.walletBaseUnits + pacificaRelease.grossBaseUnits,
+            phoenixRelease.walletBaseUnits + phoenixRelease.grossBaseUnits,
             6,
           )}. Receive ${formatTokenAmount(maxBaseUnits, 6)} after withdrawal fee.`,
     });
@@ -266,7 +269,7 @@ export function DirectWithdrawPanel({
 
     let destinationAddress: string;
     try {
-      destinationAddress = new PublicKey(externalAddress.trim()).toBase58();
+      destinationAddress = withdrawalDestination(externalAddress, source === 'trading' ? session.mainWalletAddress : null);
     } catch {
       showAppToast({
         outcome: 'error',
@@ -305,23 +308,23 @@ export function DirectWithdrawPanel({
       }
 
       if (tradingWalletUsdc && session.address !== null) {
-        const pendingProviderAmount = await pendingPacificaWithdrawalBaseUnits(session.address);
-        const release = pacificaReleaseRequirement({
-          feeBaseUnits: config.value.perps.pacificaWithdrawalFeeBaseUnits,
+        const pendingProviderAmount = await pendingPhoenixWithdrawalBaseUnits(session.address);
+        const release = phoenixReleaseRequirement({
+          feeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
           pendingBaseUnits: pendingProviderAmount,
           targetWalletBalanceBaseUnits: amountBaseUnits,
           walletBaseUnits: walletAssetBalance(balances?.tradingWallet, selected),
         });
         if (release !== null) {
           setPhase('reviewing');
-          showPacificaReleaseConfirmation({
-            feeBaseUnits: config.value.perps.pacificaWithdrawalFeeBaseUnits,
+          showPhoenixReleaseConfirmation({
+            feeBaseUnits: config.value.perps.phoenixWithdrawalFeeBaseUnits,
             release,
             onCancel: () => {
               abort.abort();
               setPhase('idle');
             },
-            onConfirm: () => void releasePacificaAndContinue({
+            onConfirm: () => void releasePhoenixAndContinue({
               amountBaseUnits,
               destinationAddress,
               release,
@@ -348,7 +351,7 @@ export function DirectWithdrawPanel({
 
   const review = (
     plan: DirectWithdrawalPlan,
-    receipt: PacificaReleaseReceipt | null,
+    receipt: PhoenixReleaseReceipt | null,
   ) => {
     setReleaseReceipt(receipt);
     setPhase('reviewing');
@@ -447,9 +450,9 @@ export function DirectWithdrawPanel({
     <View style={withdrawSheetStyles.stack}>
       <Text accessibilityRole="header" style={withdrawSheetStyles.title}>Withdraw</Text>
       {running ? null : (
-        <PacificaPendingReleaseCard
+        <PhoenixPendingReleaseCard
           onBalancesChanged={onBalancesChanged}
-          onPacificaRefresh={onPacificaRefresh}
+          onPhoenixRefresh={onPhoenixRefresh}
         />
       )}
       {mainPhase === 'pending' || tradingPhase === 'pending' ? (
@@ -467,6 +470,7 @@ export function DirectWithdrawPanel({
           {...(amountHint === undefined ? {} : { amountHint })}
           disabled={asset === null}
           externalAddress={externalAddress}
+          addressPlaceholder={source === 'trading' ? 'Your Perpal wallet' : 'Solana address'}
           maxDisabled={maxBaseUnits === null || maxBaseUnits <= 0n}
           onAmountChange={(value) => {
             if (choice === null && selected !== null) setChoice(selected);

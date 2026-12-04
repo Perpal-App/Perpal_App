@@ -26,7 +26,7 @@ export type WalletAssetAmount = {
 export type SolanaWalletAction =
   | {
       readonly amount: WalletAssetAmount;
-      readonly type: 'pacifica_deposit' | 'pacifica_withdrawal' | 'receive' | 'send';
+      readonly type: 'phoenix_deposit' | 'phoenix_withdrawal' | 'receive' | 'send';
       readonly wallet: WalletScope;
     }
   | {
@@ -92,7 +92,7 @@ type Delta = Omit<WalletAssetAmount, 'baseUnits'> & { readonly delta: bigint };
 export function parseSolanaWalletAction(input: {
   readonly tradingAddress: string;
   readonly mainAddress: string;
-  readonly pacificaProgramId: string;
+  readonly phoenixProgramId: string;
   readonly transaction: ParsedWalletTransaction;
   readonly usdcMint: string;
   readonly usdtMint: string;
@@ -137,12 +137,12 @@ export function parseSolanaWalletAction(input: {
 
     if (
       candidate.wallet === 'trading'
-      && programs.has(input.pacificaProgramId)
+      && programs.has(input.phoenixProgramId)
       && usdc !== undefined
     ) {
       return {
         amount: magnitude(usdc),
-        type: usdc.delta < 0n ? 'pacifica_deposit' : 'pacifica_withdrawal',
+        type: usdc.delta < 0n ? 'phoenix_deposit' : 'phoenix_withdrawal',
         wallet: candidate.wallet,
       };
     }

@@ -5,7 +5,7 @@ import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { WalletTokenList } from '@/features/portfolio/components/WalletTokenList';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
 import { colors, spacing, typography } from '@/theme/tokens';
 
@@ -16,7 +16,7 @@ export function WalletAssetsPanel({
   snapshot,
 }: {
   readonly balances: WalletBalances | null;
-  readonly snapshot: PacificaPortfolioSnapshot | null;
+  readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const metadata = balances?.tokenMetadata ?? EMPTY_METADATA;
   return (
@@ -30,17 +30,17 @@ export function WalletAssetsPanel({
         <Text accessibilityRole="header" style={styles.sectionTitle}>Funds set aside for trading</Text>
         <WalletTokenList metadata={metadata} wallet={balances?.tradingWallet ?? null} />
       </View>
-      <PacificaBalance metadata={metadata} snapshot={snapshot} />
+      <PhoenixBalance metadata={metadata} snapshot={snapshot} />
     </View>
   );
 }
 
-function PacificaBalance({
+function PhoenixBalance({
   metadata,
   snapshot,
 }: {
   readonly metadata: TokenMetadataMap;
-  readonly snapshot: PacificaPortfolioSnapshot | null;
+  readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const config = readAppConfig();
   const imageUrl = config.ok
@@ -51,7 +51,7 @@ function PacificaBalance({
       <TokenLogo url={imageUrl} />
       <View style={styles.providerCopy}>
         <Text style={styles.providerLabel}>Trading equity</Text>
-        <Text style={styles.providerName}>Pacifica</Text>
+        <Text style={styles.providerName}>Phoenix</Text>
       </View>
       {snapshot === null ? (
         <SkeletonText role="label" width={88} />

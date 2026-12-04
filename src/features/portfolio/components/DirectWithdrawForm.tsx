@@ -11,6 +11,7 @@ import type { DirectWithdrawalPhase } from '@/features/portfolio/hooks/useDirect
 import { colors } from '@/theme/tokens';
 
 export function DirectWithdrawForm({
+  addressPlaceholder,
   amount,
   amountHint,
   disabled,
@@ -27,6 +28,7 @@ export function DirectWithdrawForm({
   symbol,
   tokens,
 }: {
+  readonly addressPlaceholder: string;
   readonly amount: string;
   /** Gross source balance and provider fee when the field itself is the net destination amount. */
   readonly amountHint?: string;
@@ -90,7 +92,7 @@ export function DirectWithdrawForm({
         autoCorrect={false}
         editable={!running}
         onChangeText={onExternalAddress}
-        placeholder="Solana address"
+        placeholder={addressPlaceholder}
         placeholderTextColor={colors.textSecondary}
         style={styles.input}
         value={externalAddress}

@@ -23,7 +23,7 @@ import {
 } from '@/features/portfolio/components/FundingActions';
 import { PortfolioActivityRow } from '@/features/portfolio/components/PortfolioActivityRow';
 import { useLiveUnrealized } from '@/features/portfolio/hooks/useLiveUnrealized';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, gradients, interfaceType, layout, radii, spacing } from '@/theme/tokens';
 
 /** Invisible box around the eye. With `hitSlop` on top it clears the 48pt minimum target. */
@@ -51,7 +51,7 @@ export function PortfolioSummaryCard({
   readonly balances: WalletBalances | null;
   readonly onAction: (action: FundingAction) => void;
   readonly onViewAssets: () => void;
-  readonly portfolio: PacificaPortfolioSnapshot | null;
+  readonly portfolio: PhoenixPortfolioSnapshot | null;
 }) {
   // Session-scoped on purpose: this exists for the moment someone is standing behind you, not as a
   // setting. Persisting it would belong in preferences and be a deliberate choice, not one tap.
@@ -145,7 +145,7 @@ function LiveTrendPill({
   portfolio,
 }: {
   readonly hidden: boolean;
-  readonly portfolio: PacificaPortfolioSnapshot | null;
+  readonly portfolio: PhoenixPortfolioSnapshot | null;
 }) {
   const { pnl } = useLiveUnrealized(portfolio);
   return <TrendPill hidden={hidden} value={unrealizedRate(portfolio, pnl)} />;

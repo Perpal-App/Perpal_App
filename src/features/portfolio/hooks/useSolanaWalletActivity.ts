@@ -15,7 +15,7 @@ type State = {
 const REFRESH_AFTER_MS = 60_000;
 
 export function useSolanaWalletActivity(input: {
-  readonly pacificaProgramId: string;
+  readonly phoenixProgramId: string;
   readonly tradingAddress: string;
   readonly mainAddress: string | null;
   /** True while a higher-priority funding or withdrawal interaction is open. */
@@ -44,7 +44,7 @@ export function useSolanaWalletActivity(input: {
     updatedAtMs.current = 0;
     setState({ data: [], status: 'loading' });
   }, [
-    input.pacificaProgramId,
+    input.phoenixProgramId,
     input.tradingAddress,
     input.mainAddress,
     input.rpcUrl,
@@ -58,7 +58,7 @@ export function useSolanaWalletActivity(input: {
     if (
       input.paused
       || input.mainAddress === null
-      || input.pacificaProgramId.length === 0
+      || input.phoenixProgramId.length === 0
       || input.tradingAddress.length === 0
       || input.rpcUrl.length === 0
       || signer === null
@@ -71,7 +71,7 @@ export function useSolanaWalletActivity(input: {
 
     const controller = new AbortController();
     void fetchSolanaWalletActivity({
-      pacificaProgramId: input.pacificaProgramId,
+      phoenixProgramId: input.phoenixProgramId,
       tradingAddress: input.tradingAddress,
       mainAddress: input.mainAddress,
       rpcUrl: input.rpcUrl,
@@ -98,7 +98,7 @@ export function useSolanaWalletActivity(input: {
 
     return () => controller.abort();
   }, [
-    input.pacificaProgramId,
+    input.phoenixProgramId,
     input.paused,
     input.tradingAddress,
     input.mainAddress,

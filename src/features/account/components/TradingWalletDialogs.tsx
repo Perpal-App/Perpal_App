@@ -37,7 +37,7 @@ export function TradingWalletRecoveryDialog({
         <ReviewRow label="Recorded" value={shortAddress(recovery.recorded.address)} />
         <ReviewRow label="Proposed" value={shortAddress(recovery.derived.address)} />
         <Text style={styles.notice}>
-          A proposed identity is adopted only if the recorded wallet, Pacifica account, and every
+          A proposed identity is adopted only if the recorded wallet, Phoenix account, and every
           pending operation are confirmed empty. Otherwise the recorded identity is preserved.
         </Text>
         {error === null ? null : <Text style={styles.error}>{error}</Text>}

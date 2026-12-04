@@ -13,7 +13,7 @@ import {
 import { colors, interfaceType, spacing } from '@/theme/tokens';
 
 /**
- * A collateral step on its review: the transfer that has to land in Pacifica before the order can be
+ * A collateral step on its review: the transfer that has to land in Phoenix before the order can be
  * priced against it, and — when its simulation did not pass — what is missing.
  */
 export function CollateralStepSummary({
@@ -28,7 +28,7 @@ export function CollateralStepSummary({
     <View style={styles.summary}>
       {deposit ? null : (
         <Text style={styles.lead}>
-          This order needs more collateral in Pacifica than is there. Move it first, then review the order.
+          This order needs more collateral in Phoenix than is there. Move it first, then review the order.
         </Text>
       )}
       <TicketPanel style={styles.panel}>

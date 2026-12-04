@@ -13,11 +13,11 @@ import { PositionCloseDialog } from '@/features/trade/components/PositionCloseDi
 import { TradingViewMarketChart } from '@/features/trade/components/TradingViewMarketChart';
 import { useChartOrientation } from '@/features/trade/hooks/useChartOrientation';
 import { useChartPositions } from '@/features/trade/hooks/useChartPositions';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
-import { usePacificaMarketHistory } from '@/features/trade/hooks/usePacificaMarketHistory';
-import { usePacificaPositionClose } from '@/features/trade/hooks/usePacificaPositionClose';
-import type { MarketTimeframe } from '@/integrations/perps/pacifica/pacificaHistory';
-import { formatPacificaRatePercent } from '@/integrations/perps/pacifica/pacificaMarketData';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
+import { usePhoenixMarketHistory } from '@/features/trade/hooks/usePhoenixMarketHistory';
+import { usePhoenixPositionClose } from '@/features/trade/hooks/usePhoenixPositionClose';
+import type { MarketTimeframe } from '@/integrations/perps/phoenix/phoenixHistory';
+import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 
 export function MarketChartScreen() {
@@ -29,17 +29,17 @@ export function MarketChartScreen() {
   const isLandscape = orientation.landscape;
   const config = readAppConfig();
   const perps = config.ok ? config.value.perps : null;
-  const venue = usePacificaMarkets(
-    perps?.pacificaApiOrigin ?? '',
-    perps?.pacificaAssetOrigin ?? '',
-    perps?.pacificaWsOrigin ?? '',
+  const venue = usePhoenixMarkets(
+    perps?.phoenixApiOrigin ?? '',
+    perps?.phoenixAssetOrigin ?? '',
+    perps?.phoenixWsOrigin ?? '',
   );
   const market = useMemo(
     () => venue.markets.find((candidate) => candidate.venueRef === rawVenueRef),
     [rawVenueRef, venue.markets],
   );
-  const history = usePacificaMarketHistory(
-    perps?.pacificaApiOrigin ?? '',
+  const history = usePhoenixMarketHistory(
+    perps?.phoenixApiOrigin ?? '',
     market?.venueRef ?? '',
     timeframe,
   );
@@ -47,12 +47,12 @@ export function MarketChartScreen() {
     ? null
     : venue.snapshots.find((candidate) => candidate.venueRef === market.venueRef) ?? null;
   // The expanded chart draws the same position lines, closed through this screen's own closer.
-  const closer = usePacificaPositionClose({
-    apiOrigin: perps?.pacificaApiOrigin ?? '',
-    assetOrigin: perps?.pacificaAssetOrigin ?? '',
+  const closer = usePhoenixPositionClose({
+    apiOrigin: perps?.phoenixApiOrigin ?? '',
+    assetOrigin: perps?.phoenixAssetOrigin ?? '',
   });
   const chartPositions = useChartPositions({
-    apiOrigin: perps?.pacificaApiOrigin ?? '',
+    apiOrigin: perps?.phoenixApiOrigin ?? '',
     closer,
     market: market ?? null,
     snapshot,
@@ -63,7 +63,7 @@ export function MarketChartScreen() {
       <AppScreen contentContainerStyle={styles.centered}>
         <EmptyState
           action={{ label: 'Back', onPress: () => router.back() }}
-          message="This Pacifica market is not present in the current public catalog."
+          message="This Phoenix market is not present in the current public catalog."
           title="Chart unavailable"
         />
       </AppScreen>
@@ -100,7 +100,7 @@ export function MarketChartScreen() {
                 <Text style={styles.leverage}>{market.maxLeverage}×</Text>
               </View>
             </View>
-            <Text style={styles.source}>Pacifica mark candles</Text>
+            <Text style={styles.source}>Phoenix mark candles</Text>
           </View>
           <Metric
             label="Price / 24h"
@@ -142,7 +142,7 @@ export function MarketChartScreen() {
             <Metric label="24h volume" value={snapshot?.volume24h == null ? 'Unavailable' : formatCompactUsd(snapshot.volume24h)} />
             <Metric label="Open interest" value={openInterest === null ? 'Unavailable' : formatCompactUsd(openInterest)} />
             <Metric label="Oracle" value={snapshot === null ? 'Unavailable' : formatCompactTokenPrice(snapshot.oraclePrice)} />
-            <Metric label="Funding" value={snapshot === null ? 'Unavailable' : formatPacificaRatePercent(snapshot.fundingRate)} />
+            <Metric label="Funding" value={snapshot === null ? 'Unavailable' : formatPhoenixRatePercent(snapshot.fundingRate)} />
           </ScrollView>
         ) : null}
 

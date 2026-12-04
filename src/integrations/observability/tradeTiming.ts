@@ -3,7 +3,7 @@ import { recordClientTelemetry } from '@/integrations/observability/clientTeleme
 export type TradeTimingContext = {
   readonly action: 'open' | 'reduce' | 'close';
   readonly intentStartedAtMs: number;
-  readonly provider: 'pacifica';
+  readonly provider: 'phoenix';
   readonly traceId?: string;
 };
 

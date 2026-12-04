@@ -3,10 +3,10 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { formatCompactUsd } from '@/domain/money/amount';
 import {
-  formatPacificaRatePercent,
-  type PacificaMarket,
-  type PacificaMarketSnapshot,
-} from '@/integrations/perps/pacifica/pacificaMarketData';
+  formatPhoenixRatePercent,
+  type PhoenixMarket,
+  type PhoenixMarketSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, spacing, typography } from '@/theme/tokens';
 
 /** Placeholder shape shared with the markets table and the figure strip. */
@@ -31,8 +31,8 @@ export function MarketInfoList({
   market,
   snapshot,
 }: {
-  readonly market: PacificaMarket;
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly market: PhoenixMarket;
+  readonly snapshot: PhoenixMarketSnapshot | null;
 }) {
   const pending = snapshot === null;
 
@@ -49,7 +49,7 @@ export function MarketInfoList({
         label="Funding rate"
         pending={pending}
         tone={rateTone(snapshot?.fundingRate ?? null)}
-        value={snapshot === null ? UNAVAILABLE : formatPacificaRatePercent(snapshot.fundingRate)}
+        value={snapshot === null ? UNAVAILABLE : formatPhoenixRatePercent(snapshot.fundingRate)}
       />
       <Stat
         label="Next funding"
@@ -57,13 +57,13 @@ export function MarketInfoList({
         tone={rateTone(snapshot?.nextFundingRate ?? null)}
         value={snapshot === null
           ? UNAVAILABLE
-          : formatPacificaRatePercent(snapshot.nextFundingRate)}
+          : formatPhoenixRatePercent(snapshot.nextFundingRate)}
       />
       <Stat label="Maximum leverage" value={`${market.maxLeverage}×`} />
       <Stat label="Tick size" value={`$${market.tickSize}`} />
       <Stat label="Lot size" value={`${market.lotSize} ${market.baseAsset}`} />
-      <Stat label="Minimum order" value={`$${market.minOrderSize}`} />
-      <Stat label="Maximum order" value={`$${market.maxOrderSize}`} />
+      <Stat label="Minimum order" value={`${market.minOrderSize} ${market.baseAsset}`} />
+      <Stat label="Maximum order" value={`${market.maxOrderSize} ${market.baseAsset}`} />
       <Stat
         label="Margin mode"
         value={market.isolatedOnly ? 'Isolated only' : 'Cross or isolated'}
@@ -81,7 +81,7 @@ export function MarketInfoList({
           ? UNAVAILABLE
           : formatTime(snapshot.pricePublishedAtMs)}
       />
-      <Text style={styles.source}>Source: Pacifica public API</Text>
+      <Text style={styles.source}>Source: Phoenix public API</Text>
     </View>
   );
 }

@@ -79,6 +79,8 @@ export function PositionCloseDialog({
           <Fact label="Size" value={`${shown.size} ${shown.symbol}`} />
           <Fact label="Entry" value={shown.entry} />
           <Fact label="Mark" value={shown.mark ?? '--'} />
+          <Fact label="Max slippage" value="0.5%" />
+          <Fact label="Max network fee" value="0.00001 SOL" />
           <View
             accessibilityLabel={`Unrealized profit and loss: ${shown.pnl}`}
             accessible

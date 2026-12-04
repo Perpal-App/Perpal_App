@@ -9,11 +9,11 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { formatCompactUsd, type Amount } from '@/domain/money/amount';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { formatPositionPrice, tickPlaces } from '@/features/trade/components/positionText';
-import { formatPacificaRatePercent } from '@/integrations/perps/pacifica/pacificaMarketData';
+import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type {
-  PacificaMarket,
-  PacificaMarketSnapshot,
-} from '@/integrations/perps/pacifica/pacificaMarketData';
+  PhoenixMarket,
+  PhoenixMarketSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   colors,
   gradients,
@@ -53,8 +53,8 @@ export function MarketDetailHeader({
   market,
   snapshot,
 }: {
-  readonly market: PacificaMarket;
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly market: PhoenixMarket;
+  readonly snapshot: PhoenixMarketSnapshot | null;
 }) {
   const price = snapshot !== null && !snapshot.priceStale ? snapshot.price : null;
   const change = snapshot?.change24hBps ?? null;
@@ -132,7 +132,7 @@ export function MarketDetailHeader({
           value={openInterest === null ? UNAVAILABLE : formatCompactUsd(openInterest)}
         />
         {/* The oracle price used to sit here and no longer does. It is a real, different quantity — the
-            index Pacifica aggregates from spot venues, against which funding and liquidation are
+            index Phoenix aggregates from spot venues, against which funding and liquidation are
             computed — but two prices a few cents apart in one header read as one number disagreeing
             with itself, and the one a reader acts on is the mark. The funding rate it drives is still
             two cells over, and the full-screen chart's metric strip still carries it for anyone who
@@ -143,7 +143,7 @@ export function MarketDetailHeader({
           label="FUNDING"
           pending={pending}
           pendingWidth={55}
-          value={snapshot === null ? UNAVAILABLE : formatPacificaRatePercent(snapshot.fundingRate)}
+          value={snapshot === null ? UNAVAILABLE : formatPhoenixRatePercent(snapshot.fundingRate)}
         />
         {/* "NEXT" rather than "NEXT RATE": the longer label was wider than any value in the row, so it
             — not the data — decided the column's width. The Market info tab spells both funding
@@ -154,7 +154,7 @@ export function MarketDetailHeader({
           pendingWidth={55}
           value={snapshot === null
             ? UNAVAILABLE
-            : formatPacificaRatePercent(snapshot.nextFundingRate)}
+            : formatPhoenixRatePercent(snapshot.nextFundingRate)}
         />
       </RiseInView>
     </>

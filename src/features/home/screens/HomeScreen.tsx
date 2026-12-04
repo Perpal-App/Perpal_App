@@ -22,8 +22,8 @@ import { NotificationsPanel } from '@/features/home/components/NotificationsPane
 import { LessonProgress } from '@/features/home/components/LessonProgress';
 import { useFearGreed } from '@/features/home/hooks/useFearGreed';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
-import { usePacificaPortfolio } from '@/features/portfolio/hooks/usePacificaPortfolio';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
+import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
@@ -49,10 +49,10 @@ export function HomeScreen() {
   const mainWallet = useWalletProvisioning();
   const Avatar = avatarForAddress(mainWallet.embeddedWalletAddress);
   const tradingSession = useTradingSession();
-  const venue = usePacificaMarkets(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
-    config.ok ? config.value.perps.pacificaAssetOrigin : '',
-    config.ok ? config.value.perps.pacificaWsOrigin : '',
+  const venue = usePhoenixMarkets(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
+    config.ok ? config.value.perps.phoenixAssetOrigin : '',
+    config.ok ? config.value.perps.phoenixWsOrigin : '',
   );
   const fearGreed = useFearGreed(config.ok ? config.value.api.fearGreedUrl : '');
   const briefing = useMarketBriefing(
@@ -63,8 +63,8 @@ export function HomeScreen() {
     mainAddress: mainWallet.embeddedWalletAddress,
     signer: tradingSession.signer,
   });
-  const portfolio = usePacificaPortfolio(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
+  const portfolio = usePhoenixPortfolio(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
     tradingSession.status === 'ready' ? tradingSession.address : null,
   );
   const mainWalletPending = mainWallet.status === 'provisioning';

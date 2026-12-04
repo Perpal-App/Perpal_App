@@ -1,5 +1,5 @@
 import { parseAmount } from '@/domain/money/amount';
-import { usdFromBaseUnits } from '@/features/trade/components/PacificaOrderTicketFormatting';
+import { usdFromBaseUnits } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 
 /**

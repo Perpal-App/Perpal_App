@@ -18,7 +18,7 @@ import {
   walletLabel,
 } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, interfaceType, layout, radii, spacing, typography } from '@/theme/tokens';
 
 /** Invisible box around the eye. With `hitSlop` on top it clears the 48pt minimum target. */
@@ -35,7 +35,7 @@ export function AccountOverviewCard({
   walletAction,
 }: {
   readonly balances: WalletBalances | null;
-  readonly portfolio: PacificaPortfolioSnapshot | null;
+  readonly portfolio: PhoenixPortfolioSnapshot | null;
   readonly walletAction: { readonly label: string; readonly onPress: () => void } | null;
 }) {
   // Session-scoped on purpose: this exists for the moment someone is standing behind you, not as a

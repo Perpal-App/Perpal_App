@@ -12,20 +12,21 @@ import type { TradeCollateralStep } from '@/integrations/perps/tradeCollateral';
  */
 export function collateralStepRows(step: TradeCollateralStep): readonly (readonly [string, string])[] {
   return [
-    ['Action', 'Deposit collateral to Pacifica'],
+    ['Action', 'Deposit collateral to Phoenix'],
     ['Collateral', token(step.plan.amountBaseUnits)],
     ['Network fee', sol(step.plan.feeLamports)],
-    ['Fee balance', sol(step.plan.solBalanceLamports)],
+    ...(step.plan.rentLamports > 0n ? [['Account rent', sol(step.plan.rentLamports)] as const] : []),
+    ['Available SOL', sol(step.plan.solBalanceLamports)],
   ];
 }
 
 /** Why the step's simulation did not pass, as a sentence the reader can act on. */
 export function collateralStepBlockedMessage(step: TradeCollateralStep): string {
   if (step.plan.simulation === 'insufficient-token') {
-    return `Pacifica funding requires ${token(step.plan.amountBaseUnits)}. ` +
+    return `Phoenix funding requires ${token(step.plan.amountBaseUnits)}. ` +
       `Trading wallet has ${token(step.plan.tokenBalanceBaseUnits)}.`;
   }
-  return `Minimum network fee still needed: ${sol(step.plan.feeLamports - step.plan.solBalanceLamports)}.`;
+  return `Add ${sol(step.plan.feeLamports + step.plan.rentLamports - step.plan.solBalanceLamports)} for fees and rent.`;
 }
 
 /**
@@ -38,7 +39,7 @@ export function confirmCollateralStep(step: TradeCollateralStep, onConfirm: () =
   const rows = collateralStepRows(step).map(([label, value]) => `${label}: ${value}`).join('\n');
   Alert.alert(
     'Confirm deposit?',
-    `${rows}\n\nThis does not place the order. You will review the final order separately.`,
+    `${rows}\n\nOnce the deposit confirms, review the order separately.`,
     [
       { style: 'cancel', text: 'Cancel' },
       { onPress: onConfirm, text: 'Confirm and sign' },

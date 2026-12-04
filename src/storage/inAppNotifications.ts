@@ -18,9 +18,9 @@ export type InAppNotificationStatus =
 
 export type InAppNotificationCorrelation = {
   readonly namespace:
-    | 'pacifica-balance'
-    | 'pacifica-order'
-    | 'pacifica-trade'
+    | 'phoenix-balance'
+    | 'phoenix-order'
+    | 'phoenix-trade'
     | 'solana-transaction'
     | 'wallet-operation';
   /** Used transiently to derive a digest. The source value is never persisted. */
@@ -328,7 +328,7 @@ function validStatus(value: unknown): value is InAppNotificationStatus {
 function validCorrelationKeys(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.length <= 8 && value.every((entry) => (
     typeof entry === 'string' &&
-    /^(?:pacifica-(?:balance|order|trade)|solana-transaction|wallet-operation):[0-9a-f]{64}$/u
+    /^(?:phoenix-(?:balance|order|trade)|solana-transaction|wallet-operation):[0-9a-f]{64}$/u
       .test(entry)
   ));
 }

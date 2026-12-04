@@ -46,7 +46,7 @@ type CachedTransaction = {
 const transactionCache = new Map<string, CachedTransaction>();
 
 export async function fetchSolanaWalletActivity(input: {
-  readonly pacificaProgramId: string;
+  readonly phoenixProgramId: string;
   readonly tradingAddress: string;
   readonly mainAddress: string;
   readonly rpcUrl: string;
@@ -93,7 +93,7 @@ export async function fetchSolanaWalletActivity(input: {
     const transaction = transactions.values.get(signature);
     if (transaction === undefined || transaction === null) return [];
     const action = parseSolanaWalletAction({
-      pacificaProgramId: input.pacificaProgramId,
+      phoenixProgramId: input.phoenixProgramId,
       tradingAddress: input.tradingAddress,
       mainAddress: input.mainAddress,
       transaction,
