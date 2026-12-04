@@ -3,12 +3,12 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 import {
-  fetchPhoenixMarketBundle,
-  fetchPhoenixPrice,
+  fetchPhoenixMarketCatalog,
+  fetchPhoenixMarketSnapshots,
+  isPhoenixPriceCurrent,
   type PhoenixMarket,
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
-import { PHOENIX_LAUNCH_MARKET } from '@/integrations/perps/phoenix/phoenixClient';
 
 export type PhoenixVenueState = 'idle' | 'loading' | 'ready' | 'error';
 export type PhoenixVenueSnapshotState = {
@@ -17,7 +17,7 @@ export type PhoenixVenueSnapshotState = {
   readonly status: PhoenixVenueState;
 };
 
-const REFRESH_MS = 4_000;
+const REFRESH_MS = 10_000;
 const EMPTY: PhoenixVenueSnapshotState = { markets: [], snapshots: [], status: 'idle' };
 const listeners = new Set<() => void>();
 let state = EMPTY;
@@ -40,7 +40,7 @@ function getSnapshot(): PhoenixVenueSnapshotState {
   return state;
 }
 
-function retain(apiOrigin: string, assetOrigin: string): () => void {
+function retain(apiOrigin: string): () => void {
   if (origin !== apiOrigin) {
     stop?.();
     stop = null;
@@ -49,7 +49,7 @@ function retain(apiOrigin: string, assetOrigin: string): () => void {
   }
   clearTimeout(linger);
   holders += 1;
-  if (stop === null) stop = poll(apiOrigin, assetOrigin);
+  if (stop === null) stop = poll(apiOrigin);
 
   return () => {
     holders -= 1;
@@ -61,7 +61,7 @@ function retain(apiOrigin: string, assetOrigin: string): () => void {
   };
 }
 
-function poll(apiOrigin: string, assetOrigin: string): () => void {
+function poll(apiOrigin: string): () => void {
   const abort = new AbortController();
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,17 +70,26 @@ function poll(apiOrigin: string, assetOrigin: string): () => void {
   const load = async () => {
     try {
       if (AppState.currentState === 'background') return;
-      const bundle = state.markets.length === 0
-        ? await fetchPhoenixMarketBundle(apiOrigin, assetOrigin, abort.signal)
-        : {
-            markets: state.markets,
-            snapshots: [await fetchPhoenixPrice(apiOrigin, PHOENIX_LAUNCH_MARKET, abort.signal)],
-          };
+      const [catalog, stats] = await Promise.allSettled([
+        fetchPhoenixMarketCatalog(apiOrigin),
+        fetchPhoenixMarketSnapshots(apiOrigin),
+      ]);
       if (abort.signal.aborted) return;
-      failures = 0;
-      const receivedAt = bundle.snapshots[0]?.pricePublishedAtMs ?? 0;
-      const previousAt = state.snapshots[0]?.pricePublishedAtMs ?? 0;
-      if (receivedAt >= previousAt) publish({ ...bundle, status: 'ready' });
+      const markets = catalog.status === 'fulfilled' ? catalog.value.markets : state.markets;
+      const next = new Map(stats.status === 'fulfilled' ? stats.value.map((row) => [row.venueRef, row]) : []);
+      const previous = new Map(state.snapshots.map((row) => [row.venueRef, row]));
+      const snapshots = markets.flatMap(({ venueRef }) => {
+        const current = next.get(venueRef);
+        const prior = previous.get(venueRef);
+        if (current !== undefined && (prior === undefined || current.pricePublishedAtMs >= prior.pricePublishedAtMs)) {
+          return [current];
+        }
+        if (prior === undefined) return [];
+        return [{ ...prior, priceStale: stats.status === 'rejected' || !isPhoenixPriceCurrent(prior) }];
+      });
+      const failed = catalog.status === 'rejected' || stats.status === 'rejected';
+      failures = failed ? failures + 1 : 0;
+      publish({ markets, snapshots, status: failed ? 'error' : 'ready' });
     } catch {
       if (abort.signal.aborted) return;
       failures += 1;
@@ -106,13 +115,13 @@ function poll(apiOrigin: string, assetOrigin: string): () => void {
 
 export function usePhoenixMarkets(
   apiOrigin: string,
-  assetOrigin: string,
+  _assetOrigin: string,
   _wsOrigin: string,
   enabled = true,
 ): PhoenixVenueSnapshotState {
   useFocusEffect(useCallback(
-    () => enabled && apiOrigin.length > 0 ? retain(apiOrigin, assetOrigin) : undefined,
-    [apiOrigin, assetOrigin, enabled],
+    () => enabled && apiOrigin.length > 0 ? retain(apiOrigin) : undefined,
+    [apiOrigin, enabled],
   ));
   return useSyncExternalStore(subscribe, getSnapshot);
 }

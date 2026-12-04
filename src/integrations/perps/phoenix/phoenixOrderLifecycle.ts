@@ -1,4 +1,6 @@
-import { OrderFlags, Side, symbol, type Authority } from '@ellipsis-labs/rise';
+import {
+  buildLimitOrderPacketFromMarketParams, buildMarketOrderPacketFromMarketParams, OrderFlags, Side, symbol, type Authority,
+} from '@ellipsis-labs/rise';
 import { PublicKey, Transaction, type TransactionInstruction } from '@solana/web3.js';
 import * as Crypto from 'expo-crypto';
 
@@ -16,12 +18,15 @@ import {
 } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
-import { PHOENIX_LAUNCH_MARKET } from './phoenixClient';
-import { fetchPhoenixPrice } from './phoenixMarketData';
+import { phoenixClient } from './phoenixClient';
+import {
+  fetchPhoenixMarketSnapshots, fetchPhoenixPrice, isPhoenixPriceCurrent, phoenixFormatTicks, phoenixMarketAcceptsOrders,
+} from './phoenixMarketData';
 import type { PhoenixOrderPlan } from './phoenixOrder';
 import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
+import { hasOtherPhoenixMarketExposure, projectPhoenixOpeningRisk } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
-import { fetchFreshPhoenixPortfolio } from './phoenixPortfolio';
+import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees } from './phoenixPortfolio';
 import {
   assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, phoenixInstruction, quotePhoenixTransaction,
   unsignedBytes, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
@@ -62,24 +67,28 @@ export async function submitPhoenixOrder(input: OrderInput & {
   readonly plan: PhoenixOrderPlan;
 }): Promise<PhoenixOrderSubmission> {
   const { plan } = input;
-  if (plan.symbol !== PHOENIX_LAUNCH_MARKET || plan.triggerPrice !== null ||
+  if (plan.triggerPrice !== null ||
       plan.stopLoss !== null || plan.takeProfit !== null || plan.marginMode !== 'cross' ||
       (plan.orderType !== 'market' && plan.orderType !== 'limit')) {
-    throw new Error('This order type is unavailable for Phoenix SOL-PERP.');
+    throw new Error('This order type is unavailable for Phoenix cross-margin trading.');
   }
   if (Date.now() >= plan.expiresAtMs) throw new Error('The order quote expired. Review it again.');
 
-  const [{ client }, fresh, portfolio] = await Promise.all([
+  const [{ client }, fresh, portfolio, market] = await Promise.all([
     verifiedPhoenixClient(input.apiOrigin),
     fetchPhoenixPrice(input.apiOrigin, plan.symbol, input.signal),
     fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
+    phoenixClient(input.apiOrigin).api.markets().getMarket(plan.symbol),
   ]);
-  const market = await client.api.markets().getMarket(plan.symbol);
-  if (!portfolio.initialized || market.marketStatus.toLowerCase() !== 'active' ||
-      fresh.priceStale || market.isolatedOnly || market.leverageTiers[0]?.maxLeverage !== plan.maxLeverage) {
-    throw new Error('The Phoenix account or SOL-PERP market changed. Review the order again.');
+  const tier = market.leverageTiers[0];
+  const reviewedMarket = portfolio.riskContext?.markets.get(plan.symbol);
+  if (!portfolio.initialized || market.symbol !== plan.symbol || !phoenixMarketAcceptsOrders(market) ||
+      !isPhoenixPriceCurrent(fresh) || market.isolatedOnly || tier?.maxLeverage !== plan.maxLeverage ||
+      reviewedMarket?.baseLotsDecimals !== market.baseLotsDecimals || reviewedMarket.tickSize !== market.tickSize ||
+      reviewedMarket.marketPubkey !== market.marketPubkey) {
+    throw new Error('The Phoenix account or market changed. Review the order again.');
   }
-  const fee = estimatePhoenixOrderFee(plan.notionalBaseUnits, plan.orderType, portfolio);
+  const fee = estimatePhoenixOrderFee(plan.notionalBaseUnits, plan.orderType, phoenixPortfolioFees(portfolio, market));
   if (fee > plan.estimatedFeeBaseUnits) {
     throw new Error('The Phoenix trading fee changed. Review the order again.');
   }
@@ -104,33 +113,58 @@ export async function submitPhoenixOrder(input: OrderInput & {
       (side === Side.Bid ? fresh.price.baseUnits > bound : fresh.price.baseUnits < bound)) {
     throw new Error('The mark price moved beyond the reviewed limit. Review the order again.');
   }
-  const tick = BigInt(market.tickSize) * 10n ** BigInt(PRICE_DECIMALS - (6 - market.baseLotsDecimals));
+  const tick = parseDecimal(phoenixFormatTicks(1n, market), PRICE_DECIMALS);
   if (tick <= 0n) throw new Error('Phoenix price precision is unavailable.');
   // Round toward the user's bound so a sell floor cannot decrease on conversion to ticks.
   const priceLimit = side === Side.Bid ? bound / tick * tick : (bound + tick - 1n) / tick * tick;
+  const orderPrice = plan.orderType === 'market' ? priceLimit : parseDecimal(plan.orderPrice!, PRICE_DECIMALS);
+  const lot = 10n ** BigInt(PRICE_DECIMALS - market.baseLotsDecimals);
+  const amount = parseDecimal(plan.amount, PRICE_DECIMALS);
+  if (amount <= 0n || amount % lot !== 0n || amount / lot > BigInt(tier.maxSizeBaseLots) ||
+      orderPrice <= 0n || orderPrice % tick !== 0n) {
+    throw new Error('The Phoenix size or price rules changed. Review the order again.');
+  }
+  if (!plan.reduceOnly) {
+    const otherSnapshots = hasOtherPhoenixMarketExposure(portfolio, plan.symbol)
+      ? await fetchPhoenixMarketSnapshots(input.apiOrigin)
+      : undefined;
+    projectPhoenixOpeningRisk({
+      amountBaseUnits: amount, estimatedFeeBaseUnits: fee, otherSnapshots, portfolio,
+      side: plan.side, sizingPriceBaseUnits: plan.orderType === 'market' ? fresh.price.baseUnits : orderPrice,
+      snapshot: fresh, symbol: plan.symbol,
+    });
+  }
   const clientOrderId = BigInt(`0x${plan.clientOrderId.replaceAll('-', '')}`);
   const inputs = { authority: input.account as Authority, traderPdaIndex: 0, traderSubaccountIndex: 0, symbol: symbol(plan.symbol) };
+  const checkedPacket = <T extends { numBaseLots: bigint; priceInTicks: bigint | null }>(packet: T): T => {
+    if (packet.numBaseLots !== amount / lot || packet.priceInTicks !== orderPrice / tick) {
+      throw new Error('Phoenix order precision changed. Review the order again.');
+    }
+    return packet;
+  };
   const ix = plan.orderType === 'market'
     ? await client.ixs.buildPlaceMarketOrder({
         ...inputs,
-        orderPacket: await client.orderPackets.buildMarketOrderPacket({
-          symbol: plan.symbol,
+        orderPacket: checkedPacket(buildMarketOrderPacketFromMarketParams({
           side,
           baseUnits: plan.amount,
           minBaseUnitsToFill: plan.amount,
           priceLimitUsd: formatDecimal(priceLimit, PRICE_DECIMALS),
           clientOrderId,
           orderFlags: plan.reduceOnly ? OrderFlags.ReduceOnly : OrderFlags.None,
-        }),
+        }, market)),
       })
     : await client.ixs.buildPlaceLimitOrder({
         ...inputs,
-        orderPacket: await client.orderPackets.buildLimitOrderPacket({
-          symbol: plan.symbol, side, baseUnits: plan.amount,
+        orderPacket: checkedPacket(buildLimitOrderPacketFromMarketParams({
+          side, baseUnits: plan.amount,
           priceUsd: plan.orderPrice!, clientOrderId,
-        }),
+        }, market)),
       });
 
+  if (!ix.accounts.some(({ address }) => address === market.marketPubkey)) {
+    throw new Error('The Phoenix order market did not match the reviewed market.');
+  }
   const signature = await submit(input, [phoenixInstruction(ix)], plan.clientOrderId, plan.traceId, plan.expiresAtMs);
   // A confirmation lands the IOC instruction. The venue history remains authoritative about fills.
   return { orderId: signature, orderStatus: 'accepted', traceId: plan.traceId };

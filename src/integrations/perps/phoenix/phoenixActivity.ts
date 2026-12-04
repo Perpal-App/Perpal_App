@@ -1,7 +1,8 @@
 import { PhoenixHttpError, Side } from '@ellipsis-labs/rise';
 
-import { PHOENIX_LAUNCH_MARKET, phoenixClient } from './phoenixClient';
-import { formatDecimal } from './phoenixOrderValidation';
+import { phoenixClient } from './phoenixClient';
+import { fetchPhoenixMarketCatalog, phoenixFormatLots } from './phoenixMarketData';
+import { phoenixOrderKey } from './phoenixOrderReconciliation';
 
 export type PhoenixTradeActivity = {
   readonly amount: string;
@@ -57,17 +58,16 @@ export async function fetchPhoenixActivity(
   _freshness: 'cached' | 'network' = 'cached',
 ): Promise<PhoenixActivity> {
   const api = phoenixClient(apiOrigin).api;
-  const symbol = PHOENIX_LAUNCH_MARKET;
   const limit = mode === 'backfill' ? 100 : 25;
   const settled = await Promise.allSettled([
-    api.trades().getTraderTradesHistory(account, { pdaIndex: 0, marketSymbol: symbol, limit }),
-    api.orders().getTraderOrderHistory(account, { traderPdaIndex: 0, marketSymbol: symbol, limit }),
+    api.trades().getTraderTradesHistory(account, { pdaIndex: 0, limit }),
+    api.orders().getTraderOrderHistory(account, { traderPdaIndex: 0, limit }),
     api.collateral().getTraderCollateralHistory(account, { pdaIndex: 0, limit }),
-    api.markets().getMarket(symbol),
+    fetchPhoenixMarketCatalog(apiOrigin),
   ]);
   if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  const [trades, orders, balances, market] = settled;
-  if (market.status === 'rejected') throw market.reason;
+  const [trades, orders, balances, catalog] = settled;
+  const configs = catalog.status === 'fulfilled' ? catalog.value.configs : undefined;
   const histories = [trades, orders, balances];
   const missing = (result: (typeof histories)[number]): boolean =>
     result.status === 'rejected' && result.reason instanceof PhoenixHttpError && result.reason.status === 404;
@@ -76,16 +76,19 @@ export async function fetchPhoenixActivity(
   }
 
   return {
-    incomplete: histories.some((item) => item.status === 'rejected' && !missing(item)),
+    incomplete: histories.some((item) => item.status === 'rejected' && !missing(item)) ||
+      (trades.status === 'fulfilled' && trades.value.data.some((fill) => !configs?.has(fill.marketSymbol))),
     truncated: mode === 'backfill' && histories.some((item) => item.status === 'fulfilled' && item.value.hasMore),
-    trades: trades.status !== 'fulfilled' ? [] : trades.value.data.map((fill) => {
+    trades: trades.status !== 'fulfilled' ? [] : trades.value.data.flatMap((fill): PhoenixTradeActivity[] => {
+      const market = configs?.get(fill.marketSymbol);
+      if (market === undefined) return [];
       const delta = BigInt(fill.baseLotsDelta);
       const before = BigInt(fill.baseLotsBefore);
       const after = BigInt(fill.baseLotsAfter);
       const reducing = delta < 0n ? before > 0n && after >= 0n : before < 0n && after <= 0n;
       const order = fill.orderSequenceNumber;
-      return {
-        amount: formatDecimal(delta < 0n ? -delta : delta, market.value.baseLotsDecimals),
+      return [{
+        amount: phoenixFormatLots(delta < 0n ? -delta : delta, market.baseLotsDecimals),
         cause: fill.tradeType === 'liquidation' ? 'market_liquidation' :
           fill.tradeType === 'adl' ? 'settlement' : 'normal',
         clientOrderId: null,
@@ -97,7 +100,7 @@ export async function fetchPhoenixActivity(
         price: fill.price,
         side: delta < 0n ? (reducing ? 'close_long' : 'open_short') : (reducing ? 'close_short' : 'open_long'),
         symbol: fill.marketSymbol,
-      };
+      }];
     }),
     orders: orders.status !== 'fulfilled' ? [] : orders.value.data.flatMap((order) => {
       const createdAt = order.placedAt ?? order.completedAt;
@@ -133,7 +136,7 @@ export function mergePhoenixActivity(previous: PhoenixActivity, latest: PhoenixA
     incomplete: latest.incomplete,
     truncated: previous.truncated || latest.truncated,
     balances: merge(previous.balances, latest.balances, (entry) => `${entry.createdAtMs}:${entry.eventType}:${entry.amount}`),
-    orders: merge(previous.orders, latest.orders, (entry) => `${entry.symbol}:${entry.orderId}`),
+    orders: merge(previous.orders, latest.orders, phoenixOrderKey),
     trades: merge(previous.trades, latest.trades, (entry) => entry.historyId),
   };
 }

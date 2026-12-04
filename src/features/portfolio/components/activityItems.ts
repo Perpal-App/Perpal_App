@@ -4,6 +4,7 @@ import type {
   PhoenixOrderActivity,
   PhoenixTradeActivity,
 } from '@/integrations/perps/phoenix/phoenixActivity';
+import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 import { formatAmountWithCommas } from '@/domain/money/amount';
 import type { SolanaWalletActivity } from '@/integrations/solana/solanaWalletActivity';
 import type { WalletAssetAmount } from '@/integrations/solana/solanaWalletActivityParser';
@@ -57,11 +58,11 @@ export function mergeActivity(
   const detailedTradeTimes = new Set(
     remote?.trades.map((trade) => trade.createdAtMs) ?? [],
   );
-  const filledOrderIds = new Set(remote?.trades.map((trade) => trade.orderId) ?? []);
+  const filledOrderIds = new Set(remote?.trades.map(phoenixOrderKey) ?? []);
   const items: ActivityItem[] = [
     ...(remote?.trades.map(tradeItem) ?? []),
     ...(remote?.orders
-      .filter((order) => order.orderStatus !== 'filled' || !filledOrderIds.has(order.orderId))
+      .filter((order) => order.orderStatus !== 'filled' || !filledOrderIds.has(phoenixOrderKey(order)))
       .map(orderItem) ?? []),
     ...(remote?.balances
       .filter((item) => shouldShowBalanceEvent(item, detailedTradeTimes))
@@ -85,13 +86,13 @@ function authoritativeCorrelationKeys(
   const keys = new Set<string>();
   for (const trade of remote?.trades ?? []) {
     keys.add(correlationKey('phoenix-trade', String(trade.historyId)));
-    keys.add(correlationKey('phoenix-order', String(trade.orderId)));
+    if (trade.orderId !== null) keys.add(correlationKey('phoenix-order', phoenixOrderKey(trade)));
     if (trade.clientOrderId !== null) {
       keys.add(correlationKey('phoenix-order', trade.clientOrderId));
     }
   }
   for (const order of remote?.orders ?? []) {
-    keys.add(correlationKey('phoenix-order', String(order.orderId)));
+    keys.add(correlationKey('phoenix-order', phoenixOrderKey(order)));
     if (order.clientOrderId !== null) {
       keys.add(correlationKey('phoenix-order', order.clientOrderId));
     }
@@ -166,7 +167,7 @@ function orderItem(order: PhoenixOrderActivity): ActivityItem {
   return {
     createdAtMs: order.updatedAtMs,
     detail: qualifiers.join(' · '),
-    id: `order:${order.orderId}:${order.updatedAtMs}`,
+    id: `order:${phoenixOrderKey(order)}:${order.updatedAtMs}`,
     kind: 'trade',
     outcome: order.orderStatus === 'rejected'
       ? 'error'

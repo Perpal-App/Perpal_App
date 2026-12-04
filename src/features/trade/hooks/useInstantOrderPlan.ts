@@ -14,6 +14,7 @@ import {
   fetchPhoenixMarketSetting,
   type PhoenixMarketSetting,
 } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
+import { hasOtherPhoenixMarketExposure } from '@/integrations/perps/phoenix/phoenixOrderRisk';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { collateralShortfall } from '@/integrations/perps/tradeCollateralMath';
 
@@ -103,6 +104,7 @@ export function useInstantOrderPlan(input: {
     const now = Date.now();
     if (draft.action !== 'open' || !args.recoveryClear || portfolio === null) return null;
     if (now - portfolio.fetchedAtMs > PORTFOLIO_MAX_AGE_MS) return null;
+    if (hasOtherPhoenixMarketExposure(portfolio, market.venueRef)) return null;
     if (setting === null || setting.account !== account || setting.symbol !== market.venueRef) return null;
     if (now - setting.readAtMs > SETTING_MAX_AGE_MS) return null;
 

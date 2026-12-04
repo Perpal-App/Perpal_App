@@ -20,5 +20,3 @@ export function phoenixClient(origin: string): PhoenixClient {
   return client;
 }
 
-/** Keep market symbols at the venue boundary. Phoenix uses SOL, while the UI labels it SOL-PERP. */
-export const PHOENIX_LAUNCH_MARKET = 'SOL';

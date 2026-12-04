@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { logTradeError } from '@/integrations/observability/tradeError';
-import { fetchPhoenixMarketBundle } from '@/integrations/perps/phoenix/phoenixMarketData';
+import { fetchPhoenixMarket, fetchPhoenixPrice } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   PhoenixCommandPendingError,
   preparePhoenixOrder,
@@ -39,7 +39,7 @@ export function usePhoenixPositionClose(input: {
   readonly onSettled?: () => void;
 }) {
   const session = useTradingSession();
-  const { apiOrigin, assetOrigin, onSettled } = input;
+  const { apiOrigin, onSettled } = input;
   const [closing, setClosing] = useState<string | null>(null);
   const inFlight = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -60,7 +60,7 @@ export function usePhoenixPositionClose(input: {
     let baseAsset = shown.symbol;
 
     try {
-      const prepared = await prepareClose({ account, apiOrigin, assetOrigin, position: shown, signal: abort.signal });
+      const prepared = await prepareClose({ account, apiOrigin, position: shown, signal: abort.signal });
       if (abort.signal.aborted) return;
       if (prepared === null) {
         showAppToast({ outcome: 'info', message: `${shown.symbol} ${shown.side} is already closed.` });
@@ -129,7 +129,7 @@ export function usePhoenixPositionClose(input: {
         onSettled?.();
       }
     }
-  }, [apiOrigin, assetOrigin, onSettled, session]);
+  }, [apiOrigin, onSettled, session]);
 
   return {
     close: (position: PhoenixPosition, quote?: ChartCloseQuote) => void close(position, quote),
@@ -172,22 +172,18 @@ function absolute(value: bigint): bigint {
 async function prepareClose(input: {
   readonly account: string;
   readonly apiOrigin: string;
-  readonly assetOrigin: string;
   readonly position: PhoenixPosition;
   readonly signal: AbortSignal;
 }): Promise<{ readonly baseAsset: string; readonly plan: PhoenixOrderPlan } | null> {
   const { account, apiOrigin, position, signal } = input;
-  const [bundle, portfolio] = await Promise.all([
-    fetchPhoenixMarketBundle(apiOrigin, input.assetOrigin, signal),
+  const [market, snapshot, portfolio] = await Promise.all([
+    fetchPhoenixMarket(apiOrigin, position.symbol, signal),
+    fetchPhoenixPrice(apiOrigin, position.symbol, signal),
     refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true, signal }),
   ]);
-  const market = bundle.markets.find((candidate) => candidate.venueRef === position.symbol);
-  const snapshot = bundle.snapshots.find((candidate) => candidate.venueRef === position.symbol);
-  if (market === undefined || snapshot === undefined) {
-    throw new Error(`${position.symbol} market data is unavailable. Try again.`);
-  }
   const current = portfolio.positions.find(
-    (candidate) => candidate.symbol === position.symbol && candidate.side === position.side,
+    (candidate) => candidate.symbol === position.symbol && candidate.side === position.side &&
+      candidate.marginMode === position.marginMode,
   );
   if (current === undefined) return null;
 

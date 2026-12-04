@@ -8,7 +8,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 
 - Sign in with an email code, Google or X.
 - Receive funds at one Solana address. The app manages its funding and trading signers internally.
-- SOL-PERP market data from Phoenix, including the chart, order book, trades and funding.
+- Phoenix mainnet markets, with charts, order books, trades and funding by market.
 - Reviewed cross-margin market orders with adjustable order sizing.
 - Confirm a full, reduce-only close from the position card or chart.
 - Phoenix USDC deposits, direct Solana withdrawals, and USDC/SOL swaps.
@@ -126,7 +126,7 @@ Funding steps and orders save their progress to SecureStore before each send, an
 
 ## Trading
 
-SOL-PERP is the initial market. The ticket sizes a cross-margin order from a USDC amount and the selected sizing leverage. Phoenix applies its market leverage tiers to the whole trading account. The review shows the estimated risk, fees and slippage. The device checks the live quote and simulates the exact transaction before broadcasting. Users pay the fee quoted by Solana with SOL at their Receive address. Perpal shows the maximum network fee it will accept.
+The ticket sizes an order for an active cross-margin market from a USDC amount and the selected sizing leverage. Isolated-only markets are available for browsing. Phoenix applies its market leverage tiers to the whole trading account. The review shows the estimated risk, fees and slippage. The device checks the live quote and simulates the exact transaction before broadcasting. Users pay the fee quoted by Solana with SOL at their Receive address. Perpal shows the maximum network fee it will accept.
 
 The launch ticket submits bounded market orders. Take-profit and stop-loss controls are unavailable in this integration. A close uses a full-size reduce-only order and asks for confirmation after verifying the current side and size.
 

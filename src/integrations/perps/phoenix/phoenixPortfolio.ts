@@ -6,7 +6,8 @@ import {
   type TokenAmount,
 } from '@ellipsis-labs/rise';
 
-import { PHOENIX_LAUNCH_MARKET, phoenixClient } from './phoenixClient';
+import { phoenixClient } from './phoenixClient';
+import { fetchPhoenixMarketCatalog, phoenixFormatLots, phoenixFormatTicks } from './phoenixMarketData';
 import { formatDecimal } from './phoenixOrderValidation';
 
 export type PhoenixPosition = {
@@ -46,14 +47,14 @@ export type PhoenixPortfolioSnapshot = {
   readonly availableToWithdraw: string;
   readonly pendingBalance: string;
   readonly totalMarginUsed: string;
-  readonly makerFee: string;
-  readonly takerFee: string;
   readonly updatedAtMs: number | null;
   readonly positionsCount: number;
   readonly ordersCount: number;
   readonly stopOrdersCount: number;
   readonly riskContext?: {
-    readonly market: ExchangeMarketConfig;
+    readonly markets: ReadonlyMap<string, ExchangeMarketConfig>;
+    readonly makerFeeMultiplier: number;
+    readonly takerFeeMultiplier: number;
     readonly subaccount: SubaccountMarginInputs;
   };
   readonly positions: readonly PhoenixPosition[];
@@ -91,22 +92,28 @@ export async function fetchPhoenixPortfolio(
       throw new Error('Phoenix is still loading the trading account.');
     }
 
-    const market = await client.api.markets().getMarket(PHOENIX_LAUNCH_MARKET);
+    const { configs } = await fetchPhoenixMarketCatalog(apiOrigin);
     if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
     const positions: PhoenixPosition[] = [];
     const orders: PhoenixOpenOrder[] = [];
     for (const row of snapshot.subaccounts) {
       for (const position of row.positions) {
-        if (position.symbol !== market.symbol) continue;
         const lots = BigInt(position.basePositionLots);
         if (lots === 0n) continue;
+        const market = configs.get(position.symbol);
+        const amount = market === undefined ? position.basePositionUnits?.replace(/^-/, '')
+          : phoenixFormatLots(lots < 0n ? -lots : lots, market.baseLotsDecimals);
+        const entryPrice = market === undefined ? position.entryPriceUsd
+          : phoenixFormatTicks(BigInt(position.entryPriceTicks), market);
         const risk = row.margin?.positions[position.symbol];
-        if (risk === undefined) throw new Error('Phoenix position risk is unavailable.');
+        if (risk === undefined || amount === undefined || entryPrice === undefined) {
+          throw new Error('Phoenix position data is unavailable.');
+        }
         positions.push({
           symbol: position.symbol,
-          amount: formatDecimal(lots < 0n ? -lots : lots, market.baseLotsDecimals),
+          amount,
           side: lots < 0n ? 'short' : 'long',
-          entryPrice: formatDecimal(BigInt(position.entryPriceTicks) * BigInt(market.tickSize), 6 - market.baseLotsDecimals),
+          entryPrice,
           margin: token(risk.positionInitialMargin),
           liquidationPrice: risk.liquidationPrice.value > 0 ? token(risk.liquidationPrice) : null,
           unrealizedPnl: null,
@@ -116,9 +123,11 @@ export async function fetchPhoenixPortfolio(
         });
       }
       for (const group of row.orders) {
-        if (group.symbol !== market.symbol) continue;
         for (const order of group.orders) {
           if (order.change === 'closed') continue;
+          const market = configs.get(group.symbol);
+          if (market === undefined) throw new Error('Phoenix open order data is unavailable.');
+          const initialLots = BigInt(order.initialSizeLots);
           orders.push({
             orderId: order.orderSequenceNumber,
             priceTicks: order.priceTicks,
@@ -127,8 +136,8 @@ export async function fetchPhoenixPortfolio(
             symbol: group.symbol,
             side: order.side,
             price: order.priceUsd,
-            initialAmount: formatDecimal(BigInt(order.initialSizeLots), market.baseLotsDecimals),
-            filledAmount: formatDecimal(BigInt(order.initialSizeLots) - BigInt(order.sizeRemainingLots), market.baseLotsDecimals),
+            initialAmount: phoenixFormatLots(initialLots, market.baseLotsDecimals),
+            filledAmount: phoenixFormatLots(initialLots - BigInt(order.sizeRemainingLots), market.baseLotsDecimals),
             orderType: order.orderType,
             reduceOnly: order.reduceOnly,
           });
@@ -148,13 +157,16 @@ export async function fetchPhoenixPortfolio(
       availableToWithdraw: token(margin.withdrawableQuoteCollateral),
       pendingBalance: '0',
       totalMarginUsed: token(margin.initialMargin),
-      makerFee: (market.makerFee * snapshot.makerFeeOverrideMultiplier).toFixed(8),
-      takerFee: (market.takerFee * snapshot.takerFeeOverrideMultiplier).toFixed(8),
       updatedAtMs: null,
       positionsCount: snapshot.subaccounts.reduce((count, row) => count + row.positions.length, 0),
       ordersCount: snapshot.subaccounts.reduce((count, row) =>
         count + row.orders.reduce((total, group) => total + group.orders.length, 0), 0),
-      riskContext: { market, subaccount: buildSubaccountMarginInputsFromSnapshot(main) },
+      riskContext: {
+        markets: configs,
+        makerFeeMultiplier: snapshot.makerFeeOverrideMultiplier,
+        takerFeeMultiplier: snapshot.takerFeeOverrideMultiplier,
+        subaccount: buildSubaccountMarginInputsFromSnapshot(main),
+      },
       stopOrdersCount: snapshot.subaccounts.reduce((count, row) => count + row.triggers.length, 0),
       fetchedAtMs: Date.now(),
       positions,
@@ -171,6 +183,13 @@ export async function fetchPhoenixPortfolio(
 }
 
 export const fetchFreshPhoenixPortfolio = fetchPhoenixPortfolio;
+
+export function phoenixPositionFingerprint(snapshot: PhoenixPortfolioSnapshot): string {
+  return snapshot.positions
+    .map(({ symbol, side, marginMode, amount, entryPrice }) => [symbol, side, marginMode, amount, entryPrice].join(':'))
+    .sort()
+    .join('|');
+}
 
 export async function fetchFreshPhoenixAccount(
   apiOrigin: string,
@@ -190,8 +209,6 @@ function emptyPortfolio(): PhoenixPortfolioSnapshot {
     availableToWithdraw: '0',
     pendingBalance: '0',
     totalMarginUsed: '0',
-    makerFee: '0',
-    takerFee: '0',
     updatedAtMs: null,
     positionsCount: 0,
     ordersCount: 0,
@@ -199,6 +216,15 @@ function emptyPortfolio(): PhoenixPortfolioSnapshot {
     fetchedAtMs: Date.now(),
     positions: [],
     orders: [],
+  };
+}
+
+export function phoenixPortfolioFees(portfolio: PhoenixPortfolioSnapshot, market: ExchangeMarketConfig) {
+  const context = portfolio.riskContext;
+  if (context === undefined) throw new Error('Phoenix trading fees are unavailable.');
+  return {
+    makerFee: (market.makerFee * context.makerFeeMultiplier).toFixed(8),
+    takerFee: (market.takerFee * context.takerFeeMultiplier).toFixed(8),
   };
 }
 

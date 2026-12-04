@@ -19,6 +19,7 @@ import {
   cancelPhoenixOrder,
   PhoenixCommandPendingError,
 } from '@/integrations/perps/phoenix/phoenixOrder';
+import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 import type {
   PhoenixOpenOrder,
   PhoenixPortfolioSnapshot,
@@ -97,7 +98,7 @@ export function PhoenixPortfolioContent({
             publishInAppNotification({
               correlations: [{
                 namespace: 'phoenix-order',
-                value: order.clientOrderId ?? String(order.orderId),
+                value: order.clientOrderId ?? phoenixOrderKey(order),
               }],
               kind: 'trade',
               outcome: result.status === 'cancelled'
@@ -134,7 +135,7 @@ export function PhoenixPortfolioContent({
             publishInAppNotification({
               correlations: [{
                 namespace: 'phoenix-order',
-                value: order.clientOrderId ?? String(order.orderId),
+                value: order.clientOrderId ?? phoenixOrderKey(order),
               }],
               kind: 'trade',
               outcome: cause instanceof PhoenixCommandPendingError ? 'info' : 'error',
@@ -199,7 +200,7 @@ export function PhoenixPortfolioContent({
                 <Text accessibilityRole="header" style={styles.heading}>Open orders</Text>
                 {orders.map((order) => (
                   <OrderCard
-                    key={`phoenix:${order.orderId}`}
+                    key={`phoenix:${phoenixOrderKey(order)}`}
                     onCancel={() => cancel(order)}
                     order={order}
                   />

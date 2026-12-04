@@ -13,6 +13,7 @@ import {
   subscribePhoenixActivitySnapshot,
   type PhoenixActivitySnapshot,
 } from '@/integrations/perps/phoenix/phoenixActivityStore';
+import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 import type {
   PhoenixPortfolioSnapshot,
   PhoenixPosition,
@@ -151,11 +152,11 @@ function Positions({
 }
 
 function TradeHistory({ activity }: { readonly activity: PhoenixActivity | null }) {
-  const fillOrderIds = new Set(activity?.trades.map((trade) => trade.orderId) ?? []);
+  const fillOrderIds = new Set(activity?.trades.map(phoenixOrderKey) ?? []);
   const history = [
     ...(activity?.trades.map((trade) => ({ kind: 'fill' as const, time: trade.createdAtMs, trade })) ?? []),
     ...(activity?.orders
-      .filter((order) => order.orderStatus !== 'filled' || !fillOrderIds.has(order.orderId))
+      .filter((order) => order.orderStatus !== 'filled' || !fillOrderIds.has(phoenixOrderKey(order)))
       .map((order) => ({ kind: 'order' as const, order, time: order.updatedAtMs })) ?? []),
   ].sort((left, right) => right.time - left.time).slice(0, 12);
 
@@ -164,7 +165,7 @@ function TradeHistory({ activity }: { readonly activity: PhoenixActivity | null 
     <View style={styles.list}>
       {history.map((item) => item.kind === 'fill'
         ? <TradeRow key={`fill:${item.trade.historyId}`} trade={item.trade} />
-        : <OrderHistoryRow key={`order:${item.order.orderId}`} order={item.order} />)}
+        : <OrderHistoryRow key={`order:${phoenixOrderKey(item.order)}`} order={item.order} />)}
     </View>
   );
 }

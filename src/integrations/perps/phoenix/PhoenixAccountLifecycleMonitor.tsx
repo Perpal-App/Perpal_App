@@ -27,10 +27,12 @@ import {
 import {
   recoverPhoenixDepositLifecycle,
 } from '@/integrations/perps/phoenix/phoenixDepositSettlement';
-import type {
-  PhoenixOpenOrder,
-  PhoenixPortfolioSnapshot,
+import {
+  phoenixPositionFingerprint,
+  type PhoenixOpenOrder,
+  type PhoenixPortfolioSnapshot,
 } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 import {
   clearPhoenixPortfolioSnapshot,
   refreshPhoenixPortfolioSnapshot,
@@ -425,15 +427,16 @@ function reconcilePortfolio(
 ): void {
   if (previous === null) return;
   const tradesBySymbol = new Set(newTrades.map((trade) => trade.symbol));
-  const currentOrders = new Set(current.orders.map((order) => String(order.orderId)));
+  const currentOrders = new Set(current.orders.map(phoenixOrderKey));
+  const previousOrders = new Set(previous.orders.map(phoenixOrderKey));
 
   for (const order of current.orders) {
-    if (!previous.orders.some((item) => item.orderId === order.orderId)) {
+    if (!previousOrders.has(phoenixOrderKey(order))) {
       publishOpenOrder(order, scopeToken);
     }
   }
   for (const order of previous.orders) {
-    if (!currentOrders.has(String(order.orderId)) && !tradesBySymbol.has(order.symbol)) {
+    if (!currentOrders.has(phoenixOrderKey(order)) && !tradesBySymbol.has(order.symbol)) {
       const correlation = orderCorrelations(order)[0];
       const localStatus = correlation === undefined
         ? null
@@ -454,8 +457,8 @@ function reconcilePortfolio(
     }
   }
 
-  const previousPositions = positionFingerprint(previous);
-  const currentPositions = positionFingerprint(current);
+  const previousPositions = phoenixPositionFingerprint(previous);
+  const currentPositions = phoenixPositionFingerprint(current);
   if (previousPositions !== currentPositions && newTrades.length === 0) {
     publishInAppNotification({
       correlations: [{ namespace: 'phoenix-trade', value: `position:${currentPositions}` }],
@@ -480,18 +483,11 @@ function publishOpenOrder(
 
 function orderCorrelations(order: PhoenixOpenOrder): readonly InAppNotificationCorrelation[] {
   return [
-    { namespace: 'phoenix-order', value: String(order.orderId) },
+    { namespace: 'phoenix-order', value: phoenixOrderKey(order) },
     ...(order.clientOrderId === null
       ? []
       : [{ namespace: 'phoenix-order' as const, value: order.clientOrderId }]),
   ];
-}
-
-function positionFingerprint(snapshot: PhoenixPortfolioSnapshot): string {
-  return [...snapshot.positions]
-    .sort((left, right) => `${left.symbol}:${left.side}`.localeCompare(`${right.symbol}:${right.side}`))
-    .map((item) => [item.symbol, item.side, item.amount, item.entryPrice].join(':'))
-    .join('|');
 }
 
 function chronological<T extends { readonly createdAtMs: number }>(items: readonly T[]): T[] {

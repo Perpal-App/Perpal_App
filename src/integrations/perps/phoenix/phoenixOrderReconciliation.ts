@@ -1,6 +1,11 @@
-import { PHOENIX_LAUNCH_MARKET, phoenixClient } from './phoenixClient';
+import { phoenixClient } from './phoenixClient';
+import { fetchPhoenixMarketCatalog, phoenixMarketAcceptsOrders } from './phoenixMarketData';
 
 export type PhoenixOrderStatus = 'open' | 'partially_filled' | 'filled' | 'cancelled' | 'rejected';
+
+export function phoenixOrderKey(order: { readonly symbol: string; readonly orderId: string | null }): string {
+  return `${order.symbol}:${order.orderId}`;
+}
 
 export type PhoenixMarketSetting = {
   readonly leverage: number;
@@ -19,7 +24,7 @@ export async function fetchPhoenixMarketSetting(input: {
   const market = await phoenixClient(input.apiOrigin).api.markets().getMarket(input.symbol);
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   const tier = market.leverageTiers[0];
-  if (market.symbol !== PHOENIX_LAUNCH_MARKET || tier === undefined ||
+  if (market.symbol !== input.symbol || !phoenixMarketAcceptsOrders(market) || tier === undefined ||
       tier.maxLeverage !== input.maxLeverage) {
     throw new Error('Phoenix market leverage changed. Refresh the market.');
   }
@@ -31,11 +36,9 @@ export async function fetchPhoenixMarginSettings(input: {
   readonly apiOrigin: string;
   readonly signal?: AbortSignal | undefined;
 }): Promise<ReadonlyMap<string, PhoenixMarketSetting>> {
-  const market = await phoenixClient(input.apiOrigin).api.markets().getMarket(PHOENIX_LAUNCH_MARKET);
+  const { markets } = await fetchPhoenixMarketCatalog(input.apiOrigin);
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  const maxLeverage = market.leverageTiers[0]?.maxLeverage;
-  if (maxLeverage === undefined) throw new Error('Phoenix market leverage is unavailable.');
-  return new Map([[market.symbol, {
-    leverage: maxLeverage, marginMode: market.isolatedOnly ? 'isolated' : 'cross',
-  }]]);
+  return new Map(markets.map((market) => [market.venueRef, {
+    leverage: market.maxLeverage, marginMode: market.isolatedOnly ? 'isolated' : 'cross',
+  }]));
 }

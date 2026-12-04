@@ -10,9 +10,10 @@ import { readAppConfig } from '@/config/appConfig';
 import { usePageMoving } from '@/navigation/tabs/minimizeState';
 import { PhoenixOrderTicket } from '@/features/trade/components/orderTicket/PhoenixOrderTicket';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
-import type {
-  PhoenixMarket,
-  PhoenixMarketSnapshot,
+import {
+  isPhoenixPriceCurrent,
+  type PhoenixMarket,
+  type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 
@@ -112,9 +113,12 @@ export function OrderActionBar({
     setSide(null);
     router.navigate({ params: { funds: 'deposit' }, pathname: '/(tabs)/portfolio' });
   };
-  // Trading needs a current mark and a valid build: without either the buttons stay visible but inert
-  // rather than opening a ticket that cannot price.
-  const tradable = snapshot !== null && config.ok;
+  const blocked = !config.ok ? 'Market configuration unavailable'
+    : market.isolatedOnly ? 'Isolated margin only'
+      : !market.tradingAvailable ? 'Trading is unavailable'
+        : snapshot === null || !isPhoenixPriceCurrent(snapshot) ? 'Waiting for a current Phoenix mark'
+          : null;
+  const tradable = blocked === null;
 
   return (
     <View pointerEvents="box-none" style={styles.bar}>
@@ -127,7 +131,7 @@ export function OrderActionBar({
 
       {tradable ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.blocked}>
-          {config.ok ? 'Waiting for a current Phoenix mark' : 'Market configuration unavailable'}
+          {blocked}
         </Text>
       )}
 
