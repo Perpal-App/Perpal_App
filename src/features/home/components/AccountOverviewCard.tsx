@@ -19,7 +19,7 @@ import {
 } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, radii, spacing, typography } from '@/theme/tokens';
 
 /** Invisible box around the eye. With `hitSlop` on top it clears the 48pt minimum target. */
 const REVEAL_SIZE = 34;
@@ -247,9 +247,10 @@ const styles = StyleSheet.create({
   // The currency sits at the figure's own size and weight. A smaller muted symbol was tried and
   // reads as an annotation on the number rather than as part of it.
   hero: {
-    ...typography.display,
+    ...interfaceType.amountLarge,
+    fontSize: typography.display.fontSize,
+    lineHeight: typography.display.lineHeight,
     color: colors.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
   // Holds the figure's line so the move below does not shift when the number lands.
   heroPending: { height: typography.display.lineHeight, justifyContent: 'center' },

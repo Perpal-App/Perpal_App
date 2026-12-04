@@ -286,6 +286,7 @@ plugins/, patches/   Android release tuning plugin, patch-package patch
 ```
 
 Engineering rules (file size, money maths, safe areas, signing) are in [AGENTS.md](AGENTS.md).
+Font choices and usage are in [Perpal typography](TYPOGRAPHY.md).
 
 ## Privacy limits
 

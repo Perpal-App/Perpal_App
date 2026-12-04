@@ -17,7 +17,7 @@ import {
 } from '@/features/home/components/SentimentGauge';
 import type { FearGreedState } from '@/features/home/hooks/useFearGreed';
 import type { FearGreedClassification } from '@/integrations/market-data/fearGreed';
-import { colors, fonts, gradients, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, gradients, interfaceType, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /** Match the provider's explicit classification instead of inventing score boundaries. */
 const PRESENTATION: Record<FearGreedClassification, {
@@ -219,15 +219,11 @@ const styles = StyleSheet.create({
   badgeLabel: { ...typography.label },
   pending: { gap: spacing.sm },
   readingRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs },
-  // The reading still anchors the card, but on weight rather than size now that the card is
-  // compact: bold against the title's semibold at four points larger. `title`'s 26 needed a
-  // 39pt line to keep Android from cropping its descenders, which was a fifth of the card's
-  // height spent on one number.
   reading: {
     ...typography.heading,
-    fontFamily: fonts.bold,
+    fontWeight: '700',
     color: colors.textPrimary,
-    fontVariant: ['tabular-nums'],
+    fontVariant: interfaceType.figureLarge.fontVariant,
   },
   scale: { ...typography.caption, color: colors.textMuted },
 });

@@ -16,7 +16,6 @@ import type {
 } from '@/integrations/perps/pacifica/pacificaMarketData';
 import {
   colors,
-  fonts,
   gradients,
   interfaceType,
   layout,
@@ -372,8 +371,8 @@ const styles = StyleSheet.create({
   // Caption size so five figures clear one row, but on the semibold face: these are numbers to scan,
   // and the medium weight caption reads as body copy.
   figureValue: {
-    ...typography.caption,
-    fontFamily: fonts.semiBold,
+    ...interfaceType.badge,
+    lineHeight: typography.caption.lineHeight,
     color: colors.textPrimary,
   },
   positive: { color: colors.positive },

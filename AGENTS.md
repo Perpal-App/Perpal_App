@@ -11,6 +11,11 @@
 ## Required mobile layout skill
 
 - Before building, editing, or reviewing mobile UI that affects layout, sizing, controls, scrolling, or insets, read and follow [Perpal mobile layout](.agents/skills/perpal-mobile-layout/SKILL.md). Open that file directly if the agent does not discover skills automatically. Apply its verification matrix to the changed surface and report the configurations checked and any visual checks still pending.
+- For mobile typography changes, follow [Perpal typography](TYPOGRAPHY.md). Use the shared brand, interface, and tabular financial roles and verify the license of any new bundled face.
+
+## Required colour and visual design skill
+
+- Before adding or editing colours, surfaces, borders, button states, gradients, opacity, shadows, illustrations, or decorative backgrounds, or reviewing them, read and follow [Perpal colour and visual design](.agents/skills/perpal-color-design/SKILL.md). Open that file directly if the agent does not discover skills automatically. Use the roles in `src/theme/palette.ts` instead of new hex values, apply its review checklist, and report the measured contrast of the pairings you changed.
 
 ## Task commits
 
