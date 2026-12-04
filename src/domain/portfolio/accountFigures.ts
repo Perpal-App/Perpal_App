@@ -9,19 +9,7 @@ import {
 import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
 
 /**
- * The account figures, in one place, because two screens now show them.
- *
- * These were private to `AccountOverviewCard` while it was the only thing rendering them. The
- * portfolio card needs the same numbers in a different layout, and a second copy of "unrealized PnL
- * is equity minus deposited balance" is exactly the duplicated money maths that ends with two
- * screens disagreeing about a balance.
- *
- * Every one of them returns `null` rather than a zero when an input is missing. A total with one of
- * its halves absent is a wrong number, not a small one, and rendering it as `$0.00` tells the reader
- * something false about their money.
- *
- * The wallet side is typed structurally rather than against `WalletBalances`, so this stays free of
- * a feature import. `WalletBalances` is assignable to `WalletPair` as-is.
+ * Shared balance and PnL calculations. Missing inputs produce an unavailable figure.
  */
 
 export type ValuedWallet = {
@@ -31,9 +19,9 @@ export type ValuedWallet = {
   } | null;
 };
 
-export type WalletPair = {
-  readonly privateWallet: ValuedWallet | null;
-  readonly publicWallet: ValuedWallet | null;
+type WalletPair = {
+  readonly mainWallet: ValuedWallet | null;
+  readonly tradingWallet: ValuedWallet | null;
 };
 
 export type FigureTone = 'negative' | 'plain' | 'positive';
@@ -47,26 +35,26 @@ export function walletFunds(wallet: ValuedWallet | null): Amount | null {
     : amountFromBaseUnits(wallet.valuation.usdBaseUnits, USD_DECIMALS);
 }
 
-/**
- * The private side is the private wallet plus whatever is committed to the venue.
- *
- * Equity rather than deposited balance, so an open position's unrealized move is inside the figure
- * the reader is told they hold privately.
- */
-export function privateFunds(
-  balances: WalletPair | null,
-  portfolio: PacificaPortfolioSnapshot | null,
-): Amount | null {
-  if (balances === null || portfolio === null) return null;
-
-  const wallet = walletFunds(balances.privateWallet);
-  if (wallet === null) return null;
+export function tradingEquity(portfolio: PacificaPortfolioSnapshot | null): Amount | null {
+  if (portfolio === null) return null;
 
   try {
-    return addAmounts(wallet, parseAmount(portfolio.accountEquity, USD_DECIMALS));
+    return parseAmount(portfolio.accountEquity, USD_DECIMALS);
   } catch {
     return null;
   }
+}
+
+/** Count both wallet balances and venue equity exactly once. */
+export function totalFunds(
+  balances: WalletPair | null,
+  portfolio: PacificaPortfolioSnapshot | null,
+): Amount | null {
+  if (balances === null) return null;
+  return sumAmounts(
+    sumAmounts(walletFunds(balances.mainWallet), walletFunds(balances.tradingWallet)),
+    tradingEquity(portfolio),
+  );
 }
 
 /** Names how many holdings the valuation could not price, so a low total is explained not hidden. */
@@ -112,7 +100,7 @@ export function unrealizedRate(
 }
 
 /** Null unless both parts are known: a total missing one of its halves is a wrong number. */
-export function sumAmounts(left: Amount | null, right: Amount | null): Amount | null {
+function sumAmounts(left: Amount | null, right: Amount | null): Amount | null {
   if (left === null || right === null) return null;
 
   try {

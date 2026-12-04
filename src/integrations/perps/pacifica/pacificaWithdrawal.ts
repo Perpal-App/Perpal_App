@@ -68,7 +68,7 @@ type PendingWithdrawal = PendingWithdrawalBase & (
   | {
       readonly version: 4;
       readonly feeBaseUnits: string;
-      /** Confirmed private-wallet USDC before Pacifica accepted this release. */
+      /** Confirmed trading wallet USDC before Pacifica accepted this release. */
       readonly walletBalanceBeforeBaseUnits: string;
     }
 );
@@ -147,7 +147,7 @@ async function performWithdrawal(
     ]);
     const available = usdc(portfolio.availableToWithdraw);
     if (available < providerAmount) {
-      throw new Error('Your private balance does not have enough withdrawable USDC for this amount and its fee.');
+      throw new Error('Pacifica has insufficient withdrawable USDC for this amount and fee.');
     }
     pending = {
       version: 4,
@@ -267,7 +267,7 @@ async function assertUsdcDestinationExists(input: WithdrawalInput): Promise<void
   });
   if (account.value === null || account.value.owner !== TOKEN_PROGRAM_ID.toBase58()) {
     throw new Error(
-      'Private USDC is not ready to receive Pacifica funds. Deposit or receive USDC in the private wallet first, then retry.',
+      'Your trading wallet is not ready to receive Pacifica funds. Fund it with USDC and try again.',
     );
   }
 }

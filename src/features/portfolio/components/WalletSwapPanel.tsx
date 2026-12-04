@@ -43,7 +43,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function WalletSwapPanel({
   balances,
-  initialScope = 'public',
+  initialScope = 'main',
   onBalancesChanged,
 }: {
   readonly balances: WalletBalances | null;
@@ -62,10 +62,10 @@ export function WalletSwapPanel({
   const prepareAbort = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
   const to: SwapAsset = from === 'USDC' ? 'SOL' : 'USDC';
-  const owner = scope === 'public' ? session.mainWalletAddress : session.address;
-  const walletBalance = (scope === 'public'
-    ? balances?.publicWallet
-    : balances?.privateWallet) ?? null;
+  const owner = scope === 'main' ? session.mainWalletAddress : session.address;
+  const walletBalance = (scope === 'main'
+    ? balances?.mainWallet
+    : balances?.tradingWallet) ?? null;
   const sourceBalance = walletBalance === null
     ? null
     : from === 'USDC'
@@ -191,7 +191,7 @@ export function WalletSwapPanel({
     submitInFlight.current = true;
     setPhase('submitting');
     try {
-      const transactionAuthority = confirmedPlan.scope === 'public'
+      const transactionAuthority = confirmedPlan.scope === 'main'
         ? await publicTransactionAuthority(
             confirmedPlan.owner,
             embeddedWallet,
@@ -246,7 +246,7 @@ export function WalletSwapPanel({
       <View style={styles.controlBlock}>
         <Text style={styles.fieldLabel}>Wallet</Text>
         <View accessibilityRole="radiogroup" style={styles.selector}>
-          {(['public', 'private'] as const).map((value) => (
+          {(['main', 'trading'] as const).map((value) => (
             <ActionButton
               disabled={controlsLocked}
               key={value}
@@ -398,7 +398,7 @@ async function publicTransactionAuthority(
   wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
 ) {
   if (!isConnected(wallet)) {
-    throw new Error('The public wallet is not connected.');
+    throw new Error('The main wallet is not connected.');
   }
 
   const publicWallet = wallet.wallets.find(
@@ -409,7 +409,7 @@ async function publicTransactionAuthority(
     publicWallet === undefined ||
     !isPrivyWalletAddress(owner, publicWallet.address)
   ) {
-    throw new Error('The active public wallet changed. Review a fresh swap.');
+    throw new Error('The active main wallet changed. Review a fresh swap.');
   }
 
   return createPrivyVersionedTransactionAuthority({

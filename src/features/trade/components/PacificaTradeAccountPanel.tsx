@@ -74,7 +74,7 @@ export function PacificaTradeAccountPanel({
     <View style={styles.section}>
       <UnderlineTabs onSelect={setTab} options={TABS} selectedId={tab} />
       {account === null ? (
-        <Text accessibilityLiveRegion="polite" style={styles.status}>Preparing private trading…</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.status}>Preparing trading wallet…</Text>
       ) : accountData.state.status === 'loading' ? (
         <Text accessibilityLiveRegion="polite" style={styles.status}>Loading trading account…</Text>
       ) : portfolio === null ? (

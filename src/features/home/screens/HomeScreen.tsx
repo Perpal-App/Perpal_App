@@ -6,8 +6,6 @@ import { avatarForAddress } from '@/components/brand/catAvatars';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
-import { SkeletonText } from '@/components/feedback/Skeleton';
-import { CopyableAddress } from '@/components/ui/CopyableAddress';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
@@ -29,16 +27,8 @@ import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-/**
- * The disc, and the drawing inside it — one value, because the figures are composed to fill their
- * box and be clipped to a circle, so anything less than the full disc crops the shoulders.
- *
- * Sized to the greeting-and-address stack beside it, not to the notification disc across the
- * header. The two-line block is a few points taller than the bell's touch target, so an avatar
- * matched to the bell read as the smaller of the two things the greeting sits between; matched to
- * the block instead, its top lands with the greeting and its base with the address.
- */
-const AVATAR_SIZE = 52;
+/** The avatar disc, matched to the bell's touch target so the header's two ends are the same size. */
+const AVATAR_SIZE = 48;
 
 /**
  * Landing screen: what the venue is doing right now, and the ways into it.
@@ -51,8 +41,8 @@ const AVATAR_SIZE = 52;
 export function HomeScreen() {
   const router = useRouter();
   const config = readAppConfig();
-  const publicWallet = useWalletProvisioning();
-  const Avatar = avatarForAddress(publicWallet.embeddedWalletAddress);
+  const mainWallet = useWalletProvisioning();
+  const Avatar = avatarForAddress(mainWallet.embeddedWalletAddress);
   const tradingSession = useTradingSession();
   const venue = usePacificaMarkets(
     config.ok ? config.value.perps.pacificaApiOrigin : '',
@@ -64,15 +54,22 @@ export function HomeScreen() {
     config.ok ? config.value.api.marketBriefingUrl : '',
   );
   const walletBalances = useWalletBalances({
-    privateAddress: tradingSession.address,
-    publicAddress: publicWallet.embeddedWalletAddress,
+    tradingAddress: tradingSession.address,
+    mainAddress: mainWallet.embeddedWalletAddress,
     signer: tradingSession.signer,
   });
   const portfolio = usePacificaPortfolio(
     config.ok ? config.value.perps.pacificaApiOrigin : '',
     tradingSession.status === 'ready' ? tradingSession.address : null,
   );
-  const publicWalletPending = publicWallet.status === 'provisioning';
+  const mainWalletPending = mainWallet.status === 'provisioning';
+  const walletAction = tradingSession.status === 'inactive'
+    ? { label: 'Set up trading wallet', onPress: () => void tradingSession.activate() }
+    : tradingSession.status === 'error'
+      ? { label: 'Retry wallet setup', onPress: tradingSession.retryRestore }
+      : tradingSession.status === 'recovery-required'
+        ? { label: 'Review wallet recovery', onPress: () => router.navigate('/account') }
+        : null;
 
   // Indexed, not scanned. Every price message hands back a new snapshot array, so this
   // runs at socket tick rate — and a `find` per market made that a full pass over the
@@ -113,25 +110,20 @@ export function HomeScreen() {
             <Avatar size={AVATAR_SIZE} />
           </View>
           <View style={styles.headingCopy}>
-            <Text accessibilityRole="header" style={styles.greeting}>{greeting()}</Text>
-            {publicWallet.embeddedWalletAddress !== null ? (
-              <CopyableAddress
-                address={publicWallet.embeddedWalletAddress}
-                fallback="Set up public wallet"
-                subject="public wallet address"
-              />
-            ) : publicWalletPending ? (
-              <SkeletonText role="caption" width={132} />
-            ) : (
+            <Text accessibilityRole="header" numberOfLines={2} style={styles.greeting}>
+              {greeting()}
+            </Text>
+            {/* Shown only when there is something to do: the address itself is not. */}
+            {mainWallet.embeddedWalletAddress === null && !mainWalletPending ? (
               <PressableScale
-                accessibilityHint="Creates or restores your Privy public wallet"
-                accessibilityLabel="Set up public wallet"
+                accessibilityHint="Creates or restores your main wallet"
+                accessibilityLabel="Set up main wallet"
                 accessibilityRole="button"
-                onPress={() => void publicWallet.retry()}
+                onPress={() => void mainWallet.retry()}
               >
-                <Text style={styles.walletAction}>Set up public wallet</Text>
+                <Text style={styles.walletAction}>Set up main wallet</Text>
               </PressableScale>
-            )}
+            ) : null}
           </View>
         </View>
         <NotificationsPanel
@@ -156,16 +148,9 @@ export function HomeScreen() {
           physics matters for the same reason; two springs at different rates visibly come apart. */}
       <RiseInView delay={motion.rise.stagger} layout={layoutMorph()} style={styles.summary}>
         <AccountOverviewCard
-          activationRequired={tradingSession.status === 'inactive' ||
-            tradingSession.status === 'error' ||
-            tradingSession.status === 'recovery-required'}
           balances={walletBalances.balances}
-          onActivate={tradingSession.status === 'error'
-            ? tradingSession.retryRestore
-            : tradingSession.status === 'recovery-required'
-              ? () => router.navigate('/account')
-              : () => void tradingSession.activate()}
           portfolio={portfolio.snapshot}
+          walletAction={walletAction}
         />
       </RiseInView>
 
@@ -215,7 +200,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
   },
-  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   // Solid surface, no gradient or glass: the home screen is a plain background awaiting its revamp.
   // Clipped, because the figures are drawn square and rely on the caller to crop them.
   avatar: {
@@ -228,12 +213,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
   },
   headingCopy: { flex: 1, minWidth: 0, gap: spacing.xxs, alignItems: 'flex-start' },
-  // `body`, between the two roles this has been. `heading` made it the loudest thing above the
-  // balance, which is not what a greeting is for; `label` is the same size and weight as the
-  // section titles further down, so it read as one of them. Regular 15 is quieter than both and
-  // shares its weight with neither.
-  greeting: { ...typography.body, color: colors.textPrimary },
-  walletAction: { ...typography.caption, color: colors.accentSoft },
+  // The screen's title: the brand face, bold, one line on any phone at default text size.
+  greeting: { ...typography.greeting, color: colors.textPrimary },
+  walletAction: { ...typography.label, color: colors.accentSoft },
   summary: { width: '100%' },
   sentiment: { marginTop: spacing.xs, marginBottom: spacing.xs },
 });

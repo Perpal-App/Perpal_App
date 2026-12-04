@@ -167,7 +167,7 @@ export function TradingSessionProvider({
           }
 
           const config = readAppConfig();
-          if (!config.ok) throw new Error('Private-wallet configuration is unavailable.');
+          if (!config.ok) throw new Error('Trading wallet configuration is unavailable.');
           const rotation = await reconcileActivatedTradingWallet({
             activated,
             config: config.value,
@@ -199,14 +199,14 @@ export function TradingSessionProvider({
       })
       .catch((cause) => {
         if (!cancelled) {
-          setError('The saved private trading wallet could not be verified.');
+          setError('The saved trading wallet could not be verified.');
           setStatus('error');
           logTradingWalletError('restore', cause);
           publishInAppNotification({
             kind: 'wallet',
             outcome: 'error',
             scopeToken,
-            title: 'Private wallet restore paused',
+            title: 'Trading wallet restore paused',
             message: 'Retry from your profile.',
           });
         }
@@ -300,20 +300,20 @@ export function TradingSessionProvider({
         kind: 'wallet',
         outcome: 'success',
         scopeToken,
-        title: 'Private trading activated',
+        title: 'Trading wallet activated',
         message: 'Ready to fund and trade.',
       });
     } catch (cause) {
       clearSecret();
       setAddress(null);
-      setError('Private trading activation was not completed. Try again.');
+      setError('Trading wallet activation was not completed. Try again.');
       setStatus('error');
       logTradingWalletError('activate', cause);
       publishInAppNotification({
         kind: 'wallet',
         outcome: 'error',
         scopeToken,
-        title: 'Private trading setup paused',
+        title: 'Trading wallet setup paused',
         message: 'Retry from your profile.',
       });
     } finally {
@@ -373,7 +373,7 @@ export function TradingSessionProvider({
         const seed = seedRef.current;
 
         if (seed === null) {
-          throw new Error('Private trading wallet is unavailable.');
+          throw new Error('Trading wallet is unavailable.');
         }
 
         return ed25519.sign(message, seed);
@@ -391,13 +391,13 @@ export function TradingSessionProvider({
       address === null ||
       signer === null ||
       rootSeed === null
-    ) throw new Error('Private wallet is not ready to review rotation.');
+    ) throw new Error('Trading wallet is not ready to review rotation.');
     const checkpoint = await readTradingWalletRotation(mainWalletAddress);
     const destinationGeneration = checkpoint?.destinationGeneration ?? generation + 1;
     const next = deriveRotatedTradingWallet(rootSeed, mainWalletAddress, destinationGeneration);
     try {
       if (checkpoint !== null && checkpoint.destinationWalletAddress !== next.address) {
-        throw new Error('Saved rotation destination does not match the private-wallet root.');
+        throw new Error('Saved rotation destination does not match the trading wallet root.');
       }
       return await prepareTradingWalletRotation({
         config: config.value,
@@ -448,7 +448,7 @@ export function TradingSessionProvider({
         kind: 'wallet',
         outcome: 'success',
         scopeToken,
-        title: 'Private wallet rotated',
+        title: 'Trading wallet rotated',
         message: 'Recovered SOL is available.',
       });
     } catch (cause) {
@@ -461,7 +461,7 @@ export function TradingSessionProvider({
         kind: 'wallet',
         outcome: 'error',
         scopeToken,
-        title: 'Private wallet not rotated',
+        title: 'Trading wallet not rotated',
         message: pending === null
           ? 'Balances or pending activity may still block rotation.'
           : 'Rotation is safely checkpointed. Resume it after the pending step settles.',

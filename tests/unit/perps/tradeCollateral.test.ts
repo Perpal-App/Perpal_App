@@ -113,7 +113,7 @@ describe('preparePacificaTradeCollateral', () => {
     expect(depositAmountPassedToChain()).toBe(10_000_000n);
   });
 
-  it('rejects before building a transaction when the private wallet cannot pay', async () => {
+  it('rejects before building a transaction when the trading wallet cannot pay', async () => {
     fetchFreshPacificaPortfolio.mockResolvedValue(portfolio('0'));
     readTokenBalance.mockResolvedValue(0n);
 

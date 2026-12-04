@@ -167,7 +167,7 @@ export function PacificaPortfolioContent({
             generation={session.generation}
             pacificaProgramId={config.ok ? config.value.perps.pacificaProgramId : ''}
             paused={fundsRequest !== null || balances === null}
-            publicAccount={session.mainWalletAddress}
+            mainAccount={session.mainWalletAddress}
             rpcUrl={config.ok ? config.value.api.rpcUrl : ''}
             signer={session.signer}
             usdcMint={config.ok ? config.value.perps.usdcMint : ''}

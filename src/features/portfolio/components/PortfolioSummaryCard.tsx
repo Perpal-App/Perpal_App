@@ -9,17 +9,13 @@ import {
   GOOEY_PRESS_EFFECT,
   PressableScale,
 } from '@/components/ui/PressableScale';
-import { RaisedChip } from '@/components/ui/RaisedChip';
 import {
   money,
   percent,
-  privateFunds,
-  sumAmounts,
+  totalFunds,
   unrealizedRate,
-  walletFunds,
 } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { BalanceTiles } from '@/features/portfolio/components/BalanceTiles';
 import { ConcealFade, ConcealedValue } from '@/components/ui/ConcealedValue';
 import {
   FundingActions,
@@ -28,12 +24,10 @@ import {
 import { PortfolioActivityRow } from '@/features/portfolio/components/PortfolioActivityRow';
 import { useLiveUnrealized } from '@/features/portfolio/hooks/useLiveUnrealized';
 import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
-import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
+import { colors, gradients, interfaceType, layout, radii, spacing } from '@/theme/tokens';
 
 /** Invisible box around the eye. With `hitSlop` on top it clears the 48pt minimum target. */
 const REVEAL_SIZE = 34;
-/** Matched to the eye's box, so the two controls beside the label read as one cluster. */
-const ASSETS_HEIGHT = 34;
 
 /**
  * The balance, what it is made of, and what to do with it.
@@ -63,10 +57,7 @@ export function PortfolioSummaryCard({
   // setting. Persisting it would belong in preferences and be a deliberate choice, not one tap.
   const [hidden, setHidden] = useState(false);
 
-  const publicBalance = walletFunds(balances?.publicWallet ?? null);
-  const privateBalance = privateFunds(balances, portfolio);
-  const total = sumAmounts(publicBalance, privateBalance);
-  const totalDisplay = money(total);
+  const totalDisplay = money(totalFunds(balances, portfolio));
 
   return (
     <View style={styles.stack}>
@@ -94,19 +85,18 @@ export function PortfolioSummaryCard({
         <View style={styles.heroRow}>
           <Text style={styles.label}>Total balance</Text>
 
-          <RaisedChip
-            accessibilityHint="Opens public and private token balances"
+          <PressableScale
+            accessibilityHint="Opens wallet holdings and trading equity"
             accessibilityLabel="View assets"
-            contentStyle={styles.assetsContent}
+            accessibilityRole="button"
             onPress={onViewAssets}
-            pressEffect="gooey"
             style={styles.assets}
           >
-            <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.assetsText}>
+            <Text style={styles.assetsText}>
               Assets
             </Text>
             <ChevronIcon />
-          </RaisedChip>
+          </PressableScale>
 
           <PressableScale
             accessibilityHint="Hides every balance on this screen until tapped again"
@@ -130,18 +120,13 @@ export function PortfolioSummaryCard({
           ) : (
             <ConcealedValue
               accessibilityLiveRegion="polite"
-              adjustsFontSizeToFit
               hidden={hidden}
-              minimumFontScale={0.6}
-              numberOfLines={1}
               style={styles.hero}
               value={totalDisplay}
             />
           )}
           <LiveTrendPill hidden={hidden} portfolio={portfolio} />
         </View>
-
-        <BalanceTiles balances={balances} hidden={hidden} portfolio={portfolio} />
 
         <FundingActions onAction={onAction} />
       </LinearGradient>
@@ -245,12 +230,15 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     borderCurve: 'continuous',
   },
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  heroRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   label: { ...interfaceType.overline, flex: 1, minWidth: 0, color: colors.textSecondary },
-  // Short of the 48pt minimum; `RaisedChip` carries the `hitSlop` that covers the rest. Sized to the
-  // eye beside it so the two controls read as one cluster rather than as two unrelated affordances.
-  assets: { height: ASSETS_HEIGHT, flexShrink: 0 },
-  assetsContent: { paddingHorizontal: spacing.sm },
+  assets: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+    paddingHorizontal: spacing.xs,
+  },
   assetsText: { ...interfaceType.controlCompact, color: colors.textPrimary },
   valueRow: {
     flexDirection: 'row',

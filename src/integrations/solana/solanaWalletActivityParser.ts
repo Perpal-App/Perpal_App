@@ -2,7 +2,7 @@ import { NATIVE_MINT } from '@solana/spl-token';
 
 import { JUPITER_SWAP_PROGRAM_ID } from '@/integrations/solana/programIds';
 
-export type WalletScope = 'private' | 'public';
+export type WalletScope = 'trading' | 'main';
 
 export type WalletAssetAmount = {
   readonly baseUnits: bigint;
@@ -90,8 +90,8 @@ type AssetDefinition = {
 type Delta = Omit<WalletAssetAmount, 'baseUnits'> & { readonly delta: bigint };
 
 export function parseSolanaWalletAction(input: {
-  readonly privateAddress: string;
-  readonly publicAddress: string;
+  readonly tradingAddress: string;
+  readonly mainAddress: string;
   readonly pacificaProgramId: string;
   readonly transaction: ParsedWalletTransaction;
   readonly usdcMint: string;
@@ -106,16 +106,16 @@ export function parseSolanaWalletAction(input: {
     { decimals: 6, mint: input.usdcMint, symbol: 'USDC' },
     { decimals: 6, mint: input.usdtMint, symbol: 'USDT' },
   ];
-  const publicDeltas = walletDeltas(
-    input.publicAddress,
+  const mainDeltas = walletDeltas(
+    input.mainAddress,
     message.accountKeys,
     meta,
     definitions,
   );
-  const privateDeltas = input.privateAddress === input.publicAddress
+  const tradingDeltas = input.tradingAddress === input.mainAddress
     ? []
-    : walletDeltas(input.privateAddress, message.accountKeys, meta, definitions);
-  const transfer = matchingTransfer(publicDeltas, privateDeltas);
+    : walletDeltas(input.tradingAddress, message.accountKeys, meta, definitions);
+  const transfer = matchingTransfer(mainDeltas, tradingDeltas);
 
   if (transfer !== null) return transfer;
 
@@ -124,11 +124,11 @@ export function parseSolanaWalletAction(input: {
     readonly address: string;
     readonly deltas: readonly Delta[];
     readonly wallet: WalletScope;
-  }[] = input.privateAddress === input.publicAddress
-    ? [{ address: input.publicAddress, deltas: publicDeltas, wallet: 'public' }]
+  }[] = input.tradingAddress === input.mainAddress
+    ? [{ address: input.mainAddress, deltas: mainDeltas, wallet: 'main' }]
     : [
-        { address: input.publicAddress, deltas: publicDeltas, wallet: 'public' },
-        { address: input.privateAddress, deltas: privateDeltas, wallet: 'private' },
+        { address: input.mainAddress, deltas: mainDeltas, wallet: 'main' },
+        { address: input.tradingAddress, deltas: tradingDeltas, wallet: 'trading' },
       ];
 
   for (const candidate of candidates) {
@@ -136,7 +136,7 @@ export function parseSolanaWalletAction(input: {
     const usdc = tokenDeltas.find((delta) => delta.symbol === 'USDC');
 
     if (
-      candidate.wallet === 'private'
+      candidate.wallet === 'trading'
       && programs.has(input.pacificaProgramId)
       && usdc !== undefined
     ) {
@@ -185,13 +185,13 @@ function movement(wallet: WalletScope, delta: Delta): SolanaWalletAction {
 }
 
 function matchingTransfer(
-  publicDeltas: readonly Delta[],
-  privateDeltas: readonly Delta[],
+  mainDeltas: readonly Delta[],
+  tradingDeltas: readonly Delta[],
 ): SolanaWalletAction | null {
-  for (const outgoing of [...publicDeltas, ...privateDeltas]) {
+  for (const outgoing of [...mainDeltas, ...tradingDeltas]) {
     if (outgoing.delta >= 0n) continue;
-    const source = publicDeltas.includes(outgoing) ? 'public' : 'private';
-    const destination = source === 'public' ? privateDeltas : publicDeltas;
+    const source = mainDeltas.includes(outgoing) ? 'main' : 'trading';
+    const destination = source === 'main' ? tradingDeltas : mainDeltas;
     const incoming = destination.find((candidate) => (
       candidate.symbol === outgoing.symbol && candidate.delta === -outgoing.delta
     ));
@@ -200,7 +200,7 @@ function matchingTransfer(
       return {
         amount: magnitude(outgoing),
         from: source,
-        to: source === 'public' ? 'private' : 'public',
+        to: source === 'main' ? 'trading' : 'main',
         type: 'transfer',
       };
     }

@@ -27,12 +27,12 @@ export function TradingWalletRecoveryDialog({
       confirmLoading={loading}
       onCancel={onCancel}
       onConfirm={onConfirm}
-      title="Review private-wallet recovery"
+      title="Review trading wallet recovery"
       visible={visible}
     >
       <View style={styles.content}>
         <Text style={styles.message}>
-          Sign a no-transaction message to verify your public wallet. Perpal first restores the
+          Sign a no-transaction message to verify your main wallet. Perpal first restores the
           recorded generation from its saved root when possible.
         </Text>
         <ReviewRow label="Reason" value={recovery.reason === 'mismatch' ? 'Identity mismatch' : 'Version upgrade'} />
@@ -66,7 +66,7 @@ export function TradingWalletRotationDialog({
       confirmLoading={loading}
       onCancel={onCancel}
       onConfirm={onConfirm}
-      title="Review private-wallet rotation"
+      title="Review trading wallet rotation"
       visible
     >
       <View style={styles.content}>

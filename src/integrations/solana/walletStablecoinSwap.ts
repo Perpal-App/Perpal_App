@@ -37,7 +37,7 @@ const MAX_PREPARATION_ATTEMPTS = 4;
 
 export type { SwapAsset } from '@/integrations/solana/stablecoinSwapTypes';
 export { swapAssetDecimals } from '@/integrations/solana/stablecoinSwapTypes';
-export type WalletSwapScope = 'public' | 'private';
+export type WalletSwapScope = 'main' | 'trading';
 
 export type WalletStablecoinSwapPlan = {
   readonly amountBaseUnits: bigint;
@@ -282,8 +282,8 @@ function assertAuthority(
     );
   }
   if (
-    (plan.scope === 'private' && (!requestSignerIsOwner || authority !== undefined)) ||
-    (plan.scope === 'public' && (requestSignerIsOwner || !authorityIsOwner))
+    (plan.scope === 'trading' && (!requestSignerIsOwner || authority !== undefined)) ||
+    (plan.scope === 'main' && (requestSignerIsOwner || !authorityIsOwner))
   ) {
     throw new StablecoinSwapError(
       'The selected wallet signer is unavailable.',

@@ -23,7 +23,7 @@ export function collateralStepRows(step: TradeCollateralStep): readonly (readonl
 export function collateralStepBlockedMessage(step: TradeCollateralStep): string {
   if (step.plan.simulation === 'insufficient-token') {
     return `Pacifica funding requires ${token(step.plan.amountBaseUnits)}. ` +
-      `Private balance has ${token(step.plan.tokenBalanceBaseUnits)}.`;
+      `Trading wallet has ${token(step.plan.tokenBalanceBaseUnits)}.`;
   }
   return `Minimum network fee still needed: ${sol(step.plan.feeLamports - step.plan.solBalanceLamports)}.`;
 }

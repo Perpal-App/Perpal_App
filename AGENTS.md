@@ -44,8 +44,8 @@
 
 ## Perpal product constraints
 
-- Build a private, non-custodial perpetuals client. The backend must never hold a user's signing key or funds; all signing stays on the device after an explicit confirmation.
-- Keep the fast trade path separate from funding and privacy work. A trade may build, independently verify, sign, submit, and confirm; it must not wait for proving, funding settlement, long polling, or unrelated screen data.
+- Build a non-custodial perpetuals client. The backend must never hold a user's signing key or funds; all signing stays on the device after an explicit confirmation.
+- Keep the fast trade path separate from funding. A trade may build, independently verify, sign, submit, and confirm; it must not wait for funding settlement, long polling, or unrelated screen data.
 - Treat the sub-50 ms execution goal as a real-device target to benchmark, not a promise inferred from an SDK. Measure intent-to-submission and submission-to-rollup acknowledgement separately.
 - Funding is a staged, resumable, idempotent state machine. Persist each confirmed stage before advancing, resume safely after interruption, and never report an unresolved stage as complete.
 - Before every signature, independently decode and verify the returned transaction against the user-confirmed intent: wallet, network, program, accounts, side, size, price, leverage, collateral, mint, fee, and expiry. Reject any mismatch or stale blockhash/quote.
@@ -57,7 +57,7 @@
 
 - Target the current stable Expo SDK 57. Do not use a canary release for a financial production build. Upgrade one Expo SDK at a time, read its release notes, and rebuild native binaries after every SDK or native-module change.
 - Install Expo and React Native dependencies with `npx expo install`, never hand-picked versions. Run `npx expo install --check` in CI and `npx expo-doctor` before release; use `npx expo install --fix` only in a reviewed upgrade change.
-- Use a custom development build and a release-like build for all native integrations. Expo Go is not a compatibility test for Privy, native proving, custom native modules, production observability, or a wallet handoff.
+- Use a custom development build and a release-like build for all native integrations. Expo Go is not a compatibility test for Privy, custom native modules, production observability, or a wallet handoff.
 - Keep `react`, `react-native`, all `expo-*` packages, Router, Reanimated, Gesture Handler, Screens, Safe Area Context, and Worklets on the versions resolved by Expo SDK 57. Do not use `expo.install.exclude` to silence a mismatch unless the package owner documents the supported override and a native build has passed.
 
 | Need | Dependency choice | Compatibility rule |
@@ -72,13 +72,12 @@
 | Production app metrics | `expo-observe` and EAS Observe | Requires Expo SDK 55+ and a native development or production build; install with Expo and use it for startup metrics. |
 | Updates | `expo-updates` only when using EAS Update | Use a `fingerprint` runtime-version policy; configure all update endpoints through build configuration, never source literals. |
 | Privy | `@privy-io/expo`, `@privy-io/expo-native-extensions`, plus Privy's Expo peer dependencies | Install the complete official peer set with Expo and test provider initialization in a custom build. |
-| Solana client | Choose `@solana/kit` or `@solana/web3.js` per the selected Flash/Umbra/MagicBlock integration | Do not mix transaction models in screen code. Isolate any unavoidable adapter at the protocol boundary. |
+| Solana client | Choose `@solana/kit` or `@solana/web3.js` per the selected protocol integration | Do not mix transaction models in screen code. Isolate any unavoidable adapter at the protocol boundary. |
 | Optional external mobile wallet | `@wallet-ui/react-native-kit` and `react-native-quick-crypto` only when that wallet path is required | Follow the exact official sample/template compatibility set and initialize crypto before all Solana imports. |
-| Umbra | Umbra SDK, native prover, and generated client from one verified compatibility set | Pin the exact compatible set; do not use independent `@latest` upgrades. Validate native proof generation and verification in a release-like build. |
 | MagicBlock and Flash | Official client packages required by the selected execution design | Add only the required SDKs, lock their tested versions, and validate transaction semantics and rollup behavior on-device. |
 | Cloudflare backend | `wrangler`, `hono`, and Workers type definitions | Keep a pinned, reviewed Worker toolchain; set a deliberate compatibility date and test every binding in a deployed environment. |
 
-- Load required cryptographic polyfills before the Router and before any Privy, Solana, Umbra, or MagicBlock import. Privy's Expo setup requires `fast-text-encoding`, `react-native-get-random-values`, and `@ethersproject/shims`; add `buffer` only when the selected Solana client requires it.
+- Load required cryptographic polyfills before the Router and before any Privy, Solana, or MagicBlock import. Privy's Expo setup requires `fast-text-encoding`, `react-native-get-random-values`, and `@ethersproject/shims`; add `buffer` only when the selected Solana client requires it.
 - Use TypeScript `moduleResolution: "Bundler"` and preserve Metro package exports unless an upstream package documents a narrow resolver workaround. Keep each workaround isolated, commented with the upstream cause, and covered by a native build test.
 - Use one Solana client model per transaction path. If a protocol requires a different model, convert only at its adapter boundary; never expose both transaction representations to feature screens.
 
@@ -130,30 +129,6 @@
 - Validate every signature and signed transaction returned by the provider before it reaches protocol code. Do not call the provider directly from screens or create parallel signer registries.
 - Bind every signing request to the currently selected wallet and explicit user confirmation. Never silently change wallet identity, retry a rejected signature, or treat a missing signature as a submitted transaction.
 - Store only the minimum sensitive client material in platform secure storage. Clear identity-scoped caches and in-flight work when the active wallet or network changes.
-
-## Umbra SDK and native Groth16 proving
-
-### Non-negotiable prover rules
-
-- Keep the Umbra SDK, native prover, generated client, deployed programs, circuit assets, and asset manifest compatible as one release unit. An upgrade is a native-build change, not a JavaScript-only change.
-- Create dedicated integration modules for signer adaptation, provider construction, native proving, proof-error classification, and execution orchestration. Screens and hooks orchestrate state; they must not construct circuit inputs, SDK clients, or proof flows.
-- Check native prover availability before enabling a proving action. Initialize the native module once. A missing or incompatible module requires a rebuilt native app; never substitute web proving, JavaScript proving, a different native crate, or a silent fallback.
-- Generate with Rapidsnark first and use Arkworks only as the fallback. Return proof bytes only after the same native backend verifies the generated proof locally. A locally invalid proof must never be submitted.
-- Keep circuit wrappers and input shapes explicit. Receiver claims may use their supported batch variants; self-claims use a dedicated `n1` wrapper with `maxUtxoCapacity: 1`. Never reuse a receiver-claim prover or infer a larger self-claim capacity.
-- Treat every proving asset as versioned native compatibility data. Resolve its manifest endpoint from typed configuration. Cache the manifest version, asset version, expected byte count, and local path; reject missing, undersized, truncated, or size-mismatched files before proving.
-- Reconcile the local manifest with the remote manifest before trusting a cache entry. Invalidate the asset cache when its top-level manifest version changes. A non-empty file is not sufficient evidence that an asset is usable.
-- Refresh an asset once only when there is stale-asset evidence, such as a native Rust panic. Preserve both the original failure and refresh failure in redacted diagnostics. Do not repeatedly clear caches or retry generic proof, signing, relayer, or RPC errors.
-- Keep proving out of render, animation, and press-feedback paths. Enforce a single in-flight prove/submit action per wallet and request, show deterministic progress, and retain unresolved action state across an app interruption.
-- Never log circuit inputs, witness data, raw proofs, secret material, or wallet signing payloads. Safe diagnostics are circuit/asset label, manifest version, file byte count, native backend, duration, and redacted error class.
-
-### Groth16 claim failure classification
-
-- A Groth16 verification failure is a hard claim failure, never a transient relayer failure. Detect `UnableToVerifyGroth16Proof`, custom error `14005`, and program error `0x36b5` in plain messages and nested RPC/JSON error structures.
-- Implement one `isGroth16ProofVerificationFailure()` guard. It must run before every generic relayer, RPC, timeout, or retry classification, including the helper that decides whether a relayer error is transient.
-- A wrapped transaction-pipeline or send-transaction error does not make a contained Groth16 failure retryable. Identify proof verification in the user-safe error, stop automatic retry, and preserve the redacted underlying reason for diagnosis.
-- A failed batch remains unresolved. Never mark it completed, claimed, or removable because a relayer omitted per-item IDs. A non-null failure reason is authoritative and must block every success fallback.
-- Account for receiver and self-claim results independently. In a partial result, resolve only confirmed indices and return unresolved indices with the first failure reason. In a total failure, throw that reason rather than returning a success-shaped result.
-- Test each proof marker alone and inside relayer/RPC wording, nested `Custom`/`InstructionError` values, invalid local verification, backend fallback, stale-asset refresh, and the self-claim `n1` route.
 
 ## MagicBlock execution
 

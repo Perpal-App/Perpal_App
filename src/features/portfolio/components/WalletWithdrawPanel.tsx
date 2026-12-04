@@ -16,13 +16,13 @@ import {
 import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-type Source = 'private' | 'public';
+type Source = 'trading' | 'main';
 
 /**
  * The withdraw sheet's outermost decision: which balance the money is coming out of.
  *
  * It owns the sheet's only title. "Choose where the funds are held." came off it — a sentence
- * explaining a two-button choice whose buttons already read "Public wallet" and "Private funds", set
+ * explaining a two-button choice whose buttons already read "Main wallet" and "Trading wallet", set
  * directly above them at the same size as the paragraph the next panel down also opened with.
  */
 export function WalletWithdrawPanel({
@@ -37,7 +37,7 @@ export function WalletWithdrawPanel({
   readonly snapshot: PacificaPortfolioSnapshot | null;
 }) {
   const session = useTradingSession();
-  const [source, setSource] = useState<Source>('public');
+  const [source, setSource] = useState<Source>('main');
   /**
    * Whether a panel further down has a prepared plan on screen.
    *
@@ -56,11 +56,11 @@ export function WalletWithdrawPanel({
         <Fragment>
           <Text accessibilityRole="header" style={withdrawSheetStyles.title}>Withdraw</Text>
 
-          <WithdrawChoice label="From" note="Withdrawals are visible on Solana.">
-            {(['public', 'private'] as const).map((value) => (
+          <WithdrawChoice label="From">
+            {(['main', 'trading'] as const).map((value) => (
               <ActionButton
                 key={value}
-                label={value === 'public' ? 'Public wallet' : 'Private funds'}
+                label={value === 'main' ? 'Main wallet' : 'Trading wallet'}
                 onPress={() => setSource(value)}
                 radius={WITHDRAW_RADIUS}
                 selected={source === value}
@@ -72,7 +72,7 @@ export function WalletWithdrawPanel({
         </Fragment>
       )}
 
-      {source === 'private' && !reviewing ? (
+      {source === 'trading' && !reviewing ? (
         <PacificaPendingReleaseCard
           onBalancesChanged={onBalancesChanged}
           onPacificaRefresh={onPacificaRefresh}
@@ -86,7 +86,7 @@ export function WalletWithdrawPanel({
         onBalancesChanged={onBalancesChanged}
         onReviewingChange={setReviewing}
         source={source}
-        {...(source === 'private' ? { onPacificaRefresh, snapshot } : {})}
+        {...(source === 'trading' ? { onPacificaRefresh, snapshot } : {})}
       />
     </View>
   );

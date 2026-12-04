@@ -25,7 +25,7 @@ import {
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawal';
 import { TransactionSigningError } from '@/integrations/solana/signedLegacyTransaction';
 
-export type DirectWithdrawalSource = 'private' | 'public';
+export type DirectWithdrawalSource = 'trading' | 'main';
 
 export type PacificaReleaseRequirement =
   | {
@@ -48,9 +48,9 @@ export function directWithdrawalTokens(
   const configured = config.ok
     ? listTradingCollateralOptions(config.value.perps.usdcMint, config.value.perps.usdtMint)
     : [];
-  const wallet = balances?.[source === 'public' ? 'publicWallet' : 'privateWallet'] ?? null;
+  const wallet = balances?.[source === 'main' ? 'mainWallet' : 'tradingWallet'] ?? null;
   const tokens = [...listWalletTokens(wallet, configured)];
-  if (source !== 'private' || !config.ok || snapshot === null) return tokens;
+  if (source !== 'trading' || !config.ok || snapshot === null) return tokens;
 
   const provider = pacificaAvailability(
     snapshot,
@@ -128,10 +128,10 @@ export async function publicTransactionAuthority(
   owner: string,
   wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
 ) {
-  if (!isConnected(wallet)) throw new Error('The public wallet is not connected.');
+  if (!isConnected(wallet)) throw new Error('The main wallet is not connected.');
   const publicWallet = wallet.wallets.find((candidate) => candidate.walletIndex === 0);
   if (publicWallet === undefined || !isPrivyWalletAddress(owner, publicWallet.address)) {
-    throw new Error('The active public wallet changed. Review a fresh transfer.');
+    throw new Error('The active main wallet changed. Review a fresh transfer.');
   }
   return createPrivyLegacyTransactionAuthority({
     address: owner,
@@ -162,8 +162,7 @@ export function directErrorMessage(cause: unknown): string {
   }
   if (cause instanceof Error && (
     cause.message.includes('Pacifica') ||
-    cause.message.includes('trading withdrawal') ||
-    cause.message.includes('private balance')
+    cause.message.includes('trading withdrawal')
   )) {
     if (cause.message.includes('Pacifica status is unavailable')) {
       return 'Pacifica status is unavailable. Your release is saved to resume.';
@@ -201,7 +200,7 @@ export function maxAmountMessage(input: {
 
 /** Raised by both Max and Review when balances have not arrived, so it is written once. */
 export function loadingMessage(source: DirectWithdrawalSource): string {
-  return `${source === 'public' ? 'Public' : 'Private'} balances still loading.`;
+  return `${source === 'main' ? 'Public' : 'Private'} balances still loading.`;
 }
 
 /**
@@ -241,20 +240,7 @@ function pacificaAvailability(
   }
 }
 
-/**
- * The facts a direct withdrawal is approved on, as scannable rows.
- *
- * Built here rather than in the panel because it is a mapping from a plan to copy, with no state and no
- * rendering in it — and because the panel it came out of was within twenty lines of the file ceiling.
- *
- * `Route` used to be the opening clause of the note underneath: "Visible on Solana." It is a fact about
- * this transfer with a short fixed value, which is what a row is, and as prose it was the reason the note
- * ran to three lines. It reads as a row here and it is parallel with the Umbra route, which already
- * states itself this way.
- *
- * Rent appears only when there is some. A `0 SOL` row for an account that already exists is a number
- * the reader has to read and then discard, and every such row makes the ones that matter harder to find.
- */
+/** Review rows disclose the destination, on-chain visibility, and applicable costs. */
 export function directReviewRows(
   plan: {
     readonly amountBaseUnits: bigint;
@@ -279,10 +265,10 @@ export function directReviewRows(
           { label: 'From Pacifica', value: usdc(release.creditedBaseUnits) },
         ]),
     ...(walletContribution > 0n
-      ? [{ label: 'From funding wallet', value: usdc(walletContribution) }]
+      ? [{ label: 'From trading wallet', value: usdc(walletContribution) }]
       : []),
     ...(retainedCredit > 0n
-      ? [{ label: 'Left in funding wallet', value: usdc(retainedCredit) }]
+      ? [{ label: 'Left in trading wallet', value: usdc(retainedCredit) }]
       : []),
     { label: 'To', value: shortAddress(plan.destinationAddress) },
     { label: 'Route', value: 'Public on Solana' },
@@ -293,17 +279,4 @@ export function directReviewRows(
   ];
 }
 
-/**
- * The one thing about this route that is a sentence rather than a row.
- *
- * It was three sentences and wrapped to three lines under a step with four rows above it, which is a
- * paragraph to read before a signature and reads as fine print. Two of the three were not sentences at
- * all: "Visible on Solana" is now the `Route` row, and "no Umbra routing or registration fee" described
- * a cost that does not apply — the rows itemise every cost that does, so a fee absent from that list is
- * already absent.
- *
- * What is left cannot be a row, because it is a conditional about a failure rather than a value. It
- * stays because a reader who watches a transfer fail without having been told this will assume the
- * amount went with it.
- */
 export const DIRECT_REVIEW_NOTE = 'A failed transfer leaves the amount available.';

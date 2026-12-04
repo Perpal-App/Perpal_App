@@ -3,7 +3,6 @@ import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { fetchFreshPacificaPortfolio } from '@/integrations/perps/pacifica/pacificaPortfolio';
 import { hasPendingPacificaWithdrawal } from '@/integrations/perps/pacifica/pacificaWithdrawal';
 import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage';
-import { hasPendingLegacyPrivateTransfer } from '@/storage/legacy-private-transfers';
 import { readTradingWalletRotation } from '@/storage/trading-wallet-rotation';
 import { readRotatableTokenAccounts } from '@/wallet/trading/rotationAccounts';
 import { TradingWalletRotationError } from '@/wallet/trading/rotationTypes';
@@ -20,9 +19,8 @@ export async function assertNoPendingRotationActivity(
   input: RotationReadinessInput,
   allowRotationCheckpoint: boolean,
 ): Promise<void> {
-  const [legacyTransfer, directExit, pacificaWithdrawal, pacifica, pacificaAction, rotation] =
+  const [directExit, pacificaWithdrawal, pacifica, pacificaAction, rotation] =
     await Promise.all([
-      hasPendingLegacyPrivateTransfer(input.mainWalletAddress, input.tradingWalletAddress),
       readPendingTradeAction(input.tradingWalletAddress, 'wallet-withdrawal'),
       hasPendingPacificaWithdrawal(input.tradingWalletAddress),
       fetchFreshPacificaPortfolio(
@@ -32,11 +30,10 @@ export async function assertNoPendingRotationActivity(
       readPendingTradeAction(input.tradingWalletAddress, 'pacifica'),
       readTradingWalletRotation(input.mainWalletAddress),
     ]);
-  if (legacyTransfer) fail('Finish the pending private transfer in the earlier Perpal build before replacing this wallet.');
   if (directExit !== null) fail('A direct withdrawal is still pending confirmation.');
   if (pacificaWithdrawal) fail('A Pacifica withdrawal is still pending.');
   if (pacificaAction !== null) fail('A trading transaction is still pending confirmation.');
-  if (rotation !== null && !allowRotationCheckpoint) fail('A private-wallet rotation is already pending.');
+  if (rotation !== null && !allowRotationCheckpoint) fail('A trading wallet rotation is already pending.');
   if (
     pacifica.positionsCount > 0 || pacifica.ordersCount > 0 ||
     pacifica.stopOrdersCount > 0 || nonZero(pacifica.balance) ||
@@ -60,7 +57,7 @@ export async function assertTradingWalletIdentityRetired(
   ]);
   if (sol !== 0n || tokens.length !== 0) {
     throw new TradingWalletRotationError(
-      'The recorded private wallet still holds assets. Its identity was preserved; recover or empty it before adopting another wallet.',
+      'The recorded trading wallet still holds assets. Its identity was preserved; recover or empty it before adopting another wallet.',
     );
   }
 }
@@ -76,7 +73,7 @@ async function readSolBalance(
     signer: input.signer,
   });
   if (!Number.isSafeInteger(result.value) || result.value < 0) {
-    throw new TradingWalletRotationError('A private-wallet SOL balance could not be verified.');
+    throw new TradingWalletRotationError('A trading wallet SOL balance could not be verified.');
   }
   return BigInt(result.value);
 }

@@ -31,7 +31,7 @@ import { LeverageEditor } from '@/features/trade/components/orderTicket/Leverage
 import { OptionCard } from '@/features/trade/components/orderTicket/OptionCard';
 import { OrderPlacedCard } from '@/features/trade/components/orderTicket/OrderPlacedCard';
 import { PercentPresets } from '@/features/trade/components/orderTicket/PercentPresets';
-import { PrivateTradingTicketState } from '@/features/trade/components/orderTicket/PrivateTradingTicketState';
+import { TradingWalletTicketState } from '@/features/trade/components/orderTicket/TradingWalletTicketState';
 import { ReviewPage, type ReviewContent } from '@/features/trade/components/orderTicket/ReviewPage';
 import {
   entryBaseUnits,
@@ -157,7 +157,7 @@ export function PacificaOrderTicket(props: {
 
   if (session.status !== 'ready' || session.address === null || session.signer === null) {
     return (
-      <PrivateTradingTicketState
+      <TradingWalletTicketState
         baseAsset={props.market.baseAsset}
         onRetry={session.retryRestore}
         status={session.status}

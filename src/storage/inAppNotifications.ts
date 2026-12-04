@@ -22,7 +22,6 @@ export type InAppNotificationCorrelation = {
     | 'pacifica-order'
     | 'pacifica-trade'
     | 'solana-transaction'
-    | 'umbra-request'
     | 'wallet-operation';
   /** Used transiently to derive a digest. The source value is never persisted. */
   readonly value: string;
@@ -329,7 +328,7 @@ function validStatus(value: unknown): value is InAppNotificationStatus {
 function validCorrelationKeys(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.length <= 8 && value.every((entry) => (
     typeof entry === 'string' &&
-    /^(?:pacifica-(?:balance|order|trade)|solana-transaction|umbra-request|wallet-operation):[0-9a-f]{64}$/u
+    /^(?:pacifica-(?:balance|order|trade)|solana-transaction|wallet-operation):[0-9a-f]{64}$/u
       .test(entry)
   ));
 }

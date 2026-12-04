@@ -77,12 +77,12 @@ export function DirectWithdrawForm({
 }) {
   return (
     <View style={styles.panel}>
-      {source === 'private' ? (
+      {source === 'trading' ? (
         <WithdrawChoice label="To">
           <ActionButton
-            accessibilityHint="Sends the withdrawal to your Privy public wallet"
+            accessibilityHint="Sends the withdrawal to your Main wallet"
             disabled={running}
-            label="Public wallet"
+            label="Main wallet"
             onPress={() => onDestinationMode('privy')}
             radius={WITHDRAW_RADIUS}
             selected={destinationMode === 'privy'}
@@ -135,7 +135,7 @@ export function DirectWithdrawForm({
         <Text style={styles.note}>{amountHint}</Text>
       )}
 
-      {source === 'public' || destinationMode === 'external' ? (
+      {source === 'main' || destinationMode === 'external' ? (
         <TextInput
           accessibilityLabel="Destination Solana wallet"
           autoCapitalize="none"
@@ -174,5 +174,5 @@ function ctaLabel(phase: DirectWithdrawalPhase, source: DirectWithdrawalSource):
   if (phase === 'pending') return 'Withdrawal confirming';
   if (phase === 'preparing') return 'Checking fees';
   if (phase === 'submitting') return 'Submitting withdrawal';
-  return source === 'public' ? 'Review send' : 'Review direct withdrawal';
+  return source === 'main' ? 'Review send' : 'Review direct withdrawal';
 }

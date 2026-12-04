@@ -17,15 +17,15 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 export function PortfolioScreen() {
   const router = useRouter();
   const config = readAppConfig();
-  const publicWallet = useWalletProvisioning();
+  const mainWallet = useWalletProvisioning();
   const session = useTradingSession();
   const portfolio = usePacificaPortfolio(
     config.ok ? config.value.perps.pacificaApiOrigin : '',
     session.status === 'ready' ? session.address : null,
   );
   const walletBalances = useWalletBalances({
-    privateAddress: session.status === 'ready' ? session.address : null,
-    publicAddress: publicWallet.embeddedWalletAddress,
+    tradingAddress: session.status === 'ready' ? session.address : null,
+    mainAddress: mainWallet.embeddedWalletAddress,
     signer: session.status === 'ready' ? session.signer : null,
   });
 
@@ -34,14 +34,14 @@ export function PortfolioScreen() {
   }
 
   if (session.status === 'waiting-for-wallet') {
-    if (publicWallet.status !== 'error' && publicWallet.status !== 'needs-recovery') {
+    if (mainWallet.status !== 'error' && mainWallet.status !== 'needs-recovery') {
       return <LoadingState label="Restoring wallets" />;
     }
     return (
       <PortfolioState
-        action={{ label: 'Set up public wallet', onPress: () => void publicWallet.retry() }}
-        message="Create or restore your Privy public wallet before activating private trading."
-        title="Set up your public wallet"
+        action={{ label: 'Set up wallet', onPress: () => void mainWallet.retry() }}
+        message="You’ll need your main wallet to view balances and set up trading."
+        title="Set up your main wallet"
       />
     );
   }
@@ -49,9 +49,9 @@ export function PortfolioScreen() {
   if (session.status === 'inactive') {
     return (
       <PortfolioState
-        action={{ label: 'Activate private trading', onPress: () => void session.activate() }}
-        message="Activate private trading to view private funds, positions, and activity."
-        title="Activate private trading"
+        action={{ label: 'Set up trading wallet', onPress: () => void session.activate() }}
+        message="Set up your trading wallet to view positions and account activity."
+        title="Set up trading wallet"
       />
     );
   }
@@ -61,7 +61,7 @@ export function PortfolioScreen() {
     session.status === 'activating' ||
     session.status === 'rotating'
   ) {
-    return <LoadingState label="Preparing private trading" />;
+    return <LoadingState label="Preparing trading wallet" />;
   }
 
   if (session.status !== 'ready') {
@@ -70,17 +70,17 @@ export function PortfolioScreen() {
       <PortfolioState
         action={recoveryRequired
           ? { label: 'Review recovery', onPress: () => router.navigate('/account') }
-          : { label: 'Retry private trading', onPress: session.retryRestore }}
+          : { label: 'Retry wallet setup', onPress: session.retryRestore }}
         message={recoveryRequired
           ? 'The derived trading wallet does not match the recorded identity. No new identity was adopted.'
-          : 'Restore private trading to view funds, positions, and activity.'}
-        title={recoveryRequired ? 'Private trading recovery required' : 'Private trading setup paused'}
+          : 'Retry setup to restore your trading wallet.'}
+        title={recoveryRequired ? 'Trading wallet recovery required' : 'Trading wallet setup paused'}
       />
     );
   }
 
   if (session.address === null || session.signer === null) {
-    return <LoadingState label="Restoring private trading" />;
+    return <LoadingState label="Restoring trading wallet" />;
   }
 
   return (

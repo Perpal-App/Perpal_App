@@ -108,10 +108,10 @@ export function useTradingWalletRecovery(input: {
         kind: 'wallet',
         outcome: 'success',
         scopeToken,
-        title: 'Private wallet recovered',
+        title: 'Trading wallet recovered',
         message: recordedWallet === null
           ? 'The proposed identity is active after the recorded wallet was verified empty.'
-          : 'Access to the recorded private-wallet generation was restored.',
+          : 'Access to the recorded trading wallet generation was restored.',
       });
       if (recordedWallet !== null && candidate.wallet.secretKey !== recordedWallet.secretKey) {
         candidate.wallet.secretKey.fill(0);
@@ -119,7 +119,7 @@ export function useTradingWalletRecovery(input: {
     } catch (cause) {
       const error = cause instanceof Error
         ? cause
-        : new Error('Private-wallet recovery could not be verified.');
+        : new Error('Trading wallet recovery could not be verified.');
       input.setError(error.message);
       input.setStatus('recovery-required');
       publishInAppNotification({
@@ -127,7 +127,7 @@ export function useTradingWalletRecovery(input: {
         outcome: 'error',
         scopeToken,
         title: 'Recorded wallet preserved',
-        message: 'Recovery stopped before changing the private-wallet identity.',
+        message: 'Recovery stopped before changing the trading wallet identity.',
       });
       throw error;
     } finally {

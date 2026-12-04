@@ -72,7 +72,7 @@ export function CopyableAddress({
    * is a secondary line or a right-hand value.
    */
   readonly role?: 'caption' | 'label';
-  /** Named in the accessibility label and announcement, e.g. `public wallet address`. */
+  /** Named in the accessibility label and announcement, e.g. `main wallet address`. */
   readonly subject: string;
   /**
    * How much contrast the address carries.

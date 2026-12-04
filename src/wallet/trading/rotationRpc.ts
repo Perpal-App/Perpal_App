@@ -38,15 +38,15 @@ import { TradingWalletRotationError } from '@/wallet/trading/rotationTypes';
  * And they are short because that toast is one line that truncates rather than wraps. Measured against
  * the bundled Poppins, the bar has 264pt for its message on a 360pt screen, which is about 39
  * characters; a properly worded sentence explaining that the wallet needs funding was 608pt and would
- * have arrived as "The private wallet holds no SOL, so it …". The fact has to come before the advice,
+ * have arrived as "The trading wallet holds no SOL, so it …". The fact has to come before the advice,
  * because only the fact survives.
  */
 const SIMULATION_REASONS: Readonly<Record<string, string>> = {
-  AccountNotFound: 'Private wallet has no SOL for fees.',
+  AccountNotFound: 'Trading wallet has no SOL for fees.',
   AlreadyProcessed: 'Already submitted. Resume rotation.',
   BlockhashNotFound: 'Rotation preview expired. Retry.',
   InsufficientFundsForFee: 'Not enough SOL for rotation fees.',
-  InvalidAccountForFee: 'Private wallet cannot pay the fee.',
+  InvalidAccountForFee: 'Trading wallet cannot pay the fee.',
 };
 
 export async function latestBlockhash(input: RotationRpcInput): Promise<string> {
@@ -89,7 +89,7 @@ export async function solBalance(address: string, input: RotationRpcInput): Prom
     signer: input.signer,
   });
   if (!Number.isSafeInteger(result.value) || result.value < 0) {
-    throw new TradingWalletRotationError('A private-wallet SOL balance could not be verified.');
+    throw new TradingWalletRotationError('A trading wallet SOL balance could not be verified.');
   }
   return BigInt(result.value);
 }

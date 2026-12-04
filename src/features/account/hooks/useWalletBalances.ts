@@ -44,8 +44,8 @@ export type WalletBalance = {
 };
 
 export type WalletBalances = {
-  readonly privateWallet: WalletBalance | null;
-  readonly publicWallet: WalletBalance | null;
+  readonly tradingWallet: WalletBalance | null;
+  readonly mainWallet: WalletBalance | null;
   readonly tokenMetadata: TokenMetadataMap;
 };
 
@@ -63,8 +63,8 @@ const STARTUP_RETRY_LIMIT = 3;
 const STARTUP_RETRY_MS = 1_000;
 
 export function useWalletBalances(input: {
-  readonly privateAddress: string | null;
-  readonly publicAddress: string | null;
+  readonly tradingAddress: string | null;
+  readonly mainAddress: string | null;
   readonly signer: GatewayRequestSigner | null;
 }) {
   const [balances, setBalances] = useState<WalletBalances | null>(null);
@@ -87,11 +87,11 @@ export function useWalletBalances(input: {
     balancesRef.current = null;
     setBalances(null);
     setStatus(
-      (input.privateAddress !== null || input.publicAddress !== null) && input.signer !== null
+      (input.tradingAddress !== null || input.mainAddress !== null) && input.signer !== null
         ? 'loading'
         : 'idle',
     );
-  }, [input.privateAddress, input.publicAddress, input.signer]);
+  }, [input.tradingAddress, input.mainAddress, input.signer]);
 
   useFocusEffect(
     useCallback(() => {
@@ -99,7 +99,7 @@ export function useWalletBalances(input: {
       const signer = input.signer;
       if (
         !config.ok ||
-        (input.privateAddress === null && input.publicAddress === null) ||
+        (input.tradingAddress === null && input.mainAddress === null) ||
         signer === null
       ) {
         return undefined;
@@ -116,21 +116,21 @@ export function useWalletBalances(input: {
         if (!hasBalances.current) setStatus('loading');
 
         try {
-          const [publicResult, privateResult] = await Promise.allSettled([
-            input.publicAddress === null
+          const [mainResult, tradingResult] = await Promise.allSettled([
+            input.mainAddress === null
               ? Promise.resolve(null)
               : readWalletBalance(
-                  input.publicAddress,
+                  input.mainAddress,
                   signer,
                   config.value.api.rpcUrl,
                   config.value.perps.usdcMint,
                   config.value.perps.usdtMint,
                   controller.signal,
                 ),
-            input.privateAddress === null
+            input.tradingAddress === null
               ? Promise.resolve(null)
               : readWalletBalance(
-                  input.privateAddress,
+                  input.tradingAddress,
                   signer,
                   config.value.api.rpcUrl,
                   config.value.perps.usdcMint,
@@ -139,10 +139,10 @@ export function useWalletBalances(input: {
                 ),
           ]);
           const previous = balancesRef.current;
-          const publicWallet = resolvedWallet(publicResult, previous?.publicWallet ?? null);
-          const privateWallet = resolvedWallet(privateResult, previous?.privateWallet ?? null);
-          if (publicWallet === null && privateWallet === null) {
-            throw firstRejected(publicResult, privateResult);
+          const mainWallet = resolvedWallet(mainResult, previous?.mainWallet ?? null);
+          const tradingWallet = resolvedWallet(tradingResult, previous?.tradingWallet ?? null);
+          if (mainWallet === null && tradingWallet === null) {
+            throw firstRejected(mainResult, tradingResult);
           }
           const cachedPricing = currentPricing(pricingRef.current);
 
@@ -151,8 +151,8 @@ export function useWalletBalances(input: {
             hasBalances.current = true;
             balanceUpdatedAtMs.current = Date.now();
             const raw = {
-              publicWallet: walletWithPricing(publicWallet, cachedPricing),
-              privateWallet: walletWithPricing(privateWallet, cachedPricing),
+              mainWallet: walletWithPricing(mainWallet, cachedPricing),
+              tradingWallet: walletWithPricing(tradingWallet, cachedPricing),
               tokenMetadata: metadataRef.current,
             };
             balancesRef.current = raw;
@@ -161,11 +161,11 @@ export function useWalletBalances(input: {
           }
 
           const holdings = [
-            ...(publicWallet?.holdings ?? []),
-            ...(privateWallet?.holdings ?? []),
+            ...(mainWallet?.holdings ?? []),
+            ...(tradingWallet?.holdings ?? []),
           ];
-          const hasNativeSol = (publicWallet?.solLamports ?? 0n) > 0n
-            || (privateWallet?.solLamports ?? 0n) > 0n;
+          const hasNativeSol = (mainWallet?.solLamports ?? 0n) > 0n
+            || (tradingWallet?.solLamports ?? 0n) > 0n;
           const nativeMint = NATIVE_MINT.toBase58();
           const [pricing, metadata] = await Promise.all([
             pricingRef.current !== null &&
@@ -216,8 +216,8 @@ export function useWalletBalances(input: {
             }
             if (metadata !== null) metadataRef.current = metadata;
             const valued = {
-              publicWallet: walletWithPricing(publicWallet, pricing ?? cachedPricing),
-              privateWallet: walletWithPricing(privateWallet, pricing ?? cachedPricing),
+              mainWallet: walletWithPricing(mainWallet, pricing ?? cachedPricing),
+              tradingWallet: walletWithPricing(tradingWallet, pricing ?? cachedPricing),
               tokenMetadata: metadataRef.current,
             };
             balancesRef.current = valued;
@@ -252,7 +252,7 @@ export function useWalletBalances(input: {
         controller?.abort();
         if (timer !== undefined) clearTimeout(timer);
       };
-    }, [input.privateAddress, input.publicAddress, input.signer, refreshRevision]),
+    }, [input.tradingAddress, input.mainAddress, input.signer, refreshRevision]),
   );
 
   return { balances, refresh, status };

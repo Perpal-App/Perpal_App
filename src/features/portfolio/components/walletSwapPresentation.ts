@@ -7,7 +7,7 @@ import {
 } from '@/integrations/solana/walletStablecoinSwap';
 
 export function walletLabel(scope: WalletSwapScope): string {
-  return scope === 'public' ? 'Public wallet' : 'Private wallet';
+  return scope === 'main' ? 'Main wallet' : 'Trading wallet';
 }
 
 export function formatSwapAmount(value: bigint, asset: SwapAsset): string {

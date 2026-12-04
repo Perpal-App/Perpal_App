@@ -7,7 +7,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 ## Features
 
 - Sign in with an email code, Google or X.
-- Two wallets: **Public** (M, a Privy embedded wallet) and **Private** (T, derived and kept on the device).
+- **Main wallet** (M, a Privy embedded wallet) and **Trading wallet** (T, derived and kept on the device).
 - Live Pacifica markets: chart with your position lines, order book, trades, liquidations and funding.
 - Market orders with leverage and optional take profit and stop loss.
 - Close a position in one tap from its card, or from the chart's × after a confirmation.
@@ -24,7 +24,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | Markets tab | `TradeScreen` | Search and the live market table |
 | `market/[venueRef]` | `MarketDetailScreen` | Price header, chart, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
 | `market-chart/[venueRef]` | `MarketChartScreen` | Full-screen chart with a landscape toggle |
-| Portfolio tab | `PortfolioScreen` | Public and private balances, Deposit, Swap, Withdraw, Assets, live unrealized PnL, Activity and Positions, open orders |
+| Portfolio tab | `PortfolioScreen` | Total balance, Deposit, Swap, Withdraw, Assets by wallet, live unrealized PnL, activity, positions and open orders |
 | Profile tab | `AccountScreen` | Wallets (rotate, retry, recovery), support, log out, version |
 
 Route files in `app/` only select a screen from `src/features/`.
@@ -72,14 +72,13 @@ flowchart TD
 
 ## Wallets and keys
 
-| | Wallet M ("Public") | Wallet T ("Private") |
+| | Main wallet (M) | Trading wallet (T) |
 | --- | --- | --- |
 | Key | Privy embedded wallet, Privy recovery | On the device, in SecureStore |
 | Created | After sign-in | Derived from M's signature of a fixed message |
-| Signs | The derivation message, deposits from M, public withdrawals, swaps in M | Pacifica operations and deposits, gateway requests, transfers and swaps from T |
-| Shown as | Public funds | Private funds: T's tokens plus Pacifica equity |
+| Signs | The derivation message, deposits from M, withdrawals and swaps in M | Pacifica operations and deposits, gateway requests, transfers and swaps from T |
 
-T's seed is HKDF-SHA512 over M's signature of `DERIVATION_MESSAGE`, salted with M's address (`src/wallet/trading/derivation.ts`). Ed25519 signatures are deterministic, so the same Privy account always derives the same T. The app activates T automatically the first time. Until that succeeds, Home and Portfolio show **Activate private trading**.
+T's seed is HKDF-SHA512 over M's signature of `DERIVATION_MESSAGE`, salted with M's address (`src/wallet/trading/derivation.ts`). Ed25519 signatures are deterministic, so the same Privy account always derives the same T. The app sets up T automatically and offers a setup or recovery action if needed.
 
 ```mermaid
 sequenceDiagram
@@ -104,7 +103,7 @@ sequenceDiagram
 
 ## Funding
 
-Balances are read through the gateway, and USD values come from Jupiter prices.
+Balances are read through the gateway, and USD values come from Jupiter prices. The portfolio total includes both wallets and Pacifica equity. Assets lists each wallet’s on-chain holdings and shows Pacifica equity separately.
 
 ### Deposits
 
@@ -121,8 +120,6 @@ USDC and SOL, in either wallet. The gateway fetches a Jupiter route (`/v1/swap/b
 ### Interruptions
 
 Funding steps and orders save their progress to SecureStore before each send, and resume from the last confirmed stage after a crash or app switch. A lost Solana send is retried with the same signed bytes. A lost order reply is matched by its client order id.
-
-Before distributing a build with Umbra removed, verify that earlier private deposits and withdrawals can be settled. Pending Umbra transfers must be resumed in the earlier Perpal build on the original installation. Keep the app data on that device until settlement. The current app preserves the stored recovery information and blocks wallet replacement while a legacy transfer is pending.
 
 ## Trading
 

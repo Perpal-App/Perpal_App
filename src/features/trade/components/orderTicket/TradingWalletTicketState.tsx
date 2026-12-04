@@ -6,8 +6,7 @@ import { Button } from '@/components/ui/Button';
 import type { TradingSessionStatus } from '@/wallet/trading/TradingSessionProvider';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
 
-/** The ticket while the private trading wallet is not ready to sign: preparing, or needing attention. */
-export function PrivateTradingTicketState(props: {
+export function TradingWalletTicketState(props: {
   readonly baseAsset: string;
   readonly onRetry: () => void;
   readonly status: TradingSessionStatus;
@@ -15,7 +14,7 @@ export function PrivateTradingTicketState(props: {
   const router = useRouter();
   if (isPreparing(props.status)) {
     return (
-      <View accessibilityLabel="Preparing private trading" style={styles.state}>
+      <View accessibilityLabel="Preparing trading wallet" style={styles.state}>
         <SkeletonText role="heading" width={180} />
         <SkeletonText role="bodyCompact" width="100%" />
       </View>
@@ -24,9 +23,9 @@ export function PrivateTradingTicketState(props: {
   return (
     <View style={styles.state}>
       <Text accessibilityRole="header" style={styles.title}>Trade {props.baseAsset}</Text>
-      <Text style={styles.message}>Private trading setup needs attention.</Text>
+      <Text style={styles.message}>Your trading wallet needs attention.</Text>
       <Button
-        label={props.status === 'error' ? 'Retry setup' : 'Open Wallet'}
+        label={props.status === 'error' ? 'Retry setup' : 'Open profile'}
         onPress={props.status === 'error' ? props.onRetry : () => router.push('/(tabs)/account')}
       />
     </View>

@@ -75,7 +75,7 @@ export function PacificaPendingReleaseCard({
     if (!config.ok || session.address === null || session.signer === null || loading) {
       showAppToast({
         outcome: 'error',
-        message: 'Private wallet is still loading.',
+        message: 'Trading wallet is still loading.',
       });
       return;
     }

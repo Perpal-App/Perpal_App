@@ -21,7 +21,7 @@ const DEPOSIT_DISCRIMINATOR = sha256(utf8ToBytes('global:deposit')).slice(0, 8);
  * order and flags are protocol data: duplicating them would let one route drift while the other still
  * simulated successfully against a different intent.
  *
- * Pacifica derives the token source from `owner`, so this instruction cannot debit a public wallet for
+ * Pacifica derives the token source from `owner`, so this instruction cannot debit the main wallet for
  * a different trading account. The fast route first transfers the exact amount into T's ATA in the same
  * atomic transaction, then invokes this instruction with T as owner.
  */

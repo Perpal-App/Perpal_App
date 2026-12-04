@@ -81,7 +81,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
   input.verifyTransaction(publicSigned);
   if (!Buffer.from(publicSigned.serializeMessage()).equals(Buffer.from(message))) {
-    throw new TransactionSigningError('The public wallet changed the fast deposit.', 'signature_invalid');
+    throw new TransactionSigningError('The main wallet changed the deposit.', 'signature_invalid');
   }
 
   const publicSignature = signatureFor(publicSigned, feePayer);

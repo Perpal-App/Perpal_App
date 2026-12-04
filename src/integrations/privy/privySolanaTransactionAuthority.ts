@@ -21,7 +21,7 @@ export type PrivySolanaLegacyTransactionProvider = {
 };
 
 /**
- * Adapts Privy's embedded public wallet without trusting the returned object.
+ * Adapts Privy's embedded wallet without trusting the returned object.
  * The exact message and the ed25519 signature are checked before it can reach
  * simulation or submission.
  */
@@ -43,7 +43,7 @@ export function createPrivyVersionedTransactionAuthority(input: {
       const signerIndex = requiredSigners.findIndex((key) => key.equals(publicKey));
 
       if (signerIndex < 0) {
-        throw new Error('The swap does not require the active public wallet.');
+        throw new Error('The swap does not require the active main wallet.');
       }
 
       const { signedTransaction } = await input.provider.request({

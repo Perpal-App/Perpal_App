@@ -14,14 +14,14 @@ import type { InAppNotificationInput } from '@/storage/inAppNotifications';
 
 export function availableTradingFundsBaseUnits(
   providerAvailable: string | undefined,
-  privateBalances: TradingStablecoinBalances | null,
+  walletBalances: TradingStablecoinBalances | null,
 ): bigint | null {
-  if (privateBalances === null) return null;
+  if (walletBalances === null) return null;
   try {
     const provider = providerAvailable === undefined
       ? 0n
       : parseAmount(providerAvailable, 6).baseUnits;
-    return provider + privateBalances.usdcBaseUnits;
+    return provider + walletBalances.usdcBaseUnits;
   } catch {
     return null;
   }

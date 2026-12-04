@@ -19,7 +19,7 @@ export function DepositFundingPanel({
   return (
     <View style={withdrawSheetStyles.stack}>
       {reviewing ? null : (
-        <Text accessibilityRole="header" style={withdrawSheetStyles.title}>Add funds</Text>
+        <Text accessibilityRole="header" style={withdrawSheetStyles.title}>Deposit to trading</Text>
       )}
       <FastPacificaFundingPanel
         balances={balances}

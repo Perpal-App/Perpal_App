@@ -30,7 +30,7 @@ export async function readTradingWalletRotation(
     if (!valid(record, mainWalletAddress)) throw new Error('invalid checkpoint');
     return record;
   } catch {
-    throw new Error('Stored private-wallet rotation state is invalid.');
+    throw new Error('Stored trading wallet rotation state is invalid.');
   }
 }
 
@@ -38,7 +38,7 @@ export async function writeTradingWalletRotation(
   record: TradingWalletRotationCheckpoint,
 ): Promise<void> {
   if (!valid(record, record.mainWalletAddress)) {
-    throw new Error('Private-wallet rotation state is invalid.');
+    throw new Error('Trading wallet rotation state is invalid.');
   }
   await SecureStore.setItemAsync(
     await key(record.mainWalletAddress),

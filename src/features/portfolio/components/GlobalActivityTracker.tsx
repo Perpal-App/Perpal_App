@@ -45,7 +45,7 @@ export function GlobalActivityTracker({
   generation,
   pacificaProgramId,
   paused,
-  publicAccount,
+  mainAccount,
   rpcUrl,
   signer,
   usdcMint,
@@ -62,7 +62,7 @@ export function GlobalActivityTracker({
    * withdrawal uses. History is non-critical and the transfer is not, so the sheet wins this resource.
    */
   readonly paused: boolean;
-  readonly publicAccount: string | null;
+  readonly mainAccount: string | null;
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner | null;
   readonly usdcMint: string;
@@ -71,8 +71,8 @@ export function GlobalActivityTracker({
   const remote = usePacificaActivity(apiOrigin, account);
   const wallet = useSolanaWalletActivity({
     pacificaProgramId,
-    privateAddress: account,
-    publicAddress: publicAccount,
+    tradingAddress: account,
+    mainAddress: mainAccount,
     paused,
     rpcUrl,
     signer,

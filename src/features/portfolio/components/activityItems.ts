@@ -23,7 +23,7 @@ export type ActivityItem = {
   /**
    * A second line, only when it says something the title and the amount do not.
    *
-   * Null for almost every wallet movement, because those lines were ceremony: "Public wallet · Confirmed
+   * Null for almost every wallet movement, because those lines were ceremony: "Main wallet · Confirmed
    * on Solana · Sep 4, 4:12 PM" restated the wallet the reader had already filtered to, asserted a
    * confirmation that is the precondition for the row existing at all, and repeated the timestamp
    * that now sits under the amount. A trade keeps its line — size, price and fee are figures, not
@@ -238,7 +238,7 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
       detail: null,
       kind: 'transfer',
       // No symbol: the amount beside it already carries one, and spelling it out here is what made
-      // "Moved SOL to public wallet" wrap onto a second line for no added information.
+      // "Moved SOL to main wallet" wrap onto a second line for no added information.
       title: `Moved to ${action.to} wallet`,
       value: assetAmount(action.amount),
     };

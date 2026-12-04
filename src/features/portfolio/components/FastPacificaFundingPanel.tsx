@@ -56,8 +56,8 @@ export function FastPacificaFundingPanel({
   const controller = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
   const prefilledMinimum = useRef(false);
-  const publicUsdc = balances?.publicWallet?.usdcBaseUnits ?? null;
-  const stagedUsdc = balances?.privateWallet?.usdcBaseUnits ?? null;
+  const publicUsdc = balances?.mainWallet?.usdcBaseUnits ?? null;
+  const stagedUsdc = balances?.tradingWallet?.usdcBaseUnits ?? null;
   const busy = phase !== 'idle';
 
   useEffect(() => () => controller.current?.abort(), []);
@@ -194,7 +194,7 @@ export function FastPacificaFundingPanel({
       publicWallet === undefined ||
       !isPrivyWalletAddress(confirmed.publicWalletAddress, publicWallet.address)
     ) {
-      showAppToast({ outcome: 'error', message: 'The active public wallet changed.' });
+      showAppToast({ outcome: 'error', message: 'The active main wallet changed.' });
       return;
     }
 
@@ -282,7 +282,7 @@ export function FastPacificaFundingPanel({
       <WithdrawReviewStep
         confirming={phase === 'submitting' || phase === 'pending'}
         headline={`${token(plan.amountBaseUnits)} USDC`}
-        note="Public on Solana. Your public and trading wallets are linkable."
+        note="Visible on Solana. This transfer links your main and trading wallets."
         onBack={() => {
           controller.current?.abort();
           setPlan(null);
@@ -290,9 +290,9 @@ export function FastPacificaFundingPanel({
         }}
         onConfirm={() => void submit(plan)}
         rows={[
-          { label: 'Public top-up', value: `${token(plan.publicTransferBaseUnits)} USDC` },
+          { label: 'From main wallet', value: `${token(plan.publicTransferBaseUnits)} USDC` },
           ...(plan.stagedUsdcBaseUnits > 0n
-            ? [{ label: 'Staged included', value: `${token(plan.stagedUsdcBaseUnits)} USDC` }]
+            ? [{ label: 'From trading wallet', value: `${token(plan.stagedUsdcBaseUnits)} USDC` }]
             : []),
           { label: 'To', value: 'Pacifica trading balance' },
           { label: 'Network fee', value: `${sol(plan.feeLamports)} SOL` },
@@ -301,7 +301,7 @@ export function FastPacificaFundingPanel({
             : []),
         ]}
         slideLabel="Slide to deposit"
-        title="Review fast deposit"
+        title="Review deposit"
         workingLabel="Depositing"
       />
     );
@@ -309,19 +309,18 @@ export function FastPacificaFundingPanel({
 
   return (
     <View style={styles.panel}>
-      <Text style={styles.note}>One atomic transaction. Publicly links both wallets.</Text>
       <View style={styles.field}>
         <View style={styles.fieldHead}>
           <Text style={styles.label}>Amount</Text>
           {publicUsdc === null ? null : (
-            <Text numberOfLines={1} style={styles.available}>
+            <Text style={styles.available}>
               {token(publicUsdc)} USDC available
             </Text>
           )}
         </View>
         <View style={styles.row}>
           <TextInput
-            accessibilityLabel="Fast deposit USDC amount"
+            accessibilityLabel="USDC deposit amount"
             editable={!busy}
             inputMode="decimal"
             onChangeText={setAmount}
@@ -342,9 +341,9 @@ export function FastPacificaFundingPanel({
         </View>
         <Text style={styles.hint}>
           {stagedUsdc === null
-            ? 'Checking staged USDC'
+            ? 'Checking trading wallet'
             : stagedUsdc >= PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS
-              ? 'Staged balance already meets the 10 USDC minimum'
+              ? 'Trading wallet meets the 10 USDC minimum'
               : `Minimum top-up ${token(
                 PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS - stagedUsdc,
               )} USDC`}
@@ -356,7 +355,7 @@ export function FastPacificaFundingPanel({
           ? 'Checking deposit'
           : phase === 'pending'
             ? 'Pacifica crediting funds'
-            : 'Review fast deposit'}
+            : 'Review deposit'}
         loading={phase === 'preparing' || phase === 'pending'}
         onPress={() => void prepare()}
       />
@@ -374,7 +373,6 @@ function sol(lamports: bigint): string {
 
 const styles = StyleSheet.create({
   panel: { gap: spacing.md },
-  note: { ...typography.caption, color: colors.textSecondary },
   field: { gap: spacing.xs },
   fieldHead: {
     flexDirection: 'row',

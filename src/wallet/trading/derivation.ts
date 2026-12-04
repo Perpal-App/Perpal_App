@@ -27,7 +27,7 @@ export type DerivationVersion = 1 | typeof DERIVATION_VERSION;
 
 /**
  * Domain-separated message M signs. It is fixed and contains the version, so a
- * v1 signature can never be reinterpreted as a v2 input.
+ * v1 signature can never be reinterpreted as a v2 input. Keep the exact wording for existing wallets.
  */
 export const DERIVATION_MESSAGE =
   'perpal.trading-wallet.derivation.v2\n' +

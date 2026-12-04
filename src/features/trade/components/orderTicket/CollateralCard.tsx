@@ -20,7 +20,7 @@ const TOKEN_MARK = 22;
  */
 const EXPLANATIONS = {
   Collateral: 'Collateral is the USDC you commit. Position size is collateral × leverage.',
-  Deposit: "Deposits move USDC from your private balance into Pacifica's vault.",
+  Deposit: "Deposits move USDC from your trading wallet into Pacifica's vault.",
 } as const;
 
 /**

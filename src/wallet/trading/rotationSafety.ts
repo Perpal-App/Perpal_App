@@ -203,7 +203,7 @@ export async function submitTradingWalletRotation(
   ]);
   if (remainingSol !== 0n || remainingTokens.length !== 0) {
     throw new TradingWalletRotationError(
-      'Rotation is partially complete. Resume it to migrate the remaining private-wallet assets.',
+      'Rotation is partially complete. Resume it to migrate the remaining trading wallet assets.',
     );
   }
   await updateCheckpoint(checkpoint, { phase: 'complete', submitted: null });
@@ -219,7 +219,7 @@ export async function reconcileTradingWalletRotation(
     checkpoint.destinationWalletAddress !== input.tradingWalletAddress
   ) {
     throw new TradingWalletRotationError(
-      'Saved rotation does not belong to the active private-wallet identity.',
+      'Saved rotation does not belong to the active trading wallet identity.',
     );
   }
   const [remainingSol, remainingTokens] = await Promise.all([

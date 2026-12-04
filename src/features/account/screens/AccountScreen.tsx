@@ -35,16 +35,16 @@ const X_HANDLE = '@PerpalApp';
 const X_URL = 'https://x.com/PerpalApp';
 
 /**
- * The private wallet's one action, per session state.
+ * The trading wallet's one action, per session state.
  *
  * The spoken label is spelled out because a screen reader lands on the row without the group
  * header beside it, while the visible label can lean on the group it sits in.
  */
-const PRIVATE_ACTIONS = {
-  ready: { label: 'Rotate wallet', spoken: 'Rotate private wallet' },
-  error: { label: 'Retry wallet setup', spoken: 'Retry private wallet setup' },
-  recovery: { label: 'Review recovery', spoken: 'Review private wallet recovery' },
-  resume: { label: 'Resume rotation', spoken: 'Resume private wallet rotation' },
+const TRADING_ACTIONS = {
+  ready: { label: 'Rotate wallet', spoken: 'Rotate trading wallet' },
+  error: { label: 'Retry wallet setup', spoken: 'Retry trading wallet setup' },
+  recovery: { label: 'Review recovery', spoken: 'Review trading wallet recovery' },
+  resume: { label: 'Resume rotation', spoken: 'Resume trading wallet rotation' },
 } as const;
 
 /**
@@ -70,7 +70,7 @@ export function AccountScreen() {
   const [walletActionLoading, setWalletActionLoading] = useState(false);
   const version = Application.nativeApplicationVersion ?? 'Unavailable';
 
-  const handlePrivateWallet = () => {
+  const handleTradingWallet = () => {
     switch (session.status) {
       case 'error':
         session.retryRestore();
@@ -155,7 +155,7 @@ export function AccountScreen() {
     [gutterWidth],
   );
 
-  const privateAction = readPrivateAction(session.status, session.rotationPending);
+  const tradingAction = readTradingAction(session.status, session.rotationPending);
   // Only when something is off or in flight. A wallet that is simply working needs no word beside
   // it — the address beside the label is the proof, and a standing "Active" was one more thing to
   // read on a screen that has nothing to report.
@@ -164,9 +164,9 @@ export function AccountScreen() {
   // word "Restoring", which was the same fact told twice in two places; with one slot to spend, the
   // word is the half worth keeping — it names which stage the wallet is at, where a shimmer only says
   // that something is happening.
-  const privateState = session.status === 'ready'
+  const tradingState = session.status === 'ready'
     ? undefined
-    : privateWalletState(session.status);
+    : tradingWalletState(session.status);
   const walletRetryable = wallet.status === 'error' || wallet.status === 'needs-recovery';
   return (
     // A plain tinted fill rather than a gradient: the band at the top is the gradient, and a second
@@ -185,7 +185,7 @@ export function AccountScreen() {
       <RiseInView delay={motion.rise.stagger} layout={layoutMorph()} style={gutter}>
         <SettingsGroup title="WALLETS">
           <SettingsRow
-            accessibilityLabel="Public wallet"
+            accessibilityLabel="Main wallet"
             accessory={wallet.status === 'provisioning' ? (
               <SkeletonText align="right" role="caption" width={96} />
             ) : (
@@ -193,12 +193,12 @@ export function AccountScreen() {
                 address={wallet.embeddedWalletAddress}
                 fallback={publicFallback}
                 maxFontSizeMultiplier={SETTINGS_ROW_TEXT_SCALE}
-                subject="public wallet address"
+                subject="main wallet address"
                 tone="secondary"
               />
             )}
             icon="wallet"
-            label="Public wallet"
+            label="Main wallet"
           />
           {walletRetryable ? (
             <SettingsRow
@@ -209,11 +209,11 @@ export function AccountScreen() {
             />
           ) : null}
           <SettingsRow
-            accessibilityLabel={privateState === undefined
-              ? 'Private wallet'
-              : `Private wallet, ${privateState}`}
-            icon="shield"
-            label="Private wallet"
+            accessibilityLabel={tradingState === undefined
+              ? 'Trading wallet'
+              : `Trading wallet, ${tradingState}`}
+            icon="wallet"
+            label="Trading wallet"
             // The state word and the address contend for one slot, and the word wins whenever there
             // is one. That is not a space compromise: every status that produces a word is a status
             // where the address on file is stale, about to be replaced, or not usable yet, so showing
@@ -222,27 +222,27 @@ export function AccountScreen() {
             //
             // Spread rather than passed directly: under `exactOptionalPropertyTypes` an optional prop
             // will not accept an explicit `undefined`.
-            {...(privateState === undefined
+            {...(tradingState === undefined
               ? {
                 accessory: (
                   <CopyableAddress
                     address={session.address}
                     fallback={publicFallback}
                     maxFontSizeMultiplier={SETTINGS_ROW_TEXT_SCALE}
-                    subject="private wallet address"
+                    subject="trading wallet address"
                     tone="secondary"
                   />
                 ),
               }
-              : { value: privateState })}
+              : { value: tradingState })}
           />
-          {privateAction === null ? null : (
+          {tradingAction === null ? null : (
             <SettingsRow
-              accessibilityLabel={privateAction.spoken}
+              accessibilityLabel={tradingAction.spoken}
               icon="rotate"
-              label={privateAction.label}
+              label={tradingAction.label}
               loading={walletActionLoading}
-              onPress={handlePrivateWallet}
+              onPress={handleTradingWallet}
             />
           )}
         </SettingsGroup>
@@ -337,17 +337,17 @@ async function openLink(url: string, unavailable: string): Promise<void> {
   }
 }
 
-function readPrivateAction(
+function readTradingAction(
   status: TradingSessionStatus,
   rotationPending: boolean,
-): (typeof PRIVATE_ACTIONS)[keyof typeof PRIVATE_ACTIONS] | null {
-  if (status === 'recovery-required') return PRIVATE_ACTIONS.recovery;
-  if (status === 'ready') return rotationPending ? PRIVATE_ACTIONS.resume : PRIVATE_ACTIONS.ready;
-  return status === 'error' ? PRIVATE_ACTIONS.error : null;
+): (typeof TRADING_ACTIONS)[keyof typeof TRADING_ACTIONS] | null {
+  if (status === 'recovery-required') return TRADING_ACTIONS.recovery;
+  if (status === 'ready') return rotationPending ? TRADING_ACTIONS.resume : TRADING_ACTIONS.ready;
+  return status === 'error' ? TRADING_ACTIONS.error : null;
 }
 
-/** The private wallet's state as one word, for every state except a working one. */
-function privateWalletState(status: TradingSessionStatus): string {
+/** The trading wallet's state as one word, for every state except a working one. */
+function tradingWalletState(status: TradingSessionStatus): string {
   switch (status) {
     case 'waiting-for-wallet': return 'Waiting';
     case 'restoring': return 'Restoring';

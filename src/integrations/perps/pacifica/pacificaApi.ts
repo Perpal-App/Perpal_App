@@ -169,7 +169,7 @@ export async function pacificaPostSigned<T>(input: {
     base58.encode(input.signer.publicKey) !== input.account
   ) {
     throw new PacificaApiError(
-      'The private trading identity does not match the Pacifica signer.',
+      'The trading wallet does not match the Pacifica signer.',
       'signer_mismatch',
       0,
     );
@@ -213,7 +213,7 @@ async function postSignedOnce<T>(input: Parameters<typeof pacificaPostSigned>[0]
     !ed25519.verify(signature, message, input.signer.publicKey)
   ) {
     throw new PacificaApiError(
-      'Private trading returned an invalid Pacifica signature.',
+      'The trading wallet returned an invalid Pacifica signature.',
       'signature_invalid',
       0,
     );

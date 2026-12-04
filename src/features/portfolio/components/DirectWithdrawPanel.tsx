@@ -61,7 +61,7 @@ export function DirectWithdrawPanel({
   onPacificaRefresh,
   onReviewingChange,
   snapshot = null,
-  source = 'private',
+  source = 'trading',
 }: {
   readonly balances: WalletBalances | null;
   readonly mainWalletAddress: string | null;
@@ -83,7 +83,7 @@ export function DirectWithdrawPanel({
   const [amount, setAmount] = useState('');
   const [chosenId, setChosenId] = useState('');
   const [destinationMode, setDestinationMode] = useState<DirectDestinationMode>(
-    source === 'public' ? 'external' : 'privy',
+    source === 'main' ? 'external' : 'privy',
   );
   const [externalAddress, setExternalAddress] = useState('');
   const [phase, setPhase] = useState<DirectWithdrawalPhase>('idle');
@@ -120,7 +120,7 @@ export function DirectWithdrawPanel({
    */
   const maxBaseUnits = selected === null ? null : spendableMaximum(selected);
   const running = phase !== 'idle';
-  const owner = source === 'public' ? mainWalletAddress : session.address;
+  const owner = source === 'main' ? mainWalletAddress : session.address;
 
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -177,7 +177,7 @@ export function DirectWithdrawPanel({
       signal: input.signal,
       signer: session.signer,
       symbol: asset.symbol,
-      ...(source === 'public'
+      ...(source === 'main'
         ? { transactionAuthorityPublicKey: new PublicKey(owner).toBytes() }
         : {}),
     });
@@ -303,13 +303,13 @@ export function DirectWithdrawPanel({
       showAppToast({
         outcome: 'error',
         message: destinationMode === 'privy'
-          ? 'Public wallet still loading.'
+          ? 'Main wallet is still loading.'
           : 'Enter a destination address.',
       });
       return;
     }
 
-    const privateUsdc = source === 'private' && asset.kind === 'spl' &&
+    const tradingWalletUsdc = source === 'trading' && asset.kind === 'spl' &&
       asset.mint === config.value.perps.usdcMint;
 
     controller.current?.abort();
@@ -337,13 +337,13 @@ export function DirectWithdrawPanel({
         return;
       }
 
-      if (privateUsdc && session.address !== null) {
+      if (tradingWalletUsdc && session.address !== null) {
         const pendingProviderAmount = await pendingPacificaWithdrawalBaseUnits(session.address);
         const release = pacificaReleaseRequirement({
           feeBaseUnits: config.value.perps.pacificaWithdrawalFeeBaseUnits,
           pendingBaseUnits: pendingProviderAmount,
           targetWalletBalanceBaseUnits: amountBaseUnits,
-          walletBaseUnits: walletAssetBalance(balances?.privateWallet, selected),
+          walletBaseUnits: walletAssetBalance(balances?.tradingWallet, selected),
         });
         if (release !== null) {
           setPhase('reviewing');
@@ -404,7 +404,7 @@ export function DirectWithdrawPanel({
     const notificationScope = captureInAppNotificationScope();
     setPhase('submitting');
     try {
-      const transactionAuthority = source === 'public'
+      const transactionAuthority = source === 'main'
         ? await publicTransactionAuthority(plan.owner, embeddedWallet)
         : undefined;
       const result = await submitDirectWithdrawal({
@@ -461,9 +461,9 @@ export function DirectWithdrawPanel({
         onBack={cancelReview}
         onConfirm={() => void submit(pending)}
         rows={directReviewRows(pending, releaseReceipt)}
-        slideLabel={source === 'public' ? 'Slide to send' : 'Slide to withdraw'}
-        title={source === 'public' ? 'Review send' : 'Review withdrawal'}
-        workingLabel={source === 'public' ? 'Sending' : 'Withdrawing'}
+        slideLabel={source === 'main' ? 'Slide to send' : 'Slide to withdraw'}
+        title={source === 'main' ? 'Review send' : 'Review withdrawal'}
+        workingLabel={source === 'main' ? 'Sending' : 'Withdrawing'}
       />
     );
   }

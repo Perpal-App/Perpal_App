@@ -27,7 +27,7 @@ export function showPacificaReleaseConfirmation(input: {
           6,
         )} USDC per release. `
         : '') +
-      'After the USDC reaches your private wallet, review the destination and Solana costs before signing.';
+      'After the USDC reaches your trading wallet, review the destination and Solana costs before signing.';
 
   Alert.alert(
     input.release.kind === 'resume' ? 'Resume USDC release?' : 'Release USDC from Pacifica?',

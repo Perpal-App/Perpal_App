@@ -92,7 +92,7 @@ export async function prepareFastPacificaDeposit(input: {
     throw new FastPacificaDepositError('Enter a valid USDC top-up.', 'amount_invalid');
   }
 
-  const publicWallet = key(input.publicWalletAddress, 'Public wallet');
+  const publicWallet = key(input.publicWalletAddress, 'Main wallet');
   const tradingWallet = key(input.tradingWalletAddress, 'Trading wallet');
   key(input.mint, 'USDC mint');
   if (
@@ -168,13 +168,13 @@ export async function prepareFastPacificaDeposit(input: {
 
   if (!publicToken.exists || publicToken.amountBaseUnits < input.amountBaseUnits) {
     throw new FastPacificaDepositError(
-      `Public wallet has less than the requested USDC.`,
+      'The main wallet has less than the requested USDC.',
       'insufficient_usdc',
     );
   }
   if (publicSolLamports < feeLamports + rentLamports) {
     throw new FastPacificaDepositError(
-      'Public wallet needs more SOL for the network fee and account rent.',
+      'The main wallet needs more SOL for the network fee and account rent.',
       'insufficient_sol',
     );
   }

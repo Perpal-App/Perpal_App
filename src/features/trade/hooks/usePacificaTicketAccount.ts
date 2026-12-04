@@ -26,7 +26,7 @@ export function usePacificaTicketAccount(input: {
     rpcUrl: input.rpcUrl,
     signer: session.signer,
   });
-  const privateBalances = useTradingStablecoinBalances({
+  const walletBalances = useTradingStablecoinBalances({
     owner: session.address,
     rpcUrl: input.rpcUrl,
     signer: session.signer,
@@ -47,20 +47,20 @@ export function usePacificaTicketAccount(input: {
   // `null` while the balance is still being read. Insufficiency is a claim about a number, so it waits
   // for the number rather than assuming zero — a ticket that flashed "Insufficient funds" on every open
   // and then corrected itself would be worse than the button it replaces.
-  const privateUsdc = privateBalances.balances?.usdcBaseUnits ?? null;
+  const tradingWalletUsdc = walletBalances.balances?.usdcBaseUnits ?? null;
   /**
    * The deposit on offer cannot be paid, whatever amount is typed.
    *
-   * Pacifica does not credit deposits below its minimum, so a private balance under that floor cannot
+   * Pacifica does not credit deposits below its minimum, so the trading wallet USDC balance under that floor cannot
    * produce a valid deposit at any size. A primary action that is the brightest thing on the card and
    * cannot succeed is the wrong shape for that state, so the ticket shows the block instead.
    */
-  const cannotFund = fundingOnly && privateUsdc !== null &&
-    privateUsdc < PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS;
+  const cannotFund = fundingOnly && tradingWalletUsdc !== null &&
+    tradingWalletUsdc < PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS;
   // Shown up front rather than only after a failed attempt, so the two figures that explain the block are
   // on screen with it. The flow's own requirement wins once it has one: that came from the venue.
-  const belowMinimum = cannotFund && privateUsdc !== null
-    ? { minimumBaseUnits: PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS, usdcAvailableBaseUnits: privateUsdc }
+  const belowMinimum = cannotFund && tradingWalletUsdc !== null
+    ? { minimumBaseUnits: PACIFICA_MINIMUM_CREDITED_DEPOSIT_BASE_UNITS, usdcAvailableBaseUnits: tradingWalletUsdc }
     : null;
   /**
    * Both facts or neither.
@@ -72,11 +72,11 @@ export function usePacificaTicketAccount(input: {
    * renders as soon as the venue answers.
    */
   const settled = portfolio !== null &&
-    !(fundingOnly && (privateUsdc === null || portfolioState.checking));
+    !(fundingOnly && (tradingWalletUsdc === null || portfolioState.checking));
   /** What the percentage presets divide and the card prints: Pacifica's spendable plus movable USDC. */
   const availableBaseUnits = portfolio === null
     ? null
-    : availableTradingFundsBaseUnits(portfolio.availableToSpend, privateBalances.balances);
+    : availableTradingFundsBaseUnits(portfolio.availableToSpend, walletBalances.balances);
 
   return {
     availableBaseUnits,
