@@ -19,9 +19,10 @@ const clips = {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- bundled dotLottie asset
     animation: require('../../../assets/lotties/Fast_Waving_Cat_MicroExpressions_v1.lottie') as LottieSource,
     still: require('../../../assets/mascot/perpal-cat-waving.svg') as number,
-    endFrame: 59,
+    // The whole clip as authored, on repeat.
+    endFrame: null,
   },
-};
+} satisfies Record<string, { animation: LottieSource; still: number; endFrame: number | null }>;
 
 type PerpalMascotMotionProps = {
   variant: keyof typeof clips;
@@ -43,10 +44,11 @@ export function PerpalMascotMotion({
   const player = useRef<LottieView>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
 
+  const loops = clip.endFrame === null;
   useEffect(() => {
-    if (playing && status === 'ready' && !reduceMotion) {
-      player.current?.play(0, clip.endFrame);
-    }
+    if (!playing || status !== 'ready' || reduceMotion) return;
+    if (clip.endFrame === null) player.current?.play();
+    else player.current?.play(0, clip.endFrame);
   }, [clip.endFrame, playing, reduceMotion, status]);
 
   return (
@@ -62,7 +64,7 @@ export function PerpalMascotMotion({
       {reduceMotion || status === 'failed' ? null : (
         <LottieView
           ref={player}
-          loop={false}
+          loop={loops}
           onAnimationFailure={() => {
             setStatus('failed');
             onFinish?.();

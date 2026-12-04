@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 300 322" width="300" height="322" role="img" aria-label="Perpal cat mascot, waving">
+  <!--
+    Perpal's cat: a small lavender cat standing on two legs, waving one arm with a happy face. Big
+    round glasses that meet in the middle, bright open eyes under arched brows, and an open smile.
+
+    Shading keeps the cel shading: the head, the body and the waving arm each have one solid shade
+    shape along their lower right, lit from the top left. The shade is the part drawn in its shade
+    colour with the base laid over it a few pixels up and left, clipped to the part, so the shade
+    follows the part's own outline. On top of that, each base and shade carries a gentle gradient
+    of about one step lighter at the top left to one step deeper at the bottom right, so the forms
+    read round without losing the flat look. The legs and the idle arm have no cel shade, only
+    their gentle gradient. Every soft shadow is a gradient fading to transparent, not a blur
+    filter, so it renders the same in a browser and in react-native-svg.
+      light #BCA6FD   base #A78BFA   shade #8C6DF1   deep #7A5BE6
+      inner ear #E9B9F4   lens #C9B8FD   ink #2B2442   tongue #F2A7CF
+  -->
+  <defs>
+    <!-- Gentle gradients over the flat tones -->
+    <radialGradient id="pc-g-head" gradientUnits="userSpaceOnUse" cx="110" cy="96" r="160">
+      <stop offset="0" stop-color="#BCA6FD"/>
+      <stop offset="0.55" stop-color="#A78BFA"/>
+      <stop offset="1" stop-color="#A083F8"/>
+    </radialGradient>
+    <radialGradient id="pc-g-body" gradientUnits="userSpaceOnUse" cx="122" cy="236" r="110">
+      <stop offset="0" stop-color="#B39BFC"/>
+      <stop offset="0.6" stop-color="#A78BFA"/>
+      <stop offset="1" stop-color="#A083F8"/>
+    </radialGradient>
+    <linearGradient id="pc-g-shade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8E70F2"/>
+      <stop offset="1" stop-color="#7A5BE6"/>
+    </linearGradient>
+    <linearGradient id="pc-g-arm" gradientUnits="userSpaceOnUse" x1="84" y1="232" x2="104" y2="280">
+      <stop offset="0" stop-color="#B19AFC"/>
+      <stop offset="1" stop-color="#A285F9"/>
+    </linearGradient>
+    <linearGradient id="pc-g-leg" gradientUnits="userSpaceOnUse" x1="0" y1="294" x2="0" y2="330">
+      <stop offset="0" stop-color="#A385F9"/>
+      <stop offset="1" stop-color="#9373F3"/>
+    </linearGradient>
+    <linearGradient id="pc-g-ear" gradientUnits="userSpaceOnUse" x1="0" y1="32" x2="0" y2="96">
+      <stop offset="0" stop-color="#B9A2FD"/>
+      <stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+    <linearGradient id="pc-g-ear-inner" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="86">
+      <stop offset="0" stop-color="#ECBBF3"/>
+      <stop offset="1" stop-color="#D2AEF6"/>
+    </linearGradient>
+    <radialGradient id="pc-g-lens" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#D6C9FE"/>
+      <stop offset="1" stop-color="#C2B0FD"/>
+    </radialGradient>
+    <radialGradient id="pc-g-palm" cx="0.35" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#B7A0FC"/>
+      <stop offset="1" stop-color="#A78BFA"/>
+    </radialGradient>
+    <!-- Soft-edged shadows: solid in the middle, fading out at the rim -->
+    <radialGradient id="pc-g-chest">
+      <stop offset="0" stop-color="#8C6DF1"/>
+      <stop offset="0.7" stop-color="#8C6DF1"/>
+      <stop offset="1" stop-color="#8C6DF1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pc-g-ground">
+      <stop offset="0" stop-color="#2B2442" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#2B2442" stop-opacity="0"/>
+    </radialGradient>
+
+    <path id="pc-head-shape" d="M48 150 A102 92 0 1 0 252 150 A102 92 0 1 0 48 150 Z"/>
+    <!-- One outline for the body and both arms: the left arm hangs, the right one waves -->
+    <path id="pc-body-shape" d="
+      M116 224
+      C100 232 90 246 87 260
+      C85 270 90 277 97 276
+      C103 275 106 268 107 262
+      C104 280 110 297 130 297
+      H170
+      C188 297 196 284 196 268
+      L197 254
+      C214 252 236 240 250 224
+      C254 216 246 204 238 208
+      C226 214 206 224 186 226
+      Z"/>
+    <!-- Legs: thick columns that grow out from under the body, each foot turning gently outward -->
+    <path id="pc-leg-l" d="M120 280 H146 V320 Q146 330 136 330 H114 C106 330 105 320 111 316 C117 312 120 309 120 300 Z"/>
+    <path id="pc-leg-r" d="M180 280 H154 V320 Q154 330 164 330 H186 C194 330 195 320 189 316 C183 312 180 309 180 300 Z"/>
+    <clipPath id="pc-head-clip"><use href="#pc-head-shape"/></clipPath>
+    <clipPath id="pc-body-clip"><use href="#pc-body-shape"/></clipPath>
+    <clipPath id="pc-lens-l"><circle cx="102" cy="148" r="48"/></clipPath>
+    <linearGradient id="pc-g-white" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.6" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#ECE6FF"/>
+    </linearGradient>
+    <clipPath id="pc-lens-r"><circle cx="198" cy="148" r="48"/></clipPath>
+    <clipPath id="pc-mouth"><path d="M136 202 Q150 206 164 202 Q162 226 150 226 Q138 226 136 202 Z"/></clipPath>
+  </defs>
+
+  <!-- Ground shadow -->
+  <ellipse cx="150" cy="332" rx="54" ry="6" fill="url(#pc-g-ground)"/>
+
+  <!-- Legs: no cel shade, only the gentle gradient -->
+  <use href="#pc-leg-l" fill="url(#pc-g-leg)"/>
+  <use href="#pc-leg-r" fill="url(#pc-g-leg)"/>
+
+  <!-- Body and arms, with the cel shade along the lower right -->
+  <use href="#pc-body-shape" fill="url(#pc-g-shade)"/>
+  <g clip-path="url(#pc-body-clip)">
+    <use href="#pc-body-shape" fill="url(#pc-g-body)" transform="translate(-6 -5)"/>
+    <!-- The head's shadow on the chest -->
+    <ellipse cx="150" cy="236" rx="54" ry="12" fill="url(#pc-g-chest)"/>
+    <!-- The idle arm: no cel shade, only its gradient -->
+    <rect x="78" y="226" width="28" height="56" fill="url(#pc-g-arm)"/>
+  </g>
+
+  <!-- The waving paw, tilted to wave toward the arcs: three small fingers and a thumb, then the
+       round palm over their bases -->
+  <g fill="none" stroke="#AD92FB" stroke-width="5.5" stroke-linecap="round">
+    <path d="M248.0 207.3 L250.4 199.7"/>
+    <path d="M250.9 209.0 L256.6 203.4"/>
+    <path d="M252.7 212.0 L260.3 209.6"/>
+    <path d="M242.5 207.9 L240.0 203.6"/>
+  </g>
+  <circle cx="246" cy="214" r="10" fill="url(#pc-g-shade)"/>
+  <circle cx="244.6" cy="212.6" r="8.6" fill="url(#pc-g-palm)"/>
+
+  <!-- Two marks beside the paw for the wave -->
+  <path d="M272 204 Q278 212 276 222 M270 186 Q282 194 286 206" fill="none" stroke="#2B2442" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Ears: rounded at the tips, each with an inner ear -->
+  <g fill="url(#pc-g-ear)" stroke="url(#pc-g-ear)" stroke-width="26" stroke-linejoin="round">
+    <path d="M80 98 L90 42 L132 72 Z"/>
+    <path d="M220 98 L210 42 L168 72 Z"/>
+  </g>
+  <g fill="url(#pc-g-ear-inner)" stroke="url(#pc-g-ear-inner)" stroke-width="12" stroke-linejoin="round">
+    <path d="M92 86 L97 58 L118 74 Z"/>
+    <path d="M208 86 L203 58 L182 74 Z"/>
+  </g>
+
+  <!-- Head, with the cel shade along the lower right -->
+  <use href="#pc-head-shape" fill="url(#pc-g-shade)"/>
+  <g clip-path="url(#pc-head-clip)">
+    <use href="#pc-head-shape" fill="url(#pc-g-head)" transform="translate(-9 -8)"/>
+  </g>
+
+  <!-- Brows, arched above the glasses -->
+  <path d="M76 90 Q98 76 120 85 M180 85 Q202 76 224 90" fill="none" stroke="#7656E3" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Glasses with open, bright eyes: a white eye, a ringed iris, a big catchlight at the top left
+       and a small one at the bottom right -->
+  <g clip-path="url(#pc-lens-l)">
+    <circle cx="102" cy="148" r="48" fill="url(#pc-g-lens)"/>
+    <circle cx="102" cy="150" r="34" fill="url(#pc-g-white)"/>
+    <circle cx="104" cy="146" r="24" fill="#4A3790"/>
+    <circle cx="104" cy="146" r="16" fill="#241B3D"/>
+    <circle cx="95" cy="137" r="8" fill="#FFFFFF"/>
+    <circle cx="113" cy="156" r="3.5" fill="#FFFFFF"/>
+    <rect x="-70" y="-9" width="140" height="18" fill="#FFFFFF" opacity="0.22" transform="translate(116 140) rotate(-55)"/>
+  </g>
+  <circle cx="102" cy="148" r="48" fill="none" stroke="#2B2442" stroke-width="8"/>
+  <g clip-path="url(#pc-lens-r)">
+    <circle cx="198" cy="148" r="48" fill="url(#pc-g-lens)"/>
+    <circle cx="198" cy="150" r="34" fill="url(#pc-g-white)"/>
+    <circle cx="196" cy="146" r="24" fill="#4A3790"/>
+    <circle cx="196" cy="146" r="16" fill="#241B3D"/>
+    <circle cx="187" cy="137" r="8" fill="#FFFFFF"/>
+    <circle cx="205" cy="156" r="3.5" fill="#FFFFFF"/>
+    <rect x="-70" y="-9" width="140" height="18" fill="#FFFFFF" opacity="0.22" transform="translate(212 140) rotate(-55)"/>
+  </g>
+  <circle cx="198" cy="148" r="48" fill="none" stroke="#2B2442" stroke-width="8"/>
+
+  <!-- An open smile with a small tongue -->
+  <path d="M136 202 Q150 206 164 202 Q162 226 150 226 Q138 226 136 202 Z" fill="#2B2442" stroke="#2B2442" stroke-width="3" stroke-linejoin="round"/>
+  <g clip-path="url(#pc-mouth)">
+    <ellipse cx="152" cy="227" rx="10" ry="7" fill="#F2A7CF"/>
+  </g>
+</svg>

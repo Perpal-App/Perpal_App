@@ -26,8 +26,8 @@ export const colors = {
   accent: '#8B5CF6',
   accentPressed: '#7447E8',
   accentSoft: '#C4B5FD',
-  launchLavender: '#A78BFA',
-  signInSurface: '#FCFBFF',
+  /** Splash and first-frame backdrop: the mascot's lavender, matching the system splash. */
+  launchBackdrop: '#A78BFA',
   positive: POSITIVE,
   negative: NEGATIVE,
   /**
@@ -420,3 +420,4 @@ export const layout = {
 } as const;
 
 export { motion } from './motion';
+export { light, mascotLavender, neutral, violet } from './palette';

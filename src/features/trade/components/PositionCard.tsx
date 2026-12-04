@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View, type AccessibilityActionEvent } from 'react-native';
 
-import { IOSLoader } from '@/components/feedback/IOSLoader';
+import { Loader } from '@/components/feedback/Loader';
 import { PressableScale } from '@/components/ui/PressableScale';
 import {
   formatAmountWithCommas,
@@ -249,7 +249,7 @@ function CloseButton({
       onPress={onPress}
       style={[styles.close, disabled && !closing && styles.closeIdle]}
     >
-      {closing ? <IOSLoader color={colors.negative} /> : <Text style={styles.closeLabel}>Close</Text>}
+      {closing ? <Loader color={colors.negative} /> : <Text style={styles.closeLabel}>Close</Text>}
     </PressableScale>
   );
 }

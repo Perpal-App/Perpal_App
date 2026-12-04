@@ -1,29 +1,13 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-
-import { IOSLoader } from '@/components/feedback/IOSLoader';
-import { PressableScale } from '@/components/ui/PressableScale';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
-import { colors, layout } from '@/theme/tokens';
+import { light } from '@/theme/tokens';
 
-// Neutral slate chip (deliberately not violet) that reads clearly as a raised
-// circle against the near-white card instead of blending into it.
-const PRIVY_BORDER = '#D3D7E0';
-const PRIVY_SURFACE = '#EEF0F5';
-// Solid darker lip along the bottom edge. This is a real border, not a blurred
-// drop shadow, so the button reads as raised/bulging without floating.
-const PRIVY_EDGE = '#BFC4D1';
-const PRIVY_TEXT = '#040217';
-
-const BUTTON_SIZE = 60;
-const RAISED_LIP = 4;
-// Press feedback is a transform scale only, so a tap never changes layout or
-// nudges the row and card. Slightly deeper for this small circular chip.
-const PRESSED_SCALE = 0.9;
-
-const providerAccessibilityLabels: Record<SocialAuthProvider, string> = {
-  google: 'Continue with Google',
-  twitter: 'Continue with X',
+const providerLabels: Record<SocialAuthProvider, { label?: string; accessibilityLabel: string }> = {
+  google: { accessibilityLabel: 'Continue with Google' },
+  // Both marks are recognisable on their own, so neither carries a text label.
+  twitter: { accessibilityLabel: 'Continue with X' },
 };
 
 type AuthProviderButtonProps = {
@@ -33,31 +17,25 @@ type AuthProviderButtonProps = {
   loading?: boolean;
 };
 
-/** Compact icon-only OAuth action for the horizontal provider row. */
+/** Half-width OAuth action for the provider row: the provider's mark and its name. */
 export function AuthProviderButton({
   provider,
   onPress,
   disabled = false,
   loading = false,
 }: AuthProviderButtonProps) {
+  const { label, accessibilityLabel } = providerLabels[provider];
   return (
-    <PressableScale
-      accessibilityLabel={providerAccessibilityLabels[provider]}
-      accessibilityRole="button"
-      accessibilityState={{ busy: loading, disabled }}
+    <ChunkyButton
+      accessibilityLabel={accessibilityLabel}
       disabled={disabled}
+      icon={<ProviderIcon provider={provider} />}
+      label={label}
+      loading={loading}
       onPress={onPress}
-      pressedScale={PRESSED_SCALE}
-      style={[styles.button, disabled && styles.disabled]}
-    >
-      <View accessibilityElementsHidden style={styles.iconBox}>
-        {loading ? (
-          <IOSLoader color={colors.onLight} />
-        ) : (
-          <ProviderIcon provider={provider} />
-        )}
-      </View>
-    </PressableScale>
+      style={styles.button}
+      variant="neutral"
+    />
   );
 }
 
@@ -67,7 +45,7 @@ function ProviderIcon({ provider }: { provider: SocialAuthProvider }) {
       <Svg height={24} viewBox="0 0 24 24" width={24}>
         <Path
           d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"
-          fill={PRIVY_TEXT}
+          fill={light.text}
         />
       </Svg>
     );
@@ -96,29 +74,5 @@ function ProviderIcon({ provider }: { provider: SocialAuthProvider }) {
 }
 
 const styles = StyleSheet.create({
-  button: {
-    width: BUTTON_SIZE,
-    height: BUTTON_SIZE,
-    minHeight: layout.minTouchTarget,
-    minWidth: layout.minTouchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: PRIVY_BORDER,
-    // Thicker bottom border forms the raised lip; the sides/top stay hairline.
-    borderBottomWidth: RAISED_LIP,
-    borderBottomColor: PRIVY_EDGE,
-    // Full radius makes the chip a circle while the lip keeps it raised.
-    borderRadius: BUTTON_SIZE / 2,
-    backgroundColor: PRIVY_SURFACE,
-  },
-  iconBox: {
-    width: 24,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  disabled: {
-    opacity: 0.5,
-  },
+  button: { flexGrow: 1, flexBasis: 140 },
 });

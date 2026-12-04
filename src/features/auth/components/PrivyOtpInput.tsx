@@ -8,13 +8,9 @@ import {
   View,
 } from 'react-native';
 
-import { colors, fonts, spacing } from '@/theme/tokens';
+import { light, spacing, typography } from '@/theme/tokens';
 
 const CODE_LENGTH = 6;
-const PRIVY_BORDER = '#E2E3F0';
-const PRIVY_ERROR = '#EF4444';
-const PRIVY_TEXT = '#040217';
-const PRIVY_SURFACE = '#FFFFFF';
 
 type PrivyOtpInputProps = {
   value: string;
@@ -141,28 +137,25 @@ const styles = StyleSheet.create({
     height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: PRIVY_BORDER,
-    borderRadius: 12,
-    backgroundColor: PRIVY_SURFACE,
+    borderWidth: 1.5,
+    borderColor: light.outline,
+    borderRadius: 14,
+    backgroundColor: light.fieldFill,
   },
   focusedCell: {
     borderWidth: 2,
-    borderColor: colors.accent,
+    borderColor: light.focus,
+    backgroundColor: light.sheet,
   },
   errorCell: {
-    borderColor: PRIVY_ERROR,
+    borderColor: light.negative,
   },
   digit: {
-    color: PRIVY_TEXT,
-    fontFamily: fonts.semiBold,
-    fontSize: 18,
-    lineHeight: 27,
+    color: light.text,
+    ...typography.heading,
   },
   separator: {
-    color: PRIVY_TEXT,
-    fontFamily: fonts.semiBold,
-    fontSize: 18,
-    lineHeight: 27,
+    color: light.text,
+    ...typography.heading,
   },
 });

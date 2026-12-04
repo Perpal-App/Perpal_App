@@ -1,0 +1,5 @@
+---
+description: Require Perpal's colour and visual design skill for colour, surface, and decoration changes and reviews.
+alwaysApply: true
+---
+For work that adds or edits colours, surfaces, borders, button states, gradients, opacity, shadows, illustrations, or decorative backgrounds, open `.agents/skills/perpal-color-design/SKILL.md` from the repository root before editing or reviewing. Use the roles in `src/theme/palette.ts`, follow the skill's rules and review checklist, and report measured contrast for changed pairings. Apply the verification limits in `AGENTS.md`.

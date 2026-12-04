@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
-import { IOSLoader } from '@/components/feedback/IOSLoader';
+import { Loader } from '@/components/feedback/Loader';
 import { GOOEY_ACTION_EFFECT, PressableScale } from '@/components/ui/PressableScale';
 import { RaisedMaterial } from '@/components/ui/RaisedMaterial';
 import { colors, gradients, radii, spacing, typography } from '@/theme/tokens';
@@ -226,7 +226,7 @@ export function ActionButton({
 
         {loading ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <IOSLoader color={material.label} />
+            <Loader color={material.label} />
           </View>
         ) : (
           // One capped line, always. A button in a row of two that wraps to a second line becomes

@@ -1,12 +1,12 @@
 # Perpal typography
 
-Use **Poppins for brand moments** and **the operating system’s sans serif for the interface and financial data**. Poppins gives the mascot, welcome screen, and milestones a distinct voice. San Francisco on iOS and the Android system sans, typically Roboto, keep forms and dense data familiar and add no font files. [Poppins design and language coverage](https://github.com/itfoundry/Poppins) · [Apple system fonts](https://developer.apple.com/fonts/) · [Android system font configuration](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/data/fonts/fonts.xml)
+Use **Poppins for brand moments** and **the operating system’s sans serif for the interface and financial data**. Poppins gives the mascot, welcome screen, buttons, celebrations, and milestones a distinct voice. The `perpal` wordmark alone is Nunito ExtraBold, outlined as a shape, so it needs no font file. San Francisco on iOS and the Android system sans, typically Roboto, keep forms and dense data familiar and add no font files. [Poppins design and language coverage](https://github.com/itfoundry/Poppins) · [Apple system fonts](https://developer.apple.com/fonts/) · [Android system font configuration](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/data/fonts/fonts.xml)
 
 ## Free options considered
 
 | Option | Best fit for Perpal | License and decision |
 | --- | --- | --- |
-| Poppins | Wordmark, mascot-led titles, milestone names | SIL OFL 1.1. Keep the bundled faces for display. The bundled build lacks tabular figures. [Poppins license](assets/fonts/poppins/OFL.txt) |
+| Poppins | Welcome and celebration titles, brand buttons, fields on brand surfaces, toasts | SIL OFL 1.1. Keep the bundled faces for display. The bundled build lacks tabular figures. [Poppins license](assets/fonts/poppins/OFL.txt) |
 | San Francisco and Android system sans | Navigation, forms, trading, portfolio, balances, and comparisons | Use the fonts installed on the device through platform APIs. Adopt for app UI and data. Leave Apple’s downloadable font files out of the bundle. [Apple Fonts](https://developer.apple.com/fonts/) · [Android system configuration](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/data/fonts/fonts.xml) |
 | Inter | One UI family across native and web if Perpal needs matching glyphs across platforms | SIL OFL 1.1. Strongest bundled alternative for dense data. Its text designs have a tall x-height and support tabular figures and slashed zero. [Inter features](https://rsms.me/inter/) · [Inter license](https://github.com/rsms/inter/blob/master/LICENSE.txt) |
 | Bricolage Grotesque | An expressive display alternative for a future brand refresh | SIL OFL 1.1. Its width and optical-size axes offer more display character. It would change the existing brand voice. [Foundry and license](https://github.com/ateliertriay/bricolage#license) |
@@ -18,7 +18,7 @@ The OFL allows commercial use and bundling. Keep the applicable notices and lice
 
 | Content | Use |
 | --- | --- |
-| Perpal wordmark, welcome headline, quest or achievement title | `typography.wordmark` or `typography.display` for Poppins Bold. |
+| Perpal wordmark, welcome headline, quest or achievement title | `PerpalWordmark` (outlined Nunito), or `typography.welcome`, `typography.button` in Poppins Bold. |
 | Page title, navigation, form label, button, caption, or explanatory copy | Shared `typography` roles or the appropriate text role from `interfaceType`. |
 | Prices, balances, percentages, fees, leverage, PnL, and numeric input | `interfaceType` figure, amount, or keypad roles. They request `tabular-nums` for stable digit widths. |
 | Addresses, signatures, and debug IDs | Platform monospace when fixed character widths help inspect an identifier. |

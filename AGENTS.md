@@ -17,6 +17,15 @@
 
 - Before adding or editing colours, surfaces, borders, button states, gradients, opacity, shadows, illustrations, or decorative backgrounds, or reviewing them, read and follow [Perpal colour and visual design](.agents/skills/perpal-color-design/SKILL.md). Open that file directly if the agent does not discover skills automatically. Use the roles in `src/theme/palette.ts` instead of new hex values, apply its review checklist, and report the measured contrast of the pairings you changed.
 
+## Required typography skill
+
+- Before adding or restyling text, choosing or adding a font, or creating or editing the wordmark or any lettering, or reviewing them, read and follow [Perpal typography](.agents/skills/perpal-typography/SKILL.md). Open that file directly if the agent does not discover skills automatically. Use the styles in `typography` instead of ad hoc sizes, apply its review checklist, and report what was checked at real size and what still needs a device.
+- Do not write filler subtext. A subtitle, description, or helper line appears only when it adds information the title or control does not already give. Remove duplicate or restating subtext whenever you find it.
+
+## Required motion skill (60 fps by default)
+
+- Every animation, transition, gesture-driven motion, Lottie playback, and loader must hold the display's frame rate (60 fps, or 120 on high-refresh displays). Before adding, editing, or reviewing one, read and follow [Perpal motion](.agents/skills/perpal-motion/SKILL.md). Open that file directly if the agent does not discover skills automatically. Run motion on the UI thread with Reanimated, animate transform and opacity only, keep durations in `src/theme/motion.ts`, and report which animations were measured on a device and which are unverified.
+
 ## Task commits
 
 - Make one local Git commit after each completed, coherent codebase change. This applies to every coding agent working in this repository. Use the permitted TypeScript check before committing and report its result. Review-only work, incomplete tasks, and individual saves do not trigger a commit.

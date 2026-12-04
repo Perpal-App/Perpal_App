@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { IOSLoader } from '@/components/feedback/IOSLoader';
+import { Loader } from '@/components/feedback/Loader';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
 
@@ -52,7 +52,7 @@ export function Button({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <IOSLoader
+          <Loader
             color={
               variant === 'primary' ? colors.onAccent : colors.textPrimary
             }

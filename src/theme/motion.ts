@@ -317,4 +317,44 @@ export const motion = {
     fromControl: 0.1,
     fromScale: 0.94,
   },
+  /**
+   * Splash to first screen, as a sequential fade-through: the outgoing face and the incoming
+   * character are never on screen together. The face and the character are different drawings,
+   * so morphing or crossfading one into the other always shows two heads; Material's fade-through
+   * and Duolingo's pop-in both swap the drawing while nothing is visible.
+   *
+   * After the blink: the face squashes (`squash`), then shrinks away into the centre (`exitMs`) while
+   * a blob of the next screen's surface grows out from it (`blobMs`), jiggling while it is small.
+   * The blob, in the sign-in stage colour, covers the screen on the same frame the face is gone. The
+   * character pops in at its own spot (`pop`, from `popFrom`) and the form sheet springs up from
+   * below the screen a beat behind it (`enter` after `enterDelayMs`).
+   *
+   * Every spring is duration-based so each step ends on time and nothing waits out a settle tail.
+   * All of it runs on the UI thread; JavaScript only learns it has finished.
+   */
+  /**
+   * App toast. `enter` drops it in with a small overshoot and is over in about a third of a second;
+   * `exitMs` lifts it away on an accelerating curve, quicker than it came. `nudgeMs` is the squeeze
+   * when a new message replaces a visible one. `drop` is how far above its place it starts and ends.
+   */
+  toast: {
+    enter: { duration: 320, dampingRatio: 0.62 },
+    exitMs: 160,
+    nudgeMs: 70,
+    drop: 24,
+  },
+  launch: {
+    squash: { ms: 90, scaleX: 0.08, scaleY: 0.1 },
+    exitMs: 250,
+    blobDelayMs: 40,
+    blobMs: 300,
+    blobWobble: 0.14,
+    wobbleSpring: { duration: 420, dampingRatio: 0.3 },
+    pop: { duration: 460, dampingRatio: 0.55 },
+    popFrom: 0.55,
+    popFadeMs: 90,
+    enter: { duration: 520, dampingRatio: 0.7 },
+    enterDelayMs: 70,
+    fadeMs: 160,
+  },
 } as const;

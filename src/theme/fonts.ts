@@ -27,6 +27,43 @@ export const typography = {
     lineHeight: 54,
     letterSpacing: -1,
   },
+  /**
+   * A welcome, onboarding, or celebration headline, such as `Get Started` or `You’re in`. Poppins
+   * Bold, pulled in slightly as display type is. One per screen.
+   */
+  welcome: {
+    fontFamily: fonts.bold,
+    fontSize: 28,
+    lineHeight: 38,
+    letterSpacing: -0.5,
+  },
+  /** A raised brand button's label: Poppins Bold in sentence case. Weight carries the emphasis. */
+  button: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  /**
+   * Text typed into a field on a brand surface, and its placeholder, which inherits the input's
+   * face. No line height: Android sizes the caret box from the font's own metrics, and a forced
+   * one clips typed text.
+   */
+  field: {
+    fontFamily: fonts.regular,
+    fontSize: 16,
+  },
+  /** A toast's one sentence: Poppins SemiBold, white on the toast's solid outcome colour. */
+  toast: {
+    fontFamily: fonts.semiBold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  /** A short separator word between groups of actions, such as `or`. Lowercase, semibold, small. */
+  separatorLabel: {
+    fontFamily: fonts.semiBold,
+    fontSize: 13,
+    lineHeight: 20,
+  },
   title: {
     ...interfaceType.largeTitle,
     fontSize: 26,

@@ -18,7 +18,7 @@ const URL_SCHEME = 'perpal';
 
 // Surface-level brand colors only. Semantic design tokens live in the app.
 const BACKGROUND = '#0B0D10';
-// Match colors.launchLavender so the system splash and the first React frame blend.
+// Match colors.launchBackdrop so the system splash and the first React frame blend.
 const LAUNCH_BACKGROUND = '#A78BFA';
 
 /**
