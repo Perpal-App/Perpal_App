@@ -7,7 +7,7 @@ import { ActionButton } from '@/components/ui/ActionButton';
 import { DraggableSheet } from '@/components/ui/DraggableSheet';
 import { ProgressiveBlur } from '@/components/ui/ProgressiveBlur';
 import { readAppConfig } from '@/config/appConfig';
-import { usePageMoving } from '@/navigation/tabs/minimizeState';
+import { usePageMoving } from '@/navigation/tabs/pageScrollState';
 import { PhoenixOrderTicket } from '@/features/trade/components/orderTicket/PhoenixOrderTicket';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 import {
@@ -98,17 +98,7 @@ export function OrderActionBar({
     setSide(next);
   };
 
-  /**
-   * Leaves for the funding flow, which lives on the portfolio screen because it takes minutes and has
-   * its own resumable state — not something to run inside an order ticket.
-   *
-   * Routed rather than mounted. Presenting the funding sheet here would mean importing the portfolio's
-   * `FundsSheet` and its four data dependencies into the trade feature, and the router is the cheaper
-   * seam: the param is an intent, and the portfolio screen decides what to do with it.
-   *
-   * `navigate`, not `push` — the destination is a tab, and pushing one grows a stack the back gesture
-   * then has to unwind.
-   */
+  /** Open Receive via the Portfolio tab after closing the order ticket. */
   const requestFunding = () => {
     setSide(null);
     router.navigate({ params: { funds: 'receive', at: String(Date.now()) }, pathname: '/(tabs)/portfolio' });

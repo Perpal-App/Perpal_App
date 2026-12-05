@@ -1,5 +1,3 @@
-import type { TabIconName } from '@/assets/svg/TabBarIcon';
-
 /** The solid pill. Tall enough for a 48-point touch target with room around it. */
 export const BAR_HEIGHT = 62;
 /** The selected tab's chip inside the pill. */
@@ -22,5 +20,5 @@ export const TAB_BAR_CLEARANCE = BAR_HEIGHT + ACTION_LIP + BAR_MARGIN * 2;
 export type TabItem = {
   readonly name: string;
   readonly label: string;
-  readonly icon: TabIconName;
+  readonly icon: 'home' | 'trade' | 'portfolio' | 'account';
 };

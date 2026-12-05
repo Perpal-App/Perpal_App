@@ -37,7 +37,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { newTraceId } from '@/integrations/observability/clientTelemetry';
 import { verifiedPhoenixClient, type PhoenixRpc } from '@/integrations/perps/phoenix/phoenixTransactions';
-import { preparePhoenixDeposit } from './phoenixDeposit';
+import { quotePhoenixDeposit } from './phoenixDeposit';
 import type { PhoenixFlightPlan } from './phoenixFlightOrder';
 
 export {
@@ -151,8 +151,7 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
     }
     const terms = input.flight === undefined
       ? await checkedDeposit({ ...quote, ...cancellation, owner: input.account,
-          apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits,
-          providerBalanceBeforeBaseUnits: parseDecimal(input.portfolio.balance, 6) })
+          apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits })
       : await firstDepositTerms({ ...quote, ...cancellation, owner: input.account, apiOrigin: input.apiOrigin,
           mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits });
     plan = { ...plan, walletFunding: { ...plan.walletFunding,
@@ -171,8 +170,8 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   return plan;
 }
 
-async function checkedDeposit(input: Parameters<typeof preparePhoenixDeposit>[0]) {
-  const deposit = await preparePhoenixDeposit(input);
+async function checkedDeposit(input: Parameters<typeof quotePhoenixDeposit>[0]) {
+  const deposit = await quotePhoenixDeposit(input);
   if (deposit.simulation !== 'passed') {
     throw new PhoenixOrderValidationError(deposit.simulation === 'insufficient-token'
       ? 'Not enough wallet USDC.' : 'Add SOL for fees and rent.');

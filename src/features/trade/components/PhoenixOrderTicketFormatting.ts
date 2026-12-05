@@ -70,15 +70,6 @@ export function positionSizeEstimate(collateral: string, leverage: number): stri
   }
 }
 
-/** The auto-close row's second line: the prices it will act on, or `null` when there are none. */
-export function autoCloseSummary(takeProfit: string, stopLoss: string): string | null {
-  const parts = [
-    takeProfit.trim().length === 0 ? null : `TP $${priceText(takeProfit.trim())}`,
-    stopLoss.trim().length === 0 ? null : `SL $${priceText(stopLoss.trim())}`,
-  ].filter((part): part is string => part !== null);
-  return parts.length === 0 ? null : parts.join(' · ');
-}
-
 /**
  * The two lines of the post-trade confirmation.
  *

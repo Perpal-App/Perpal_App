@@ -1,24 +1,14 @@
 import { PublicKey, Transaction } from '@solana/web3.js';
-import * as Crypto from 'expo-crypto';
-
-import { parseAmount } from '@/domain/money/amount';
-import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import {
   readNativeSolBalance,
   readSwapTokenAccount,
   readTokenAccountRent,
 } from '@/integrations/solana/stablecoinSwapBalances';
-import type { SubmittedTransactionResult } from '@/integrations/solana/transactionConfirmation';
 
 import { getPhoenixDepositInstructions, phoenixCollateralMint } from './phoenixCollateralInstructions';
-import { fetchFreshPhoenixAccount } from './phoenixPortfolio';
-import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
-  assertReviewedInstructions, phoenixBlockhash, phoenixNetworkFee, quotePhoenixTransaction,
-  unsignedBytes, type PhoenixRpc,
+  phoenixBlockhash, phoenixNetworkFee, quotePhoenixTransaction, type PhoenixRpc,
 } from './phoenixTransactions';
-
-const PLAN_LIFETIME_MS = 45_000;
 
 type DepositIntent = {
   readonly apiOrigin: string;
@@ -28,21 +18,13 @@ type DepositIntent = {
   readonly owner: string;
 };
 
-export type PhoenixDepositPlan = DepositIntent & {
-  readonly expiresAtMs: number;
-  readonly feeLamports: bigint;
+type PhoenixDepositQuote = {
   readonly rentLamports: bigint;
-  readonly idempotencyKey: string;
-  readonly providerBalanceBeforeBaseUnits: bigint;
   readonly simulation: 'passed' | 'insufficient-token' | 'insufficient-sol';
-  readonly solBalanceLamports: bigint;
   readonly tokenBalanceBaseUnits: bigint;
-  readonly unsignedTransaction: Uint8Array;
 };
 
-export async function preparePhoenixDeposit(input: DepositIntent & PhoenixRpc & {
-  readonly providerBalanceBeforeBaseUnits: bigint;
-}): Promise<PhoenixDepositPlan> {
+export async function quotePhoenixDeposit(input: DepositIntent & PhoenixRpc): Promise<PhoenixDepositQuote> {
   if (input.amountBaseUnits <= 0n ||
       input.amountBaseUnits > 0xffff_ffff_ffff_ffffn) {
     throw new Error('Enter a valid USDC deposit amount.');
@@ -63,56 +45,7 @@ export async function preparePhoenixDeposit(input: DepositIntent & PhoenixRpc & 
   const simulation = token.amountBaseUnits < input.amountBaseUnits ? 'insufficient-token'
     : solBalanceLamports < feeLamports + rentLamports ? 'insufficient-sol' : 'passed';
   if (simulation === 'passed') await quotePhoenixTransaction(transaction, input);
-  const { apiOrigin, amountBaseUnits, feePayer, mint, owner, providerBalanceBeforeBaseUnits } = input;
-  return {
-    apiOrigin, amountBaseUnits, feePayer, mint, owner, providerBalanceBeforeBaseUnits,
-    expiresAtMs: Date.now() + PLAN_LIFETIME_MS,
-    feeLamports, rentLamports, solBalanceLamports, simulation,
-    tokenBalanceBaseUnits: token.amountBaseUnits,
-    idempotencyKey: Crypto.randomUUID(),
-    unsignedTransaction: unsignedBytes(transaction),
-  };
-}
-
-export async function submitPhoenixDeposit(input: PhoenixRpc & {
-  readonly plan: PhoenixDepositPlan;
-  readonly publicSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
-  readonly onSigned: (signature: string, signedTransactionBase64: string) => Promise<void>;
-  readonly onSubmissionRejected: () => Promise<void>;
-}): Promise<SubmittedTransactionResult> {
-  const { plan } = input;
-  if (Date.now() >= plan.expiresAtMs || plan.simulation !== 'passed') {
-    throw new Error('Phoenix deposit preview expired or is not fundable.');
-  }
-  const [current, account] = await Promise.all([
-    preparePhoenixDeposit({ ...plan, ...input }),
-    fetchFreshPhoenixAccount(plan.apiOrigin, plan.owner, input.signal),
-  ]);
-  if (!account.initialized || current.simulation !== 'passed' ||
-      current.rentLamports > plan.rentLamports || current.feeLamports > plan.feeLamports) {
-    throw new Error('Phoenix deposit availability or costs changed. Review it again.');
-  }
-  const rebuilt = Transaction.from(current.unsignedTransaction);
-  const reviewed = Transaction.from(plan.unsignedTransaction);
-  assertReviewedInstructions(rebuilt, plan.feePayer, reviewed.instructions);
-  const balanceBefore = parseAmount(account.balance, 6).baseUnits;
-  if (balanceBefore !== plan.providerBalanceBeforeBaseUnits) {
-    throw new Error('Phoenix trading balance changed. Review the deposit again.');
-  }
-  return signAndSubmitPhoenixTransaction({
-    operation: 'phoenix_collateral',
-    feePayerAddress: plan.feePayer,
-    tradingOwnerAddress: plan.owner,
-    idempotencyKey: plan.idempotencyKey,
-    publicSigner: await input.publicSigner(),
-    requestSigner: input.signer,
-    rpcUrl: input.rpcUrl,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-    unsignedTransaction: current.unsignedTransaction,
-    verifyTransaction: (transaction) => assertReviewedInstructions(transaction, plan.feePayer, rebuilt.instructions),
-    onSigned: input.onSigned,
-    onSubmissionRejected: input.onSubmissionRejected,
-  });
+  return { rentLamports, simulation, tokenBalanceBaseUnits: token.amountBaseUnits };
 }
 
 async function buildDeposit(intent: DepositIntent, rpc: PhoenixRpc): Promise<Transaction> {

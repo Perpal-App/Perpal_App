@@ -1,4 +1,4 @@
-import { availablePhoenixReturnBaseUnits } from './phoenixWithdrawal';
+import { availablePhoenixReturnBaseUnits } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 
 describe('availablePhoenixReturnBaseUnits', () => {
   it('deducts the quoted fee from the available collateral', () => {

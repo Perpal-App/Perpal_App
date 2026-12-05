@@ -45,34 +45,6 @@ export type PhoenixFundingPoint = {
   readonly publishedAtMs: number;
 };
 
-export function totalBookLiquidity(
-  levelsToTotal: readonly PhoenixOrderBookLevel[],
-): Amount {
-  return amountFromBaseUnits(
-    levelsToTotal.reduce((total, level) => total + level.notional.baseUnits, 0n),
-    DECIMALS,
-  );
-}
-
-export function orderBookSpreadPercent(book: PhoenixOrderBook): string | null {
-  const bid = book.bids[0]?.price.baseUnits;
-  const ask = book.asks[0]?.price.baseUnits;
-  if (bid === undefined || ask === undefined || ask <= bid) return null;
-  const midTwice = ask + bid;
-  const tenThousandths = ((ask - bid) * 2_000_000n + midTwice / 2n) / midTwice;
-  const digits = tenThousandths.toString().padStart(5, '0');
-  return `${digits.slice(0, -4)}.${digits.slice(-4)}%`;
-}
-
-export function orderBookImbalancePercent(book: PhoenixOrderBook): string | null {
-  const bids = totalBookLiquidity(book.bids).baseUnits;
-  const asks = totalBookLiquidity(book.asks).baseUnits;
-  const total = bids + asks;
-  if (total === 0n) return null;
-  const tenths = (bids * 1000n + total / 2n) / total;
-  return `${tenths / 10n}.${tenths % 10n}% bids`;
-}
-
 export async function fetchPhoenixOrderBook(
   apiOrigin: string,
   symbol: string,

@@ -3,7 +3,7 @@ name: perpal-icons
 description: Draw, edit, and review in-app icons for Perpal's Expo and React Native UI in the shared game-icon style. Use for any change that adds, redraws, or recolours an icon, glyph, badge, or small illustration shown in the app.
 ---
 # Perpal game icons
-Perpal has three icon families: 3D objects for rows, stat cards, and gamified labels; flat game icons for small inline marks; and line icons for interface chrome. Within each family every icon follows one pattern. References: `src/assets/svg/icons3d/Icon3D.tsx`, `src/assets/svg/game/BoltIcon.tsx`, and `src/assets/svg/line/LineIcons.tsx`.
+Perpal has three icon families: 3D objects for rows, stat cards, and gamified labels; flat game icons for small inline marks; and line icons for interface chrome. Within each family every icon follows one pattern. References: `src/assets/svg/icons3d/Icon3D.tsx`, `src/assets/svg/game/BoltIcon.tsx`, and `src/assets/svg/EyeIcon.tsx`.
 
 ## Construction
 1. **Grid.** Draw on a 24 × 24 viewBox. Keep about 1.5 units clear on every side so the rounding and the shade never touch the edge.
@@ -26,7 +26,7 @@ Settings rows, the Profile stat card, and other places where an icon labels an i
 - Add an icon by adding an entry to `Icon3D`; never draw a one-off.
 
 ## Line icons (interface chrome and solid surfaces)
-Game icons are for gamified moments: rewards, streaks, progress, badges. Interface chrome and labels sitting on a solid colour surface (the Profile stat card, toolbars, settings rows) use line icons instead, from `src/assets/svg/line/`, because shaded multi-colour marks on a coloured surface read as stickers.
+Game icons are for gamified moments: rewards, streaks, progress, badges. Interface chrome and labels sitting on a solid colour surface (the Profile stat card, toolbars, settings rows) use line icons instead, from `src/assets/svg/`, because shaded multi-colour marks on a coloured surface read as stickers.
 - Hand-coded SVG on the same 24 grid: one colour, a 1.8 stroke, round caps and joins, about 2 units of clear space, optically centred.
 - White on solid colour surfaces; `colors.textPrimary` or `textSecondary` on neutral surfaces.
 - One weight and one size per row of icons; never mix line and game icons in the same row.

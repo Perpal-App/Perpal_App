@@ -3,7 +3,6 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import type { ProfileGlyphName } from '@/features/account/components/ProfileGlyph';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 
 /**
@@ -110,7 +109,7 @@ export function SettingsRow({
    * screen, and a node that holds its intrinsic width would push the label out of the row.
    */
   readonly accessory?: ReactNode;
-  readonly icon: ProfileGlyphName;
+  readonly icon: 'info' | 'mail' | 'retry' | 'signOut' | 'x';
   readonly label: string;
   readonly loading?: boolean;
   readonly onPress?: (() => void) | null;

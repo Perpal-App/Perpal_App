@@ -18,22 +18,15 @@ import { colors, interfaceType, radii, spacing, typography } from '@/theme/token
  * Where the menu sits, resolved by the caller from its own control.
  *
  * Everything is in window coordinates, which is the space `measureInWindow` reports and the space a
- * `Modal` draws in. No field is derived from the viewport's size: `offset` is measured from the
- * window's top edge either way, so a device with different insets moves the control and the menu
- * together instead of leaving one behind.
+ * `Modal` draws in. `offset` is measured from the window's top edge.
  */
 export type MenuAnchor = {
   /** The menu's own left edge. */
   readonly left: number;
   /** The menu's own width, so the caller can size it to the control it belongs to. */
   readonly width: number;
-  /**
-   * Distance from the window's top to the menu's near edge: its top when hanging below a control, and
-   * the control's own top when sitting above one.
-   */
+  /** Preferred distance from the window's top to the menu's top edge. */
   readonly offset: number;
-  /** True when the menu sits above its control rather than below it. */
-  readonly above: boolean;
 };
 
 export type MenuOption<Id extends string> = {
@@ -88,8 +81,7 @@ const MENU_SPRING = { damping: 29, mass: 0.55, stiffness: 420 } as const;
  * A menu that unfolds out of the control that opened it.
  *
  * Scaling from the corner nearest the control is what supplies the connection: the card reads as the
- * button unfolding rather than as a new surface arriving. The origin follows the placement, so a menu
- * above its control grows upward from its bottom edge.
+ * button unfolding rather than as a new surface arriving.
  *
  * The card and its contents are animated separately on purpose. The surface reaches full opacity in
  * the first third of the movement while the options only begin to appear after it — so opening shows a
@@ -101,10 +93,7 @@ const MENU_SPRING = { damping: 29, mass: 0.55, stiffness: 420 } as const;
  * outside itself. That means window coordinates, which is why the caller measures rather than the
  * menu positioning itself relative to a parent.
  *
- * Which *side* the menu takes is still the caller's call — only the caller knows whether its control
- * sits low in a bottom sheet. Where it sits on that side is not: a menu hanging below a control that
- * is itself near the bottom of a scroll view slides up by exactly as much as it would have overflowed,
- * so every option stays on screen and none of them are cut off or hidden behind a scroll.
+ * The menu opens below its control and shifts up when it would otherwise overflow the window.
  *
  * That adaptation is a shrinkable strut above the card rather than a comparison, which is what lets it
  * happen without measuring the viewport, without a layout pass to read a height back, and without the
@@ -207,23 +196,9 @@ export function AnchoredMenu<Id extends string>({
         />
       </Animated.View>
 
-      {/* The box the card is allowed to occupy. Below a control it spans the window and the lead strut
-          places the card inside it; above one it is a box as tall as the control's own offset with the
-          card pinned to its lower edge. Neither branch knows how tall the screen is — both are bounded
-          by their own absolute edges, which is the layout system answering the question rather than
-          this component asking the viewport. */}
       <View
         pointerEvents="box-none"
-        style={[
-          styles.layer,
-          anchor.above
-            ? {
-              height: anchor.offset,
-              justifyContent: 'flex-end',
-              paddingTop: insets.top + spacing.sm,
-            }
-            : { bottom: 0, paddingBottom: insets.bottom + spacing.sm },
-        ]}
+        style={[styles.layer, { paddingBottom: insets.bottom + spacing.sm }]}
       >
         {/* The strut that holds the card under its control, and gives way when the card would not fit.
             It wants to be exactly as tall as the gap between the window's top and the control's lower
@@ -232,15 +207,12 @@ export function AnchoredMenu<Id extends string>({
             so the card slides up by precisely the overflow and keeps every option.
             Adaptive, with no measurement and no state: nothing here compares a card height to a
             screen height, Yoga just resolves an over-constrained column. */}
-        {anchor.above ? null : (
-          <View pointerEvents="none" style={[styles.lead, { height: anchor.offset }]} />
-        )}
+        <View pointerEvents="none" style={[styles.lead, { height: anchor.offset }]} />
 
         <Animated.View
           accessibilityViewIsModal
           style={[
             styles.card,
-            anchor.above ? styles.cardAbove : styles.cardBelow,
             { marginLeft: anchor.left, width: anchor.width },
             cardStyle,
           ]}
@@ -313,36 +285,8 @@ export function anchorBelow(
   menuWidth: number = MENU_WIDTH,
 ): MenuAnchor {
   return {
-    above: false,
     left: Math.max(x + width - menuWidth, spacing.sm),
     offset: y + height + ANCHOR_GAP,
-    width: menuWidth,
-  };
-}
-
-/**
- * Sits the menu above a control, right-aligned to it.
- *
- * For a control near the bottom of the screen or of a bottom sheet, where a menu hanging below would
- * have little room to open into. `offset` is the control's own top less the gap, and the card is
- * pinned to the bottom of a box that tall — so the card's bottom edge lands just above the control
- * without anything measuring the card or the viewport.
- *
- * Unlike `anchorBelow` this placement is a hard bound rather than a preference, and that is the point
- * of choosing it: a caller asks for `above` precisely so the card does not cover its own control, so
- * the card shrinks and scrolls here rather than spilling downward. Reach for it where the options are
- * few; where they are many, `anchorBelow` will find the room on its own.
- */
-export function anchorAbove(
-  x: number,
-  y: number,
-  width: number,
-  menuWidth: number = MENU_WIDTH,
-): MenuAnchor {
-  return {
-    above: true,
-    left: Math.max(x + width - menuWidth, spacing.sm),
-    offset: Math.max(y - ANCHOR_GAP, 0),
     width: menuWidth,
   };
 }
@@ -372,6 +316,7 @@ const styles = StyleSheet.create({
   layer: {
     position: 'absolute',
     top: 0,
+    bottom: 0,
     right: 0,
     left: 0,
     alignItems: 'flex-start',
@@ -401,12 +346,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     borderCurve: 'continuous',
     backgroundColor: colors.surfaceElevated,
+    transformOrigin: 'top right',
   },
-  // The corner nearest the control, so the card unfolds out of the button instead of swelling from its
-  // own middle. This is what the anisotropic scale is anchored to, and without it the asymmetry would
-  // read as a stretch rather than as an unfold.
-  cardBelow: { transformOrigin: 'top right' },
-  cardAbove: { transformOrigin: 'bottom right' },
   // Carries the card's inner padding as well as the content fade, so the scroller between the title
   // and the card's lower edge has somewhere to sit without the padding scrolling with the options.
   content: { flexShrink: 1, paddingVertical: spacing.xxs },

@@ -282,10 +282,6 @@ export function compareAmounts(left: Amount, right: Amount): -1 | 0 | 1 {
   return left.baseUnits > right.baseUnits ? 1 : 0;
 }
 
-export function isZeroAmount(amount: Amount): boolean {
-  return amount.baseUnits === 0n;
-}
-
 export function isNegativeAmount(amount: Amount): boolean {
   return amount.baseUnits < 0n;
 }

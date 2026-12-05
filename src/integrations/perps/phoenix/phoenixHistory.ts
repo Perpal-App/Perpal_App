@@ -90,43 +90,6 @@ export async function fetchPhoenixMarketHistory(
   return Array.from(buckets.values()).slice(-MAX_CANDLES);
 }
 
-export function parsePhoenixCandles(value: unknown): readonly MarketCandle[] {
-  if (!Array.isArray(value) || value.length > MAX_CANDLES) {
-    throw new Error('Phoenix returned an invalid candle catalog.');
-  }
-  return value.map((entry, index) => {
-    const candle = object(entry);
-    const timeMs = integer(candle.t);
-    const open = positive(candle.o);
-    const high = positive(candle.h);
-    const low = positive(candle.l);
-    const close = positive(candle.c);
-    if (
-      high < Math.max(open, close) ||
-      low > Math.min(open, close) ||
-      (index > 0 && timeMs <= integer(object(value[index - 1]).t))
-    ) {
-      throw new Error('Phoenix returned an inconsistent candle.');
-    }
-    return { timeMs, open, high, low, close };
-  });
-}
-
-function object(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('Phoenix returned an invalid candle.');
-  }
-  return value as Record<string, unknown>;
-}
-
-function integer(value: unknown): number {
-  const parsed = typeof value === 'string' ? Number(value) : value;
-  if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new Error('Phoenix returned an invalid candle time.');
-  }
-  return parsed < 10_000_000_000 ? parsed * 1_000 : parsed;
-}
-
 function positive(value: unknown): number {
   const parsed = typeof value === 'string' ? Number(value) : value;
   if (typeof parsed !== 'number' || !Number.isFinite(parsed) || parsed <= 0) {

@@ -8,7 +8,7 @@ import { ActionCardHost } from '@/features/portfolio/public';
 import { TabBar, type TabItem } from '@/navigation/tabs/TabBar';
 import { openActionCard } from '@/storage/actionCard';
 import { TabBarButton } from '@/navigation/tabs/TabBarButton';
-import { TabBarMinimizeProvider } from '@/navigation/tabs/minimizeState';
+import { PageScrollProvider } from '@/navigation/tabs/pageScrollState';
 import { renderTabScreen } from '@/navigation/tabs/tabScreenTransition';
 import { colors } from '@/theme/tokens';
 
@@ -65,7 +65,7 @@ export default function TabsLayout() {
   const openQuickAction = useCallback((action: QuickAction) => openActionCard(action), []);
 
   return (
-    <TabBarMinimizeProvider>
+    <PageScrollProvider>
       <Tabs>
         <View style={styles.shell}>
           {/* Tabs are siblings, not a stack: `renderTabScreen` gives them a fade-through
@@ -84,7 +84,7 @@ export default function TabsLayout() {
         </TabList>
       </Tabs>
       <ActionCardHost />
-    </TabBarMinimizeProvider>
+    </PageScrollProvider>
   );
 }
 

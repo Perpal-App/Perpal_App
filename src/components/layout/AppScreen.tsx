@@ -9,7 +9,7 @@ import {
 import Animated from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useMinimizeOnScroll } from '@/navigation/tabs/minimizeState';
+import { usePageScrollHandler } from '@/navigation/tabs/pageScrollState';
 import { colors } from '@/theme/tokens';
 
 type AppScreenProps = {
@@ -79,7 +79,7 @@ export function AppScreen({
   bleedBottom = false,
 }: AppScreenProps) {
   const insets = useSafeAreaInsets();
-  const onScroll = useMinimizeOnScroll();
+  const onScroll = usePageScrollHandler();
 
   return (
     <BottomInsetContext.Provider value={bleedBottom ? insets.bottom : 0}>

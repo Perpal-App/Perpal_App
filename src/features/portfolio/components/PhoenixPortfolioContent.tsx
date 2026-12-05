@@ -10,7 +10,6 @@ import { ActionButton } from '@/components/ui/ActionButton';
 import { readAppConfig } from '@/config/appConfig';
 import { parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { FundsSheet, type FundsRequest } from '@/features/portfolio/components/FundsSheet';
 import { AssetList } from '@/features/portfolio/components/AssetList';
 import { OpenPositions } from '@/features/portfolio/components/OpenPositions';
 import { OrderCard } from '@/features/portfolio/components/PortfolioCards';
@@ -64,7 +63,6 @@ export function PhoenixPortfolioContent({
   const showLegacyReturn = pendingLegacyRelease || hasWithdrawableCollateral(legacySnapshot) ||
     (legacyWallet?.solLamports ?? 0n) > 0n || legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
   const router = useRouter();
-  const [fundsRequest, setFundsRequest] = useState<FundsRequest | null>(null);
   const [section, setSection] = useState<PortfolioSection>('assets');
   // Consume each incoming card request once, even if the route param outlives this focus.
   const { funds, at } = useLocalSearchParams<{ funds?: string; at?: string }>();
@@ -250,13 +248,6 @@ export function PhoenixPortfolioContent({
         section={section}
       />
 
-      <FundsSheet
-        balances={balances}
-        onClose={() => setFundsRequest(null)}
-        legacySnapshot={legacySnapshot}
-        request={fundsRequest}
-        snapshot={snapshot}
-      />
     </AppScreen>
   );
 }

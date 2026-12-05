@@ -220,12 +220,6 @@ function toastLine(explicit: string | undefined, message: string, title: string)
   return title;
 }
 
-export function hasInAppNotificationCorrelation(
-  correlation: InAppNotificationCorrelation,
-): boolean {
-  return readInAppNotificationStatus(correlation) !== null;
-}
-
 export function readInAppNotificationStatus(
   correlation: InAppNotificationCorrelation,
 ): InAppNotificationStatus | null {

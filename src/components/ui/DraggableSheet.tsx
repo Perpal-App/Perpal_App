@@ -59,12 +59,6 @@ const CLOSE_GLYPH = 18;
 /**
  * A bottom sheet that can be dragged up to expand and down to dismiss.
  *
- * This is the third hand-rolled sheet in the app and the first one that is shared. `FundsSheet` (the
- * deposit and withdraw card) and `NotificationsPanel` each solved half of the problem: the first knows
- * how to survive a keyboard, the second knows how to snap between heights. A fourth private copy for
- * the order ticket would have been the wrong answer, so this merges the two and the order ticket is
- * its first caller. The existing two are unchanged for now and should migrate onto this.
- *
  * Three positions, chosen by where a release was *heading* rather than where it stopped: expanded
  * (filling the host), resting (`restRatio` of it), and gone. Drag up to expand, down to close, and a
  * flick counts for more than the distance it covered. Opening and closing are a plain slide each; see

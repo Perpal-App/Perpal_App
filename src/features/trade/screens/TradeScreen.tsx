@@ -23,7 +23,7 @@ import {
   subscribeMarketBookmarks,
   toggleMarketBookmark,
 } from '@/storage/marketBookmarks';
-import { useMinimizeOnScroll } from '@/navigation/tabs/minimizeState';
+import { usePageScrollHandler } from '@/navigation/tabs/pageScrollState';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 
 export function TradeScreen() {
@@ -34,7 +34,7 @@ export function TradeScreen() {
   // The same favourites as Home's bookmarks: one list, saved on the device.
   const bookmarks = useSyncExternalStore(subscribeMarketBookmarks, readMarketBookmarks, readMarketBookmarks);
   const favorites = useMemo(() => new Set(bookmarks), [bookmarks]);
-  const onScroll = useMinimizeOnScroll();
+  const onScroll = usePageScrollHandler();
   const compact = useWindowDimensions().width < layout.compactWidth;
   const phoenix = usePhoenixMarkets(
     config.ok ? config.value.perps.phoenixApiOrigin : '',

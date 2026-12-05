@@ -142,18 +142,10 @@ export const light = {
    * it can be seen on the light theme: a soft charcoal rather than black (`logoContrast` decides).
    */
   marketLogoPlate: '#3A3A3F',
-  /**
-   * Portfolio summary as a flat, creamy pastel card, like the solid tiles in health and fintech
-   * dashboards: one lavender fill (#DCCDF7), a white strip inside (white at 55%, an 80% white
-   * edge), and dark ink. Figures 12.0:1; plum labels 5.6:1 on the card and 6.6:1 on the strip. A faint
-   * violet edge keeps it off the page.
-   */
+  /** Portfolio summary. The balance and label share one lavender surface. */
   portfolioCard: '#DCCDF7',
   portfolioCardEdge: 'rgba(127, 69, 236, 0.14)',
   portfolioInk: neutral[12],
-  portfolioTile: 'rgba(255, 255, 255, 0.55)',
-  portfolioTileEdge: 'rgba(255, 255, 255, 0.80)',
-  portfolioRule: 'rgba(90, 74, 120, 0.16)',
   portfolioLabel: '#5A4A78',
   /** A white chip's pressed state layer: violet9 at 12% over white (#F0E9FD); violet11 on it 5.61:1. */
   chipPressedFill: '#F0E9FD',

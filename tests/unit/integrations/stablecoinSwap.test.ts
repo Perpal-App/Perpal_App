@@ -4,7 +4,7 @@ import {
   StablecoinSwapError,
 } from '@/integrations/solana/stablecoinSwap';
 
-describe('assertStablecoinSwapSolFunding', () => {
+describe('stablecoin swap validation', () => {
   it('allows exact funding and counts first-time token-account rent', () => {
     expect(() => assertStablecoinSwapSolFunding(5_000, 2_044_280, 2_039_280))
       .not.toThrow();
