@@ -41,6 +41,7 @@ import {
   transactionFee,
 } from '@/integrations/solana/directWithdrawalRpc';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawalError';
+import { resolveNativeWithdrawalAmount } from '@/integrations/solana/nativeWithdrawalAmount';
 
 export { DirectWithdrawalError } from '@/integrations/solana/directWithdrawalError';
 
@@ -84,6 +85,7 @@ export type DirectWithdrawalPlan = {
   readonly idempotencyKey: string;
   readonly kind: 'native' | 'spl';
   readonly mint: string;
+  readonly nativeAmountIsMax?: boolean;
   readonly owner: string;
   readonly rentLamports: bigint;
   readonly sourceTokenAccounts: readonly {
@@ -123,9 +125,10 @@ export async function prepareDirectWithdrawal(input: {
     throw new DirectWithdrawalError('Review the amount and destination wallet.', 'plan_invalid');
   }
 
-  const [blockhash, solBalance] = await Promise.all([
+  const [blockhash, solBalance, nativeRentMinimum] = await Promise.all([
     latestBlockhash(input),
     readSolBalance(feePayer.toBase58(), input),
+    input.kind === 'native' ? minimumRent(0, input) : Promise.resolve(null),
   ]);
   const transaction = new Transaction({ feePayer, recentBlockhash: blockhash });
   let amountBaseUnits = input.amountBaseUnits === 'max'
@@ -223,19 +226,20 @@ export async function prepareDirectWithdrawal(input: {
   }
 
   const feeLamports = await transactionFee(transaction, input);
-  if (input.kind === 'native' && input.amountBaseUnits === 'max') {
-    if (solBalance <= feeLamports) {
-      throw new DirectWithdrawalError(
-        'This wallet does not have enough SOL to cover the network fee.',
-        'insufficient_sol',
-      );
-    }
-    amountBaseUnits = solBalance - feeLamports;
-    transaction.instructions[0] = SystemProgram.transfer({
-      fromPubkey: owner,
-      lamports: amountBaseUnits,
-      toPubkey: destination,
+  if (nativeRentMinimum !== null) {
+    amountBaseUnits = resolveNativeWithdrawalAmount({
+      amount: input.amountBaseUnits,
+      balanceLamports: solBalance,
+      feeLamports,
+      rentMinimumLamports: nativeRentMinimum,
     });
+    if (input.amountBaseUnits === 'max') {
+      transaction.instructions[0] = SystemProgram.transfer({
+        fromPubkey: owner,
+        lamports: amountBaseUnits,
+        toPubkey: destination,
+      });
+    }
   }
   const requiredSolLamports = feeLamports + rentLamports +
     (input.kind === 'native' ? amountBaseUnits : 0n);
@@ -262,6 +266,7 @@ export async function prepareDirectWithdrawal(input: {
     idempotencyKey: Crypto.randomUUID(),
     kind: input.kind,
     mint: input.mint,
+    ...(input.kind === 'native' && input.amountBaseUnits === 'max' ? { nativeAmountIsMax: true } : {}),
     owner: owner.toBase58(),
     rentLamports,
     sourceTokenAccounts,
@@ -307,10 +312,7 @@ export async function submitDirectWithdrawal(input: {
     throw new DirectWithdrawalError('The withdrawal signers changed. Review it again.', 'signer_mismatch');
   }
 
-  // All three reads at once. The destination lookup used to be awaited on its own before the balances
-  // were even requested, which put a whole gateway round trip in front of them for no ordering reason —
-  // and every sequential round trip here is spent out of the blockhash's remaining life.
-  const [destination, solBalance, tokenBalances] = await Promise.all([
+  const [destination, solBalance, tokenBalances, nativeRentMinimum] = await Promise.all([
     input.plan.destinationTokenAccount === null
       ? Promise.resolve(null)
       : readAccount(input.plan.destinationTokenAccount, input),
@@ -318,6 +320,7 @@ export async function submitDirectWithdrawal(input: {
     Promise.all(input.plan.sourceTokenAccounts.map((source) =>
       readTokenBalance(source.address, input),
     )),
+    input.plan.kind === 'native' ? minimumRent(0, input) : Promise.resolve(null),
   ]);
   const destinationExists = input.plan.destinationTokenAccount === null || destination !== null;
   const currentRent = destinationExists ? 0n : input.plan.tokenAccountRentLamports;
@@ -326,8 +329,16 @@ export async function submitDirectWithdrawal(input: {
   }
   const requiredSol = input.plan.feeLamports + currentRent +
     (input.plan.kind === 'native' ? input.plan.amountBaseUnits : 0n);
-  if (solBalance < requiredSol) {
+  if (solBalance < requiredSol || (input.plan.nativeAmountIsMax && solBalance !== requiredSol)) {
     throw new DirectWithdrawalError('The SOL balance changed. Review a fresh withdrawal.', 'balance_changed');
+  }
+  if (nativeRentMinimum !== null) {
+    resolveNativeWithdrawalAmount({
+      amount: input.plan.amountBaseUnits,
+      balanceLamports: solBalance,
+      feeLamports: input.plan.feeLamports,
+      rentMinimumLamports: nativeRentMinimum,
+    });
   }
   if (tokenBalances.some((balance, index) => (
     balance.amount < input.plan.sourceTokenAccounts[index]!.amountBaseUnits ||
@@ -366,7 +377,8 @@ export async function submitDirectWithdrawal(input: {
       ? await signAndSubmitLegacyTransaction({
           ...submission,
           owner: input.plan.owner,
-          refreshBlockhashBeforeSigning: true,
+          // Keep the reviewed blockhash for native SOL so the quoted fee stays bound to the amount.
+          refreshBlockhashBeforeSigning: input.plan.kind !== 'native',
           signer: input.signer,
           ...(input.transactionAuthority === undefined ? {} : { transactionAuthority: input.transactionAuthority }),
         })

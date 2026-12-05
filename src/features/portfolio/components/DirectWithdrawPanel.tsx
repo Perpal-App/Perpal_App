@@ -9,8 +9,8 @@ import { DirectWithdrawForm } from '@/features/portfolio/components/DirectWithdr
 import { PhoenixPendingReleaseCard } from '@/features/portfolio/components/PhoenixPendingReleaseCard';
 import {
   formatTokenAmount,
+  MAX_SOL_ENTRY,
   parseTokenAmount,
-  spendableMaximum,
 } from '@/features/portfolio/components/withdrawalAssets';
 import {
   DIRECT_REVIEW_NOTE,
@@ -97,12 +97,12 @@ export function DirectWithdrawPanel({
   const setPhase = source === 'main' ? setMainPhase : setTradingPhase;
   const asset = selected?.asset ?? null;
   const phoenixRelease = selected?.phoenixRelease ?? null;
-  const maxBaseUnits = selected === null ? null : spendableMaximum(selected);
+  const maxBaseUnits = selected?.baseUnits ?? null;
   const amountHint = asset === null || maxBaseUnits === null
     ? undefined
     : [
         selected?.balanceLabel,
-        `${formatTokenAmount(maxBaseUnits, asset.decimals)} ${asset.symbol} available`,
+        `${formatTokenAmount(maxBaseUnits, asset.decimals)} ${asset.symbol} ${asset.kind === 'native' ? 'balance' : 'available'}`,
       ].filter(Boolean).join(' · ');
   const running = phase !== 'idle';
   const owner = source === 'main' ? session.mainWalletAddress : session.address;
@@ -138,7 +138,7 @@ export function DirectWithdrawPanel({
   });
 
   const buildSolanaReview = async (input: {
-    readonly amountBaseUnits: bigint;
+    readonly amountBaseUnits: bigint | 'max';
     readonly destinationAddress: string;
     readonly releaseReceipt?: PhoenixReleaseReceipt | null;
     readonly signal: AbortSignal;
@@ -229,8 +229,10 @@ export function DirectWithdrawPanel({
       return;
     }
     setChoice(selected);
-    setAmount(formatTokenAmount(maxBaseUnits, asset.decimals));
-    showAppToast({ outcome: 'info', message: withdrawalMaximumMessage(selected, maxBaseUnits) });
+    setAmount(asset.kind === 'native' ? MAX_SOL_ENTRY : formatTokenAmount(maxBaseUnits, asset.decimals));
+    if (asset.kind !== 'native') {
+      showAppToast({ outcome: 'info', message: withdrawalMaximumMessage(selected, maxBaseUnits) });
+    }
   };
 
   const prepare = async () => {
@@ -248,10 +250,11 @@ export function DirectWithdrawPanel({
       showAppToast({ outcome: 'error', message: 'Withdrawal details are unavailable. Try again.' });
       return;
     }
-    let amountBaseUnits: bigint;
+    let amountBaseUnits: bigint | 'max';
     try {
-      amountBaseUnits = parseTokenAmount(amount, asset.decimals);
-      if (amountBaseUnits <= 0n || amountBaseUnits > maxBaseUnits) throw new Error('out of range');
+      amountBaseUnits = asset.kind === 'native' && amount === MAX_SOL_ENTRY
+        ? 'max' : parseTokenAmount(amount, asset.decimals);
+      if (amountBaseUnits !== 'max' && (amountBaseUnits <= 0n || amountBaseUnits > maxBaseUnits)) throw new Error('out of range');
     } catch {
       showAppToast({
         outcome: 'error',
@@ -302,7 +305,7 @@ export function DirectWithdrawPanel({
         return;
       }
 
-      if (tradingWalletUsdc && session.address !== null) {
+      if (tradingWalletUsdc && session.address !== null && amountBaseUnits !== 'max') {
         const release = await preparePhoenixReleaseRequirement({
           account: session.address,
           grossAvailableBaseUnits: phoenixRelease?.grossBaseUnits ?? 0n,
