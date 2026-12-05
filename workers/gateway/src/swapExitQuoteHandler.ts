@@ -1,7 +1,7 @@
 import {
   isPositiveU64String,
   SWAP_EXIT_QUOTE_TTL_MS,
-  type SwapExitQuote,
+  type WalletSwapQuote,
 } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 
 import type { GatewayConfig } from './env';
@@ -11,8 +11,9 @@ import { readJsonBody } from './http';
 const UPSTREAM_TIMEOUT_MS = 4_000;
 const MAX_QUOTE_BYTES = 64 * 1024;
 
-export async function handleSwapExitQuoteRequest(input: {
+export async function handleSwapQuoteRequest(input: {
   readonly config: NonNullable<GatewayConfig['jupiter']>;
+  readonly exitEstimate: boolean;
   readonly payload: unknown;
   readonly traceId: string;
 }): Promise<{
@@ -20,19 +21,20 @@ export async function handleSwapExitQuoteRequest(input: {
   readonly outcome: 'ok' | 'error' | 'rejected';
   readonly upstreamMs?: number;
 }> {
-  const payload = input.payload;
-  const amount = typeof payload === 'object' && payload !== null &&
-    Object.keys(payload).length === 1 && 'inputLamports' in payload ? payload.inputLamports : null;
-  if (!isPositiveU64String(amount)) {
+  const parsed = parseQuoteRequest(input.payload, input.exitEstimate);
+  if (parsed === null) {
     return {
-      response: errorResponse(400, 'swap_exit_amount_invalid', 'Enter a valid SOL amount.', input.traceId),
+      response: errorResponse(400, input.exitEstimate ? 'swap_exit_amount_invalid' : 'swap_quote_invalid',
+        input.exitEstimate ? 'Enter a valid SOL amount.' : 'Enter a valid swap amount and token.', input.traceId),
       outcome: 'rejected',
     };
   }
 
-  const { SOL, USDC } = input.config.swapAssetMints;
+  const { from, inputBaseUnits } = parsed;
+  const inputMint = input.config.swapAssetMints[from];
+  const outputMint = input.config.swapAssetMints[from === 'SOL' ? 'USDC' : 'SOL'];
   const url = new URL('/swap/v2/order', input.config.origin);
-  url.search = new URLSearchParams({ amount, inputMint: SOL, outputMint: USDC }).toString();
+  url.search = new URLSearchParams({ amount: inputBaseUnits, inputMint, outputMint }).toString();
   const started = performance.now();
   const requestedAtMs = Date.now();
   const controller = new AbortController();
@@ -44,38 +46,54 @@ export async function handleSwapExitQuoteRequest(input: {
       signal: controller.signal,
     });
     const body = response.ok ? await readJsonBody(response, MAX_QUOTE_BYTES) : null;
-    const quote = body?.ok ? parseSwapExitQuote(body.payload, SOL, USDC, amount, requestedAtMs) : null;
+    const quote = body?.ok
+      ? parseSwapOrderQuote(body.payload, { ...parsed, inputMint, outputMint }, requestedAtMs)
+      : null;
     if (quote !== null && quote.expiresAtMs > Date.now()) {
+      const result = input.exitEstimate ? {
+        inputLamports: quote.inputBaseUnits,
+        outputUsdcBaseUnits: quote.outputBaseUnits,
+        expiresAtMs: quote.expiresAtMs,
+      } : quote;
       return {
-        response: new Response(JSON.stringify(quote), { headers: { ...JSON_HEADERS, 'cache-control': 'no-store' } }),
+        response: new Response(JSON.stringify(result), { headers: { ...JSON_HEADERS, 'cache-control': 'no-store' } }),
         outcome: 'ok',
         upstreamMs: performance.now() - started,
       };
     }
-    console.warn('[Swap exit quote]', { traceId: input.traceId, status: response.status });
+    console.warn('[Swap quote]', { traceId: input.traceId, status: response.status });
   } catch (cause) {
-    console.warn('[Swap exit quote]', { traceId: input.traceId, code: cause instanceof Error ? cause.name : 'unknown' });
+    console.warn('[Swap quote]', { traceId: input.traceId, code: cause instanceof Error ? cause.name : 'unknown' });
   } finally {
     clearTimeout(timeout);
   }
   return {
-    response: errorResponse(502, 'swap_exit_quote_unavailable', 'Exit estimate is unavailable.', input.traceId),
+    response: errorResponse(502, input.exitEstimate ? 'swap_exit_quote_unavailable' : 'swap_quote_unavailable',
+      input.exitEstimate ? 'Exit estimate is unavailable.' : 'Swap quote is unavailable.', input.traceId),
     outcome: 'error',
     upstreamMs: performance.now() - started,
   };
 }
 
-export function parseSwapExitQuote(
+function parseQuoteRequest(payload: unknown, exitEstimate: boolean): Pick<WalletSwapQuote, 'from' | 'inputBaseUnits'> | null {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
+  if (Object.keys(payload).length !== (exitEstimate ? 1 : 2)) return null;
+  const record = payload as Record<string, unknown>;
+  const from = exitEstimate ? 'SOL' : record.from;
+  const inputBaseUnits = exitEstimate ? record.inputLamports : record.inputBaseUnits;
+  return (from === 'SOL' || from === 'USDC') && isPositiveU64String(inputBaseUnits)
+    ? { from, inputBaseUnits } : null;
+}
+
+export function parseSwapOrderQuote(
   payload: unknown,
-  solMint: string,
-  usdcMint: string,
-  inputLamports: string,
+  request: Pick<WalletSwapQuote, 'from' | 'inputBaseUnits'> & { inputMint: string; outputMint: string },
   requestedAtMs: number,
-): SwapExitQuote | null {
+): WalletSwapQuote | null {
   if (typeof payload !== 'object' || payload === null) return null;
   const quote = payload as Record<string, unknown>;
   if (
-    quote.inputMint !== solMint || quote.outputMint !== usdcMint || quote.inAmount !== inputLamports ||
+    quote.inputMint !== request.inputMint || quote.outputMint !== request.outputMint || quote.inAmount !== request.inputBaseUnits ||
     quote.swapMode !== 'ExactIn' || !isPositiveU64String(quote.outAmount) ||
     !Array.isArray(quote.routePlan) || quote.routePlan.length === 0
   ) return null;
@@ -83,5 +101,5 @@ export function parseSwapExitQuote(
   const expiresAtMs = typeof quote.expireAt === 'string' && quote.expireAt !== ''
     ? Math.min(localExpiry, Date.parse(quote.expireAt)) : localExpiry;
   if (!Number.isFinite(expiresAtMs) || expiresAtMs <= requestedAtMs) return null;
-  return { inputLamports, outputUsdcBaseUnits: quote.outAmount, expiresAtMs };
+  return { from: request.from, inputBaseUnits: request.inputBaseUnits, outputBaseUnits: quote.outAmount, expiresAtMs };
 }

@@ -1,4 +1,4 @@
-import { parseSwapExitQuote } from '../../../workers/gateway/src/swapExitQuoteHandler';
+import { handleSwapQuoteRequest, parseSwapOrderQuote } from '../../../workers/gateway/src/swapExitQuoteHandler';
 
 const requestTime = Date.UTC(2026, 11, 5);
 const route = {
@@ -9,13 +9,14 @@ const route = {
   swapMode: 'ExactIn',
   routePlan: [{}],
 };
+const request = { from: 'SOL', inputMint: 'sol', outputMint: 'usdc', inputBaseUnits: route.inAmount } as const;
 
 describe('Jupiter swap exit estimate', () => {
   it('quotes the reviewed SOL input and uses the earlier expiry', () => {
     const expiresAtMs = requestTime + 9_000;
-    expect(parseSwapExitQuote({ ...route, expireAt: new Date(expiresAtMs).toISOString() }, 'sol', 'usdc', route.inAmount, requestTime))
-      .toEqual({ inputLamports: '100000000', outputUsdcBaseUnits: '8000000', expiresAtMs });
-    expect(parseSwapExitQuote(route, 'sol', 'usdc', route.inAmount, requestTime)?.expiresAtMs)
+    expect(parseSwapOrderQuote({ ...route, expireAt: new Date(expiresAtMs).toISOString() }, request, requestTime))
+      .toEqual({ from: 'SOL', inputBaseUnits: '100000000', outputBaseUnits: '8000000', expiresAtMs });
+    expect(parseSwapOrderQuote(route, request, requestTime)?.expiresAtMs)
       .toBe(requestTime + 15_000);
   });
 
@@ -24,7 +25,42 @@ describe('Jupiter swap exit estimate', () => {
       { routePlan: [] }, { outputMint: 'different' }, { inAmount: '90000000' },
       { outAmount: '0' }, { outAmount: '18446744073709551616' }, { expireAt: new Date(requestTime).toISOString() },
     ]) {
-      expect(parseSwapExitQuote({ ...route, ...patch }, 'sol', 'usdc', route.inAmount, requestTime)).toBeNull();
+      expect(parseSwapOrderQuote({ ...route, ...patch }, request, requestTime)).toBeNull();
     }
   });
+});
+
+it('quotes both wallet swap directions without a taker and preserves the exit response', async () => {
+  const config = {
+    apiKey: 'fixture-key',
+    origin: 'https://jupiter.example',
+    legacyStablecoinMints: { USDC: 'usdc', USDT: 'usdt' },
+    swapAssetMints: { SOL: 'sol', USDC: 'usdc' },
+  };
+  const fetchQuote = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const requestUrl = new URL(String(url));
+    expect(requestUrl.searchParams.has('taker')).toBe(false);
+    expect(requestUrl.searchParams.has('payer')).toBe(false);
+    return new Response(JSON.stringify({
+      ...route,
+      inputMint: requestUrl.searchParams.get('inputMint'),
+      outputMint: requestUrl.searchParams.get('outputMint'),
+      inAmount: requestUrl.searchParams.get('amount'),
+    }));
+  });
+  try {
+    for (const from of ['USDC', 'SOL'] as const) {
+      const { response } = await handleSwapQuoteRequest({
+        config, exitEstimate: false, payload: { from, inputBaseUnits: '10' }, traceId: 'test',
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ from, inputBaseUnits: '10', outputBaseUnits: route.outAmount });
+    }
+    const { response } = await handleSwapQuoteRequest({
+      config, exitEstimate: true, payload: { inputLamports: '10' }, traceId: 'test',
+    });
+    expect(await response.json()).toMatchObject({ inputLamports: '10', outputUsdcBaseUnits: route.outAmount });
+  } finally {
+    fetchQuote.mockRestore();
+  }
 });

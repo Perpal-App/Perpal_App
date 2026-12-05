@@ -1,5 +1,7 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
-import { SWAP_EXIT_QUOTE_OPERATION, SWAP_EXIT_QUOTE_PATH } from '../../../src/integrations/solana/swapExitQuoteProtocol';
+import {
+  SWAP_EXIT_QUOTE_OPERATION, SWAP_EXIT_QUOTE_PATH, WALLET_SWAP_QUOTE_OPERATION, WALLET_SWAP_QUOTE_PATH,
+} from '../../../src/integrations/solana/swapExitQuoteProtocol';
 
 import {
   ConfigurationError,
@@ -43,11 +45,16 @@ import {
   handleSwapBuildRequest,
   SWAP_BUILD_PATH,
 } from './swapBuildHandler';
-import { handleSwapExitQuoteRequest } from './swapExitQuoteHandler';
+import { handleSwapQuoteRequest } from './swapExitQuoteHandler';
 
 const MAX_RPC_BODY_BYTES = 256 * 1024;
 const MAX_TELEMETRY_BODY_BYTES = 16 * 1024;
 const MAX_SWAP_BODY_BYTES = 4 * 1024;
+const swapOperations = new Map([
+  [SWAP_BUILD_PATH, 'swap.build'],
+  [SWAP_EXIT_QUOTE_PATH, SWAP_EXIT_QUOTE_OPERATION],
+  [WALLET_SWAP_QUOTE_PATH, WALLET_SWAP_QUOTE_OPERATION],
+]);
 
 export { GatewayRequestState } from './requestState';
 
@@ -169,7 +176,8 @@ export default {
       );
     }
 
-    const swapRoute = url.pathname === SWAP_BUILD_PATH || url.pathname === SWAP_EXIT_QUOTE_PATH;
+    const swapOperation = swapOperations.get(url.pathname);
+    const swapRoute = swapOperation !== undefined;
     if (!swapRoute && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
       return complete(
         errorResponse(404, 'not_found', 'Unknown route.', traceId),
@@ -253,10 +261,8 @@ export default {
       if (validation.batchRequests !== null) {
         batchRequests = validation.batchRequests;
       }
-    } else if (swapRoute) {
-      operation = url.pathname === SWAP_EXIT_QUOTE_PATH ? SWAP_EXIT_QUOTE_OPERATION : 'swap.build';
     } else {
-      operation = 'telemetry.write';
+      operation = swapOperation ?? 'telemetry.write';
     }
 
     const authStarted = performance.now();
@@ -314,12 +320,14 @@ export default {
           { auth: authDuration },
         );
       }
-      const handleSwap = url.pathname === SWAP_EXIT_QUOTE_PATH ? handleSwapExitQuoteRequest : handleSwapBuildRequest;
-      const result = await handleSwap({
+      const swapInput = {
         config: config.jupiter,
         payload: bodyResult.payload,
         traceId,
-      });
+      };
+      const result = swapOperation === 'swap.build'
+        ? await handleSwapBuildRequest(swapInput)
+        : await handleSwapQuoteRequest({ ...swapInput, exitEstimate: swapOperation === SWAP_EXIT_QUOTE_OPERATION });
       return complete(result.response, result.outcome, operation, {
         auth: authDuration,
         ...(result.upstreamMs === undefined

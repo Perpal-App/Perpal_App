@@ -12,6 +12,7 @@ import type { WalletBalances } from '@/features/account/hooks/useWalletBalances'
 import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
 import { WalletSwapConfirmationDialog } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
 import { useBuyExitCheck } from '@/features/portfolio/hooks/useBuyExitCheck';
+import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import { useWalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
   formatSol,
@@ -58,6 +59,7 @@ export function WalletSwapPanel({
   const [scope, setScope] = useState<WalletSwapScope>(initialScope);
   const [from, setFrom] = useState<SwapAsset>('USDC');
   const [amount, setAmount] = useState('');
+  const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
   const [plan, setPlan] = useState<WalletStablecoinSwapPlan | null>(null);
   const [confirmationVisible, setConfirmationVisible] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'preparing' | 'submitting'>('idle');
@@ -77,6 +79,10 @@ export function WalletSwapPanel({
       ? walletBalance.usdcBaseUnits
       : walletBalance.solLamports;
   const enteredBaseUnits = parseSwapInput(amount, from);
+  const estimate = useWalletSwapQuote(
+    config.ok ? config.value.api.origin : null, from, plan === null ? enteredBaseUnits : null, session.signer,
+  );
+  const receiveAmount = plan?.swap.minimumOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
   const amountIsMax = plan?.amountMode === 'max';
   const amountExceedsBalance = sourceBalance !== null &&
     enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
@@ -93,6 +99,7 @@ export function WalletSwapPanel({
     prepareAbort.current?.abort();
     setConfirmationVisible(false);
     setPlan(null);
+    setAmountMode('exact');
     setPhase('idle');
   }, []);
 
@@ -110,6 +117,13 @@ export function WalletSwapPanel({
     invalidate();
     setFrom(next);
     setAmount('');
+  };
+
+  const fillMaximum = () => {
+    if (controlsLocked || sourceBalance === null || sourceBalance <= 0n) return;
+    invalidate();
+    setAmount(formatSwapAmount(sourceBalance, from));
+    setAmountMode('max');
   };
 
   const prepare = async (mode: 'exact' | 'max') => {
@@ -215,6 +229,7 @@ export function WalletSwapPanel({
       setConfirmationVisible(false);
       setPlan(null);
       setAmount('');
+      setAmountMode('exact');
       onBalancesChanged();
       publishInAppNotification({
         correlations: [{ namespace: 'solana-transaction', value: result.signature }],
@@ -309,7 +324,7 @@ export function WalletSwapPanel({
           <ActionButton
             disabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
             label="Max"
-            onPress={() => void prepare('max')}
+            onPress={fillMaximum}
             style={styles.max}
             tone="neutral"
           />
@@ -328,9 +343,12 @@ export function WalletSwapPanel({
         </Text>
       ) : null}
 
-      <StatusRow label="You receive" value={plan === null
-        ? to
-        : `${formatSwapAmount(plan.swap.minimumOutputBaseUnits, to)} ${to} minimum`} />
+      <StatusRow
+        label={plan === null && estimate !== null ? 'Estimated receive' : 'You receive'}
+        value={receiveAmount !== null
+          ? `${formatSwapAmount(receiveAmount, to)} ${to}${plan === null ? '' : ' minimum'}`
+          : estimate === 'loading' ? 'Getting quote…' : estimate === 'unavailable' ? 'Quote unavailable' : to}
+      />
       {advisory}
       {plan === null ? null : (
         <>
@@ -367,7 +385,7 @@ export function WalletSwapPanel({
             ? 'Swap confirming'
             : plan === null ? 'Review swap' : 'Confirm swap'}
         loading={phase === 'preparing' || phase === 'submitting' || recovery.state === 'checking'}
-        onPress={plan === null ? () => void prepare('exact') : confirm}
+        onPress={plan === null ? () => void prepare(amountMode) : confirm}
       />
 
       {plan === null ? null : (
