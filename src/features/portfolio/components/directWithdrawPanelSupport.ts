@@ -322,7 +322,7 @@ export function directReviewRows(
     ...(retainedCredit > 0n
       ? [{ label: 'Remaining in app', value: usdc(retainedCredit) }]
       : []),
-    { label: 'Network', value: 'Solana, public' },
+    { label: 'Visibility', value: 'Public' },
     { label: 'Network fee', value: sol(plan.feeLamports) },
     ...(plan.feePayer !== plan.owner
       ? [{ label: 'Network costs from', value: 'Available SOL' }]
