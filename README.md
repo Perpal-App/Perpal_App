@@ -165,7 +165,7 @@ Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signatu
 
 Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
 
-Set `COINGECKO_API_KEY` as a Worker secret for deployed Goal Check history. For a Demo key, keep the public API origin in `wrangler.toml`. For a paid key, set `COINGECKO_API_ORIGIN` to `https://pro-api.coingecko.com` before deploying. The mobile app uses its existing gateway origin.
+Set `COINGECKO_API_KEY` as a Worker secret for deployed Goal Check history. Mainnet is configured for a CoinGecko Analyst key through `https://pro-api.coingecko.com`. For a Demo key, set `COINGECKO_API_ORIGIN` to `https://api.coingecko.com` before deploying. The mobile app uses its existing gateway origin.
 
 ```sh
 cd workers/gateway
