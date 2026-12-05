@@ -7,6 +7,8 @@ import {
 } from '@/integrations/market-data/marketBriefing';
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1_000;
+const FOCUS_CACHE_MS = 60_000;
+let lastBriefing: { url: string; data: MarketBriefing; readAt: number } | null = null;
 /** After a failure, tries again sooner, backing off: 15s, 30s, 60s, then the normal interval. */
 const RETRY_DELAYS_MS = [15_000, 30_000, 60_000] as const;
 
@@ -16,10 +18,9 @@ export type MarketBriefingState = {
 };
 
 export function useMarketBriefing(url: string): MarketBriefingState {
-  const [state, setState] = useState<MarketBriefingState>({
-    data: null,
-    status: 'idle',
-  });
+  const [state, setState] = useState<MarketBriefingState>(() => lastBriefing?.url === url
+    ? { data: lastBriefing.data, status: 'ready' }
+    : { data: null, status: 'idle' });
 
   useFocusEffect(useCallback(() => {
     if (url.length === 0) return undefined;
@@ -28,17 +29,18 @@ export function useMarketBriefing(url: string): MarketBriefingState {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
 
-    setState((current) => ({
-      data: current.data,
-      status: current.data === null ? 'loading' : 'ready',
-    }));
+    const cached = lastBriefing?.url === url ? lastBriefing : null;
+    setState(cached === null ? { data: null, status: 'loading' } : { data: cached.data, status: 'ready' });
 
     const refresh = async () => {
       controller = new AbortController();
       try {
         const data = await fetchMarketBriefing(url, controller.signal);
         failures = 0;
-        if (active) setState({ data, status: 'ready' });
+        if (active) {
+          lastBriefing = { url, data, readAt: Date.now() };
+          setState({ data, status: 'ready' });
+        }
       } catch (cause) {
         if (!active || controller.signal.aborted) return;
         failures += 1;
@@ -61,7 +63,8 @@ export function useMarketBriefing(url: string): MarketBriefingState {
       }
     };
 
-    void refresh();
+    if (cached === null || Date.now() - cached.readAt >= FOCUS_CACHE_MS) void refresh();
+    else timer = setTimeout(() => void refresh(), REFRESH_INTERVAL_MS - (Date.now() - cached.readAt));
     return () => {
       active = false;
       controller?.abort();

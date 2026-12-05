@@ -5,6 +5,10 @@ export type BriefingArticle = {
   readonly source: string;
   readonly summary: string | null;
   readonly url: string;
+  readonly author?: string | null;
+  readonly imageUrl?: string | null;
+  readonly relatedCoinIds?: readonly string[];
+  readonly provider?: 'coingecko';
 };
 
 export type BriefingEvent = {
@@ -36,19 +40,29 @@ export function parsePublicMarketBriefing(
   fedRss: string | null,
   calendar: unknown,
   nowMs: number,
+  primaryNews: readonly BriefingArticle[] = [],
 ): MarketBriefing {
-  const news = [
+  const rssNews = [
     ...parseRssFeed(cryptoRss ?? '', 'crypto', 'CoinDesk'),
     ...parseRssFeed(marketsRss ?? '', 'markets', 'MarketWatch'),
     ...parseRssFeed(fedRss ?? '', 'fed', 'Federal Reserve'),
-  ]
-    .filter((article, index, all) =>
-      all.findIndex((candidate) => candidate.url === article.url) === index)
-    .sort((left, right) => right.publishedAtMs - left.publishedAtMs)
-    .slice(0, 40);
+  ].sort((left, right) => right.publishedAtMs - left.publishedAtMs);
+  const fallback = new Map(rssNews.map((article) => [articleKey(article.url), article]));
+  const merged = new Map<string, BriefingArticle>();
+  for (const article of primaryNews) {
+    const key = articleKey(article.url);
+    if (!merged.has(key)) {
+      merged.set(key, { ...article, summary: article.summary ?? fallback.get(key)?.summary ?? null });
+    }
+  }
+  for (const article of rssNews) {
+    const key = articleKey(article.url);
+    if (!merged.has(key)) merged.set(key, article);
+  }
+  const news = [...merged.values()].slice(0, 40);
 
   if (news.length === 0) {
-    throw new Error('Public news feeds returned no valid articles.');
+    throw new Error('News sources returned no valid articles.');
   }
 
   // No calendar, or one that is not current official data, means no events rather than no briefing.
@@ -90,12 +104,51 @@ export function parsePublicMarketBriefing(
     fetchedAtMs: nowMs,
     news,
     source: [
+      primaryNews.length > 0 ? 'CoinGecko' : null,
       cryptoRss === null ? null : 'CoinDesk',
       marketsRss === null ? null : 'MarketWatch',
       fedRss === null ? null : 'Federal Reserve',
       officialCalendar ? 'FXMacroData' : null,
     ].filter((name) => name !== null).join(' · '),
   };
+}
+
+export function parseCoinGeckoNews(value: unknown, nowMs: number): readonly BriefingArticle[] {
+  return array(value).slice(0, 20).flatMap((value): BriefingArticle[] => {
+    const item = record(value);
+    const headline = text(item.title, 240);
+    const publishedAtMs = utcTime(item.posted_at);
+    const source = text(item.source_name, 80);
+    const url = httpsUrl(item.url);
+    if (item.type !== 'news' || headline === null || publishedAtMs === null ||
+        publishedAtMs <= 0 || publishedAtMs > nowMs + 60_000 || source === null || url === null) return [];
+    const picture = httpsUrl(item.image);
+    const imageHost = picture === null ? '' : new URL(picture).hostname;
+    const relatedCoinIds = [...new Set(array(item.related_coin_ids).filter((id): id is string =>
+      typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/u.test(id)))].slice(0, 12);
+    return [{
+      author: text(item.author, 120),
+      category: classifyArticle('crypto', headline),
+      headline,
+      imageUrl: imageHost === 'assets.coingecko.com' || imageHost === 'coin-images.coingecko.com' ? picture : null,
+      provider: 'coingecko',
+      publishedAtMs,
+      relatedCoinIds,
+      source,
+      summary: null,
+      url,
+    }];
+  }).sort((left, right) => right.publishedAtMs - left.publishedAtMs);
+}
+
+function articleKey(value: string): string {
+  const url = new URL(value);
+  url.hash = '';
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^utm_/iu.test(key)) url.searchParams.delete(key);
+  }
+  url.pathname = url.pathname.replace(/\/+$/u, '') || '/';
+  return url.toString();
 }
 
 function parseRssFeed(
@@ -188,10 +241,10 @@ function utcTime(value: unknown): number | null {
 }
 
 function httpsUrl(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+  if (typeof value !== 'string' || value.length > 2_048) return null;
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'https:' && parsed.username.length === 0
+    return parsed.protocol === 'https:' && parsed.username.length === 0 && parsed.password.length === 0
       ? parsed.toString()
       : null;
   } catch {

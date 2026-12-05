@@ -166,7 +166,7 @@ The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `sc
 | `POST /v1/telemetry` | Signed | Client telemetry into Workers Analytics Engine |
 | `/v1/token-prices` | Public | Jupiter USD prices |
 | `/v1/sentiment/fear-greed` | Public | Fear and Greed index |
-| `/v1/market-briefing` | Public | CoinDesk, MarketWatch and Fed feeds plus the U.S. economic calendar |
+| `/v1/market-briefing` | Public | CoinGecko crypto news, supplemented by CoinDesk, MarketWatch and Fed feeds, plus the U.S. economic calendar |
 | `GET /v1/goal-history` | Public | Cached 30-day CoinGecko SOL/USD history, or history for an explicit Solana token mint |
 | `GET /health` | Public | Health check |
 | `/v1/markets` (and `/history`, `/stream`), `/v1/rpc/public` | Public | Pyth markets and public RPC. Not used by the app |
@@ -175,7 +175,7 @@ Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signatu
 
 Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
 
-Set `COINGECKO_API_KEY` as a Worker secret for deployed Goal Check history. Mainnet is configured for a CoinGecko Analyst key through `https://pro-api.coingecko.com`. For a Demo key, set `COINGECKO_API_ORIGIN` to `https://api.coingecko.com` before deploying. The mobile app uses its existing gateway origin.
+Set `COINGECKO_API_KEY` as a Worker secret for Goal Check history and Market News. Mainnet uses `https://pro-api.coingecko.com`. Crypto news requires an Analyst plan or higher. The briefing keeps the RSS feeds available if CoinGecko news cannot be loaded. The mobile app uses its existing gateway origin.
 
 ```sh
 cd workers/gateway

@@ -113,6 +113,8 @@ export function AuthNavigationGate() {
               <Stack.Screen name="market/[venueRef]" />
               <Stack.Screen name="market-chart/[venueRef]" />
               <Stack.Screen name="history" />
+              <Stack.Screen name="news/index" />
+              <Stack.Screen name="news/article" />
             </Stack.Protected>
           </Stack>
         </AuthHandoffProvider>

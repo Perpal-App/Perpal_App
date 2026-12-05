@@ -9,6 +9,10 @@ export type MarketNewsArticle = {
   readonly source: string;
   readonly summary: string | null;
   readonly url: string;
+  readonly author: string | null;
+  readonly imageUrl: string | null;
+  readonly relatedCoinIds: readonly string[];
+  readonly provider: 'coingecko' | null;
 };
 
 export type MajorFinanceEvent = {
@@ -71,7 +75,7 @@ function parseArticle(value: unknown): MarketNewsArticle {
       typeof category === 'string' ? category : '',
     ) ||
     headline === null ||
-    publishedAtMs === null ||
+    publishedAtMs === null || publishedAtMs <= 0 || publishedAtMs > 8.64e15 ||
     source === null ||
     summary === undefined ||
     url === null
@@ -80,9 +84,14 @@ function parseArticle(value: unknown): MarketNewsArticle {
   }
 
   return {
+    author: string(item.author, 120),
     category: category as NewsCategory,
     headline,
+    imageUrl: httpsUrl(item.imageUrl),
+    provider: item.provider === 'coingecko' ? item.provider : null,
     publishedAtMs,
+    relatedCoinIds: Array.isArray(item.relatedCoinIds) ? item.relatedCoinIds.slice(0, 12).filter((id): id is string =>
+      typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/u.test(id)) : [],
     source,
     summary,
     url,
@@ -127,10 +136,10 @@ function string(value: unknown, maxLength: number): string | null {
 }
 
 function httpsUrl(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+  if (typeof value !== 'string' || value.length > 2_048) return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' ? url.toString() : null;
+    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.toString() : null;
   } catch {
     return null;
   }

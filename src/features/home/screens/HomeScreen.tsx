@@ -146,6 +146,10 @@ export function HomeScreen() {
         />
       </RiseInView>
 
+      <RiseInView delay={motion.rise.stagger} layout={layoutMorph()}>
+        <MarketNewsSection {...briefing} />
+      </RiseInView>
+
       {/* Every section below the header carries the same layout spring, and it has to be every one
           of them. Reanimated animates the frame of the view the prop is on and nothing else — a
           section further down is placed at its final position on the frame after the change — so
@@ -184,11 +188,6 @@ export function HomeScreen() {
         <MarketMoversSection entries={ranked} onSelect={openMarket} pending={pending} />
       </RiseInView>
 
-      {/* The events calendar lives inside this section now, as its "Events" tab — same
-          briefing request, one heading. */}
-      <RiseInView delay={motion.rise.stagger * 4} layout={layoutMorph()}>
-        <MarketNewsSection {...briefing} />
-      </RiseInView>
     </AppScreen>
   );
 }

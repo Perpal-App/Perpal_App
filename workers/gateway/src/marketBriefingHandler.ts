@@ -1,18 +1,19 @@
 import {
   ConfigurationError,
+  resolveCoinGeckoConfig,
   resolvePublicMarketBriefingConfig,
   type PublicMarketBriefingConfig,
   type WorkerEnv,
 } from './env';
-import { isOriginAllowed } from './http';
-import { parsePublicMarketBriefing } from './marketBriefing';
+import { isOriginAllowed, readJsonBody } from './http';
+import { parseCoinGeckoNews, parsePublicMarketBriefing } from './marketBriefing';
 
 export const MARKET_BRIEFING_PATH = '/v1/market-briefing';
 
-const CACHE_NAME = 'perpal-market-briefing-v2';
+const CACHE_NAME = 'perpal-market-briefing-v3';
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8_000;
-/** A briefing missing a source is kept a minute at the edge, not ten, so the source is retried soon. */
+/** Retry the primary feed sooner when the response contains only fallback news. */
 const PARTIAL_CACHE = 'public, max-age=30, s-maxage=60';
 const JSON_HEADERS = {
   'cache-control': 'public, max-age=60, s-maxage=600',
@@ -42,6 +43,9 @@ export async function handleMarketBriefingRequest(
   if (request.method !== 'GET') {
     return result(errorResponse(405, 'method_not_allowed', traceId), 'rejected');
   }
+  if (new URL(request.url).search !== '') {
+    return result(errorResponse(400, 'query_not_supported', traceId), 'rejected');
+  }
 
   if (env.GLOBAL_RATE_LIMITER === undefined) {
     return result(errorResponse(503, 'rate_limit_unavailable', traceId), 'error');
@@ -65,7 +69,7 @@ export async function handleMarketBriefingRequest(
     }
 
     const started = performance.now();
-    const response = await fetchBriefing(config, traceId);
+    const response = await fetchBriefing(config, env, traceId);
     context.waitUntil(cache.put(request, response.clone()).catch(() => undefined));
     return result(response, 'ok', performance.now() - started);
   } catch (cause) {
@@ -88,20 +92,20 @@ export async function handleMarketBriefingRequest(
   }
 }
 
-async function fetchBriefing(config: PublicMarketBriefingConfig, traceId: string): Promise<Response> {
+async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv, traceId: string): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   const nowMs = Date.now();
 
   try {
-    // Each source on its own: one failing (CoinDesk rate-limits with 429) costs its articles, not
-    // the briefing. A partial briefing is cached briefly, so the missing source is retried soon.
+    // Separate requests allow each successful source to contribute to the briefing.
     const settled = await Promise.allSettled([
+      fetchCoinGeckoNews(env, nowMs, controller.signal),
       fetchText('CoinDesk news', config.cryptoNewsUrl, 'application/xml', controller.signal),
       fetchText('MarketWatch news', config.marketsNewsUrl, 'application/xml', controller.signal),
       fetchText('Federal Reserve news', config.fedNewsUrl, 'text/xml', controller.signal),
       fetchJson('FXMacroData calendar', config.economicCalendarUrl, controller.signal),
-    ]);
+    ] as const);
     const failed = settled.flatMap((entry) => entry.status === 'rejected'
       ? [entry.reason instanceof Error ? entry.reason.message : 'unknown']
       : []);
@@ -109,21 +113,43 @@ async function fetchBriefing(config: PublicMarketBriefingConfig, traceId: string
       console.warn(JSON.stringify({ traceId, operation: 'markets.briefing.source', outcome: 'partial', failed }));
     }
     const value = <T,>(entry: PromiseSettledResult<T>): T | null => (entry.status === 'fulfilled' ? entry.value : null);
-    const [crypto, markets, fed, events] = settled;
+    const [primary, crypto, markets, fed, events] = settled;
     const body = parsePublicMarketBriefing(
-      value(crypto) as string | null,
-      value(markets) as string | null,
-      value(fed) as string | null,
+      value(crypto),
+      value(markets),
+      value(fed),
       value(events),
       nowMs,
+      value(primary) ?? [],
     );
     return new Response(JSON.stringify(body), {
       status: 200,
-      headers: failed.length === 0 ? JSON_HEADERS : { ...JSON_HEADERS, 'cache-control': PARTIAL_CACHE },
+      headers: primary.status === 'fulfilled' ? JSON_HEADERS : { ...JSON_HEADERS, 'cache-control': PARTIAL_CACHE },
     });
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function fetchCoinGeckoNews(env: WorkerEnv, nowMs: number, signal: AbortSignal) {
+  const config = resolveCoinGeckoConfig(env);
+  if (config.keyHeader !== 'x-cg-pro-api-key' || config.apiKey === null) {
+    throw new Error('CoinGecko news requires a Pro API key with news access.');
+  }
+
+  const url = new URL('/api/v3/news', config.origin);
+  url.searchParams.set('per_page', '20');
+  const upstream = await fetch(url, {
+    headers: { accept: 'application/json', [config.keyHeader]: config.apiKey },
+    redirect: 'manual',
+    signal,
+  });
+  if (!upstream.ok) throw new Error(`CoinGecko news returned HTTP ${upstream.status}.`);
+  const body = await readJsonBody(upstream, 128 * 1024);
+  if (!body.ok) throw new Error(`CoinGecko news returned ${body.code}.`);
+  const articles = parseCoinGeckoNews(body.payload, nowMs);
+  if (articles.length === 0) throw new Error('CoinGecko news returned no usable articles.');
+  return articles;
 }
 
 async function fetchJson(

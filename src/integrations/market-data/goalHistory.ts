@@ -2,7 +2,7 @@ import { fetch } from 'expo/fetch';
 
 import {
   GOAL_HISTORY_DAY_MS, GOAL_HISTORY_DAYS, GOAL_HISTORY_PATH, GOAL_HISTORY_WEEK_MS,
-  type GoalHistory, type GoalHistoryPoint,
+  type GoalHistory, type GoalHistoryPoint, type NewsHistoryCoin,
 } from '@/integrations/market-data/goalHistoryProtocol';
 
 const CACHE_AGE_MS = 15 * 60_000;
@@ -13,6 +13,17 @@ const cache = new Map<string, { readonly data: GoalHistory; readonly fetchedAtMs
 export async function fetchGoalHistory(origin: string, signal: AbortSignal, mint?: string): Promise<GoalHistory> {
   const url = new URL(GOAL_HISTORY_PATH, origin);
   if (mint !== undefined) url.searchParams.set('mint', mint);
+  return fetchHistory(url, signal, mint ?? 'SOL');
+}
+
+export function fetchNewsCoinHistory(origin: string, signal: AbortSignal, coin: NewsHistoryCoin): Promise<GoalHistory> {
+  if (coin === 'solana') return fetchGoalHistory(origin, signal);
+  const url = new URL(GOAL_HISTORY_PATH, origin);
+  url.searchParams.set('coin', coin);
+  return fetchHistory(url, signal, coin);
+}
+
+async function fetchHistory(url: URL, signal: AbortSignal, asset: string): Promise<GoalHistory> {
   const key = url.toString();
   const cached = cache.get(key);
   if (cached !== undefined && Date.now() - cached.fetchedAtMs < CACHE_AGE_MS) return cached.data;
@@ -26,7 +37,7 @@ export async function fetchGoalHistory(origin: string, signal: AbortSignal, mint
       headers: { accept: 'application/json' }, signal: controller.signal,
     });
     if (!response.ok) throw new Error('Token price history is unavailable.');
-    const data = parseHistory(await response.json(), mint ?? 'SOL');
+    const data = parseHistory(await response.json(), asset);
     if (!controller.signal.aborted) {
       if (cache.size >= 24) cache.delete(cache.keys().next().value!);
       cache.set(key, { data, fetchedAtMs: Date.now() });

@@ -1,4 +1,4 @@
-import { parsePublicMarketBriefing } from '../../../workers/gateway/src/marketBriefing';
+import { parseCoinGeckoNews, parsePublicMarketBriefing } from '../../../workers/gateway/src/marketBriefing';
 
 it('normalizes public RSS news and upcoming high-impact U.S. events', () => {
   const now = Date.parse('2026-08-08T12:00:00Z');
@@ -44,4 +44,29 @@ it('normalizes public RSS news and upcoming high-impact U.S. events', () => {
     scheduledAtMs: Date.parse('2026-08-12T12:30:00Z'),
     unit: null,
   }]);
+});
+
+it('keeps CoinGecko first, merges duplicate RSS excerpts, and preserves the RSS fallback', () => {
+  const now = Date.parse('2026-08-08T12:00:00Z');
+  const image = 'https://assets.coingecko.com/articles/images/example.png';
+  const story = {
+    title: 'Solana update',
+    url: 'https://example.com/solana/?utm_source=coingecko',
+    image,
+    posted_at: '2026-08-08T10:00:00Z',
+    type: 'news',
+    source_name: 'CoinDesk',
+    related_coin_ids: ['solana', 'solana', 'INVALID'],
+  };
+  const primary = parseCoinGeckoNews([story, { ...story, type: 'guide' }, { ...story, url: 'http://example.com' }], now);
+  const fallback = `<rss><item><title>Solana update</title><link>https://example.com/solana</link>
+    <description>Publisher excerpt.</description><pubDate>Sat, 08 Aug 2026 11:00:00 GMT</pubDate></item>
+    <item><title>Another story</title><link>https://example.com/another</link>
+    <pubDate>Sat, 08 Aug 2026 11:30:00 GMT</pubDate></item></rss>`;
+  const combined = parsePublicMarketBriefing(fallback, null, null, null, now, primary);
+
+  expect(combined.news).toHaveLength(2);
+  expect(combined.news[0]).toMatchObject({ provider: 'coingecko', imageUrl: image, relatedCoinIds: ['solana'], summary: 'Publisher excerpt.' });
+  expect(combined.news[1]?.headline).toBe('Another story');
+  expect(parsePublicMarketBriefing(fallback, null, null, null, now, []).news).toHaveLength(2);
 });

@@ -3,6 +3,7 @@ import {
   GOAL_HISTORY_DAYS,
   GOAL_HISTORY_PATH,
   GOAL_HISTORY_WEEK_MS,
+  isNewsHistoryCoin,
   type GoalHistory,
   type GoalHistoryWindow,
 } from '../../../src/integrations/market-data/goalHistoryProtocol';
@@ -40,7 +41,9 @@ export async function handleGoalHistoryRequest(
   if (request.method !== 'GET') return reject(405, 'method_not_allowed', 'rejected');
   const requestUrl = new URL(request.url);
   const mint = requestUrl.searchParams.get('mint');
-  if (requestUrl.search !== '' && (!isSwapMint(mint) || requestUrl.searchParams.size !== 1)) {
+  const coin = requestUrl.searchParams.get('coin');
+  if (requestUrl.search !== '' && (requestUrl.searchParams.size !== 1 ||
+      (!isSwapMint(mint) && !isNewsHistoryCoin(coin)))) {
     return reject(400, 'query_not_supported', 'rejected');
   }
   if (env.GLOBAL_RATE_LIMITER === undefined) return reject(503, 'rate_limit_unavailable', 'error');
@@ -59,7 +62,7 @@ export async function handleGoalHistoryRequest(
     if (cached !== undefined) return { response: new Response(cached.body, cached), outcome: 'ok', operation: OPERATION };
 
     const started = performance.now();
-    const url = new URL(mint === null ? '/api/v3/coins/solana/market_chart'
+    const url = new URL(mint === null ? `/api/v3/coins/${coin ?? 'solana'}/market_chart`
       : `/api/v3/coins/solana/contract/${mint}/market_chart`, config.origin);
     url.searchParams.set('vs_currency', 'usd');
     url.searchParams.set('days', String(GOAL_HISTORY_DAYS + 1));
@@ -86,7 +89,7 @@ export async function handleGoalHistoryRequest(
       return reject(502, 'goal_history_unavailable', 'error');
     }
     stage = 'samples';
-    const history = parseGoalHistory(body.payload, Date.now(), mint ?? 'SOL');
+    const history = parseGoalHistory(body.payload, Date.now(), mint ?? coin ?? 'SOL');
     const response = new Response(JSON.stringify(history), {
       headers: { ...JSON_HEADERS, 'cache-control': CACHE_CONTROL },
     });
