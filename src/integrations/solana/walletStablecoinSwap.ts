@@ -37,7 +37,6 @@ const MAX_PREPARATION_ATTEMPTS = 4;
 
 export type { SwapAsset } from '@/integrations/solana/stablecoinSwapTypes';
 export { swapAssetDecimals } from '@/integrations/solana/stablecoinSwapTypes';
-export type WalletSwapScope = 'main' | 'trading';
 
 export type WalletStablecoinSwapPlan = {
   readonly amountBaseUnits: bigint;
@@ -46,7 +45,6 @@ export type WalletStablecoinSwapPlan = {
   readonly from: SwapAsset;
   readonly idempotencyKey: string;
   readonly owner: string;
-  readonly scope: WalletSwapScope;
   readonly sourceBalanceBaseUnits: bigint;
   readonly swap: StablecoinSwapPlan;
   readonly to: SwapAsset;
@@ -57,7 +55,6 @@ type PreparationInput = {
   readonly owner: string;
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
-  readonly scope: WalletSwapScope;
   readonly signal: AbortSignal;
   readonly swapBuildUrl: string;
   readonly usdcMint: string;
@@ -124,7 +121,7 @@ export async function submitWalletStablecoinSwap(input: {
   readonly plan: WalletStablecoinSwapPlan;
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
-  readonly transactionAuthority?: VersionedTransactionAuthority;
+  readonly transactionAuthority: VersionedTransactionAuthority;
 }): Promise<SubmittedTransactionResult> {
   const { plan } = input;
   if (Date.now() >= plan.expiresAtMs) {
@@ -195,14 +192,12 @@ export async function submitWalletStablecoinSwap(input: {
       updatedAtMs: Date.now(),
       version: 1,
     }),
-    operationLabel: `${plan.scope} wallet token swap`,
+    operationLabel: 'wallet token swap',
     owner: plan.owner,
     rpcUrl: input.rpcUrl,
     signer: input.requestSigner,
     transaction: plan.swap.transaction,
-    ...(input.transactionAuthority === undefined
-      ? {}
-      : { transactionAuthority: input.transactionAuthority }),
+    transactionAuthority: input.transactionAuthority,
   });
 
   if (result.status === 'confirmed') {
@@ -242,7 +237,6 @@ async function prepareAmount(
     from: input.from,
     idempotencyKey: Crypto.randomUUID(),
     owner: input.owner,
-    scope: input.scope,
     sourceBalanceBaseUnits,
     swap,
     to,
@@ -266,25 +260,21 @@ function sameSnapshot(
 function assertAuthority(
   plan: WalletStablecoinSwapPlan,
   requestSigner: GatewayRequestSigner,
-  authority: VersionedTransactionAuthority | undefined,
+  authority: VersionedTransactionAuthority,
 ): void {
   let requestSignerIsOwner = false;
   let authorityIsOwner = false;
   try {
     const owner = new PublicKey(plan.owner);
     requestSignerIsOwner = new PublicKey(requestSigner.publicKey).equals(owner);
-    authorityIsOwner = authority !== undefined &&
-      new PublicKey(authority.publicKey).equals(owner);
+    authorityIsOwner = new PublicKey(authority.publicKey).equals(owner);
   } catch {
     throw new StablecoinSwapError(
       'Wallet signer unavailable.',
       'signer_mismatch',
     );
   }
-  if (
-    (plan.scope === 'trading' && (!requestSignerIsOwner || authority !== undefined)) ||
-    (plan.scope === 'main' && (requestSignerIsOwner || !authorityIsOwner))
-  ) {
+  if (requestSignerIsOwner || !authorityIsOwner) {
     throw new StablecoinSwapError(
       'Wallet signer unavailable.',
       'signer_mismatch',

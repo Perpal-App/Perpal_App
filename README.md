@@ -122,7 +122,7 @@ Choose the asset and amount. Trading USDC returns to the Perpal wallet when the 
 
 ### Swaps
 
-USDC and SOL, in either wallet. The gateway fetches a Jupiter route (`/v1/swap/build`). Before signing, the device checks the mints, the amount, a 0.5% slippage limit, the instructions and a fee cap of 0.002 SOL.
+Swap USDC and SOL from the main wallet. To swap funds held in trading, return them to the main wallet first. The gateway fetches a Jupiter route (`/v1/swap/build`). Before signing, the device checks the mints, the amount, a 0.5% slippage limit, the instructions and a fee cap of 0.002 SOL.
 
 Buy & Exit Check appears in the USDC-to-SOL review. It shows the remaining wallet budget, the effect of the largest seven-day SOL decline over the past 30 days, and a fresh Jupiter estimate for selling the minimum SOL received. The two market-data reads load independently of the swap review and signing.
 

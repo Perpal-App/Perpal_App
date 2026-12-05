@@ -3,12 +3,7 @@ import {
   swapAssetDecimals,
   type SwapAsset,
   type WalletStablecoinSwapPlan,
-  type WalletSwapScope,
 } from '@/integrations/solana/walletStablecoinSwap';
-
-export function walletLabel(scope: WalletSwapScope): string {
-  return scope === 'main' ? 'Available funds' : 'Trading funds';
-}
 
 export function formatSwapAmount(value: bigint, asset: SwapAsset): string {
   return formatAmount(amountFromBaseUnits(value, swapAssetDecimals(asset)));

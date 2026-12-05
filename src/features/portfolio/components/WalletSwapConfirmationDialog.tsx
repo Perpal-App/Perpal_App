@@ -25,7 +25,6 @@ export type WalletSwapConfirmationDialogProps = {
   readonly temporaryRentRefundNote?: string | null;
   readonly title: string;
   readonly visible: boolean;
-  readonly wallet: string;
 };
 
 /** A financial review surface that knows presentation, not swap-plan implementation details. */
@@ -49,7 +48,6 @@ export function WalletSwapConfirmationDialog({
   temporaryRentRefundNote,
   title,
   visible,
-  wallet,
 }: WalletSwapConfirmationDialogProps) {
   const receiveLabel = receiveIsMinimum ? 'Minimum received' : 'Estimated receive';
   return (
@@ -80,7 +78,6 @@ export function WalletSwapConfirmationDialog({
         </View>
 
         <View style={styles.details}>
-          <StatusRow label="Wallet" selectable value={wallet} />
           {fee === null ? null : <StatusRow label="Network fee" selectable singleLine value={fee} />}
           {requiredSol === null ? null : <StatusRow label="SOL required" selectable singleLine value={requiredSol} />}
           {persistentRent === null || persistentRent === undefined ? null : (

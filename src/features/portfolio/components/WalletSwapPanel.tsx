@@ -13,7 +13,6 @@ import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
-import { SegmentedField } from '@/features/portfolio/components/cardForm/SegmentedField';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { WalletSwapConfirmationDialog } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
 import { useBuyExitCheck } from '@/features/portfolio/hooks/useBuyExitCheck';
@@ -26,7 +25,6 @@ import {
   maxConfirmationNotice,
   optionalSol,
   parseSwapInput,
-  walletLabel,
 } from '@/features/portfolio/components/walletSwapPresentation';
 import {
   createPrivyVersionedTransactionAuthority,
@@ -39,7 +37,6 @@ import {
   swapAssetDecimals,
   type SwapAsset,
   type WalletStablecoinSwapPlan,
-  type WalletSwapScope,
 } from '@/integrations/solana/walletStablecoinSwap';
 import {
   captureInAppNotificationScope,
@@ -51,17 +48,14 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function WalletSwapPanel({
   balances,
-  initialScope = 'main',
   onBalancesChanged,
 }: {
   readonly balances: WalletBalances | null;
-  readonly initialScope?: WalletSwapScope;
   readonly onBalancesChanged: () => void;
 }) {
   const config = readAppConfig();
   const embeddedWallet = useEmbeddedSolanaWallet();
   const session = useTradingSession();
-  const [scope, setScope] = useState<WalletSwapScope>(initialScope);
   const [from, setFrom] = useState<SwapAsset>('USDC');
   const [amount, setAmount] = useState('');
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
@@ -72,13 +66,13 @@ export function WalletSwapPanel({
   const prepareAbort = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
   const to: SwapAsset = from === 'USDC' ? 'SOL' : 'USDC';
-  const owner = scope === 'main' ? session.mainWalletAddress : session.address;
+  const owner = session.mainWalletAddress;
+  const rpcUrl = config.ok ? config.value.api.rpcUrl : null;
   const buyPlan = plan?.from === 'USDC' && plan.owner === owner ? plan : null;
   const buyExitData = useBuyExitCheck(config.ok ? config.value.api.origin : null, buyPlan, session.signer);
   const advisory = buyPlan === null ? null : <BuyExitCheck data={buyExitData} swap={buyPlan} />;
-  const walletBalance = (scope === 'main'
-    ? balances?.mainWallet
-    : balances?.tradingWallet) ?? null;
+  const mainWallet = balances?.mainWallet;
+  const walletBalance = mainWallet?.ownerAddress === owner ? mainWallet : null;
   const sourceBalance = walletBalance === null
     ? null
     : from === 'USDC'
@@ -94,9 +88,15 @@ export function WalletSwapPanel({
   const recovery = useWalletSwapRecovery({
     onBalancesChanged,
     owner,
-    rpcUrl: config.ok ? config.value.api.rpcUrl : null,
+    rpcUrl,
     signer: session.signer,
-    walletLabel: walletLabel(scope),
+  });
+  // Older builds could leave a signed swap pending under the trading address.
+  useWalletSwapRecovery({
+    onBalancesChanged,
+    owner: session.address === owner ? null : session.address,
+    rpcUrl,
+    signer: session.signer,
   });
   const controlsLocked = confirmationVisible || phase !== 'idle' || recovery.blocked;
   const swapBlocker = swapError ?? (phase === 'preparing' ? 'Checking fees…'
@@ -115,13 +115,6 @@ export function WalletSwapPanel({
   }, []);
 
   useEffect(() => () => prepareAbort.current?.abort(), []);
-
-  const selectScope = (next: WalletSwapScope) => {
-    if (next === scope) return;
-    invalidate();
-    setScope(next);
-    setAmount('');
-  };
 
   const selectFrom = (next: SwapAsset) => {
     if (next === from) return;
@@ -162,7 +155,6 @@ export function WalletSwapPanel({
         owner,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
-        scope,
         signal: controller.signal,
         swapBuildUrl: config.value.api.swapBuildUrl,
         usdcMint: config.value.perps.usdcMint,
@@ -195,17 +187,12 @@ export function WalletSwapPanel({
     submitInFlight.current = true;
     setPhase('submitting');
     try {
-      const transactionAuthority = confirmedPlan.scope === 'main'
-        ? await publicTransactionAuthority(
-            confirmedPlan.owner,
-            embeddedWallet,
-          )
-        : undefined;
+      const transactionAuthority = await publicTransactionAuthority(confirmedPlan.owner, embeddedWallet);
       const result = await submitWalletStablecoinSwap({
         plan: confirmedPlan,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
-        ...(transactionAuthority === undefined ? {} : { transactionAuthority }),
+        transactionAuthority,
       });
       const confirmed = result.status === 'confirmed';
       setPhase('idle');
@@ -242,13 +229,6 @@ export function WalletSwapPanel({
   };
   return (
     <View style={styles.container}>
-      <SegmentedField
-        disabled={controlsLocked}
-        label="Wallet"
-        onSelect={selectScope}
-        options={(['main', 'trading'] as const).map((id) => ({ id, label: walletLabel(id) }))}
-        selected={scope}
-      />
       <AmountField
         accessibilityLabel={`Amount of ${from} to swap`}
         available={sourceBalance === null ? null : `Available ${shortBalance(sourceBalance, swapAssetDecimals(from))} ${from}`}
@@ -321,7 +301,6 @@ export function WalletSwapPanel({
             : null}
           title={`Review ${from} → ${to}`}
           visible={confirmationVisible}
-          wallet={walletLabel(scope)}
         />
       )}
     </View>

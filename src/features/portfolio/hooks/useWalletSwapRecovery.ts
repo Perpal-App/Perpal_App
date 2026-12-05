@@ -19,13 +19,11 @@ export function useWalletSwapRecovery({
   owner,
   rpcUrl,
   signer,
-  walletLabel,
 }: {
   readonly onBalancesChanged: () => void;
   readonly owner: string | null;
   readonly rpcUrl: string | null;
   readonly signer: GatewayRequestSigner | null;
-  readonly walletLabel: string;
 }) {
   const key = recoveryKey(owner, rpcUrl, signer);
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
@@ -145,7 +143,7 @@ export function useWalletSwapRecovery({
       controller.abort();
       if (retryTimer !== undefined) clearTimeout(retryTimer);
     };
-  }, [key, onBalancesChanged, owner, revision, rpcUrl, signer, walletLabel]);
+  }, [key, onBalancesChanged, owner, revision, rpcUrl, signer]);
 
   const resume = useCallback(() => {
     if (key === null) return;

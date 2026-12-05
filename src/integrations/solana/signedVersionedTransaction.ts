@@ -30,8 +30,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly rpcUrl: string;
   /** Authenticates gateway build, simulation, submission, and status requests. */
   readonly signer: GatewayRequestSigner;
-  /** Defaults to the gateway signer for locally controlled wallet T. */
-  readonly transactionAuthority?: VersionedTransactionAuthority;
+  readonly transactionAuthority: VersionedTransactionAuthority;
   readonly transaction: VersionedTransaction;
   readonly onSigned: (
     signature: string,
@@ -40,7 +39,7 @@ export async function signAndSubmitVersionedTransaction(input: {
 }): Promise<SubmittedTransactionResult> {
   const operation = input.operationLabel ?? 'stablecoin conversion';
   const owner = new PublicKey(input.owner);
-  const authority = input.transactionAuthority ?? localAuthority(input.signer);
+  const authority = input.transactionAuthority;
   assertTransactionAuthority(input.transaction, owner, authority.publicKey, true);
   const valid = await isBlockhashValid(
     input.transaction.message.recentBlockhash,
@@ -209,32 +208,6 @@ function assertTransactionAuthority(
       'signer_mismatch',
     );
   }
-}
-
-function localAuthority(
-  signer: GatewayRequestSigner,
-): VersionedTransactionAuthority {
-  return {
-    publicKey: signer.publicKey,
-    signTransaction: async (transaction) => {
-      const signed = clone(transaction);
-      const message = signed.message.serialize();
-      const signature = await signer.sign(message);
-
-      if (
-        signature.length !== 64 ||
-        !ed25519.verify(signature, message, signer.publicKey)
-      ) {
-        throw new TransactionSigningError(
-          'The wallet returned an invalid transaction signature.',
-          'signature_invalid',
-        );
-      }
-
-      signed.signatures[0] = signature;
-      return signed;
-    },
-  };
 }
 
 function clone(transaction: VersionedTransaction): VersionedTransaction {

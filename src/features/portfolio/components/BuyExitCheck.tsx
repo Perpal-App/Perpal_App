@@ -14,12 +14,10 @@ export function BuyExitCheck({ swap, data }: {
   readonly data: ReturnType<typeof useBuyExitCheck>;
 }) {
   const { plan } = useGoalCheck();
-  const main = swap.scope === 'main';
-  const after = main && plan !== null
+  const after = plan !== null
     ? summarizeGoal(plan, swap.sourceBalanceBaseUnits, swap.amountBaseUnits) : null;
   const remaining = swap.sourceBalanceBaseUnits - swap.amountBaseUnits;
-  const walletLabel = main ? 'Wallet USDC after swap' : 'Trading USDC after swap';
-  const goalText = after === null ? `${walletLabel} · ${formatGoalUsdc(remaining)}`
+  const goalText = after === null ? `Wallet USDC after swap · ${formatGoalUsdc(remaining)}`
     : after.shortfallBaseUnits > 0n ? `Goal Check · ${formatGoalUsdc(after.shortfallBaseUnits)} short after swap`
     : `Goal Check · ${formatGoalUsdc(after.flexibleBaseUnits)} flexible after swap`;
 
