@@ -41,6 +41,7 @@ import {
   transactionFee,
 } from '@/integrations/solana/directWithdrawalRpc';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawalError';
+import { directWithdrawalRecipient } from '@/integrations/solana/directWithdrawalRecipient';
 import { resolveNativeWithdrawalAmount } from '@/integrations/solana/nativeWithdrawalAmount';
 
 export { DirectWithdrawalError } from '@/integrations/solana/directWithdrawalError';
@@ -113,16 +114,16 @@ export async function prepareDirectWithdrawal(input: {
   readonly transactionAuthorityPublicKey?: Uint8Array;
 }): Promise<DirectWithdrawalPlan> {
   const owner = publicKey(input.owner, 'Source wallet');
-  const destination = publicKey(input.destinationAddress, 'Destination wallet');
+  const destination = directWithdrawalRecipient(owner, input.destinationAddress);
   const feePayer = publicKey(input.feePayerAddress ?? input.owner, 'Fee payer');
-  if (
-    (input.amountBaseUnits !== 'max' && input.amountBaseUnits <= 0n) ||
-    owner.equals(destination) ||
-    !PublicKey.isOnCurve(destination.toBytes()) ||
-    !new PublicKey(input.transactionAuthorityPublicKey ?? input.signer.publicKey).equals(owner) ||
-    (!feePayer.equals(owner) && (input.kind !== 'spl' || input.transactionAuthorityPublicKey !== undefined))
-  ) {
-    throw new DirectWithdrawalError('Review the amount and destination wallet.', 'plan_invalid');
+  if (input.amountBaseUnits !== 'max' && input.amountBaseUnits <= 0n) {
+    throw new DirectWithdrawalError('Enter an amount above zero.', 'amount_invalid');
+  }
+  if (!new PublicKey(input.transactionAuthorityPublicKey ?? input.signer.publicKey).equals(owner)) {
+    throw new DirectWithdrawalError('Wallet changed. Reopen Send.', 'signer_mismatch');
+  }
+  if (!feePayer.equals(owner) && (input.kind !== 'spl' || input.transactionAuthorityPublicKey !== undefined)) {
+    throw new DirectWithdrawalError('Fee payer unavailable.', 'fee_payer_invalid');
   }
 
   const [blockhash, solBalance, nativeRentMinimum] = await Promise.all([

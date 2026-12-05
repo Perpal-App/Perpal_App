@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { SlideToConfirm } from '@/components/ui/SlideToConfirm';
 import { WITHDRAW_RADIUS } from '@/features/portfolio/components/withdrawSheetStyles';
@@ -43,17 +44,20 @@ const BACK_GLYPH = 18;
  */
 export function WithdrawReviewStep({
   advisory,
+  blocker = null,
   confirming,
   headline,
   note,
   onBack,
   onConfirm,
+  recipient = null,
   rows,
   slideLabel,
   title,
   workingLabel,
 }: {
   readonly advisory?: ReactNode;
+  readonly blocker?: string | null;
   readonly confirming: boolean;
   /** The amount, set large. Pass it already formatted with its symbol. */
   readonly headline: string;
@@ -69,6 +73,7 @@ export function WithdrawReviewStep({
   /** Returns to the form with the entered amount and destination intact. */
   readonly onBack: () => void;
   readonly onConfirm: () => void;
+  readonly recipient?: string | null;
   readonly rows: readonly WithdrawReviewRow[];
   readonly slideLabel: string;
   readonly title: string;
@@ -108,19 +113,31 @@ export function WithdrawReviewStep({
           ))}
         </View>
 
+        {recipient === null ? null : <Text selectable style={styles.recipient}>{recipient}</Text>}
         {advisory}
         <Text style={styles.note}>{note}</Text>
       </View>
 
       {/* Full width and last, with the step's widest gap above it. Nothing follows it, so the bottom of
           the sheet is the action and the reader's thumb has one target there. */}
-      <SlideToConfirm
-        confirming={confirming}
-        label={slideLabel}
-        onConfirm={onConfirm}
-        radius={WITHDRAW_RADIUS}
-        workingLabel={workingLabel}
-      />
+      {blocker === null ? (
+        <SlideToConfirm
+          confirming={confirming}
+          label={slideLabel}
+          onConfirm={onConfirm}
+          radius={WITHDRAW_RADIUS}
+          workingLabel={workingLabel}
+        />
+      ) : (
+        <ChunkyButton
+          disabled
+          label={blocker}
+          loading={confirming}
+          onPress={onConfirm}
+          style={confirming ? undefined : styles.blockedAction}
+          variant={confirming ? 'primary' : 'neutral'}
+        />
+      )}
     </View>
   );
 }
@@ -180,5 +197,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
+  recipient: { ...typography.bodyCompact, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   note: { ...typography.caption, color: colors.textSecondary },
+  blockedAction: { opacity: 1 },
 });

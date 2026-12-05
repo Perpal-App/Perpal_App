@@ -1,4 +1,3 @@
-import { PublicKey } from '@solana/web3.js';
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 
 import { readAppConfig } from '@/config/appConfig';
@@ -28,12 +27,6 @@ import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawal';
 import { TransactionSigningError } from '@/integrations/solana/signedLegacyTransaction';
 
 export type DirectWithdrawalSource = 'trading' | 'main';
-
-export function withdrawalDestination(address: string, defaultAddress: string | null): string {
-  const destination = address.trim() || defaultAddress;
-  if (destination === null) throw new Error('Enter a valid Solana address.');
-  return new PublicKey(destination).toBase58();
-}
 
 export type WithdrawalOption = WithdrawableToken & {
   readonly id: string;

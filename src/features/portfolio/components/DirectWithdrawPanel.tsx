@@ -1,6 +1,6 @@
 import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 import { PublicKey } from '@solana/web3.js';
 
 import { readAppConfig } from '@/config/appConfig';
@@ -22,7 +22,6 @@ import {
   publicTransactionAuthority,
   shortAddress,
   walletAssetBalance,
-  withdrawalDestination,
   withdrawalMaximumMessage,
   type PhoenixReleaseRequirement,
   type WithdrawalOption,
@@ -48,6 +47,7 @@ import {
   submitDirectWithdrawal,
   type DirectWithdrawalPlan,
 } from '@/integrations/solana/directWithdrawal';
+import { directWithdrawalRecipient } from '@/integrations/solana/directWithdrawalRecipient';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -74,6 +74,7 @@ export function DirectWithdrawPanel({
   const [mainPhase, setMainPhase] = useState<DirectWithdrawalPhase>('idle');
   const [tradingPhase, setTradingPhase] = useState<DirectWithdrawalPhase>('idle');
   const [pending, setPending] = useState<DirectWithdrawalPlan | null>(null);
+  const [draft, setDraft] = useState<{ headline: string; recipient: string | null; blocker: string | null } | null>(null);
   const [releaseReceipt, setReleaseReceipt] = useState<PhoenixReleaseReceipt | null>(null);
   const controller = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
@@ -107,7 +108,7 @@ export function DirectWithdrawPanel({
   const { amount, nativeMaximum, checkingMaximum, fillMaximum, setAmount } = useWithdrawalAmount(
     owner, config.ok ? config.value.api.rpcUrl : null, session.signer,
   );
-  const running = phase !== 'idle' || checkingMaximum;
+  const running = draft !== null || phase !== 'idle' || checkingMaximum;
   const feesFromReceiveAccount = source === 'trading' && asset?.kind === 'spl';
   const feePayer = feesFromReceiveAccount ? session.mainWalletAddress : owner;
   const balancesReady = balances?.mainWallet != null && balances.tradingWallet !== null && snapshot !== null;
@@ -117,6 +118,7 @@ export function DirectWithdrawPanel({
   useEffect(() => {
     if (phase === 'idle' && pending !== null) {
       setPending(null);
+      setDraft(null);
       setReleaseReceipt(null);
       setAmount('');
     }
@@ -138,6 +140,11 @@ export function DirectWithdrawPanel({
     setPhase: setTradingPhase,
     signer: session.signer,
   });
+
+  const blockReview = (blocker: string) => {
+    setDraft((current) => current === null ? null : { ...current, blocker });
+    setPhase('reviewing');
+  };
 
   const buildSolanaReview = async (input: {
     readonly amountBaseUnits: bigint | 'max';
@@ -166,7 +173,9 @@ export function DirectWithdrawPanel({
     });
     if (input.signal.aborted) return;
     if (input.amountBaseUnits === 'max') setAmount(formatTokenAmount(plan.amountBaseUnits, plan.decimals), true);
-    review(plan, input.releaseReceipt ?? null);
+    setReleaseReceipt(input.releaseReceipt ?? null);
+    setPhase('reviewing');
+    setPending(plan);
   };
 
   const releasePhoenixAndContinue = async (input: {
@@ -175,8 +184,12 @@ export function DirectWithdrawPanel({
     readonly release: PhoenixReleaseRequirement;
     readonly signal: AbortSignal;
   }) => {
-    if (!config.ok || session.address === null || session.mainWalletAddress === null || session.signer === null) return;
-    setPhase('preparing');
+    if (input.signal.aborted) return;
+    if (!config.ok || session.address === null || session.mainWalletAddress === null || session.signer === null) {
+      blockReview('Wallet unavailable.');
+      return;
+    }
+    setPhase('submitting');
     const withdrawalInput = {
       account: session.address,
       apiOrigin: config.value.perps.phoenixApiOrigin,
@@ -211,13 +224,9 @@ export function DirectWithdrawPanel({
       });
     } catch (cause) {
       if (!input.signal.aborted) {
-        setPhase('idle');
+        blockReview(directErrorMessage(cause));
         onBalancesChanged();
         onPhoenixRefresh();
-        showAppToast({
-          outcome: 'error',
-          message: directErrorMessage(cause),
-        });
       }
     }
   };
@@ -232,43 +241,45 @@ export function DirectWithdrawPanel({
   };
 
   const prepare = async () => {
-    if (running) return;
+    if (running || selected === null) return;
+    const recipient = externalAddress.trim() || (source === 'trading' ? session.mainWalletAddress : null);
+    Keyboard.dismiss();
+    setChoice(selected);
+    setDraft({ headline: `${amount || '0'} ${selected.asset.symbol}`, recipient, blocker: null });
     if (
       !config.ok ||
       session.status !== 'ready' ||
       owner === null ||
       feePayer === null ||
       session.signer === null ||
-      selected === null ||
       asset === null ||
       maxBaseUnits === null
     ) {
-      showAppToast({ outcome: 'error', message: 'Withdrawal details are unavailable. Try again.' });
+      blockReview('Wallet unavailable.');
       return;
     }
     let amountBaseUnits: bigint | 'max';
     try {
       amountBaseUnits = asset.kind === 'native' && nativeMaximum
         ? 'max' : parseTokenAmount(amount, asset.decimals);
-      if (amountBaseUnits !== 'max' && (amountBaseUnits <= 0n || amountBaseUnits > maxBaseUnits)) throw new Error('out of range');
     } catch {
-      showAppToast({
-        outcome: 'error',
-        message: maxBaseUnits <= 0n
-          ? emptyBalanceMessage(asset)
-          : `Enter up to ${formatTokenAmount(maxBaseUnits, asset.decimals)} ${asset.symbol}.`,
-      });
+      blockReview('Enter a valid amount.');
+      return;
+    }
+    if (amountBaseUnits !== 'max' && amountBaseUnits <= 0n) {
+      blockReview('Enter an amount above zero.');
+      return;
+    }
+    if (amountBaseUnits !== 'max' && amountBaseUnits > maxBaseUnits) {
+      blockReview(maxBaseUnits <= 0n ? emptyBalanceMessage(asset) : `Not enough ${asset.symbol}.`);
       return;
     }
 
     let destinationAddress: string;
     try {
-      destinationAddress = withdrawalDestination(externalAddress, source === 'trading' ? session.mainWalletAddress : null);
-    } catch {
-      showAppToast({
-        outcome: 'error',
-        message: 'Enter a valid Solana address.',
-      });
+      destinationAddress = directWithdrawalRecipient(new PublicKey(owner), recipient ?? '').toBase58();
+    } catch (cause) {
+      blockReview(directErrorMessage(cause));
       return;
     }
 
@@ -276,7 +287,6 @@ export function DirectWithdrawPanel({
       asset.mint === config.value.perps.usdcMint;
 
     controller.current?.abort();
-    setChoice(selected);
     setReleaseReceipt(null);
     const abort = new AbortController();
     controller.current = abort;
@@ -291,13 +301,11 @@ export function DirectWithdrawPanel({
       });
       if (pending === 'pending') {
         setPhase('pending');
-        showAppToast({ outcome: 'info', message: 'A signed withdrawal is still settling.' });
         return;
       }
       if (pending === 'confirmed') {
-        setPhase('idle');
+        blockReview('Balance changed. Review again.');
         onBalancesChanged();
-        showAppToast({ outcome: 'success', message: 'Previous withdrawal confirmed.' });
         return;
       }
 
@@ -314,10 +322,7 @@ export function DirectWithdrawPanel({
           setPhase('reviewing');
           showPhoenixReleaseConfirmation({
             release,
-            onCancel: () => {
-              abort.abort();
-              setPhase('idle');
-            },
+            onCancel: cancelReview,
             onConfirm: () => void releasePhoenixAndContinue({
               amountBaseUnits,
               destinationAddress,
@@ -336,41 +341,31 @@ export function DirectWithdrawPanel({
       });
     } catch (cause) {
       if (!abort.signal.aborted) {
-        setPhase('idle');
+        blockReview(directErrorMessage(cause));
         onBalancesChanged();
-        showAppToast({ outcome: 'error', message: directErrorMessage(cause) });
       }
     }
   };
 
-  const review = (
-    plan: DirectWithdrawalPlan,
-    receipt: PhoenixReleaseReceipt | null,
-  ) => {
-    setReleaseReceipt(receipt);
-    setPhase('reviewing');
-    setPending(plan);
-  };
-
   const cancelReview = () => {
     controller.current?.abort();
+    setDraft(null);
     setPending(null);
     setReleaseReceipt(null);
     setPhase('idle');
   };
 
   const submit = async (plan: DirectWithdrawalPlan) => {
-    if (!config.ok || session.signer === null || submitInFlight.current) return;
+    if (draft === null || draft.blocker !== null || phase !== 'reviewing' || submitInFlight.current) return;
     if (
+      !config.ok || session.signer === null ||
       plan.owner !== owner ||
       session.status !== 'ready' ||
       (plan.feePayer !== plan.owner && plan.feePayer !== session.mainWalletAddress)
     ) {
-      cancelReview();
-      showAppToast({ outcome: 'error', message: 'Account changed. Review the withdrawal again.' });
+      blockReview('Wallet changed. Reopen Send.');
       return;
     }
-    // Lock the slider before awaiting either signer.
     submitInFlight.current = true;
     const notificationScope = captureInAppNotificationScope();
     setPhase('submitting');
@@ -390,6 +385,7 @@ export function DirectWithdrawPanel({
       });
       if (result.status === 'confirmed') {
         setPending(null);
+        setDraft(null);
         setReleaseReceipt(null);
         onBalancesChanged();
         setAmount('');
@@ -412,27 +408,32 @@ export function DirectWithdrawPanel({
         });
       }
     } catch (cause) {
-      setPhase('reviewing');
+      const message = directErrorMessage(cause);
+      blockReview(message);
       onBalancesChanged();
       publishInAppNotification({
         kind: 'withdrawal', outcome: 'error', title: 'Direct withdrawal failed',
         scopeToken: notificationScope,
-        message: directErrorMessage(cause),
+        message,
       });
     } finally {
       submitInFlight.current = false;
     }
   };
 
-  if (pending !== null) {
+  if (draft !== null) {
+    const blocker = draft.blocker ?? (pending !== null ? null
+      : phase === 'pending' ? 'Send still confirming' : phase === 'idle' ? 'Review again' : 'Checking fees…');
     return (
       <WithdrawReviewStep
-        confirming={phase === 'submitting' || phase === 'pending'}
-        headline={`${formatTokenAmount(pending.amountBaseUnits, pending.decimals)} ${pending.symbol}`}
+        blocker={blocker}
+        confirming={phase === 'submitting' || (pending !== null && phase === 'pending')}
+        headline={pending === null ? draft.headline : `${formatTokenAmount(pending.amountBaseUnits, pending.decimals)} ${pending.symbol}`}
         note={DIRECT_REVIEW_NOTE}
         onBack={cancelReview}
-        onConfirm={() => void submit(pending)}
-        rows={directReviewRows(pending, releaseReceipt)}
+        onConfirm={() => { if (pending !== null) void submit(pending); }}
+        recipient={pending?.destinationAddress ?? draft.recipient}
+        rows={pending === null ? [] : directReviewRows(pending, releaseReceipt)}
         slideLabel="Slide to withdraw"
         title="Review withdrawal"
         workingLabel="Withdrawing"
