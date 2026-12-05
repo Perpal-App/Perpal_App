@@ -1,11 +1,9 @@
-import type { ReactNode } from 'react';
 import {
   StyleSheet,
   View,
   type StyleProp,
   type TextProps,
   type TextStyle,
-  type ViewStyle,
 } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -21,17 +19,10 @@ import { motion } from '@/theme/tokens';
  * asterisks read as a footnote — and short enough to sit inside the narrowest figure these screens
  * show without being clipped by the frame that holds the real value's width.
  */
-export const CONCEALED_MASK = '••••';
+const CONCEALED_MASK = '••••';
 
 type ConcealedValueProps = Omit<TextProps, 'children' | 'selectable' | 'style'> & {
   readonly hidden: boolean;
-  /**
-   * Applied to the mask only, on top of `style`. Exists for a figure whose colour carries meaning:
-   * a rate tinted green or red has to reach a neutral tone once it is concealed, and setting that on
-   * `style` would recolour the real value on its way out too, so the number would turn grey before it
-   * had finished leaving. Given to the mask alone, the cross-fade does the colour change for free.
-   */
-  readonly maskStyle?: StyleProp<TextStyle>;
   readonly selectable?: boolean;
   readonly style?: StyleProp<TextStyle>;
   readonly value: string;
@@ -50,7 +41,6 @@ type ConcealedValueProps = Omit<TextProps, 'children' | 'selectable' | 'style'> 
  */
 export function ConcealedValue({
   hidden,
-  maskStyle,
   maxFontSizeMultiplier,
   selectable = true,
   style,
@@ -99,43 +89,11 @@ export function ConcealedValue({
         maxFontSizeMultiplier={maxFontSizeMultiplier}
         numberOfLines={1}
         pointerEvents="none"
-        style={[style, styles.mask, maskStyle, maskedStyle]}
+        style={[style, styles.mask, maskedStyle]}
       >
         {CONCEALED_MASK}
       </Animated.Text>
     </View>
-  );
-}
-
-/**
- * Fades anything that is not a figure but belongs to one — a trend arrow, a row of token logos — on
- * the same curve and the same clock as the numbers beside it.
- *
- * Keeps its footprint in both states, so what it holds can disappear without the row it sits in
- * moving. These were `opacity: 0` styles applied straight from the boolean, which meant the one
- * un-animated element on the card was always the one attached to a figure that was animating.
- */
-export function ConcealFade({
-  children,
-  hidden,
-  style,
-}: {
-  readonly children: ReactNode;
-  readonly hidden: boolean;
-  readonly style?: StyleProp<ViewStyle>;
-}) {
-  const conceal = useConcealProgress(hidden);
-  const fadeStyle = useAnimatedStyle(() => ({ opacity: 1 - conceal.value }));
-
-  return (
-    <Animated.View
-      accessibilityElementsHidden={hidden}
-      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
-      pointerEvents={hidden ? 'none' : 'auto'}
-      style={[style, fadeStyle]}
-    >
-      {children}
-    </Animated.View>
   );
 }
 

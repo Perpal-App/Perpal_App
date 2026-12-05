@@ -249,7 +249,7 @@ export const gradients = {
    * `ActionButton` no longer uses these as ramps — it takes the middle stop as a solid fill and models it
    * with `actionSheen` and `actionShade`, because a gradient whose stop count changes at runtime is one
    * `expo-linear-gradient` can leave drawing nothing. They remain the ramp for controls whose material
-   * never changes: `RaisedChip` and the market detail header's back button.
+   * never changes, such as the market detail header's back button.
    */
   longAction: {
     colors: ['#6BEDA6', '#23BA6E', '#2FC77B'],

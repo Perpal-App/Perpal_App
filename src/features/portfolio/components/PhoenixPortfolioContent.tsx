@@ -6,6 +6,7 @@ import { Alert, StyleSheet, Text, View } from 'react-native';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { readAppConfig } from '@/config/appConfig';
+import { parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { FundsSheet, type FundsRequest } from '@/features/portfolio/components/FundsSheet';
 import { GlobalActivityTracker } from '@/features/portfolio/components/GlobalActivityTracker';
@@ -16,6 +17,7 @@ import {
   type PortfolioSection,
 } from '@/features/portfolio/components/PortfolioSections';
 import { PortfolioSummaryCard } from '@/features/portfolio/components/PortfolioSummaryCard';
+import { usePendingPhoenixRelease } from '@/features/portfolio/hooks/usePendingPhoenixRelease';
 import {
   cancelPhoenixOrder,
   PhoenixCommandPendingError,
@@ -25,12 +27,12 @@ import type {
   PhoenixOpenOrder,
   PhoenixPortfolioSnapshot,
 } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
+import { openActionCard } from '@/storage/actionCard';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
-import { openActionCard } from '@/storage/actionCard';
 import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -53,9 +55,13 @@ export function PhoenixPortfolioContent({
   const config = readAppConfig();
   const session = useTradingSession();
   const positionCount = (snapshot?.positions.length ?? 0) + (legacySnapshot?.positions.length ?? 0);
+  const pendingRelease = usePendingPhoenixRelease(session.mainWalletAddress);
+  const pendingLegacyRelease = usePendingPhoenixRelease(session.address);
   const legacyWallet = balances?.tradingWallet;
-  const hasLegacy = legacySnapshot?.initialized === true || (legacyWallet?.solLamports ?? 0n) > 0n ||
-    legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
+  const showReturn = pendingRelease || hasWithdrawableCollateral(snapshot);
+  const showLegacyReturn = pendingLegacyRelease || hasWithdrawableCollateral(legacySnapshot) ||
+    (legacyWallet?.solLamports ?? 0n) > 0n || legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
+  const hasLegacy = legacySnapshot?.initialized === true || showLegacyReturn;
   const [legacyActivity, setLegacyActivity] = useState(false);
   const [fundsRequest, setFundsRequest] = useState<FundsRequest | null>(null);
   const [section, setSection] = useState<PortfolioSection>('activity');
@@ -184,13 +190,32 @@ export function PhoenixPortfolioContent({
 
       <PortfolioSummaryCard
         balances={balances}
-        onAction={openActionCard}
         onViewAssets={() => setFundsRequest({ mode: 'assets' })}
         portfolio={snapshot}
         legacyPortfolio={legacySnapshot}
       />
-      {hasLegacy ? (
-        <ActionButton label="Return previous funds" onPress={() => openActionCard('return-legacy')} tone="neutral" />
+      {showReturn || showLegacyReturn ? (
+        <View style={styles.returnActions}>
+          {showReturn ? (
+            <ActionButton
+              accessibilityHint="Opens your Phoenix collateral release"
+              label="Return to wallet"
+              labelStyle={interfaceType.control}
+              onPress={() => openActionCard('return-collateral')}
+              style={styles.returnAction}
+              tone="neutral"
+            />
+          ) : null}
+          {showLegacyReturn ? (
+            <ActionButton
+              label="Return previous funds"
+              labelStyle={interfaceType.control}
+              onPress={() => openActionCard('return-legacy')}
+              style={styles.returnAction}
+              tone="neutral"
+            />
+          ) : null}
+        </View>
       ) : null}
 
       <PortfolioSections
@@ -235,6 +260,15 @@ export function PhoenixPortfolioContent({
   );
 }
 
+function hasWithdrawableCollateral(snapshot: PhoenixPortfolioSnapshot | null): boolean {
+  if (snapshot === null) return false;
+  try {
+    return parseAmount(snapshot.availableToWithdraw, 6).baseUnits > 0n;
+  } catch {
+    return false;
+  }
+}
+
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
@@ -249,6 +283,8 @@ const styles = StyleSheet.create({
   // The whole screen is set in the interface face, from this title down, so nothing on it is cut from a
   // different family than what sits beside it.
   title: { ...interfaceType.largeTitle, flexShrink: 1, color: colors.textPrimary },
+  returnActions: { gap: spacing.xs },
+  returnAction: { minHeight: layout.minTouchTarget },
   open: { gap: spacing.lg },
   section: { gap: spacing.sm },
   heading: { ...interfaceType.headline, color: colors.textPrimary },

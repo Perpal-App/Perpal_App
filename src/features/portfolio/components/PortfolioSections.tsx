@@ -101,16 +101,12 @@ function Pane({
   );
 }
 
-/** Nothing open: what will land here, and the one way to get something there. */
 function NoPositions() {
   const router = useRouter();
 
   return (
     <View style={styles.empty}>
       <Text accessibilityRole="header" style={styles.emptyTitle}>No open positions</Text>
-      <Text style={styles.emptyMessage}>
-        Positions you open show here, valued live, and close from their card.
-      </Text>
       <ActionButton
         gooey
         label="Explore markets"
@@ -128,6 +124,5 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   empty: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl },
   emptyTitle: { ...interfaceType.headline, color: colors.textPrimary },
-  emptyMessage: { ...interfaceType.caption, maxWidth: 260, color: colors.textMuted, textAlign: 'center' },
   emptyAction: { minWidth: 180, marginTop: spacing.sm },
 });

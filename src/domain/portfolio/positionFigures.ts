@@ -110,41 +110,6 @@ function venueAmount(text: string): Amount {
   return parseAmount(text, VENUE_DECIMALS);
 }
 
-/** Several positions valued together. */
-export type PositionTotals = {
-  /** The capital behind them all, or `null` while any one position's is not known. */
-  readonly marginUsed: Amount | null;
-  /** The move as basis points of what the positions cost to open. */
-  readonly pnlBps: number | null;
-  /** The profit or loss as basis points of the capital behind them: return on margin. */
-  readonly roeBps: number | null;
-  readonly unrealizedPnl: Amount;
-};
-
-/**
- * The positions' own figures added up, for a headline that has to agree with the cards under it to the
- * cent: the same exact amounts, summed before anything is rounded, and rates taken on the same bases the
- * cards use. `null` while any position cannot be valued — a total with one of its parts missing is a wrong
- * number, not a small one. No positions is a real zero.
- */
-export function totalPositionFigures(figures: readonly (PositionFigures | null)[]): PositionTotals | null {
-  let pnl = 0n;
-  let entry = 0n;
-  let margin: bigint | null = 0n;
-  for (const item of figures) {
-    if (item === null || item.unrealizedPnl === null) return null;
-    pnl += item.unrealizedPnl.baseUnits;
-    entry += item.entryValue.baseUnits;
-    margin = margin === null || item.marginUsed === null ? null : margin + item.marginUsed.baseUnits;
-  }
-  return {
-    marginUsed: margin === null ? null : amountFromBaseUnits(margin, USD_DECIMALS),
-    pnlBps: entry === 0n ? null : Number((pnl * 10_000n) / entry),
-    roeBps: margin === null || margin === 0n ? null : Number((pnl * 10_000n) / margin),
-    unrealizedPnl: amountFromBaseUnits(pnl, USD_DECIMALS),
-  };
-}
-
 function marginUsed(position: PhoenixPosition, entryValue: bigint, leverage: number | null): bigint | null {
   if (position.marginMode === 'isolated') {
     try {
