@@ -41,6 +41,7 @@ export function StackedCard({
   keyboard = false,
   label,
   onClose,
+  scroll = true,
   stack,
   visible,
 }: {
@@ -49,6 +50,8 @@ export function StackedCard({
   /** What is being chosen ("Select token"): the card's only heading, and its screen-reader name. */
   readonly label: string;
   readonly onClose: () => void;
+  /** A virtualized picker supplies its own scroll view. */
+  readonly scroll?: boolean;
   /** The card beneath's recede value (`useActionCardStack`). */
   readonly stack: SharedValue<number> | null;
   readonly visible: boolean;
@@ -130,7 +133,7 @@ export function StackedCard({
             style={[styles.card, cardStyle]}
           >
             <Text accessibilityRole="header" style={styles.label}>{label}</Text>
-            <ScrollView
+            {scroll ? <ScrollView
               bounces={false}
               contentContainerStyle={styles.body}
               keyboardShouldPersistTaps={keyboard ? 'handled' : 'never'}
@@ -138,7 +141,7 @@ export function StackedCard({
               style={styles.scroll}
             >
               {children}
-            </ScrollView>
+            </ScrollView> : children}
           </Animated.View>
         </KeyboardAvoidingView>
       </SafeAreaView>

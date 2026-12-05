@@ -1,5 +1,5 @@
 import type { VersionedTransaction } from '@solana/web3.js';
-import type { TokenDecimals } from '@/domain/money/amount';
+import type { TokenDecimals } from '../../domain/money/amount';
 
 export type SwapAsset = 'SOL' | 'USDC';
 export type SwapAssetSymbol = string;

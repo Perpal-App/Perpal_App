@@ -124,9 +124,9 @@ Older positions and open orders remain in Portfolio under **Previous trading acc
 
 ### Swaps
 
-Open **+ → Swap** and select the pay and receive tokens independently. Search by name, symbol, or mint. The main wallet can swap native SOL, standard SPL tokens, and Token-2022 tokens with supported metadata and grouping extensions when Jupiter provides a verifiable route. The device checks the mints, the amount, the 0.5% slippage limit, the instructions and a 0.002 SOL network fee cap before signing.
+Open **+ → Swap** and select the pay and receive tokens independently. Each picker shows wallet tokens and the 24-hour Jupiter and Solana trending feeds. Search by name, symbol, or mint. The main wallet can swap native SOL, standard SPL tokens, and Token-2022 tokens with supported metadata and grouping extensions when Jupiter provides a verifiable route. The device checks the mints, the amount, the 0.5% slippage limit, the instructions and a 0.002 SOL network fee cap before signing.
 
-Buy & Exit Check appears in the swap review. It shows the receive token's worst seven-day move over the past 30 days from CoinGecko, a fresh Jupiter estimate for swapping it back, and the effect on a saved goal for USDC buys. The advisory loads independently of signing and can appear while the swap button shows a fee or balance issue.
+CoinGecko context loads for both selected tokens before an amount is entered. Buy & Exit Check shows the receive token's worst seven-day move over the past 30 days when history is available. Enter an amount for a Jupiter estimate of swapping back, then review the exact minimum received, fee, and effect on a saved goal for USDC buys. The advisory loads independently of signing.
 
 ### Interruptions
 
@@ -157,6 +157,8 @@ The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `sc
 | --- | --- | --- |
 | `POST /v1/rpc` | Signed | Solana RPC with Helius/Alchemy failover, a method allowlist and idempotent writes |
 | `POST /v1/swap/tokens` | Signed | Jupiter token search |
+| `GET /v1/swap/trending` | Public | Cached Jupiter trending tokens and tokens from CoinGecko Solana trending pools |
+| `GET /v1/swap/token-context` | Public | Cached CoinGecko token metadata and USD price by Solana mint |
 | `POST /v1/swap/quote` | Signed | Jupiter quote for the selected mint pair |
 | `POST /v1/swap/build` | Signed | Jupiter swap route |
 | `POST /v1/swap/exit-quote` | Signed | Read-only Jupiter estimate for selling the reviewed SOL amount back to USDC |

@@ -1,8 +1,7 @@
-import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
-
 import type { GatewayConfig } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { readJsonBody } from './http';
+import { parseJupiterSwapTokens } from './swapTokenMetadata';
 
 export async function handleSwapTokenSearchRequest({ config, payload, traceId }: {
   readonly config: NonNullable<GatewayConfig['jupiter']>;
@@ -24,14 +23,7 @@ export async function handleSwapTokenSearchRequest({ config, payload, traceId }:
     });
     const body = upstream.ok ? await readJsonBody(upstream, 96 * 1024) : null;
     if (body?.ok && Array.isArray(body.payload)) {
-      const tokens = body.payload.slice(0, 20).flatMap((value: unknown) => {
-        if (value === null || typeof value !== 'object') return [];
-        const { id, symbol, name, icon, decimals } = value as Record<string, unknown>;
-        if (!isSwapMint(id) || typeof symbol !== 'string' || symbol.trim() === '' ||
-          typeof decimals !== 'number' || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) return [];
-        return [{ mint: id, symbol: symbol.trim().slice(0, 16), name: typeof name === 'string' ? name.trim().slice(0, 64) : undefined,
-          decimals, imageUrl: typeof icon === 'string' && icon.startsWith('https://') && icon.length < 512 ? icon : null }];
-      });
+      const tokens = parseJupiterSwapTokens(body.payload, 20);
       return { response: new Response(JSON.stringify(tokens), { headers: JSON_HEADERS }), outcome: 'ok' } as const;
     }
   } catch {

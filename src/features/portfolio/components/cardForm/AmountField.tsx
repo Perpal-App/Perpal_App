@@ -26,6 +26,7 @@ export function AmountField({
   maxDisabled,
   onChange,
   onMax,
+  note,
   token,
   value,
 }: {
@@ -39,6 +40,7 @@ export function AmountField({
   readonly editable: boolean;
   readonly label: string;
   readonly maxDisabled: boolean;
+  readonly note?: ReactNode;
   readonly onChange: (value: string) => void;
   readonly onMax: () => void;
   /** The token beside the figure: a selector or a static chip. */
@@ -75,6 +77,7 @@ export function AmountField({
           onPress={onMax}
         />
       </View>
+      {note}
     </CardField>
   );
 }

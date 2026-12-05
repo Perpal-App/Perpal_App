@@ -12,9 +12,10 @@ import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
+import { SwapTokenContextLine } from '@/features/portfolio/components/SwapTokenContextLine';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { WalletSwapConfirmationDialog } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
-import { useBuyExitCheck } from '@/features/portfolio/hooks/useBuyExitCheck';
+import { useSwapTokenContext } from '@/features/portfolio/hooks/useSwapTokenContext';
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import { useWalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
@@ -95,21 +96,24 @@ export function WalletSwapPanel({
   const estimate = useWalletSwapQuote(origin, from.mint, to.mint, enteredBaseUnits, session.signer);
   const receiveAmount = typeof estimate === 'bigint' ? estimate : null;
   const reviewedPlan = plan?.owner === owner ? plan : null;
-  const buyExitData = useBuyExitCheck({
-    origin, enabled: confirmationVisible, fromMint: from.mint, toMint: to.mint,
-    receiveAmount: reviewedPlan?.swap.minimumOutputBaseUnits ?? receiveAmount, signer: session.signer,
-  });
-  const advisory = confirmationVisible && enteredBaseUnits !== null ? (
+  const fromContext = useSwapTokenContext(origin, from.mint);
+  const toContext = useSwapTokenContext(origin, to.mint);
+  const exit = useWalletSwapQuote(
+    origin, to.mint, from.mint, reviewedPlan?.swap.minimumOutputBaseUnits ?? receiveAmount, session.signer,
+  );
+  const advisory = (compact: boolean) => (
     <BuyExitCheck
-      amount={reviewedPlan?.amountBaseUnits ?? enteredBaseUnits}
-      data={buyExitData}
+      amount={reviewedPlan?.amountBaseUnits ?? (enteredBaseUnits !== null && enteredBaseUnits > 0n ? enteredBaseUnits : null)}
+      compact={compact}
+      history={toContext.history}
+      exit={exit}
       from={from}
       receiveIsMinimum={reviewedPlan !== null}
       sourceBalance={reviewedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
       to={to}
       usdcMint={usdcMint}
     />
-  ) : null;
+  );
   const amountExceedsBalance = sourceBalance !== null &&
     enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
   const recovery = useWalletSwapRecovery({
@@ -251,14 +255,18 @@ export function WalletSwapPanel({
     }
   };
 
-  const tokenSelector = (side: 'from' | 'to', selected: SwapToken) => (
-    <SwapTokenSelector
-      disabled={controlsLocked}
-      label={side === 'from' ? 'Select token to pay' : 'Select token to receive'}
-      onOpen={() => { setPickerSide(side); setPickerOpen(true); }}
-      selected={selected}
-    />
-  );
+  const tokenSelector = (side: 'from' | 'to', selected: SwapToken) => {
+    const { market } = side === 'from' ? fromContext : toContext;
+    return (
+      <SwapTokenSelector
+        disabled={controlsLocked}
+        label={side === 'from' ? 'Select token to pay' : 'Select token to receive'}
+        onOpen={() => { setPickerSide(side); setPickerOpen(true); }}
+        selected={typeof market === 'string' || market.imageUrl === null
+          ? selected : { ...selected, imageUrl: market.imageUrl }}
+      />
+    );
+  };
   return (
     <View style={styles.container}>
       <SwapTokenPicker
@@ -280,6 +288,7 @@ export function WalletSwapPanel({
         editable={!controlsLocked}
         label="You pay"
         maxDisabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
+        note={<SwapTokenContextLine context={fromContext} />}
         onChange={(value) => {
           invalidate();
           setAmount(value);
@@ -304,8 +313,9 @@ export function WalletSwapPanel({
               : estimate === 'unavailable' ? 'Quote unavailable' : 'Estimated receive'}
           </Text>
         ) : null}
+        <SwapTokenContextLine context={toContext} />
       </CardField>
-      {receiveAmount === null ? null : <Text style={styles.note}>Review includes CoinGecko history and an exit estimate.</Text>}
+      {advisory(true)}
       <ChunkyButton
         disabled={controlsLocked || enteredBaseUnits === null || enteredBaseUnits <= 0n}
         label={recovery.state === 'checking'
@@ -319,7 +329,7 @@ export function WalletSwapPanel({
       />
       {enteredBaseUnits === null || enteredBaseUnits <= 0n ? null : (
         <WalletSwapConfirmationDialog
-          advisory={advisory}
+          advisory={confirmationVisible ? advisory(false) : null}
           blocker={swapBlocker}
           estimatedEndingSol={plan === null ? null : formatSol(plan.swap.estimatedEndingSolLamports)}
           expiresAt={plan === null ? null : formatSwapExpiry(plan.expiresAtMs)}
