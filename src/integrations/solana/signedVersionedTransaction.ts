@@ -32,6 +32,10 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly signer: GatewayRequestSigner;
   readonly transactionAuthority: VersionedTransactionAuthority;
   readonly transaction: VersionedTransaction;
+  readonly coSign?: {
+    readonly address: string;
+    readonly sign: (transaction: VersionedTransaction) => Promise<VersionedTransaction>;
+  };
   readonly onSigned: (
     signature: string,
     signedTransactionBase64: string,
@@ -40,7 +44,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   const operation = input.operationLabel ?? 'stablecoin conversion';
   const owner = new PublicKey(input.owner);
   const authority = input.transactionAuthority;
-  assertTransactionAuthority(input.transaction, owner, authority.publicKey, true);
+  assertTransactionAuthority(input.transaction, owner, authority.publicKey, true, input.coSign?.address);
   const valid = await isBlockhashValid(
     input.transaction.message.recentBlockhash,
     input.rpcUrl,
@@ -56,16 +60,18 @@ export async function signAndSubmitVersionedTransaction(input: {
 
   const message = input.transaction.message.serialize();
   const unsigned = clone(input.transaction);
-  const signed = await authority.signTransaction(unsigned);
+  const partial = await authority.signTransaction(unsigned);
+  const signed = input.coSign === undefined ? partial : await input.coSign.sign(partial);
   const signedMessage = signed.message.serialize();
   const signature = signed.signatures[0];
 
   if (
     !equalBytes(signedMessage, message) ||
-    signed.signatures.length !== 1 ||
+    signed.signatures.length !== (input.coSign === undefined ? 1 : 2) ||
     signature === undefined ||
     signature.length !== 64 ||
-    !ed25519.verify(signature, message, owner.toBytes())
+    !ed25519.verify(signature, message, owner.toBytes()) ||
+    (input.coSign !== undefined && !equalBytes(signature, partial.signatures[0]!))
   ) {
     throw new TransactionSigningError(
       'The wallet returned an invalid transaction signature.',
@@ -104,6 +110,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   return submitSignedVersionedTransaction({
     ...input,
     expectedSignature,
+    ...(input.coSign === undefined ? {} : { coSignerAddress: input.coSign.address }),
     signedTransactionBase64,
   });
 }
@@ -117,12 +124,13 @@ export async function submitSignedVersionedTransaction(input: {
   readonly signedTransactionBase64: string;
   readonly signer: GatewayRequestSigner;
   readonly waitForConfirmation?: boolean;
+  readonly coSignerAddress?: string;
 }): Promise<SubmittedTransactionResult> {
   const transaction = VersionedTransaction.deserialize(
     base64.decode(input.signedTransactionBase64),
   );
   const owner = new PublicKey(input.owner);
-  assertTransactionAuthority(transaction, owner, owner.toBytes(), false);
+  assertTransactionAuthority(transaction, owner, owner.toBytes(), false, input.coSignerAddress);
   const signature = transaction.signatures[0];
 
   if (
@@ -132,7 +140,9 @@ export async function submitSignedVersionedTransaction(input: {
       signature,
       transaction.message.serialize(),
       owner.toBytes(),
-    )
+    ) || (input.coSignerAddress !== undefined && !ed25519.verify(
+      transaction.signatures[1]!, transaction.message.serialize(), new PublicKey(input.coSignerAddress).toBytes(),
+    ))
   ) {
     throw new TransactionSigningError(
       `The stored ${input.operationLabel ?? 'stablecoin conversion'} is invalid.`,
@@ -188,16 +198,21 @@ function assertTransactionAuthority(
   owner: PublicKey,
   authorityPublicKey: Uint8Array,
   requireUnsigned: boolean,
+  coSignerAddress?: string,
 ): void {
   const requiredSigners = transaction.message.header.numRequiredSignatures;
   const feePayer = transaction.message.staticAccountKeys[0];
 
   if (
-    requiredSigners !== 1 ||
+    requiredSigners !== (coSignerAddress === undefined ? 1 : 2) ||
     feePayer === undefined ||
     !feePayer.equals(owner) ||
     !new PublicKey(authorityPublicKey).equals(owner) ||
-    transaction.signatures.length !== 1 ||
+    transaction.signatures.length !== requiredSigners ||
+    (coSignerAddress !== undefined && (
+      transaction.message.staticAccountKeys[1]?.toBase58() !== coSignerAddress ||
+      transaction.message.header.numReadonlySignedAccounts !== 1
+    )) ||
     (requireUnsigned &&
       transaction.signatures.some((entry) =>
         entry.some((byte) => byte !== 0),

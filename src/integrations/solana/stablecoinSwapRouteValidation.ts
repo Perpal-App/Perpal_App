@@ -33,10 +33,12 @@ type RouteValidationInput = {
   readonly expectedOutputBaseUnits: bigint;
   readonly inputMint: PublicKey;
   readonly inputTokenAccount: PublicKey;
+  readonly inputTokenProgram?: PublicKey;
   readonly jupiterProgramId: PublicKey;
   readonly minimumOutputBaseUnits: bigint;
   readonly outputMint: PublicKey;
   readonly outputTokenAccount: PublicKey;
+  readonly outputTokenProgram?: PublicKey;
   readonly owner: PublicKey;
   readonly slippageBps: number;
   readonly swapInstruction: TransactionInstruction;
@@ -75,8 +77,8 @@ function validateSharedRoute(input: RouteValidationInput): void {
   requireMeta(instruction, 5, input.outputTokenAccount, false, true);
   requireMeta(instruction, 6, input.inputMint, false, false);
   requireMeta(instruction, 7, input.outputMint, false, false);
-  requireMeta(instruction, 8, TOKEN_PROGRAM_ID, false, false);
-  requireMeta(instruction, 9, TOKEN_PROGRAM_ID, false, false);
+  requireMeta(instruction, 8, input.inputTokenProgram ?? TOKEN_PROGRAM_ID, false, false);
+  requireMeta(instruction, 9, input.outputTokenProgram ?? TOKEN_PROGRAM_ID, false, false);
   requireMeta(instruction, 10, JUPITER_EVENT_AUTHORITY, false, false);
   requireMeta(instruction, 11, input.jupiterProgramId, false, false);
   validatePrivileges(instruction, input, 1, programAuthority);
@@ -92,8 +94,8 @@ function validateRoute(input: RouteValidationInput): void {
   requireMeta(instruction, 2, input.outputTokenAccount, false, true);
   requireMeta(instruction, 3, input.inputMint, false, false);
   requireMeta(instruction, 4, input.outputMint, false, false);
-  requireMeta(instruction, 5, TOKEN_PROGRAM_ID, false, false);
-  requireMeta(instruction, 6, TOKEN_PROGRAM_ID, false, false);
+  requireMeta(instruction, 5, input.inputTokenProgram ?? TOKEN_PROGRAM_ID, false, false);
+  requireMeta(instruction, 6, input.outputTokenProgram ?? TOKEN_PROGRAM_ID, false, false);
   // No separate SPL destination account is requested by PerPal. The optional
   // RouteV2 account therefore uses Jupiter's documented program-id sentinel.
   requireMeta(instruction, 7, input.jupiterProgramId, false, false);

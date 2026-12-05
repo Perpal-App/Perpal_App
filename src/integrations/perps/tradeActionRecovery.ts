@@ -94,7 +94,7 @@ export async function reconcilePendingTradeAction(input: {
     return 'pending';
   }
 
-  const versioned = record.kind === 'conversion' || record.kind === 'trade';
+  const versioned = record.kind === 'conversion' || record.kind === 'trade' || record.kind === 'phoenix-flight-order';
   const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'withdraw-with-fee-payer' ||
     ((record.kind === 'collateral' || record.kind === 'phoenix-order') &&
       Transaction.from(base64.decode(record.signedTransactionBase64)).signatures.length > 1);
@@ -126,6 +126,7 @@ export async function reconcilePendingTradeAction(input: {
     const result = versioned
       ? await submitSignedVersionedTransaction({
           expectedSignature: record.signature,
+          ...(record.coSignerAddress === undefined ? {} : { coSignerAddress: record.coSignerAddress }),
           idempotencyKey: record.idempotencyKey,
           owner: record.owner,
           rpcUrl: input.rpcUrl,

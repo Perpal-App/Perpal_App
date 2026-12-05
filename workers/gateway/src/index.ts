@@ -1,9 +1,5 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
 import {
-  SWAP_EXIT_QUOTE_OPERATION, SWAP_EXIT_QUOTE_PATH, WALLET_SWAP_QUOTE_OPERATION, WALLET_SWAP_QUOTE_PATH,
-} from '../../../src/integrations/solana/swapExitQuoteProtocol';
-
-import {
   ConfigurationError,
   resolveConfig,
   type WorkerEnv,
@@ -41,20 +37,11 @@ import {
   JSON_HEADERS,
   logGatewayRequest,
 } from './gatewayResponses';
-import {
-  handleSwapBuildRequest,
-  SWAP_BUILD_PATH,
-} from './swapBuildHandler';
-import { handleSwapQuoteRequest } from './swapExitQuoteHandler';
+import { handleSignedAction, signedActionOperation } from './signedActionRouter';
 
 const MAX_RPC_BODY_BYTES = 256 * 1024;
 const MAX_TELEMETRY_BODY_BYTES = 16 * 1024;
-const MAX_SWAP_BODY_BYTES = 4 * 1024;
-const swapOperations = new Map([
-  [SWAP_BUILD_PATH, 'swap.build'],
-  [SWAP_EXIT_QUOTE_PATH, SWAP_EXIT_QUOTE_OPERATION],
-  [WALLET_SWAP_QUOTE_PATH, WALLET_SWAP_QUOTE_OPERATION],
-]);
+const MAX_ACTION_BODY_BYTES = 4 * 1024;
 
 export { GatewayRequestState } from './requestState';
 
@@ -176,9 +163,8 @@ export default {
       );
     }
 
-    const swapOperation = swapOperations.get(url.pathname);
-    const swapRoute = swapOperation !== undefined;
-    if (!swapRoute && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
+    const actionOperation = signedActionOperation(url.pathname);
+    if (actionOperation === undefined && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
       return complete(
         errorResponse(404, 'not_found', 'Unknown route.', traceId),
         'rejected',
@@ -216,8 +202,8 @@ export default {
       request,
       url.pathname === '/v1/rpc'
         ? MAX_RPC_BODY_BYTES
-        : swapRoute
-          ? MAX_SWAP_BODY_BYTES
+        : actionOperation !== undefined
+          ? MAX_ACTION_BODY_BYTES
           : MAX_TELEMETRY_BODY_BYTES,
     );
 
@@ -262,7 +248,7 @@ export default {
         batchRequests = validation.batchRequests;
       }
     } else {
-      operation = swapOperation ?? 'telemetry.write';
+      operation = actionOperation ?? 'telemetry.write';
     }
 
     const authStarted = performance.now();
@@ -306,33 +292,13 @@ export default {
       });
     }
 
-    if (swapRoute) {
-      if (config.jupiter === null) {
-        return complete(
-          errorResponse(
-            503,
-            'swap_unavailable',
-                'Token swap is unavailable.',
-            traceId,
-          ),
-          'error',
-          operation,
-          { auth: authDuration },
-        );
-      }
-      const swapInput = {
-        config: config.jupiter,
-        payload: bodyResult.payload,
-        traceId,
-      };
-      const result = swapOperation === 'swap.build'
-        ? await handleSwapBuildRequest(swapInput)
-        : await handleSwapQuoteRequest({ ...swapInput, exitEstimate: swapOperation === SWAP_EXIT_QUOTE_OPERATION });
+    if (actionOperation !== undefined) {
+      const result = await handleSignedAction({
+        operation: actionOperation, env, config, payload: bodyResult.payload, traceId,
+      });
       return complete(result.response, result.outcome, operation, {
         auth: authDuration,
-        ...(result.upstreamMs === undefined
-          ? {}
-          : { upstream: result.upstreamMs }),
+        ...(result.upstreamMs === undefined ? {} : { upstream: result.upstreamMs }),
       });
     }
 

@@ -21,7 +21,8 @@ export type PendingTradeAction = {
    * it and `tradeActionRecovery` treats it as one of the two versioned kinds.
    */
   readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' |
-    'withdraw' | 'withdraw-with-fee-payer' | 'phoenix-registration' | 'phoenix-order';
+    'withdraw' | 'withdraw-with-fee-payer' | 'phoenix-registration' | 'phoenix-order' | 'phoenix-flight-order';
+  readonly coSignerAddress?: string;
   /**
    * Phoenix balance immediately before a collateral deposit and the expected exact increase.
    * Present only for collateral records that remain locked through Phoenix's indexing phase.
@@ -93,10 +94,13 @@ function valid(
   const record = value as Record<string, unknown>;
   return record.version === 1 && record.owner === owner &&
     record.provider === provider &&
-    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw', 'withdraw-with-fee-payer', 'phoenix-registration', 'phoenix-order']
+    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw', 'withdraw-with-fee-payer', 'phoenix-registration', 'phoenix-order', 'phoenix-flight-order']
       .includes(String(record.kind)) &&
     (record.kind !== 'withdraw-with-fee-payer' || provider === 'wallet-withdrawal') &&
-    (!['phoenix-registration', 'phoenix-order'].includes(String(record.kind)) || provider === 'phoenix') &&
+    (!['phoenix-registration', 'phoenix-order', 'phoenix-flight-order'].includes(String(record.kind)) || provider === 'phoenix') &&
+    (record.kind === 'phoenix-flight-order'
+      ? typeof record.coSignerAddress === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/u.test(record.coSignerAddress)
+      : record.coSignerAddress === undefined) &&
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
     typeof record.amountBaseUnits === 'string' &&

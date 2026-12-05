@@ -1,7 +1,19 @@
 import type { VersionedTransaction } from '@solana/web3.js';
+import type { TokenDecimals } from '@/domain/money/amount';
 
 export type SwapAsset = 'SOL' | 'USDC';
-export type SwapAssetSymbol = SwapAsset;
+export type SwapAssetSymbol = string;
+export type SwapToken = {
+  readonly mint: string;
+  readonly symbol: string;
+  readonly decimals: TokenDecimals;
+  readonly imageUrl: string | null;
+  readonly name?: string;
+};
+
+export function isSwapTokenDecimals(value: unknown): value is TokenDecimals {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 18;
+}
 export type SwapAmountMode = 'exact' | 'max';
 
 export type StablecoinSwapInstructionErrorCode =
@@ -34,12 +46,14 @@ export type StablecoinSwapPlan = {
   readonly feeLamports: bigint;
   readonly inputDecimals: number;
   readonly inputMint: string;
+  readonly inputTokenProgram: string;
   readonly inputSymbol: SwapAssetSymbol;
   readonly inputTokenAccount: SwapTokenAccountSnapshot;
   readonly lastValidBlockHeight: number;
   readonly minimumOutputBaseUnits: bigint;
   readonly outputDecimals: number;
   readonly outputMint: string;
+  readonly outputTokenProgram: string;
   readonly outputSymbol: SwapAssetSymbol;
   readonly outputTokenAccount: SwapTokenAccountSnapshot;
   readonly persistentRentLamports: bigint;

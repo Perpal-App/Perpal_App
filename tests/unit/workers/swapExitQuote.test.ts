@@ -60,6 +60,15 @@ it('quotes both wallet swap directions without a taker and preserves the exit re
       config, exitEstimate: true, payload: { inputLamports: '10' }, traceId: 'test',
     });
     expect(await response.json()).toMatchObject({ inputLamports: '10', outputUsdcBaseUnits: route.outAmount });
+
+    const pair = {
+      inputMint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+      outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      inputBaseUnits: '10',
+    };
+    const pairResponse = await handleSwapQuoteRequest({ config, exitEstimate: false, payload: pair, traceId: 'test' });
+    expect(pairResponse.response.status).toBe(200);
+    expect(await pairResponse.response.json()).toMatchObject({ ...pair, outputBaseUnits: route.outAmount });
   } finally {
     fetchQuote.mockRestore();
   }

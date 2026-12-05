@@ -23,7 +23,7 @@ import {
   StablecoinSwapError,
   type StablecoinSwapPlan,
   type SwapAmountMode,
-  type SwapAsset,
+  type SwapToken,
   type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
 import type { SubmittedTransactionResult } from '@/integrations/solana/signedLegacyTransaction';
@@ -42,22 +42,22 @@ export type WalletStablecoinSwapPlan = {
   readonly amountBaseUnits: bigint;
   readonly amountMode: SwapAmountMode;
   readonly expiresAtMs: number;
-  readonly from: SwapAsset;
+  readonly from: SwapToken;
   readonly idempotencyKey: string;
   readonly owner: string;
   readonly sourceBalanceBaseUnits: bigint;
   readonly swap: StablecoinSwapPlan;
-  readonly to: SwapAsset;
+  readonly to: SwapToken;
 };
 
 type PreparationInput = {
-  readonly from: SwapAsset;
+  readonly from: SwapToken;
+  readonly to: SwapToken;
   readonly owner: string;
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
   readonly signal: AbortSignal;
   readonly swapBuildUrl: string;
-  readonly usdcMint: string;
 };
 
 export async function prepareWalletStablecoinSwap(
@@ -75,18 +75,16 @@ export async function prepareWalletStablecoinSwap(
 export async function prepareMaximumWalletStablecoinSwap(
   input: PreparationInput,
 ): Promise<WalletStablecoinSwapPlan> {
-  const sourceMint = mintFor(input.from, input.usdcMint);
   const sourceBalance = await readSwapAssetBalance({
-    mint: sourceMint,
     owner: input.owner,
     rpcUrl: input.rpcUrl,
     signer: input.requestSigner,
-    symbol: input.from,
+    token: input.from,
     signal: input.signal,
   });
-  if (sourceBalance <= 0n) throw insufficientSource(input.from);
+  if (sourceBalance <= 0n) throw insufficientSource(input.from.symbol);
 
-  if (input.from === 'USDC') {
+  if (input.from.mint !== NATIVE_MINT.toBase58()) {
     return prepareAmount(input, sourceBalance, 'max');
   }
 
@@ -134,6 +132,7 @@ export async function submitWalletStablecoinSwap(input: {
     readSwapTokenAccount({
       decimals: plan.swap.inputDecimals,
       mint: plan.swap.inputMint,
+      tokenProgram: new PublicKey(plan.swap.inputTokenProgram),
       owner: plan.owner,
       rpcUrl: input.rpcUrl,
       signer: input.requestSigner,
@@ -141,6 +140,7 @@ export async function submitWalletStablecoinSwap(input: {
     readSwapTokenAccount({
       decimals: plan.swap.outputDecimals,
       mint: plan.swap.outputMint,
+      tokenProgram: new PublicKey(plan.swap.outputTokenProgram),
       owner: plan.owner,
       rpcUrl: input.rpcUrl,
       signer: input.requestSigner,
@@ -168,14 +168,14 @@ export async function submitWalletStablecoinSwap(input: {
   ) {
     throw stalePlan('Wallet state changed. Review a fresh swap.');
   }
-  const currentSource = plan.from === 'SOL'
+  const currentSource = plan.from.mint === NATIVE_MINT.toBase58()
     ? solBalance
     : inputAccount.amountBaseUnits;
   if (
     currentSource < plan.amountBaseUnits ||
     solBalance < plan.swap.requiredSolLamports
   ) {
-    throw insufficientSource(plan.from);
+    throw insufficientSource(plan.from.symbol);
   }
 
   const result = await signAndSubmitVersionedTransaction({
@@ -211,24 +211,25 @@ async function prepareAmount(
   amountBaseUnits: bigint,
   amountMode: SwapAmountMode,
 ): Promise<WalletStablecoinSwapPlan> {
-  const to: SwapAsset = input.from === 'USDC' ? 'SOL' : 'USDC';
   const swap = await prepareStablecoinSwap({
     amountBaseUnits,
-    inputMint: mintFor(input.from, input.usdcMint),
-    inputSymbol: input.from,
-    outputMint: mintFor(to, input.usdcMint),
-    outputSymbol: to,
+    inputMint: input.from.mint,
+    inputSymbol: input.from.symbol,
+    inputDecimals: input.from.decimals,
+    outputMint: input.to.mint,
+    outputSymbol: input.to.symbol,
+    outputDecimals: input.to.decimals,
     owner: input.owner,
     rpcUrl: input.rpcUrl,
     signal: input.signal,
     signer: input.requestSigner,
     swapBuildUrl: input.swapBuildUrl,
   });
-  const sourceBalanceBaseUnits = input.from === 'SOL'
+  const sourceBalanceBaseUnits = input.from.mint === NATIVE_MINT.toBase58()
     ? swap.solBalanceLamports
     : swap.inputTokenAccount.amountBaseUnits;
   if (sourceBalanceBaseUnits < amountBaseUnits) {
-    throw insufficientSource(input.from);
+    throw insufficientSource(input.from.symbol);
   }
   return {
     amountBaseUnits,
@@ -239,12 +240,8 @@ async function prepareAmount(
     owner: input.owner,
     sourceBalanceBaseUnits,
     swap,
-    to,
+    to: input.to,
   };
-}
-
-function mintFor(asset: SwapAsset, usdcMint: string): string {
-  return asset === 'SOL' ? NATIVE_MINT.toBase58() : usdcMint;
 }
 
 function sameSnapshot(
@@ -282,7 +279,7 @@ function assertAuthority(
   }
 }
 
-function insufficientSource(asset: SwapAsset): StablecoinSwapError {
+function insufficientSource(asset: string): StablecoinSwapError {
   return new StablecoinSwapError(
     `Not enough ${asset}.`,
     'insufficient_balance',

@@ -1,5 +1,6 @@
 import {
   isPositiveU64String,
+  isSwapMint,
   SWAP_EXIT_QUOTE_TTL_MS,
   type WalletSwapQuote,
 } from '../../../src/integrations/solana/swapExitQuoteProtocol';
@@ -21,8 +22,9 @@ export async function handleSwapQuoteRequest(input: {
   readonly outcome: 'ok' | 'error' | 'rejected';
   readonly upstreamMs?: number;
 }> {
-  const parsed = parseQuoteRequest(input.payload, input.exitEstimate);
-  if (parsed === null) {
+  const pair = !input.exitEstimate ? parsePairRequest(input.payload) : null;
+  const parsed = pair === null ? parseQuoteRequest(input.payload, input.exitEstimate) : null;
+  if (parsed === null && pair === null) {
     return {
       response: errorResponse(400, input.exitEstimate ? 'swap_exit_amount_invalid' : 'swap_quote_invalid',
         input.exitEstimate ? 'Enter a valid SOL amount.' : 'Enter a valid swap amount and token.', input.traceId),
@@ -30,9 +32,10 @@ export async function handleSwapQuoteRequest(input: {
     };
   }
 
-  const { from, inputBaseUnits } = parsed;
-  const inputMint = input.config.swapAssetMints[from];
-  const outputMint = input.config.swapAssetMints[from === 'SOL' ? 'USDC' : 'SOL'];
+  const from = parsed?.from ?? 'USDC';
+  const inputBaseUnits = pair?.inputBaseUnits ?? parsed!.inputBaseUnits;
+  const inputMint = pair?.inputMint ?? input.config.swapAssetMints[from];
+  const outputMint = pair?.outputMint ?? input.config.swapAssetMints[from === 'SOL' ? 'USDC' : 'SOL'];
   const url = new URL('/swap/v2/order', input.config.origin);
   url.search = new URLSearchParams({ amount: inputBaseUnits, inputMint, outputMint }).toString();
   const started = performance.now();
@@ -47,14 +50,16 @@ export async function handleSwapQuoteRequest(input: {
     });
     const body = response.ok ? await readJsonBody(response, MAX_QUOTE_BYTES) : null;
     const quote = body?.ok
-      ? parseSwapOrderQuote(body.payload, { ...parsed, inputMint, outputMint }, requestedAtMs)
+      ? parseSwapOrderQuote(body.payload, { from, inputBaseUnits, inputMint, outputMint }, requestedAtMs)
       : null;
     if (quote !== null && quote.expiresAtMs > Date.now()) {
       const result = input.exitEstimate ? {
         inputLamports: quote.inputBaseUnits,
         outputUsdcBaseUnits: quote.outputBaseUnits,
         expiresAtMs: quote.expiresAtMs,
-      } : quote;
+      } : pair === null ? quote : {
+        ...pair, outputBaseUnits: quote.outputBaseUnits, expiresAtMs: quote.expiresAtMs,
+      };
       return {
         response: new Response(JSON.stringify(result), { headers: { ...JSON_HEADERS, 'cache-control': 'no-store' } }),
         outcome: 'ok',
@@ -73,6 +78,13 @@ export async function handleSwapQuoteRequest(input: {
     outcome: 'error',
     upstreamMs: performance.now() - started,
   };
+}
+
+function parsePairRequest(value: unknown) {
+  if (value === null || typeof value !== 'object' || Object.keys(value).length !== 3) return null;
+  const { inputMint, outputMint, inputBaseUnits } = value as Record<string, unknown>;
+  return isSwapMint(inputMint) && isSwapMint(outputMint) && inputMint !== outputMint && isPositiveU64String(inputBaseUnits)
+    ? { inputMint, outputMint, inputBaseUnits } : null;
 }
 
 function parseQuoteRequest(payload: unknown, exitEstimate: boolean): Pick<WalletSwapQuote, 'from' | 'inputBaseUnits'> | null {

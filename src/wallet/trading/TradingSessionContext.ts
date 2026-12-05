@@ -26,6 +26,7 @@ export type TradingSession = {
   readonly feePayerSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
   /** Signs with the main wallet. A specified co-signer must occupy the second slot. */
   readonly phoenixSigner: (coSignerAddress?: string) => Promise<PublicMultiAuthorityLegacySigner>;
+  readonly phoenixFlightSigner: (coSignerAddress: string) => Promise<import('@/integrations/solana/signedVersionedTransaction').VersionedTransactionAuthority>;
   readonly signer: GatewayRequestSigner | null;
   readonly generation: number;
   readonly recovery: TradingSessionRecovery | null;

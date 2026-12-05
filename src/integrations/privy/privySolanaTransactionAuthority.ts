@@ -27,6 +27,7 @@ export type PrivySolanaLegacyTransactionProvider = {
  */
 export function createPrivyVersionedTransactionAuthority(input: {
   readonly address: string;
+  readonly coSignerAddress?: string;
   readonly provider: PrivySolanaTransactionProvider;
 }): VersionedTransactionAuthority {
   const publicKey = new PublicKey(input.address);
@@ -40,20 +41,23 @@ export function createPrivyVersionedTransactionAuthority(input: {
         0,
         transaction.message.header.numRequiredSignatures,
       );
-      const signerIndex = requiredSigners.findIndex((key) => key.equals(publicKey));
-
-      if (signerIndex < 0) {
-        throw new Error('The swap does not require the active main wallet.');
+      if (!requiredSigners[0]?.equals(publicKey) ||
+          requiredSigners.length !== (input.coSignerAddress === undefined ? 1 : 2) ||
+          (input.coSignerAddress !== undefined && requiredSigners[1]?.toBase58() !== input.coSignerAddress) ||
+          transaction.signatures.some((signature) => signature.some((byte) => byte !== 0))) {
+        throw new Error('The transaction requested unexpected signers.');
       }
 
       const { signedTransaction } = await input.provider.request({
         method: 'signTransaction',
         params: { transaction },
       });
-      const signature = signedTransaction.signatures[signerIndex];
+      const signature = signedTransaction.signatures[0];
 
       if (
         !equalBytes(signedTransaction.message.serialize(), message) ||
+        signedTransaction.signatures.length !== requiredSigners.length ||
+        signedTransaction.signatures[1]?.some((byte) => byte !== 0) === true ||
         signature === undefined ||
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)

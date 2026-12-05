@@ -6,22 +6,23 @@ import {
   SWAP_EXIT_QUOTE_TTL_MS,
   WALLET_SWAP_QUOTE_OPERATION,
   WALLET_SWAP_QUOTE_PATH,
-  type WalletSwapQuote,
+  type WalletSwapPairQuote,
 } from '@/integrations/solana/swapExitQuoteProtocol';
 
 const QUOTE_DEBOUNCE_MS = 350;
 
-type QuoteState = WalletSwapQuote | 'loading' | 'unavailable';
+type QuoteState = WalletSwapPairQuote | 'loading' | 'unavailable';
 
 export function useWalletSwapQuote(
   origin: string | null,
-  from: WalletSwapQuote['from'],
+  inputMint: string,
+  outputMint: string,
   amount: bigint | null,
   signer: GatewayRequestSigner | null,
 ): bigint | 'loading' | 'unavailable' | null {
   const [quote, setQuote] = useState<{ key: string; state: QuoteState } | null>(null);
   const inputBaseUnits = amount?.toString() ?? '';
-  const key = `${origin}:${from}:${inputBaseUnits}`;
+  const key = `${origin}:${signer?.publicKey ?? ''}:${inputMint}:${outputMint}:${inputBaseUnits}`;
 
   useEffect(() => {
     if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) return undefined;
@@ -32,8 +33,8 @@ export function useWalletSwapQuote(
     async function load(activeSigner: GatewayRequestSigner) {
       setQuote({ key, state: 'loading' });
       try {
-        const result = await postSignedGatewayRequest<WalletSwapQuote | null>({
-          body: { from, inputBaseUnits },
+        const result = await postSignedGatewayRequest<WalletSwapPairQuote | null>({
+          body: { inputMint, outputMint, inputBaseUnits },
           cluster: 'mainnet',
           operation: WALLET_SWAP_QUOTE_OPERATION,
           signal: controller.signal,
@@ -44,7 +45,7 @@ export function useWalletSwapQuote(
         if (controller.signal.aborted) return;
         const remainingMs = (result?.expiresAtMs ?? 0) - Date.now();
         if (
-          result?.from !== from || result.inputBaseUnits !== inputBaseUnits ||
+          result?.inputMint !== inputMint || result.outputMint !== outputMint || result.inputBaseUnits !== inputBaseUnits ||
           !isPositiveU64String(result.outputBaseUnits) || !Number.isSafeInteger(result.expiresAtMs) ||
           remainingMs <= 0 || remainingMs > SWAP_EXIT_QUOTE_TTL_MS + 5_000
         ) throw new Error('Invalid swap quote.');
@@ -59,7 +60,7 @@ export function useWalletSwapQuote(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [from, inputBaseUnits, key, origin, signer]);
+  }, [inputMint, outputMint, inputBaseUnits, key, origin, signer]);
 
   if (amount === null || amount <= 0n) return null;
   if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) return 'unavailable';

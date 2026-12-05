@@ -18,6 +18,7 @@ import {
   readNativeSolBalance,
   readSwapTokenAccount,
   readTokenAccountRent,
+  verifySwapMint,
 } from '@/integrations/solana/stablecoinSwapBalances';
 import {
   decodeStablecoinSwapBuildResponse,
@@ -39,9 +40,11 @@ export const MAX_SWAP_NETWORK_FEE_LAMPORTS = 2_000_000n;
 type PrepareSwapInput = {
   readonly amountBaseUnits: bigint;
   readonly inputMint: string;
-  readonly inputSymbol: SwapAsset;
+  readonly inputSymbol: string;
+  readonly inputDecimals?: number;
   readonly outputMint: string;
-  readonly outputSymbol: SwapAsset;
+  readonly outputSymbol: string;
+  readonly outputDecimals?: number;
   readonly owner: string;
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
@@ -69,12 +72,17 @@ export async function prepareStablecoinSwap(
   const owner = publicKey(input.owner);
   const inputMint = publicKey(input.inputMint);
   const outputMint = publicKey(input.outputMint);
-  const inputDecimals = swapAssetDecimals(input.inputSymbol);
-  const outputDecimals = swapAssetDecimals(input.outputSymbol);
+  const inputDecimals = input.inputDecimals ?? swapAssetDecimals(input.inputSymbol as SwapAsset);
+  const outputDecimals = input.outputDecimals ?? swapAssetDecimals(input.outputSymbol as SwapAsset);
+  const [inputTerms, outputTerms] = await Promise.all([
+    verifySwapMint({ ...input, mint: input.inputMint, decimals: inputDecimals }),
+    verifySwapMint({ ...input, mint: input.outputMint, decimals: outputDecimals }),
+  ]);
   const [inputTokenAccount, outputTokenAccount] = await Promise.all([
     readSwapTokenAccount({
       decimals: inputDecimals,
       mint: input.inputMint,
+      tokenProgram: inputTerms.program,
       owner: input.owner,
       rpcUrl: input.rpcUrl,
       signer: input.signer,
@@ -83,6 +91,7 @@ export async function prepareStablecoinSwap(
     readSwapTokenAccount({
       decimals: outputDecimals,
       mint: input.outputMint,
+      tokenProgram: outputTerms.program,
       owner: input.owner,
       rpcUrl: input.rpcUrl,
       signer: input.signer,
@@ -95,9 +104,7 @@ export async function prepareStablecoinSwap(
     body: {
       amount: input.amountBaseUnits.toString(),
       inputMint: input.inputMint,
-      inputSymbol: input.inputSymbol,
       outputMint: input.outputMint,
-      outputSymbol: input.outputSymbol,
       taker: input.owner,
     },
     cluster: 'mainnet',
@@ -112,10 +119,12 @@ export async function prepareStablecoinSwap(
     inputMint,
     inputMintAddress: input.inputMint,
     inputSymbol: input.inputSymbol,
+    inputTokenProgram: inputTerms.program,
     inputTokenAccount,
     outputMint,
     outputMintAddress: input.outputMint,
     outputSymbol: input.outputSymbol,
+    outputTokenProgram: outputTerms.program,
     outputTokenAccount,
     owner,
     response,
@@ -131,6 +140,8 @@ export async function prepareStablecoinSwap(
     input,
     inputTokenAccount,
     outputTokenAccount,
+    inputAccountBytes: inputTerms.accountBytes,
+    outputAccountBytes: outputTerms.accountBytes,
   });
   const previewTransaction = buildTransaction(
     decoded,
@@ -147,7 +158,7 @@ export async function prepareStablecoinSwap(
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     }),
   ]);
-  const nativeInputLamports = input.inputSymbol === 'SOL'
+  const nativeInputLamports = inputMint.equals(NATIVE_MINT)
     ? input.amountBaseUnits
     : 0n;
   assertStablecoinSwapSolFunding(
@@ -205,10 +216,10 @@ export async function prepareStablecoinSwap(
     inputTokenAccount,
     outputTokenAccount,
   );
-  const refundableRentLamports = wrapped.exists
+  const refundableRentLamports = wrapped?.exists
     ? wrapped.lamports
     : rent.temporary;
-  const conservativeSolProceeds = input.outputSymbol === 'SOL'
+  const conservativeSolProceeds = outputMint.equals(NATIVE_MINT)
     ? decoded.minimumOutputBaseUnits
     : 0n;
 
@@ -223,12 +234,14 @@ export async function prepareStablecoinSwap(
     feeLamports,
     inputDecimals,
     inputMint: input.inputMint,
+    inputTokenProgram: inputTerms.program.toBase58(),
     inputSymbol: input.inputSymbol,
     inputTokenAccount,
     lastValidBlockHeight: decoded.lastValidBlockHeight,
     minimumOutputBaseUnits: decoded.minimumOutputBaseUnits,
     outputDecimals,
     outputMint: input.outputMint,
+    outputTokenProgram: outputTerms.program.toBase58(),
     outputSymbol: input.outputSymbol,
     outputTokenAccount,
     persistentRentLamports: rent.persistent,
@@ -295,6 +308,8 @@ async function resolveSwapRent(input: {
   readonly input: PrepareSwapInput;
   readonly inputTokenAccount: SwapTokenAccountSnapshot;
   readonly outputTokenAccount: SwapTokenAccountSnapshot;
+  readonly inputAccountBytes: number;
+  readonly outputAccountBytes: number;
 }): Promise<{
   readonly persistent: bigint;
   readonly temporary: bigint;
@@ -307,21 +322,18 @@ async function resolveSwapRent(input: {
   if (!createsMissingInput && !createsMissingOutput) {
     return { persistent: 0n, temporary: 0n, total: 0n };
   }
-  const accountRent = await readTokenAccountRent({
+  const rpc = {
     rpcUrl: input.input.rpcUrl,
     signer: input.input.signer,
     ...(input.input.signal === undefined ? {} : { signal: input.input.signal }),
-  });
-  const temporary =
-    (input.input.inputSymbol === 'SOL' && createsMissingInput) ||
-    (input.input.outputSymbol === 'SOL' && createsMissingOutput)
-      ? accountRent
-      : 0n;
-  const persistent =
-    (input.input.inputSymbol === 'USDC' && createsMissingInput) ||
-    (input.input.outputSymbol === 'USDC' && createsMissingOutput)
-      ? accountRent
-      : 0n;
+  };
+  const [inputRent, outputRent] = await Promise.all([
+    createsMissingInput ? readTokenAccountRent(rpc, input.inputAccountBytes) : 0n,
+    createsMissingOutput ? readTokenAccountRent(rpc, input.outputAccountBytes) : 0n,
+  ]);
+  const temporary = input.input.inputMint === NATIVE_MINT.toBase58() ? inputRent
+    : input.input.outputMint === NATIVE_MINT.toBase58() ? outputRent : 0n;
+  const persistent = inputRent + outputRent - temporary;
   return { persistent, temporary, total: persistent + temporary };
 }
 
@@ -360,13 +372,9 @@ async function feeForMessage(
 }
 
 function validateSwapIntent(input: PrepareSwapInput): void {
-  const nativeMint = NATIVE_MINT.toBase58();
   if (
     input.amountBaseUnits <= 0n ||
-    input.inputSymbol === input.outputSymbol ||
-    input.inputMint === input.outputMint ||
-    (input.inputSymbol === 'SOL') !== (input.inputMint === nativeMint) ||
-    (input.outputSymbol === 'SOL') !== (input.outputMint === nativeMint)
+    input.inputMint === input.outputMint
   ) {
     throw invalidPlan();
   }
@@ -378,7 +386,7 @@ function assertWrappedSolAccountEmpty(
   outputAccount: SwapTokenAccountSnapshot,
 ): void {
   const wrapped = wrappedSolSnapshot(input, inputAccount, outputAccount);
-  if (wrapped.amountBaseUnits !== 0n) {
+  if (wrapped !== null && wrapped.amountBaseUnits !== 0n) {
     throw new StablecoinSwapError(
       'Unwrap your WSOL first.',
       'wsol_balance_present',
@@ -390,8 +398,9 @@ function wrappedSolSnapshot(
   input: PrepareSwapInput,
   inputAccount: SwapTokenAccountSnapshot,
   outputAccount: SwapTokenAccountSnapshot,
-): SwapTokenAccountSnapshot {
-  return input.inputSymbol === 'SOL' ? inputAccount : outputAccount;
+): SwapTokenAccountSnapshot | null {
+  if (input.inputMint === NATIVE_MINT.toBase58()) return inputAccount;
+  return input.outputMint === NATIVE_MINT.toBase58() ? outputAccount : null;
 }
 
 function publicKey(value: string): PublicKey {

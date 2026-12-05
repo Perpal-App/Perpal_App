@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 
 import { AmountError, parseAmount } from '@/domain/money/amount';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
-import { reviewPhoenixAccountSetup } from '@/features/trade/hooks/reviewPhoenixAccountSetup';
 import { useInstantOrderPlan } from '@/features/trade/hooks/useInstantOrderPlan';
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
@@ -13,7 +12,6 @@ import type {
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   preparePhoenixOrder,
-  PhoenixCombinedOrderLimitError,
   PhoenixCommandPendingError,
   PhoenixOrderValidationError,
   submitPhoenixOrder,
@@ -26,15 +24,8 @@ import {
   type PhoenixOrderSubmission,
   type PhoenixOrderType,
 } from '@/integrations/perps/phoenix/phoenixOrder';
-import { waitForPhoenixDepositCredit } from '@/integrations/perps/phoenix/phoenixDepositSettlement';
-import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import {
-  preparePhoenixTradeCollateral,
-  submitTradeCollateralStep,
-  TradeFundingRequirementError,
-  type TradeCollateralStep,
-  type TradeFundingRequirement,
-} from '@/integrations/perps/tradeCollateral';
+import { preparePhoenixFlight } from '@/integrations/perps/phoenix/phoenixFlightOrder';
+import { fetchFreshPhoenixPortfolio, phoenixFirstOrderPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -131,8 +122,6 @@ export function usePhoenixOrderFlow(input: {
   const session = useTradingSession();
   const [phase, setPhase] = useState<PhoenixOrderPhase>('idle');
   const [plan, setPlan] = useState<PhoenixOrderPlan | null>(null);
-  const [preparation, setPreparation] = useState<TradeCollateralStep | null>(null);
-  const [fundingRequirement, setFundingRequirement] = useState<TradeFundingRequirement | null>(null);
   const [placed, setPlaced] = useState<PhoenixOrderPlaced | null>(null);
   const controller = useRef<AbortController | null>(null);
   /** An order is being signed or submitted. A ref, so it holds from the first tap, before any render. */
@@ -147,8 +136,6 @@ export function usePhoenixOrderFlow(input: {
   const reset = () => {
     controller.current?.abort();
     setPlan(null);
-    setPreparation(null);
-    setFundingRequirement(null);
     // A receipt belongs to the market and identity it was signed under. The ticket calls this on every
     // draft edit and on a market or wallet change, and a confirmation for the instrument the reader just
     // navigated away from would be describing an order they can no longer see.
@@ -214,8 +201,6 @@ export function usePhoenixOrderFlow(input: {
       }
       if (instant !== null) {
         controller.current?.abort();
-        setPreparation(null);
-        setFundingRequirement(null);
         setPlan(instant);
         setPhase('prepared');
         return;
@@ -229,7 +214,6 @@ export function usePhoenixOrderFlow(input: {
     // expired review it is that review, with its refresh in progress, rather than the page closing under
     // the reader and opening again. An expired plan cannot be confirmed, so keeping it shown is safe.
     setPhase('preparing');
-    setFundingRequirement(null);
     try {
       const recoveryStatus = await input.recovery.reconcile(abort.signal);
       if (recoveryStatus === 'pending' || recoveryStatus === 'indexing') {
@@ -247,24 +231,13 @@ export function usePhoenixOrderFlow(input: {
       );
       if (abort.signal.aborted) return;
       input.portfolioState.update(latestPortfolio);
-      if (!latestPortfolio.initialized) {
-        const result = await reviewPhoenixAccountSetup({
-          owner: account, apiOrigin: venue.apiOrigin, rpcUrl: venue.rpcUrl,
-          signal: abort.signal, signer: session.signer, phoenixSigner: session.phoenixSigner,
-        });
-        if (abort.signal.aborted) return;
-        if (result === 'pending') {
-          input.recovery.setPending(true);
-          showAppToast({ outcome: 'info', message: 'Phoenix setup confirming.' });
-        }
-        if (result === 'confirmed') {
-          input.portfolioState.refresh();
-          showAppToast({ outcome: 'success', message: 'Ready. Review your trade.' });
-        }
-        setPhase('idle');
-        return;
-      }
-      const nextPlan = await preparePhoenixOrder({
+      const rpc = { apiOrigin: venue.apiOrigin, rpcUrl: venue.rpcUrl, signal: abort.signal, signer: session.signer };
+      const [portfolio, flight] = latestPortfolio.initialized ? [latestPortfolio, undefined] as const
+        : await Promise.all([
+            phoenixFirstOrderPortfolio(venue.apiOrigin, latestPortfolio),
+            preparePhoenixFlight({ ...rpc, owner: account }),
+          ]);
+      let nextPlan = await preparePhoenixOrder({
         account,
         action: draft.action,
         apiOrigin: venue.apiOrigin,
@@ -274,7 +247,8 @@ export function usePhoenixOrderFlow(input: {
         market,
         orderPrice: draft.limitPrice,
         orderType: draft.orderType,
-        portfolio: latestPortfolio,
+        portfolio,
+        ...(flight === undefined ? {} : { flight }),
         side: draft.side,
         snapshot,
         signal: abort.signal,
@@ -285,36 +259,18 @@ export function usePhoenixOrderFlow(input: {
           : {}),
         triggerPrice: draft.triggerPrice,
       });
-      if (nextPlan.walletFunding !== undefined) {
-        const rpc = { apiOrigin: venue.apiOrigin, rpcUrl: venue.rpcUrl, signal: abort.signal, signer: session.signer };
-        try {
-          await previewFundedPhoenixOrder({ ...rpc, account, feePayer: account, plan: nextPlan });
-        } catch (cause) {
-          if (!(cause instanceof PhoenixCombinedOrderLimitError)) throw cause;
-          const step = await preparePhoenixTradeCollateral({ ...rpc,
-            owner: account, feePayer: account, usdcMint: venue.usdcMint, marginMode: draft.marginMode,
-            requiredBaseUnits: collateralBaseUnits + (draft.marginMode === 'cross' ? nextPlan.estimatedFeeBaseUnits : 0n),
-          });
-          if (abort.signal.aborted) return;
-          if (step === null) throw new Error('Funding changed. Review again.');
-          setPlan(null);
-          setPreparation(step);
-          setPhase('prepared');
-          return;
-        }
+      if (nextPlan.walletFunding !== undefined || nextPlan.flight !== undefined) {
+        nextPlan = await previewFundedPhoenixOrder({ ...rpc, account, feePayer: account, plan: nextPlan });
       }
       if (!abort.signal.aborted) {
         // The setting it has just read, kept so the next review can be priced without reading it again.
         instantPlan.remember(nextPlan.reviewedSetting);
-        setPreparation(null);
         setPlan(nextPlan);
         setPhase('prepared');
       }
     } catch (cause) {
       if (!abort.signal.aborted) {
-        if (cause instanceof TradeFundingRequirementError) {
-          setFundingRequirement(cause.requirement);
-        } else if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
+        if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
           showAppToast({ outcome: 'error', message: toastReason(cause, 'Check the order.') });
         } else {
           logTradeError('phoenix', 'preparation', cause);
@@ -325,88 +281,6 @@ export function usePhoenixOrderFlow(input: {
         }
         setPhase('idle');
       }
-    }
-  };
-
-  const submitPreparation = async () => {
-    if (preparation === null || account === null || preparation.plan.owner !== account || session.signer === null || submitting.current) return;
-    submitting.current = true;
-    const scopeToken = captureInAppNotificationScope();
-    const abort = new AbortController();
-    controller.current = abort;
-    setPhase('submitting');
-    try {
-      const result = await submitTradeCollateralStep({
-        owner: account,
-        rpcUrl: input.venue.rpcUrl,
-        signal: abort.signal,
-        signer: session.signer,
-        step: preparation,
-        publicSigner: session.phoenixSigner,
-      });
-      if (result.status !== 'confirmed') {
-        input.recovery.setPending(true);
-        setPreparation(null);
-        setPhase('indexing');
-        publishInAppNotification({
-          kind: 'funding',
-          outcome: 'info',
-          title: 'Collateral submitted',
-          message: 'Waiting for Solana and Phoenix. Do not submit it again.',
-          scopeToken,
-        });
-        return;
-      }
-
-      // Solana confirmation does not mean the venue API has indexed the credit. Keep the durable
-      // collateral record and the non-actionable ticket state until a forced account read proves the
-      // exact balance increase; the shared store updates every mounted and future ticket together.
-      setPreparation(null);
-      setPhase('indexing');
-      const settlement = await waitForPhoenixDepositCredit({
-        account,
-        apiOrigin: input.venue.apiOrigin,
-        rpcUrl: input.venue.rpcUrl,
-        signal: abort.signal,
-        signer: session.signer,
-      });
-      if (settlement.status !== 'credited') {
-        input.recovery.setPending(true);
-        publishInAppNotification({
-          kind: 'funding',
-          outcome: 'info',
-          title: 'Crediting collateral',
-          message: 'The transfer confirmed. Trading balance is still syncing.',
-          scopeToken,
-        });
-        return;
-      }
-
-      input.recovery.setPending(false);
-      if (settlement.snapshot !== null) input.portfolioState.update(settlement.snapshot);
-      setPhase('idle');
-      setFundingRequirement(null);
-      publishInAppNotification({
-        kind: 'funding',
-        outcome: 'success',
-        title: 'Trading collateral ready',
-        message: 'USDC is available for trading.',
-        scopeToken,
-      });
-    } catch (cause) {
-      if (!abort.signal.aborted) {
-        logTradeError('phoenix', 'submission', cause);
-        setPhase('idle');
-        publishInAppNotification({
-          kind: 'funding',
-          outcome: 'error',
-          title: 'Collateral not confirmed',
-          message: cause instanceof Error ? cause.message : 'Review the collateral step.',
-          scopeToken,
-        });
-      }
-    } finally {
-      submitting.current = false;
     }
   };
 
@@ -427,6 +301,7 @@ export function usePhoenixOrderFlow(input: {
         intentStartedAtMs: performance.now(),
         feePayer: account,
         publicSigner: session.phoenixSigner,
+        flightSigner: session.phoenixFlightSigner,
         plan: confirmed,
         signal: abort.signal,
         signer: session.signer,
@@ -485,13 +360,10 @@ export function usePhoenixOrderFlow(input: {
     confirm,
     /** Clears the receipt. Called when the confirmation has finished leaving, not when it starts. */
     dismissPlaced: () => setPlaced(null),
-    fundingRequirement,
     phase,
     placed,
     plan,
     prepare,
-    preparation,
     reset,
-    submitPreparation,
   };
 }

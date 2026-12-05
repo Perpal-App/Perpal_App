@@ -13,6 +13,7 @@ import {
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
+import type { VersionedTransactionAuthority } from '@/integrations/solana/signedVersionedTransaction';
 import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
@@ -26,7 +27,8 @@ import type { PhoenixOrderPlan } from './phoenixOrder';
 import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
 import { hasOtherPhoenixMarketExposure, projectPhoenixOpeningRisk } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
-import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees } from './phoenixPortfolio';
+import { fetchFreshPhoenixPortfolio, phoenixFirstOrderPortfolio, phoenixPortfolioFees } from './phoenixPortfolio';
+import { quotePhoenixFlightOrder, submitPhoenixFlightOrder } from './phoenixFlightOrder';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
   assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, phoenixInstruction, quotePhoenixTransaction,
@@ -63,24 +65,56 @@ export class PhoenixCommandPendingError extends Error {
   }
 }
 
-export class PhoenixCombinedOrderLimitError extends Error {}
-
 type OrderDraft = Omit<OrderInput, 'publicSigner'> & { readonly plan: PhoenixOrderPlan };
 
-export async function previewFundedPhoenixOrder(input: OrderDraft): Promise<void> {
-  const { instructions, reviewedRent } = await orderInstructions(input);
+export async function previewFundedPhoenixOrder(input: OrderDraft): Promise<PhoenixOrderPlan> {
+  const { instructions, reviewedRent, isolatedTrader } = await orderInstructions(input);
+  const flight = input.plan.flight;
+  if (flight !== undefined) {
+    const { costs } = await quotePhoenixFlightOrder({ ...flightQuoteInput(input, flight), instructions,
+      ...(isolatedTrader === undefined ? {} : { isolatedTrader }) });
+    return { ...input.plan, flight: { ...flight, costs } };
+  }
   await quoteOrder(input, instructions, input.plan.expiresAtMs, reviewedRent, true);
+  return input.plan;
 }
 
 export async function submitPhoenixOrder(input: OrderInput & {
   readonly intentStartedAtMs: number;
   readonly plan: PhoenixOrderPlan;
+  readonly flightSigner?: (onboarder: string) => Promise<VersionedTransactionAuthority>;
 }): Promise<PhoenixOrderSubmission> {
-  const { instructions, reviewedRent } = await orderInstructions(input);
+  const { instructions, reviewedRent, isolatedTrader } = await orderInstructions(input);
   const { plan } = input;
-  const signature = await submit(input, instructions, plan.clientOrderId, plan.traceId, plan.expiresAtMs, reviewedRent);
+  let signature: string;
+  if (plan.flight !== undefined) {
+    if (input.flightSigner === undefined || plan.flight.costs === undefined) throw new Error('Review a first trade.');
+    try {
+      const result = await submitPhoenixFlightOrder({ ...flightQuoteInput(input, plan.flight), instructions,
+        ...(isolatedTrader === undefined ? {} : { isolatedTrader }),
+        idempotencyKey: plan.clientOrderId, flightSigner: input.flightSigner,
+      });
+      if (result.status !== 'confirmed') {
+        throw new PhoenixCommandPendingError('The first trade is confirming.', plan.traceId);
+      }
+      signature = result.signature;
+    } catch (cause) {
+      if ((await readPendingTradeAction(input.account, 'phoenix'))?.kind === 'phoenix-flight-order') {
+        throw new PhoenixCommandPendingError('The first trade is confirming.', plan.traceId);
+      }
+      throw cause;
+    }
+  } else {
+    signature = await submit(input, instructions, plan.clientOrderId, plan.traceId, plan.expiresAtMs, reviewedRent);
+  }
   // A confirmation lands the IOC instruction. The venue history remains authoritative about fills.
   return { orderId: signature, orderStatus: 'accepted', traceId: plan.traceId };
+}
+
+function flightQuoteInput(input: OrderDraft, flight: NonNullable<PhoenixOrderPlan['flight']>) {
+  const config = readAppConfig();
+  if (!config.ok || input.feePayer !== input.account) throw new Error('The first trade requires your main wallet.');
+  return { ...input, plan: flight, owner: input.account, rpcUrl: config.value.api.rpcUrl, expiresAtMs: input.plan.expiresAtMs };
 }
 
 async function orderInstructions(input: OrderDraft) {
@@ -99,15 +133,16 @@ async function orderInstructions(input: OrderDraft) {
   }
   if (Date.now() >= plan.expiresAtMs) throw new Error('The order quote expired. Review it again.');
 
-  const [{ client, keys, usdcMint }, fresh, portfolio, market] = await Promise.all([
+  const [{ client, keys, usdcMint }, fresh, snapshot, market] = await Promise.all([
     verifiedPhoenixClient(input.apiOrigin),
     fetchPhoenixPrice(input.apiOrigin, plan.symbol, input.signal),
     fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
     phoenixClient(input.apiOrigin).api.markets().getMarket(plan.symbol),
   ]);
+  const portfolio = plan.flight === undefined ? snapshot : await phoenixFirstOrderPortfolio(input.apiOrigin, snapshot);
   const tier = market.leverageTiers[0];
   const reviewedMarket = portfolio.riskContext?.markets.get(plan.symbol);
-  if (!portfolio.initialized || market.symbol !== plan.symbol || !phoenixMarketAcceptsOrders(market) ||
+  if ((!portfolio.initialized && plan.flight === undefined) || market.symbol !== plan.symbol || !phoenixMarketAcceptsOrders(market) ||
       !isPhoenixPriceCurrent(fresh) || (market.isolatedOnly && isolated === null) || tier?.maxLeverage !== plan.maxLeverage ||
       reviewedMarket?.baseLotsDecimals !== market.baseLotsDecimals || reviewedMarket.tickSize !== market.tickSize ||
       reviewedMarket.marketPubkey !== market.marketPubkey) {
@@ -128,7 +163,7 @@ async function orderInstructions(input: OrderDraft) {
   } else if (isolated !== null) {
     const next = selectPhoenixIsolatedAccount(portfolio, plan.symbol);
     if (next.subaccountIndex !== isolated.subaccountIndex || (next.account === undefined) !== isolated.needsRegistration ||
-        isolated.rentLamports === null || isolated.transferBaseUnits !== plan.collateralBaseUnits ||
+        (isolated.rentLamports === null && plan.flight === undefined) || isolated.transferBaseUnits !== plan.collateralBaseUnits ||
         isolated.transferBaseUnits > parseDecimal(portfolio.availableToIsolate, 6) + topUp ||
         portfolio.positions.some((row) => row.symbol === plan.symbol &&
           row.subaccountIndex === isolated.subaccountIndex && row.side !== plan.side)) {
@@ -245,7 +280,7 @@ async function orderInstructions(input: OrderDraft) {
   const reviewedRent = isolated?.needsRegistration && isolated.rentLamports !== null
     ? { address: traderAddress, maxLamports: isolated.rentLamports }
     : undefined;
-  return { instructions, reviewedRent };
+  return { instructions, reviewedRent, isolatedTrader: isolated?.needsRegistration ? traderAddress : undefined };
 }
 
 export async function cancelPhoenixOrder(input: OrderInput & {
@@ -363,7 +398,7 @@ async function quoteOrder(
     unsignedTransaction = unsignedBytes(transaction);
   } catch (cause) {
     if (combined && cause instanceof Error && /too large|overruns/i.test(cause.message)) {
-      throw new PhoenixCombinedOrderLimitError('This trade requires a separate deposit.');
+      throw new Error('Order exceeds Solana limits.');
     }
     throw cause;
   }
@@ -371,7 +406,7 @@ async function quoteOrder(
     transaction, rpc, reviewedRent === undefined ? [] : [reviewedRent.address],
   ).catch((cause: unknown) => {
     if (combined && cause instanceof PhoenixTransactionSimulationError && cause.exceedsComputeBudget) {
-      throw new PhoenixCombinedOrderLimitError('This trade requires a separate deposit.');
+      throw new Error('Order exceeds Solana limits.');
     }
     throw cause;
   });
@@ -388,7 +423,7 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
   readonly account: string;
 }): Promise<string | null> {
   const pending = await readPendingTradeAction(input.account, 'phoenix');
-  if (pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-registration') return null;
+  if (pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-flight-order' && pending?.kind !== 'phoenix-registration') return null;
   const status = await reconcilePendingTradeAction({ ...input, owner: input.account, provider: 'phoenix' });
-  return status === 'confirmed' && pending.kind === 'phoenix-order' ? pending.signature : null;
+  return status === 'confirmed' && pending.kind !== 'phoenix-registration' ? pending.signature : null;
 }

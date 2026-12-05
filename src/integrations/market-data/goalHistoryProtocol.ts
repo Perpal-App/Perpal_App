@@ -10,7 +10,7 @@ export type GoalHistoryWindow = {
 };
 
 export type GoalHistory = GoalHistoryWindow & {
-  readonly asset: 'SOL';
+  readonly asset: string;
   readonly source: 'CoinGecko';
   readonly worstWeek: GoalHistoryWindow | null;
 };

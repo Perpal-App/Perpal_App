@@ -110,11 +110,11 @@ Set one dated goal and an optional upcoming expense on Home. Goal Check uses liv
 
 ### Receive
 
-Open Receive from Portfolio or the quick actions menu to copy or scan the Solana mainnet address. Receive USDC for trades and SOL for network fees and any account rent.
+Open **+ → Receive** to copy or scan the Solana mainnet address. Receive USDC for trades and SOL for network fees and any account rent.
 
 ### Funding a trade
 
-The order review shows any USDC shortfall drawn from the main wallet. The app simulates the combined deposit and order before presenting it for approval. First-time registration uses a separate reviewed setup transaction because Phoenix co-signs it. If the combined transaction hits Solana's packet or compute limit, approve a separate deposit, wait for credit, then review the order again.
+The order review shows any USDC shortfall drawn from the main wallet. With Flight configured, a first trade creates the Phoenix account, funds collateral, and places the order in one transaction. The user reviews the costs and signs once with their main wallet. The gateway co-signs the Flight instruction with Perpal's onboarding key. The main wallet pays the SOL network fee and account rent. Perpal simulates the combined transaction before review and again before submission.
 
 ### Withdrawals
 
@@ -124,9 +124,9 @@ Older positions and open orders remain in Portfolio under **Previous trading acc
 
 ### Swaps
 
-Swap USDC and SOL from the main wallet. To swap funds held in trading, return them to the main wallet first. The gateway fetches a Jupiter route (`/v1/swap/build`). Before signing, the device checks the mints, the amount, a 0.5% slippage limit, the instructions and a fee cap of 0.002 SOL.
+Open **+ → Swap** and select the pay and receive tokens independently. Search by name, symbol, or mint. The main wallet can swap native SOL, standard SPL tokens, and Token-2022 tokens with supported metadata and grouping extensions when Jupiter provides a verifiable route. The device checks the mints, the amount, the 0.5% slippage limit, the instructions and a 0.002 SOL network fee cap before signing.
 
-Buy & Exit Check appears in the USDC-to-SOL review. It shows the remaining wallet budget, the effect of the largest seven-day SOL decline over the past 30 days, and a fresh Jupiter estimate for selling the minimum SOL received. The two market-data reads load independently of the swap review and signing.
+Buy & Exit Check appears in the swap review. It shows the receive token's worst seven-day move over the past 30 days from CoinGecko, a fresh Jupiter estimate for swapping it back, and the effect on a saved goal for USDC buys. The advisory loads independently of signing and can appear while the swap button shows a fee or balance issue.
 
 ### Interruptions
 
@@ -156,13 +156,16 @@ The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `sc
 | Route | Access | Purpose |
 | --- | --- | --- |
 | `POST /v1/rpc` | Signed | Solana RPC with Helius/Alchemy failover, a method allowlist and idempotent writes |
+| `POST /v1/swap/tokens` | Signed | Jupiter token search |
+| `POST /v1/swap/quote` | Signed | Jupiter quote for the selected mint pair |
 | `POST /v1/swap/build` | Signed | Jupiter swap route |
 | `POST /v1/swap/exit-quote` | Signed | Read-only Jupiter estimate for selling the reviewed SOL amount back to USDC |
+| `POST /v1/phoenix/flight` and `/v1/phoenix/flight/sign` | Signed | Flight configuration and onboarding-only co-signature |
 | `POST /v1/telemetry` | Signed | Client telemetry into Workers Analytics Engine |
 | `/v1/token-prices` | Public | Jupiter USD prices |
 | `/v1/sentiment/fear-greed` | Public | Fear and Greed index |
 | `/v1/market-briefing` | Public | CoinDesk, MarketWatch and Fed feeds plus the U.S. economic calendar |
-| `GET /v1/goal-history` | Public | Cached CoinGecko SOL/USD prices for the 30-day Goal Check comparison |
+| `GET /v1/goal-history` | Public | Cached 30-day CoinGecko SOL/USD history, or history for an explicit Solana token mint |
 | `GET /health` | Public | Health check |
 | `/v1/markets` (and `/history`, `/stream`), `/v1/rpc/public` | Public | Pyth markets and public RPC. Not used by the app |
 
@@ -180,6 +183,14 @@ npx wrangler secret put COINGECKO_API_KEY --env mainnet
 npm run deploy:mainnet
 npm run tail:mainnet                                   # live logs
 ```
+
+### Enable Phoenix Flight
+
+1. Register the Perpal builder in [Phoenix Flight](https://flight.phoenix.trade/). Set its onboarding public key and verify that the dashboard shows remaining onboardings.
+2. Set `PHOENIX_FLIGHT_BUILDER_AUTHORITY` to the builder wallet's public address on `perpal-gateway-mainnet`. Store the dedicated onboarding keypair's 64-byte Solana CLI JSON array as the `PHOENIX_FLIGHT_ONBOARDER_KEYPAIR` Worker secret. The Worker derives the onboarding public address from the secret and the app checks it against the builder account. Keep the builder's admin signing key offline.
+3. Deploy the mainnet Worker and verify a first trade from a fresh wallet with SOL and USDC. For markets that need transaction compression, set `PHOENIX_FLIGHT_LOOKUP_TABLES` to a comma-separated list of up to four active mainnet lookup table addresses containing shared deposit and order accounts. A trade that exceeds Solana's limits stops before approval.
+
+The Worker uses the existing gateway URL. The mobile app needs no Flight secret or builder address in its build environment.
 
 ## Configuration
 

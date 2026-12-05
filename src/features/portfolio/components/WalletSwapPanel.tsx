@@ -1,7 +1,6 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 
 import { useActionCardLock } from '@/components/ui/ActionCard';
 import { NATIVE_MINT } from '@solana/spl-token';
@@ -13,7 +12,7 @@ import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
-import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
+import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { WalletSwapConfirmationDialog } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
 import { useBuyExitCheck } from '@/features/portfolio/hooks/useBuyExitCheck';
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
@@ -34,8 +33,6 @@ import {
   prepareMaximumWalletStablecoinSwap,
   prepareWalletStablecoinSwap,
   submitWalletStablecoinSwap,
-  swapAssetDecimals,
-  type SwapAsset,
   type WalletStablecoinSwapPlan,
 } from '@/integrations/solana/walletStablecoinSwap';
 import {
@@ -43,7 +40,8 @@ import {
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
 import { toastReason } from '@/storage/appToast';
-import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, spacing, typography } from '@/theme/tokens';
+import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function WalletSwapPanel({
@@ -56,7 +54,17 @@ export function WalletSwapPanel({
   const config = readAppConfig();
   const embeddedWallet = useEmbeddedSolanaWallet();
   const session = useTradingSession();
-  const [from, setFrom] = useState<SwapAsset>('USDC');
+  const [pickerSide, setPickerSide] = useState<'from' | 'to'>('from');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const closePicker = useCallback(() => setPickerOpen(false), []);
+  const [pair, setPair] = useState<{ from: SwapToken; to: SwapToken } | null>(null);
+  const usdcMint = config.ok ? config.value.perps.usdcMint : '';
+  const origin = config.ok ? config.value.api.origin : null;
+  const solMint = NATIVE_MINT.toBase58();
+  const metadata = balances?.tokenMetadata;
+  const sol: SwapToken = { mint: solMint, symbol: 'SOL', decimals: 9, imageUrl: metadata?.get(solMint)?.imageUrl ?? null };
+  const usdc: SwapToken = { mint: usdcMint, symbol: 'USDC', decimals: 6, imageUrl: metadata?.get(usdcMint)?.imageUrl ?? null };
+  const { from, to } = pair ?? { from: usdc, to: sol };
   const [amount, setAmount] = useState('');
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
   const [plan, setPlan] = useState<WalletStablecoinSwapPlan | null>(null);
@@ -65,24 +73,43 @@ export function WalletSwapPanel({
   const [phase, setPhase] = useState<'idle' | 'preparing' | 'submitting'>('idle');
   const prepareAbort = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
-  const to: SwapAsset = from === 'USDC' ? 'SOL' : 'USDC';
   const owner = session.mainWalletAddress;
   const rpcUrl = config.ok ? config.value.api.rpcUrl : null;
-  const buyPlan = plan?.from === 'USDC' && plan.owner === owner ? plan : null;
-  const buyExitData = useBuyExitCheck(config.ok ? config.value.api.origin : null, buyPlan, session.signer);
-  const advisory = buyPlan === null ? null : <BuyExitCheck data={buyExitData} swap={buyPlan} />;
   const mainWallet = balances?.mainWallet;
   const walletBalance = mainWallet?.ownerAddress === owner ? mainWallet : null;
-  const sourceBalance = walletBalance === null
-    ? null
-    : from === 'USDC'
-      ? walletBalance.usdcBaseUnits
-      : walletBalance.solLamports;
+  const tokens = new Map([sol, usdc, from, to].map((token) => [token.mint, token]));
+  const holdings = new Map(walletBalance?.holdings.map((holding) => [holding.mint, holding]));
+  for (const holding of holdings.values()) {
+    if (tokens.has(holding.mint) || !isSwapTokenDecimals(holding.decimals)) continue;
+    const details = metadata?.get(holding.mint);
+    tokens.set(holding.mint, {
+      mint: holding.mint, decimals: holding.decimals, imageUrl: details?.imageUrl ?? null,
+      symbol: details?.symbol ?? holding.mint.slice(0, 6),
+    });
+  }
+  const balanceOf = (token: SwapToken) => walletBalance === null ? null
+    : token.mint === solMint ? walletBalance.solLamports
+      : token.mint === usdcMint ? walletBalance.usdcBaseUnits : holdings.get(token.mint)?.baseUnits ?? 0n;
+  const sourceBalance = balanceOf(from);
   const enteredBaseUnits = parseSwapInput(amount, from);
-  const estimate = useWalletSwapQuote(
-    config.ok ? config.value.api.origin : null, from, enteredBaseUnits, session.signer,
-  );
+  const estimate = useWalletSwapQuote(origin, from.mint, to.mint, enteredBaseUnits, session.signer);
   const receiveAmount = typeof estimate === 'bigint' ? estimate : null;
+  const reviewedPlan = plan?.owner === owner ? plan : null;
+  const buyExitData = useBuyExitCheck({
+    origin, enabled: confirmationVisible, fromMint: from.mint, toMint: to.mint,
+    receiveAmount: reviewedPlan?.swap.minimumOutputBaseUnits ?? receiveAmount, signer: session.signer,
+  });
+  const advisory = confirmationVisible && enteredBaseUnits !== null ? (
+    <BuyExitCheck
+      amount={reviewedPlan?.amountBaseUnits ?? enteredBaseUnits}
+      data={buyExitData}
+      from={from}
+      receiveIsMinimum={reviewedPlan !== null}
+      sourceBalance={reviewedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
+      to={to}
+      usdcMint={usdcMint}
+    />
+  ) : null;
   const amountExceedsBalance = sourceBalance !== null &&
     enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
   const recovery = useWalletSwapRecovery({
@@ -116,10 +143,12 @@ export function WalletSwapPanel({
 
   useEffect(() => () => prepareAbort.current?.abort(), []);
 
-  const selectFrom = (next: SwapAsset) => {
-    if (next === from) return;
+  const selectToken = (side: 'from' | 'to', token: SwapToken) => {
+    if (token.mint === (side === 'from' ? from : to).mint) return;
     invalidate();
-    setFrom(next);
+    setPair(side === 'from'
+      ? { from: token, to: token.mint === to.mint ? from : to }
+      : { from: token.mint === from.mint ? to : from, to: token });
     setAmount('');
   };
 
@@ -140,7 +169,7 @@ export function WalletSwapPanel({
       return;
     }
     if (amountMode === 'exact' && amountExceedsBalance) {
-      setSwapError(`Not enough ${from}`);
+      setSwapError(`Not enough ${from.symbol}`);
       return;
     }
 
@@ -152,12 +181,12 @@ export function WalletSwapPanel({
     try {
       const preparation = {
         from,
+        to,
         owner,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
         signal: controller.signal,
         swapBuildUrl: config.value.api.swapBuildUrl,
-        usdcMint: config.value.perps.usdcMint,
       } as const;
       const next = amountMode === 'max'
         ? await prepareMaximumWalletStablecoinSwap(preparation)
@@ -209,8 +238,8 @@ export function WalletSwapPanel({
         scopeToken: notificationScope,
         status: confirmed ? 'settled' : 'submitted',
         title: confirmed ? 'Swap complete' : 'Swap submitted',
-        toast: `${confirmed ? 'Swapped to' : 'Swapping to'} ${confirmedPlan.to}`,
-        message: `${formatSwapAmount(confirmedPlan.amountBaseUnits, confirmedPlan.from)} ${confirmedPlan.from} → ${confirmedPlan.to}.`,
+        toast: `${confirmed ? 'Swapped to' : 'Swapping to'} ${confirmedPlan.to.symbol}`,
+        message: `${formatSwapAmount(confirmedPlan.amountBaseUnits, confirmedPlan.from)} ${confirmedPlan.from.symbol} → ${confirmedPlan.to.symbol}.`,
       });
     } catch (cause) {
       logSwapFailure('submission', cause);
@@ -222,17 +251,31 @@ export function WalletSwapPanel({
     }
   };
 
-  // Logos only from the wallet's token metadata read (Helius DAS), cached there and by expo-image.
-  const logoOf = (asset: SwapAsset): string | null => {
-    const mint = asset === 'SOL' ? NATIVE_MINT.toBase58() : config.ok ? config.value.perps.usdcMint : null;
-    return mint === null ? null : balances?.tokenMetadata.get(mint)?.imageUrl ?? null;
-  };
+  const tokenSelector = (side: 'from' | 'to', selected: SwapToken) => (
+    <SwapTokenSelector
+      disabled={controlsLocked}
+      label={side === 'from' ? 'Select token to pay' : 'Select token to receive'}
+      onOpen={() => { setPickerSide(side); setPickerOpen(true); }}
+      selected={selected}
+    />
+  );
   return (
     <View style={styles.container}>
+      <SwapTokenPicker
+        balanceOf={balanceOf}
+        label={pickerSide === 'from' ? 'Select token to pay' : 'Select token to receive'}
+        onClose={closePicker}
+        onSelect={(token) => selectToken(pickerSide, token)}
+        options={Array.from(tokens.values())}
+        origin={origin}
+        selected={pickerSide === 'from' ? from : to}
+        signer={session.signer}
+        visible={pickerOpen}
+      />
       <AmountField
-        accessibilityLabel={`Amount of ${from} to swap`}
-        available={sourceBalance === null ? null : `Available ${shortBalance(sourceBalance, swapAssetDecimals(from))} ${from}`}
-        decimals={swapAssetDecimals(from)}
+        accessibilityLabel={`Amount of ${from.symbol} to swap`}
+        available={sourceBalance === null ? null : `Available ${shortBalance(sourceBalance, from.decimals)} ${from.symbol}`}
+        decimals={from.decimals}
         availableWarning={amountExceedsBalance}
         editable={!controlsLocked}
         label="You pay"
@@ -242,23 +285,18 @@ export function WalletSwapPanel({
           setAmount(value);
         }}
         onMax={fillMaximum}
-        token={(
-          <SwapTokenToggle
-            disabled={controlsLocked}
-            from={from}
-            logoUrl={logoOf(from)}
-            onToggle={() => selectFrom(to)}
-          />
-        )}
+        token={tokenSelector('from', from)}
         value={amount}
       />
       <CardField label="You receive">
         <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
-          <TokenLogo size={RECEIVE_LOGO_SIZE} url={logoOf(to)} />
-          <RollingText
-            style={[styles.receive, receiveAmount === null && styles.receivePending]}
-            text={receiveAmount === null ? `${estimate === null ? '0' : '—'} ${to}` : `${formatSwapAmount(receiveAmount, to)} ${to}`}
-          />
+          <View style={styles.receiveAmount}>
+            <RollingText
+              style={[styles.receive, receiveAmount === null && styles.receivePending]}
+              text={receiveAmount === null ? (estimate === null ? '0' : '—') : formatSwapAmount(receiveAmount, to)}
+            />
+          </View>
+          {tokenSelector('to', to)}
         </View>
         {estimate !== null ? (
           <Text style={styles.note}>
@@ -267,6 +305,7 @@ export function WalletSwapPanel({
           </Text>
         ) : null}
       </CardField>
+      {receiveAmount === null ? null : <Text style={styles.note}>Review includes CoinGecko history and an exit estimate.</Text>}
       <ChunkyButton
         disabled={controlsLocked || enteredBaseUnits === null || enteredBaseUnits <= 0n}
         label={recovery.state === 'checking'
@@ -294,12 +333,12 @@ export function WalletSwapPanel({
           receiveIsMinimum={plan !== null}
           requiredSol={plan === null ? null : formatSol(plan.swap.requiredSolLamports)}
           slippage="0.5%"
-          spend={`${formatSwapAmount(plan?.amountBaseUnits ?? enteredBaseUnits, from)} ${from}`}
+          spend={`${formatSwapAmount(plan?.amountBaseUnits ?? enteredBaseUnits, from)} ${from.symbol}`}
           temporaryRent={plan === null ? null : optionalSol(plan.swap.temporaryRentLamports)}
           temporaryRentRefundNote={plan !== null && plan.swap.temporaryRentLamports > 0n
             ? 'Temporary WSOL rent returns to this wallet when the swap closes its temporary account.'
             : null}
-          title={`Review ${from} → ${to}`}
+          title={`Review ${from.symbol} → ${to.symbol}`}
           visible={confirmationVisible}
         />
       )}
@@ -340,9 +379,9 @@ function userMessage(cause: unknown): string {
   return toastReason(cause, 'Swap failed. Try again.');
 }
 
-function reviewReceive(plan: WalletStablecoinSwapPlan | null, estimate: ReturnType<typeof useWalletSwapQuote>, asset: SwapAsset): string {
+function reviewReceive(plan: WalletStablecoinSwapPlan | null, estimate: ReturnType<typeof useWalletSwapQuote>, asset: SwapToken): string {
   const value = plan?.swap.minimumOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
-  if (value !== null) return `${formatSwapAmount(value, asset)} ${asset}`;
+  if (value !== null) return `${formatSwapAmount(value, asset)} ${asset.symbol}`;
   return estimate === 'loading' ? 'Getting quote…' : 'Quote unavailable';
 }
 
@@ -357,70 +396,12 @@ function logSwapFailure(phase: 'preparation' | 'submission', cause: unknown): vo
   });
 }
 
-/**
- * The token being paid, as a chip beside the amount: tapping it swaps direction (USDC to SOL, or
- * SOL to USDC), the convention in swap screens. A white pill like the field's other chips.
- */
-function SwapTokenToggle({
-  disabled,
-  from,
-  logoUrl,
-  onToggle,
-}: {
-  readonly disabled: boolean;
-  readonly from: SwapAsset;
-  readonly logoUrl: string | null;
-  readonly onToggle: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityHint={`Switches to paying with ${from === 'USDC' ? 'SOL' : 'USDC'}`}
-      accessibilityLabel={`Paying with ${from}`}
-      accessibilityRole="button"
-      disabled={disabled}
-      hitSlop={4}
-      onPress={onToggle}
-      style={({ pressed }) => [
-        styles.token,
-        logoUrl !== null && styles.tokenWithLogo,
-        pressed && styles.tokenPressed,
-        disabled && styles.disabled,
-      ]}
-    >
-      <TokenLogo size={TOKEN_CHIP_LOGO_SIZE} url={logoUrl} />
-      <Text style={styles.tokenLabel}>{from}</Text>
-      <Svg height={14} viewBox="0 0 24 24" width={14}>
-        <Path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" fill="none" stroke={colors.textMuted} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} />
-      </Svg>
-    </Pressable>
-  );
-}
-
-const TOKEN_CHIP_LOGO_SIZE = 24;
-const RECEIVE_LOGO_SIZE = 32;
-
 const styles = StyleSheet.create({
-  // Fields close as one group; the action gets the wider gap above it.
   container: { gap: spacing.xs },
   action: { marginTop: spacing.sm },
-  // The figure the swap returns, in the entry figure's role so both amounts read alike.
-  receive: { ...typography.amountEntry, color: colors.textPrimary, includeFontPadding: false },
+  receiveAmount: { flexShrink: 1, maxWidth: '100%' },
+  receive: { ...typography.amountEntry, color: colors.textPrimary, includeFontPadding: false, flexShrink: 1 },
   receivePending: { color: colors.textMuted },
   note: { ...typography.caption, color: colors.textSecondary },
-  token: {
-    height: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    paddingLeft: spacing.md,
-    paddingRight: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: light.sheet,
-  },
-  // 24 in a 40 pill, 8 from its edge: the logo and the chip's end share a centre.
-  tokenWithLogo: { gap: spacing.xs, paddingLeft: spacing.xs },
-  tokenPressed: { backgroundColor: light.chipPressedFill },
-  receiveRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  disabled: { opacity: 0.4 },
-  tokenLabel: { ...typography.label, color: colors.textPrimary },
+  receiveRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
 });

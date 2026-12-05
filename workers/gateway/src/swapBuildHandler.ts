@@ -235,20 +235,17 @@ function swapPair(
   if (
     typeof payload.inputMint !== 'string' ||
     typeof payload.outputMint !== 'string' ||
-    payload.inputMint === payload.outputMint
+    payload.inputMint === payload.outputMint ||
+    !isPublicKey(payload.inputMint) || !isPublicKey(payload.outputMint)
   ) {
     return null;
   }
-  const rule = rules.find(({ firstMint, secondMint }) =>
-    (payload.inputMint === firstMint && payload.outputMint === secondMint) ||
-    (payload.inputMint === secondMint && payload.outputMint === firstMint));
-  return rule === undefined
-    ? null
-    : {
-        inputMint: payload.inputMint,
-        mode: rule.mode,
-        outputMint: payload.outputMint,
-      };
+  return {
+    inputMint: payload.inputMint,
+    mode: payload.inputMint === mints.swapAssetMints.SOL || payload.outputMint === mints.swapAssetMints.SOL
+      ? 'native-sol' : 'legacy-stablecoin',
+    outputMint: payload.outputMint,
+  };
 }
 
 function validUpstreamResponse(body: string, request: SwapBuildPayload): boolean {

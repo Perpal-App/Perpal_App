@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react-native-reanimated';
 
@@ -15,14 +15,13 @@ import {
 } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { AmountKeypad } from '@/features/trade/components/orderTicket/AmountKeypad';
 import { CollateralCard } from '@/features/trade/components/orderTicket/CollateralCard';
-import { FundingRequirementRows } from '@/features/trade/components/orderTicket/FundingRequirementRows';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import { LeverageEditor } from '@/features/trade/components/orderTicket/LeverageEditor';
 import { OptionCard } from '@/features/trade/components/orderTicket/OptionCard';
 import { OrderPlacedCard } from '@/features/trade/components/orderTicket/OrderPlacedCard';
 import { PercentPresets } from '@/features/trade/components/orderTicket/PercentPresets';
 import { TradingWalletTicketState } from '@/features/trade/components/orderTicket/TradingWalletTicketState';
-import { ReviewPage, type ReviewContent } from '@/features/trade/components/orderTicket/ReviewPage';
+import { ReviewPage } from '@/features/trade/components/orderTicket/ReviewPage';
 import {
   entryBaseUnits,
   reviewBlock,
@@ -111,7 +110,7 @@ export function PhoenixOrderTicket(props: {
       vault: props.vault,
     },
   });
-  const { phase, placed, plan, preparation, reset } = flow;
+  const { phase, placed, plan, reset } = flow;
   const editing = useTicketEditing({
     actions: ticket,
     disabled: false,
@@ -129,16 +128,10 @@ export function PhoenixOrderTicket(props: {
   }, [props.market.maxLeverage, props.market.venueRef, session.mainWalletAddress, session.status]);
 
   // The review opens with something to confirm, never with placeholders: usually at once, priced on the
-  // device, and otherwise when the full preparation lands, with the form's action showing the wait. Memoised,
-  // because the retained copy below is compared by identity.
-  const review = useMemo<ReviewContent | null>(() => {
-    if (plan !== null) return { kind: 'order', plan };
-    if (preparation !== null) return { kind: 'collateral', step: preparation };
-    return null;
-  }, [plan, preparation]);
-  const shownReview = useRetainedValue(review);
+  // device, and otherwise when the full preparation lands, with the form's action showing the wait.
+  const shownReview = useRetainedValue(plan);
   // Pushed over the form and popped back off it, rather than faded in on top of it.
-  const push = usePushTransition(review !== null);
+  const push = usePushTransition(plan !== null);
 
   if (session.status !== 'ready' || session.mainWalletAddress === null || session.signer === null) {
     return (
@@ -179,7 +172,7 @@ export function PhoenixOrderTicket(props: {
   const tone = ticketTone(props.side);
   // Anything laid over the form takes it out of the accessibility tree. `accessibilityViewIsModal` on the
   // covering layer does that for VoiceOver alone; TalkBack reads straight through an absolute view.
-  const covered = review !== null || placed !== null;
+  const covered = plan !== null || placed !== null;
 
   const pickPreset = (percent: number) => {
     if (available === null) return;
@@ -224,7 +217,6 @@ export function PhoenixOrderTicket(props: {
                 rejectSignal={editing.rejectSignal}
               />
             )}
-            <FundingRequirementRows requirement={flow.fundingRequirement} />
             <OptionCard
               accessibilityHint="Opens leverage"
               expanded={editor === 'leverage'}
@@ -300,10 +292,9 @@ export function PhoenixOrderTicket(props: {
         {shownReview === null ? null : (
           <ReviewPage
             baseAsset={props.market.baseAsset}
-            content={shownReview}
+            plan={shownReview}
             onBack={reset}
             onConfirmOrder={flow.confirm}
-            onConfirmStep={() => void flow.submitPreparation()}
             onRefresh={() => void flow.prepare()}
             refreshing={phase === 'preparing'}
             submitting={phase === 'submitting'}

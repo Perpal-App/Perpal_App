@@ -1,16 +1,22 @@
 import {
+  ExtensionType,
+  getAccountLen,
   getAssociatedTokenAddressSync,
+  getExtensionTypes,
   NATIVE_MINT,
+  TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
+  unpackMint,
 } from '@solana/spl-token';
 import { PublicKey } from '@solana/web3.js';
+import { Buffer } from 'buffer';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import {
   StablecoinSwapError,
-  SWAP_ASSET_DECIMALS,
-  type SwapAssetSymbol,
+  isSwapTokenDecimals,
+  type SwapToken,
   type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
 
@@ -47,18 +53,46 @@ export async function readNativeSolBalance(input: RpcInput): Promise<bigint> {
 }
 
 export async function readSwapAssetBalance(input: RpcInput & {
-  readonly mint: string;
-  readonly symbol: SwapAssetSymbol;
+  readonly token: SwapToken;
 }): Promise<bigint> {
-  if (input.symbol === 'SOL' && input.mint !== NATIVE_MINT.toBase58()) {
-    throw invalidBalance();
+  if (input.token.mint === NATIVE_MINT.toBase58()) return readNativeSolBalance(input);
+  const mint = { mint: input.token.mint, decimals: input.token.decimals };
+  const terms = await verifySwapMint({ ...input, ...mint });
+  return (await readSwapTokenAccount({ ...input, ...mint, tokenProgram: terms.program })).amountBaseUnits;
+}
+
+const PASSIVE_MINT_EXTENSIONS = new Set([
+  ExtensionType.MetadataPointer, ExtensionType.TokenMetadata, ExtensionType.GroupPointer,
+  ExtensionType.TokenGroup, ExtensionType.GroupMemberPointer, ExtensionType.TokenGroupMember,
+]);
+
+export async function verifySwapMint(input: Omit<RpcInput, 'owner'> & { readonly mint: string; readonly decimals: number }) {
+  if (input.mint === NATIVE_MINT.toBase58() && input.decimals === 9) {
+    return { program: TOKEN_PROGRAM_ID, accountBytes: TOKEN_ACCOUNT_BYTES };
   }
-  return input.symbol === 'SOL'
-    ? readNativeSolBalance(input)
-    : readTokenBalance({
-        ...input,
-        decimals: SWAP_ASSET_DECIMALS[input.symbol],
-      });
+  const { value } = await signedSolanaRpc<{ readonly value: (RpcAccountInfo & {
+    readonly data: readonly [string, string];
+  }) | null }>({
+    method: 'getAccountInfo',
+    params: [input.mint, { commitment: 'confirmed', encoding: 'base64' }],
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  try {
+    if (value === null || value.executable || value.data[1] !== 'base64' || !isSwapTokenDecimals(input.decimals)) throw invalidBalance();
+    const program = new PublicKey(value.owner);
+    const extended = program.equals(TOKEN_2022_PROGRAM_ID);
+    if (!extended && !program.equals(TOKEN_PROGRAM_ID)) throw invalidBalance();
+    const mint = unpackMint(new PublicKey(input.mint), {
+      data: Buffer.from(value.data[0], 'base64'), executable: false, lamports: value.lamports, owner: program,
+    }, program);
+    if (!mint.isInitialized || mint.decimals !== input.decimals || (extended &&
+        getExtensionTypes(mint.tlvData).some((extension) => !PASSIVE_MINT_EXTENSIONS.has(extension)))) throw invalidBalance();
+    return { program, accountBytes: extended ? getAccountLen([ExtensionType.ImmutableOwner]) : TOKEN_ACCOUNT_BYTES };
+  } catch {
+    throw new StablecoinSwapError('Token is unsupported.', 'swap_mint_unsupported');
+  }
 }
 
 export async function readTokenBalance(input: RpcInput & {
@@ -74,12 +108,16 @@ export async function readTokenBalance(input: RpcInput & {
 export async function readSwapTokenAccount(input: RpcInput & {
   readonly decimals: number;
   readonly mint: string;
+  readonly tokenProgram?: PublicKey;
 }): Promise<SwapTokenAccountSnapshot> {
+  const tokenProgram = input.tokenProgram ?? TOKEN_PROGRAM_ID;
   let address: string;
   try {
     address = getAssociatedTokenAddressSync(
       new PublicKey(input.mint),
       new PublicKey(input.owner),
+      false,
+      tokenProgram,
     ).toBase58();
   } catch {
     throw invalidBalance();
@@ -97,7 +135,7 @@ export async function readSwapTokenAccount(input: RpcInput & {
   }
   if (
     account.value.executable ||
-    account.value.owner !== TOKEN_PROGRAM_ID.toBase58() ||
+    account.value.owner !== tokenProgram.toBase58() ||
     !Number.isSafeInteger(account.value.lamports) ||
     account.value.lamports < 0
   ) {
@@ -131,10 +169,10 @@ export async function readSwapTokenAccount(input: RpcInput & {
   };
 }
 
-export async function readTokenAccountRent(input: Omit<RpcInput, 'owner'>): Promise<bigint> {
+export async function readTokenAccountRent(input: Omit<RpcInput, 'owner'>, accountBytes = TOKEN_ACCOUNT_BYTES): Promise<bigint> {
   const value = await signedSolanaRpc<number>({
     method: 'getMinimumBalanceForRentExemption',
-    params: [TOKEN_ACCOUNT_BYTES, { commitment: 'confirmed' }],
+    params: [accountBytes, { commitment: 'confirmed' }],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     ...(input.signal === undefined ? {} : { signal: input.signal }),

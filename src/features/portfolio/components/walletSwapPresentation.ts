@@ -1,12 +1,10 @@
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
-import {
-  swapAssetDecimals,
-  type SwapAsset,
-  type WalletStablecoinSwapPlan,
-} from '@/integrations/solana/walletStablecoinSwap';
+import { NATIVE_MINT } from '@solana/spl-token';
+import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
+import type { WalletStablecoinSwapPlan } from '@/integrations/solana/walletStablecoinSwap';
 
-export function formatSwapAmount(value: bigint, asset: SwapAsset): string {
-  return formatAmount(amountFromBaseUnits(value, swapAssetDecimals(asset)));
+export function formatSwapAmount(value: bigint, asset: SwapToken): string {
+  return formatAmount(amountFromBaseUnits(value, asset.decimals));
 }
 
 export function formatSol(value: bigint): string {
@@ -17,9 +15,9 @@ export function optionalSol(value: bigint): string | null {
   return value > 0n ? formatSol(value) : null;
 }
 
-export function parseSwapInput(value: string, asset: SwapAsset): bigint | null {
+export function parseSwapInput(value: string, asset: SwapToken): bigint | null {
   try {
-    return parseAmount(value, swapAssetDecimals(asset)).baseUnits;
+    return parseAmount(value, asset.decimals).baseUnits;
   } catch {
     return null;
   }
@@ -27,9 +25,9 @@ export function parseSwapInput(value: string, asset: SwapAsset): bigint | null {
 
 export function maxConfirmationNotice(plan: WalletStablecoinSwapPlan): string | null {
   if (plan.amountMode !== 'max') return null;
-  return plan.from === 'SOL'
+  return plan.from.mint === NATIVE_MINT.toBase58()
     ? 'Maximum spendable SOL was calculated from the current network fee and account rent.'
-    : 'This spends the full USDC balance.';
+    : `This spends your full ${plan.from.symbol} balance.`;
 }
 
 export function formatSwapExpiry(expiresAtMs: number): string {

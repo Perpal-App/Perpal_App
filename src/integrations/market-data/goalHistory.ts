@@ -8,22 +8,29 @@ import {
 const CACHE_AGE_MS = 15 * 60_000;
 const HISTORY_TIMEOUT_MS = 7_000;
 export const COINGECKO_ATTRIBUTION_URL = 'https://www.coingecko.com/en/api';
-let cache: { readonly origin: string; readonly data: GoalHistory; readonly fetchedAtMs: number } | null = null;
+const cache = new Map<string, { readonly data: GoalHistory; readonly fetchedAtMs: number }>();
 
-export async function fetchGoalHistory(origin: string, signal: AbortSignal): Promise<GoalHistory> {
-  if (cache?.origin === origin && Date.now() - cache.fetchedAtMs < CACHE_AGE_MS) return cache.data;
+export async function fetchGoalHistory(origin: string, signal: AbortSignal, mint?: string): Promise<GoalHistory> {
+  const url = new URL(GOAL_HISTORY_PATH, origin);
+  if (mint !== undefined) url.searchParams.set('mint', mint);
+  const key = url.toString();
+  const cached = cache.get(key);
+  if (cached !== undefined && Date.now() - cached.fetchedAtMs < CACHE_AGE_MS) return cached.data;
   const controller = new AbortController();
   const abort = () => controller.abort();
   const timer = setTimeout(abort, HISTORY_TIMEOUT_MS);
   signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) abort();
   try {
-    const response = await fetch(new URL(GOAL_HISTORY_PATH, origin).toString(), {
+    const response = await fetch(key, {
       headers: { accept: 'application/json' }, signal: controller.signal,
     });
-    if (!response.ok) throw new Error('Historical SOL prices are unavailable.');
-    const data = parseHistory(await response.json());
-    if (!controller.signal.aborted) cache = { origin, data, fetchedAtMs: Date.now() };
+    if (!response.ok) throw new Error('Token price history is unavailable.');
+    const data = parseHistory(await response.json(), mint ?? 'SOL');
+    if (!controller.signal.aborted) {
+      if (cache.size >= 24) cache.delete(cache.keys().next().value!);
+      cache.set(key, { data, fetchedAtMs: Date.now() });
+    }
     return data;
   } finally {
     clearTimeout(timer);
@@ -31,12 +38,12 @@ export async function fetchGoalHistory(origin: string, signal: AbortSignal): Pro
   }
 }
 
-function parseHistory(value: unknown): GoalHistory {
+function parseHistory(value: unknown, expectedAsset: string): GoalHistory {
   const data = value as Partial<GoalHistory> | null;
-  if (data?.asset !== 'SOL' || data.source !== 'CoinGecko' || !validPoint(data.start) || !validPoint(data.end) ||
+  if (data?.asset !== expectedAsset || data.source !== 'CoinGecko' || !validPoint(data.start) || !validPoint(data.end) ||
       Math.abs(data.end.atMs - data.start.atMs - GOAL_HISTORY_DAYS * GOAL_HISTORY_DAY_MS) > 2 * 3_600_000 ||
       data.end.atMs > Date.now() + 60_000 || Date.now() - data.end.atMs > 7 * 3_600_000) {
-    throw new Error('Historical SOL prices are unavailable.');
+    throw new Error('Token price history is unavailable.');
   }
   const week = data.worstWeek;
   const worstWeek = week != null && validPoint(week.start) && validPoint(week.end) &&

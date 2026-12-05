@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   runOnJS,
@@ -38,12 +38,14 @@ const SCRIM_SHARE = 0.7;
  */
 export function StackedCard({
   children,
+  keyboard = false,
   label,
   onClose,
   stack,
   visible,
 }: {
   readonly children: ReactNode;
+  readonly keyboard?: boolean;
   /** What is being chosen ("Select token"): the card's only heading, and its screen-reader name. */
   readonly label: string;
   readonly onClose: () => void;
@@ -119,23 +121,26 @@ export function StackedCard({
         onPress={tapOutside}
         style={StyleSheet.absoluteFill}
       />
-      <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={styles.center}>
-        <Animated.View
-          accessibilityLabel={label}
-          accessibilityViewIsModal
-          onAccessibilityEscape={onClose}
-          style={[styles.card, cardStyle]}
-        >
-          <Text accessibilityRole="header" style={styles.label}>{label}</Text>
-          <ScrollView
-            bounces={false}
-            contentContainerStyle={styles.body}
-            showsVerticalScrollIndicator={false}
-            style={styles.scroll}
+      <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={styles.safeArea}>
+        <KeyboardAvoidingView behavior="padding" enabled={keyboard} pointerEvents="box-none" style={styles.center}>
+          <Animated.View
+            accessibilityLabel={label}
+            accessibilityViewIsModal
+            onAccessibilityEscape={onClose}
+            style={[styles.card, cardStyle]}
           >
-            {children}
-          </ScrollView>
-        </Animated.View>
+            <Text accessibilityRole="header" style={styles.label}>{label}</Text>
+            <ScrollView
+              bounces={false}
+              contentContainerStyle={styles.body}
+              keyboardShouldPersistTaps={keyboard ? 'handled' : 'never'}
+              showsVerticalScrollIndicator={false}
+              style={styles.scroll}
+            >
+              {children}
+            </ScrollView>
+          </Animated.View>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -143,6 +148,7 @@ export function StackedCard({
 
 const styles = StyleSheet.create({
   scrim: { backgroundColor: light.scrim },
+  safeArea: { flex: 1 },
   center: {
     flex: 1,
     alignItems: 'center',

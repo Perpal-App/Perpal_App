@@ -46,6 +46,8 @@ export function PreparedOrderSummary({
 }
 
 function orderRows(plan: PhoenixOrderPlan, baseAsset: string): readonly Row[] {
+  const flightCosts = plan.flight?.costs;
+  const accountRent = (flightCosts?.mainRent ?? 0n) + (flightCosts?.isolatedRent ?? plan.isolated?.rentLamports ?? 0n);
   return [
     { label: 'Side', value: `${plan.action === 'open' ? 'Open' : 'Close'} ${plan.side}` },
     { label: 'Type', spoken: 'Order type', value: orderTypeText(plan.orderType) },
@@ -61,11 +63,13 @@ function orderRows(plan: PhoenixOrderPlan, baseAsset: string): readonly Row[] {
     ...(plan.isolated === null || plan.isolated.transferBaseUnits === 0n ? [] : [
       { label: 'Isolated collateral', value: usdcText(plan.isolated.transferBaseUnits) },
     ]),
-    ...(plan.isolated?.rentLamports == null || plan.isolated.rentLamports === 0n ? [] : [
-      { label: 'Account rent', value: `${formatAmountWithCommas(amountFromBaseUnits(plan.isolated.rentLamports, 9))} SOL` },
+    ...(accountRent === 0n ? [] : [
+      { label: 'Account rent', value: `${formatAmountWithCommas(amountFromBaseUnits(accountRent, 9))} SOL` },
     ]),
     { label: 'Est. fee', spoken: 'Estimated trading fee', value: usdcText(plan.estimatedFeeBaseUnits) },
-    { label: 'Max network fee', spoken: 'Maximum network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
+    flightCosts === undefined
+      ? { label: 'Max network fee', spoken: 'Maximum network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT }
+      : { label: 'Network fee', value: `${formatAmountWithCommas(amountFromBaseUnits(flightCosts.fee, 9))} SOL` },
     { label: 'Max slippage', value: `${plan.slippagePercent}%` },
     ...(plan.takeProfit === null
       ? []
