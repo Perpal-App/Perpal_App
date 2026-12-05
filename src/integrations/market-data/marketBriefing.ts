@@ -1,5 +1,7 @@
 import { fetch } from 'expo/fetch';
 
+import { NEWS_TOKEN_LIMIT, type NewsToken } from './newsTokenProtocol';
+
 export type NewsCategory = 'crypto' | 'perps' | 'us-crypto' | 'fed' | 'markets';
 
 export type MarketNewsArticle = {
@@ -11,7 +13,7 @@ export type MarketNewsArticle = {
   readonly url: string;
   readonly author: string | null;
   readonly imageUrl: string | null;
-  readonly relatedCoinIds: readonly string[];
+  readonly relatedTokens: readonly NewsToken[];
   readonly provider: 'coingecko' | null;
 };
 
@@ -90,12 +92,34 @@ function parseArticle(value: unknown): MarketNewsArticle {
     imageUrl: httpsUrl(item.imageUrl),
     provider: item.provider === 'coingecko' ? item.provider : null,
     publishedAtMs,
-    relatedCoinIds: Array.isArray(item.relatedCoinIds) ? item.relatedCoinIds.slice(0, 12).filter((id): id is string =>
-      typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/u.test(id)) : [],
+    relatedTokens: parseNewsTokens(item.relatedTokens),
     source,
     summary,
     url,
   };
+}
+
+function parseNewsTokens(value: unknown): readonly NewsToken[] {
+  if (!Array.isArray(value)) return [];
+  return (value.slice(0, NEWS_TOKEN_LIMIT) as unknown[]).flatMap((item): NewsToken[] => {
+    if (typeof item !== 'object' || item === null) return [];
+    const { id, name, symbol, priceUsd, change24hBps, observedAtMs } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/u.test(id) ||
+        typeof name !== 'string' || name.length === 0 || name.length > 80 ||
+        typeof symbol !== 'string' || !/^[A-Z0-9][A-Z0-9+.-]{0,14}$/u.test(symbol)) return [];
+    return [{
+      id,
+      name,
+      symbol,
+      priceUsd: typeof priceUsd === 'string' && /^\d{1,15}\.\d{18}$/u.test(priceUsd) ? priceUsd : null,
+      change24hBps: typeof change24hBps === 'number' && Number.isSafeInteger(change24hBps) ? change24hBps : null,
+      observedAtMs: typeof observedAtMs === 'number' && Number.isSafeInteger(observedAtMs) && observedAtMs > 0 ? observedAtMs : null,
+    }];
+  });
+}
+
+export function hasCoinGeckoNewsData(article: MarketNewsArticle): boolean {
+  return article.provider === 'coingecko' || article.relatedTokens.some((token) => token.observedAtMs !== null);
 }
 
 function parseEvent(value: unknown): MajorFinanceEvent {

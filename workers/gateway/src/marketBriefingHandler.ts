@@ -7,10 +7,11 @@ import {
 } from './env';
 import { isOriginAllowed, readJsonBody } from './http';
 import { parseCoinGeckoNews, parsePublicMarketBriefing } from './marketBriefing';
+import { addNewsTokenMarkets } from './newsTokenMarkets';
 
 export const MARKET_BRIEFING_PATH = '/v1/market-briefing';
 
-const CACHE_NAME = 'perpal-market-briefing-v3';
+const CACHE_NAME = 'perpal-market-briefing-v4';
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 /** Retry the primary feed sooner when the response contains only fallback news. */
@@ -122,7 +123,8 @@ async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv,
       nowMs,
       value(primary) ?? [],
     );
-    return new Response(JSON.stringify(body), {
+    const news = await addNewsTokenMarkets(body.news, env, controller.signal, traceId);
+    return new Response(JSON.stringify({ ...body, news }), {
       status: 200,
       headers: primary.status === 'fulfilled' ? JSON_HEADERS : { ...JSON_HEADERS, 'cache-control': PARTIAL_CACHE },
     });

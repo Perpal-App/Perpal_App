@@ -13,6 +13,7 @@ import { NewsCoinContext } from '@/features/home/components/NewsCoinContext';
 import { NewsScreenHeader } from '@/features/home/components/NewsScreenHeader';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { isNewsHistoryCoin } from '@/integrations/market-data/goalHistoryProtocol';
+import { hasCoinGeckoNewsData } from '@/integrations/market-data/marketBriefing';
 import { interfaceType, layout, light, radii, spacing } from '@/theme/tokens';
 
 export function NewsArticleScreen() {
@@ -21,7 +22,7 @@ export function NewsArticleScreen() {
   const gutter = useContentGutter();
   const { data, status } = useMarketBriefing(config.ok ? config.value.api.marketBriefingUrl : '');
   const article = data?.news.find((item) => item.url === story);
-  const coin = article?.relatedCoinIds.find(isNewsHistoryCoin);
+  const coin = article?.relatedTokens.map(({ id }) => id).find(isNewsHistoryCoin);
 
   return (
     <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
@@ -32,9 +33,7 @@ export function NewsArticleScreen() {
           : <Text style={styles.note}>This article is unavailable in the current feed.</Text>
       ) : (
         <>
-          <View style={styles.cover}>
-            <NewsArticleImage key={article.imageUrl ?? 'fallback'} imageUrl={article.imageUrl} />
-          </View>
+          <NewsArticleImage imageUrl={article.imageUrl} style={styles.cover} />
           <View style={styles.body}>
             <Text accessibilityRole="header" style={styles.headline}>{article.headline}</Text>
             <Text style={styles.note}>{article.source} · {formatArticleDate(article.publishedAtMs)}</Text>
@@ -43,7 +42,7 @@ export function NewsArticleScreen() {
             <ChunkyButton label="Read full article" onPress={() => void openNewsLink(article.url)} variant="neutral" />
           </View>
           {coin !== undefined && config.ok ? <NewsCoinContext key={coin} coin={coin} origin={config.value.api.origin} /> : null}
-          {article.provider === 'coingecko' ? <NewsDataCredit /> : null}
+          {hasCoinGeckoNewsData(article) ? <NewsDataCredit /> : null}
         </>
       )}
     </AppScreen>

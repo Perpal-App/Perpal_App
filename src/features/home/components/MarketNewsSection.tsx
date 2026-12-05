@@ -5,11 +5,15 @@ import { SkeletonText } from '@/components/feedback/Skeleton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { NewsArticleCard, NewsDataCredit } from '@/features/home/components/NewsArticleCard';
 import type { MarketBriefingState } from '@/features/home/hooks/useMarketBriefing';
+import { hasCoinGeckoNewsData } from '@/integrations/market-data/marketBriefing';
 import { interfaceType, layout, light, spacing, typography } from '@/theme/tokens';
 
 export function MarketNewsSection({ data, status }: MarketBriefingState) {
   const router = useRouter();
-  const article = data?.news[0];
+  const cryptoNews = data?.news.filter(({ category }) => category === 'crypto' || category === 'us-crypto' || category === 'perps') ?? [];
+  const article = cryptoNews.find(({ imageUrl, relatedTokens }) => imageUrl !== null && relatedTokens.length > 0)
+    ?? cryptoNews.find(({ imageUrl }) => imageUrl !== null)
+    ?? cryptoNews[0];
 
   return (
     <View style={styles.section}>
@@ -21,12 +25,12 @@ export function MarketNewsSection({ data, status }: MarketBriefingState) {
       </View>
       {article !== undefined ? (
         <NewsArticleCard article={article} featured />
-      ) : status === 'error' ? (
+      ) : status === 'error' || status === 'ready' ? (
         <Text style={styles.note}>News is temporarily unavailable.</Text>
       ) : (
         <SkeletonText role="label" width="85%" />
       )}
-      {article?.provider === 'coingecko' ? <NewsDataCredit /> : null}
+      {article !== undefined && hasCoinGeckoNewsData(article) ? <NewsDataCredit /> : null}
     </View>
   );
 }

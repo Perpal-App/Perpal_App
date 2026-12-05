@@ -1,3 +1,5 @@
+import type { NewsToken } from '../../../src/integrations/market-data/newsTokenProtocol';
+
 export type BriefingArticle = {
   readonly category: 'crypto' | 'perps' | 'us-crypto' | 'fed' | 'markets';
   readonly headline: string;
@@ -8,6 +10,7 @@ export type BriefingArticle = {
   readonly author?: string | null;
   readonly imageUrl?: string | null;
   readonly relatedCoinIds?: readonly string[];
+  readonly relatedTokens?: readonly NewsToken[];
   readonly provider?: 'coingecko';
 };
 
@@ -28,6 +31,8 @@ export type MarketBriefing = {
 };
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1_000;
+const MARKET_HEADLINE = /\b(?:stocks?|markets?|equit(?:y|ies)|futures|bonds?|treasur(?:y|ies)|inflation|earnings|indices|s&p|dow jones|nasdaq|economy|tariffs?|commodities|oil prices?|gold prices?)\b/iu;
+const CRYPTO_TOPIC = /\b(?:crypto(?:currency|currencies)?|bitcoin|ethereum|solana|blockchain|stablecoins?|digital assets?)\b/iu;
 
 /**
  * Builds the briefing from whichever sources answered. A feed that failed is passed as `null` and
@@ -165,8 +170,10 @@ function parseRssFeed(
     if (headline === null || publishedAtMs === null || url === null) return [];
 
     const summary = element(item, 'description', 480);
+    const category = classifyArticle(feed, feed === 'markets' ? headline : `${headline} ${summary ?? ''}`);
+    if (feed === 'markets' && category === 'markets' && !MARKET_HEADLINE.test(headline)) return [];
     return [{
-      category: classifyArticle(feed, `${headline} ${summary ?? ''}`),
+      category,
       headline,
       publishedAtMs,
       source,
@@ -184,7 +191,7 @@ function classifyArticle(
 
   const normalized = value.toLowerCase();
 
-  if (feed === 'crypto') {
+  if (feed === 'crypto' || CRYPTO_TOPIC.test(value) || /\b(?:BTC|ETH|SOL|XRP)\b/u.test(value)) {
     if (/\b(perpetuals?|perps?|futures?|derivatives?)\b/u.test(normalized)) {
       return 'perps';
     }

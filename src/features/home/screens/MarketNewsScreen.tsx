@@ -10,7 +10,7 @@ import { MajorEventsList } from '@/features/home/components/MajorEventsList';
 import { NewsArticleCard, NewsDataCredit } from '@/features/home/components/NewsArticleCard';
 import { NewsScreenHeader } from '@/features/home/components/NewsScreenHeader';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
-import type { NewsCategory } from '@/integrations/market-data/marketBriefing';
+import { hasCoinGeckoNewsData, type NewsCategory } from '@/integrations/market-data/marketBriefing';
 import { interfaceType, layout, light, spacing } from '@/theme/tokens';
 
 type Filter = 'all' | NewsCategory | 'events';
@@ -52,7 +52,7 @@ export function MarketNewsScreen() {
           <View style={styles.header}>
             <NewsScreenHeader fallback="/home" title="Market news" />
             {options.length > 1 ? <UnderlineTabs options={options} selectedId={active} onSelect={setFilter} /> : null}
-            {articles.some((article) => article.provider === 'coingecko') ? <NewsDataCredit /> : null}
+            {articles.some(hasCoinGeckoNewsData) ? <NewsDataCredit /> : null}
           </View>
         )}
         ListEmptyComponent={active === 'events' ? <MajorEventsList data={data} /> : status === 'error' || !config.ok

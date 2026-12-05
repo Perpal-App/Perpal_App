@@ -70,3 +70,19 @@ it('keeps CoinGecko first, merges duplicate RSS excerpts, and preserves the RSS 
   expect(combined.news[1]?.headline).toBe('Another story');
   expect(parsePublicMarketBriefing(fallback, null, null, null, now, []).news).toHaveLength(2);
 });
+
+it('keeps crypto and market headlines from MarketWatch and skips personal advice', () => {
+  const now = Date.parse('2026-08-08T12:00:00Z');
+  const rss = [
+    ['He wants to play golf. Do I go to battle over this?', 'golf'],
+    ['Bitcoin ETFs report new inflows', 'bitcoin'],
+    ['Stocks rise after earnings', 'stocks'],
+  ].map(([headline, slug]) => `<item><title>${headline}</title><link>https://example.com/${slug}</link>
+    <pubDate>Sat, 08 Aug 2026 11:00:00 GMT</pubDate></item>`).join('');
+  const briefing = parsePublicMarketBriefing(null, rss, null, null, now);
+
+  expect(briefing.news.map(({ category, url }) => [category, url])).toEqual([
+    ['crypto', 'https://example.com/bitcoin'],
+    ['markets', 'https://example.com/stocks'],
+  ]);
+});
