@@ -1,8 +1,7 @@
 import { StyleSheet, Text } from 'react-native';
 
 import { MorphView } from '@/components/motion/MorphView';
-import { GoalWalletImpact } from '@/features/goal-check/public';
-import { confirmCollateralStep } from '@/features/trade/components/orderTicket/collateralStepCopy';
+import { GoalFundingImpact, GoalWalletImpact } from '@/features/goal-check/public';
 import { CollateralStepSummary } from '@/features/trade/components/orderTicket/CollateralStepSummary';
 import { PreparedOrderSummary } from '@/features/trade/components/orderTicket/PreparedOrderSummary';
 import { TicketActionButton } from '@/features/trade/components/orderTicket/TicketActionButton';
@@ -38,7 +37,6 @@ export type ReviewContent =
 export function ReviewPage({
   baseAsset,
   content,
-  deposit,
   onBack,
   onConfirmOrder,
   onConfirmStep,
@@ -48,8 +46,6 @@ export function ReviewPage({
 }: {
   readonly baseAsset: string;
   readonly content: ReviewContent;
-  /** The deposit form, rather than a trade. */
-  readonly deposit: boolean;
   readonly onBack: () => void;
   readonly onConfirmOrder: () => void;
   readonly onConfirmStep: () => void;
@@ -60,6 +56,10 @@ export function ReviewPage({
 }) {
   const expiresAtMs = content.kind === 'order' ? content.plan.expiresAtMs : content.step.plan.expiresAtMs;
   const expired = useQuoteExpiry(expiresAtMs) && !submitting;
+  const funding = content.kind === 'order' ? content.plan.walletFunding : {
+    walletUsdcBaseUnits: content.step.plan.tokenBalanceBaseUnits,
+    amountBaseUnits: content.step.plan.amountBaseUnits,
+  };
 
   return (
     <TicketPageLayout
@@ -68,7 +68,7 @@ export function ReviewPage({
         <>
           {expired ? (
             <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.expired}>
-              This quote expired. Refresh it to price the {deposit ? 'deposit' : 'order'} again.
+              This quote expired. Refresh it to review again.
             </Text>
           ) : null}
           {/* Keyed by what it offers, so a change of action fades the new one up in place rather than
@@ -76,7 +76,6 @@ export function ReviewPage({
           <MorphView fadeIn key={`${content.kind}-${expired ? 'expired' : 'live'}`}>
             <ReviewAction
               content={content}
-              deposit={deposit}
               expired={expired}
               onConfirmOrder={onConfirmOrder}
               onConfirmStep={onConfirmStep}
@@ -88,24 +87,25 @@ export function ReviewPage({
         </>
       )}
       onBack={onBack}
-      title={title(content, deposit)}
+      title={content.kind === 'collateral' ? 'Review deposit' : 'Review order'}
     >
       {content.kind === 'order' ? (
         <PreparedOrderSummary baseAsset={baseAsset} plan={content.plan} />
       ) : (
         // A different page from an order's, so it fades in rather than appearing.
         <MorphView fadeIn>
-          <CollateralStepSummary deposit={deposit} step={content.step} />
+          <CollateralStepSummary step={content.step} />
         </MorphView>
       )}
-      <GoalWalletImpact kind={content.kind} />
+      {funding === undefined ? <GoalWalletImpact /> : (
+        <GoalFundingImpact transferBaseUnits={funding.amountBaseUnits} walletBaseUnits={funding.walletUsdcBaseUnits} />
+      )}
     </TicketPageLayout>
   );
 }
 
 function ReviewAction(props: {
   readonly content: ReviewContent;
-  readonly deposit: boolean;
   readonly expired: boolean;
   readonly onConfirmOrder: () => void;
   readonly onConfirmStep: () => void;
@@ -128,7 +128,7 @@ function ReviewAction(props: {
   if (content.kind === 'order') {
     return (
       <TicketActionButton
-        label={`Confirm ${content.plan.side}`}
+        label={content.plan.walletFunding === undefined ? `Confirm ${content.plan.side}` : `Fund and open ${content.plan.side}`}
         loading={props.submitting}
         onPress={props.onConfirmOrder}
         tone={content.plan.side === 'long' ? 'positive' : 'negative'}
@@ -139,17 +139,12 @@ function ReviewAction(props: {
   return (
     <TicketActionButton
       disabled={!tradeCollateralStepCanSubmit(step)}
-      label={props.deposit ? 'Confirm deposit' : 'Move collateral'}
+      label="Confirm deposit"
       loading={props.submitting}
-      onPress={() => confirmCollateralStep(step, props.onConfirmStep)}
+      onPress={props.onConfirmStep}
       tone="accent"
     />
   );
-}
-
-function title(content: ReviewContent, deposit: boolean): string {
-  if (deposit) return 'Review deposit';
-  return content.kind === 'collateral' ? 'Move collateral' : 'Review order';
 }
 
 const styles = StyleSheet.create({

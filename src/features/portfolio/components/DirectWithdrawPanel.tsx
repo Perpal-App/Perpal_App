@@ -59,11 +59,13 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function DirectWithdrawPanel({
   balances,
+  initialTrading = false,
   onBalancesChanged,
   onPhoenixRefresh,
   snapshot,
 }: {
   readonly balances: WalletBalances | null;
+  readonly initialTrading?: boolean;
   readonly onBalancesChanged: () => void | Promise<void>;
   readonly onPhoenixRefresh: () => void | Promise<void>;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
@@ -87,8 +89,8 @@ export function DirectWithdrawPanel({
     snapshot?.initialized === true && snapshot.availableToWithdraw !== '0',
   );
   const tokens = useMemo(
-    () => directWithdrawalOptions(balances, snapshot, fee.feeBaseUnits),
-    [balances, snapshot, fee.feeBaseUnits],
+    () => directWithdrawalOptions(balances, snapshot, fee.feeBaseUnits).filter((token) => !initialTrading || token.source === 'trading'),
+    [balances, snapshot, fee.feeBaseUnits, initialTrading],
   );
   // Keep the source bound once the user starts an intent, even if a refresh removes the token row.
   const selected = choice === null
@@ -113,7 +115,7 @@ export function DirectWithdrawPanel({
   const balancesReady = balances?.mainWallet != null && balances.tradingWallet !== null && snapshot !== null;
   // Still waiting on balances or the fee: show the form with a placeholder, not a waiting message.
   const loadingAssets = tokens.length === 0 && !fee.feeUnavailable && !(balancesReady && !fee.loadingFee);
-  const emptyAction = tokens.length === 0 && !running && !loadingAssets
+  const emptyAction = !initialTrading && tokens.length === 0 && !running && !loadingAssets
     ? fee.feeUnavailable
       ? { label: 'Try again', onPress: () => void fee.refresh(new AbortController().signal).catch(() => undefined) }
       : { label: 'Add funds', onPress: () => openActionCard('receive') }
@@ -432,7 +434,7 @@ export function DirectWithdrawPanel({
     return (
       <WithdrawReviewStep
         blocker={blocker}
-        confirmLabel="Send"
+        confirmLabel={initialTrading && externalAddress.trim() === '' ? 'Return to wallet' : 'Send'}
         confirming={phase === 'submitting' || (pending !== null && phase === 'pending')}
         headline={pending === null ? draft.headline : `${formatTokenAmount(pending.amountBaseUnits, pending.decimals)} ${pending.symbol}`}
         icon="withdraw"

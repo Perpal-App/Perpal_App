@@ -102,7 +102,7 @@ export function useInstantOrderPlan(input: {
     const { draft, portfolio, snapshot } = args;
     const setting = cached.current;
     const now = Date.now();
-    if (draft.action !== 'open' || !args.recoveryClear || portfolio === null) return null;
+    if (draft.action !== 'open' || !args.recoveryClear || !portfolio?.initialized || account === null) return null;
     if (now - portfolio.fetchedAtMs > PORTFOLIO_MAX_AGE_MS) return null;
     if (draft.marginMode === 'cross' && hasOtherPhoenixMarketExposure(portfolio, market.venueRef)) return null;
     if (setting === null || setting.account !== account || setting.symbol !== market.venueRef) return null;
@@ -128,7 +128,9 @@ export function useInstantOrderPlan(input: {
       market,
       orderPrice: draft.limitPrice,
       orderType: draft.orderType,
+      owner: account,
       portfolio,
+      walletFundingAddress: account,
       reviewedSetting: setting.setting,
       side: draft.side,
       snapshot,
@@ -137,7 +139,7 @@ export function useInstantOrderPlan(input: {
         : {}),
       triggerPrice: draft.triggerPrice,
     });
-    return plan.isolated?.needsRegistration ? null : plan;
+    return plan.isolated?.needsRegistration || plan.walletFunding !== undefined ? null : plan;
   }, [account, market]);
 
   return {

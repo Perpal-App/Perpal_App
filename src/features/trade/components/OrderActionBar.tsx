@@ -111,7 +111,7 @@ export function OrderActionBar({
    */
   const requestFunding = () => {
     setSide(null);
-    router.navigate({ params: { funds: 'deposit' }, pathname: '/(tabs)/portfolio' });
+    router.navigate({ params: { funds: 'receive', at: String(Date.now()) }, pathname: '/(tabs)/portfolio' });
   };
   const blocked = !config.ok ? 'Market configuration unavailable'
     : !market.tradingAvailable ? 'Trading is unavailable'

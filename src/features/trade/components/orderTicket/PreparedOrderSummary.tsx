@@ -53,6 +53,11 @@ function orderRows(plan: PhoenixOrderPlan, baseAsset: string): readonly Row[] {
     { label: 'Notional', value: usdcText(plan.notionalBaseUnits) },
     { label: 'Mark price', value: `$${priceText(plan.markPrice)}` },
     { label: 'Sizing leverage', value: `${plan.leverage}× · ${plan.marginMode === 'cross' ? 'Cross' : 'Isolated'}` },
+    ...(plan.walletFunding === undefined ? [] : [
+      { label: 'From wallet', value: usdcText(plan.walletFunding.amountBaseUnits) },
+      ...(plan.walletFunding.rentLamports === 0n ? [] : [{ label: 'Token account rent',
+        value: `${formatAmountWithCommas(amountFromBaseUnits(plan.walletFunding.rentLamports, 9))} SOL` }]),
+    ]),
     ...(plan.isolated === null || plan.isolated.transferBaseUnits === 0n ? [] : [
       { label: 'Isolated collateral', value: usdcText(plan.isolated.transferBaseUnits) },
     ]),

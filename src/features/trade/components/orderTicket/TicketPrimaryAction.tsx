@@ -22,7 +22,6 @@ const noop = () => undefined;
 export function TicketPrimaryAction({
   block,
   cannotFund,
-  deposit,
   onRequestFunding,
   onReview,
   phase,
@@ -33,7 +32,6 @@ export function TicketPrimaryAction({
   /** Why review is unavailable, as the button's label, or `null` when it is available. */
   readonly block: string | null;
   readonly cannotFund: boolean;
-  readonly deposit: boolean;
   readonly onRequestFunding?: (() => void) | undefined;
   readonly onReview: () => void;
   readonly phase: PhoenixOrderPhase;
@@ -43,11 +41,11 @@ export function TicketPrimaryAction({
   /** The ticket's colour, shared with the presets so a chosen share and the action agree. */
   readonly tone: TicketTone;
 }) {
-  if (deposit && recoveryPending) {
+  if (recoveryPending || phase === 'indexing') {
     return (
       <TicketActionButton
         disabled
-        label={phase === 'indexing' ? 'Phoenix crediting funds' : 'Deposit confirming'}
+        label={phase === 'indexing' ? 'Phoenix crediting funds' : 'Phoenix confirming'}
         loading
         onPress={noop}
         tone="neutral"
@@ -63,7 +61,7 @@ export function TicketPrimaryAction({
         <TicketActionButton disabled label="Insufficient funds" onPress={noop} style={styles.grow} tone="negative" />
         {onRequestFunding === undefined ? null : (
           <TicketActionButton
-            accessibilityHint="Opens the deposit form"
+            accessibilityHint="Shows your wallet address"
             label="Add funds"
             onPress={onRequestFunding}
             tone="accent"
@@ -76,7 +74,7 @@ export function TicketPrimaryAction({
   return (
     <TicketActionButton
       disabled={block !== null}
-      label={block ?? (deposit ? 'Review deposit' : `Review ${side}`)}
+      label={block ?? `Review ${side}`}
       loading={phase === 'preparing'}
       onPress={onReview}
       tone={tone}

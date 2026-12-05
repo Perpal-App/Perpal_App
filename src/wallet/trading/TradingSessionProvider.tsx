@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { createPrivyMultiAuthorityLegacySigner } from '@/integrations/privy/privySolanaTransactionAuthority';
+import { createPrivyLegacyTransactionAuthority, createPrivyMultiAuthorityLegacySigner } from '@/integrations/privy/privySolanaTransactionAuthority';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   readActivatedTradingWallet,
@@ -344,18 +344,23 @@ export function TradingSessionProvider({
     };
   }, [address, status]);
 
-  const feePayerSigner = useCallback(async () => {
-    if (primaryWallet === undefined || address === null || status !== 'ready') {
+  const phoenixSigner = useCallback(async (coSignerAddress?: string) => {
+    if (primaryWallet === undefined || status !== 'ready') {
       throw new Error('Your fee-paying wallet is unavailable.');
     }
     const provider = await primaryWallet.getProvider();
     if (walletAddressRef.current !== primaryWallet.address) {
       throw new Error('The active fee-paying wallet changed.');
     }
-    return createPrivyMultiAuthorityLegacySigner({
-      address: primaryWallet.address, coSignerAddress: address, provider,
-    });
-  }, [address, primaryWallet, status]);
+    return coSignerAddress === undefined
+      ? createPrivyLegacyTransactionAuthority({ address: primaryWallet.address, provider })
+      : createPrivyMultiAuthorityLegacySigner({ address: primaryWallet.address, coSignerAddress, provider });
+  }, [primaryWallet, status]);
+
+  const feePayerSigner = useCallback(() => {
+    if (address === null) throw new Error('Your trading wallet is unavailable.');
+    return phoenixSigner(address);
+  }, [address, phoenixSigner]);
 
   const value = useMemo(
     () => ({
@@ -365,6 +370,7 @@ export function TradingSessionProvider({
       generation,
       feePayerSigner,
       mainWalletAddress,
+      phoenixSigner,
       recovery,
       recover,
       retryRestore,
@@ -372,7 +378,7 @@ export function TradingSessionProvider({
       status,
     }),
     [
-      activate, address, error, feePayerSigner, generation, mainWalletAddress,
+      activate, address, error, feePayerSigner, generation, mainWalletAddress, phoenixSigner,
       recover, recovery, retryRestore, signer, status,
     ],
   );

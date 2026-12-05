@@ -1,9 +1,9 @@
-import { parseAmount } from '@/domain/money/amount';
 import { availableTradingFundsBaseUnits } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
 import { useTradingStablecoinBalances } from '@/features/trade/hooks/useTradingStablecoinBalances';
-import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { maximumCrossCollateral } from '@/integrations/perps/phoenix/phoenixOrderValidation';
+import { phoenixPortfolioFees } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /**
@@ -16,73 +16,49 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 export function usePhoenixTicketAccount(input: {
   readonly apiOrigin: string;
   readonly marginMode: 'cross' | 'isolated';
+  readonly leverage: number;
+  readonly symbol: string;
   readonly rpcUrl: string;
   readonly usdcMint: string;
 }) {
   const session = useTradingSession();
+  const owner = session.mainWalletAddress;
   const recovery = useTradeActionRecovery({
-    owner: session.address,
+    owner,
     provider: 'phoenix',
     rpcUrl: input.rpcUrl,
     signer: session.signer,
   });
   const walletBalances = useTradingStablecoinBalances({
-    owner: session.address,
+    owner,
     rpcUrl: input.rpcUrl,
     signer: session.signer,
     usdcMint: input.usdcMint,
   });
   const portfolioState = usePhoenixTicketPortfolio({
-    account: session.address,
+    account: owner,
     apiOrigin: input.apiOrigin,
     enabled: session.status === 'ready',
   });
   const portfolio = portfolioState.portfolio;
 
-  // A zero `availableToSpend` is not an unfunded account: open margin, pending risk changes, or reserved
-  // collateral can consume spendable funds while the account still exists. The first-funding form is for
-  // an account with no credited cash/activity evidence; actual order insufficiency is checked during
-  // preparation against a fresh snapshot.
-  const fundingOnly = portfolio !== null && !hasCreditedPhoenixCollateral(portfolio);
-  // `null` while the balance is still being read. Insufficiency is a claim about a number, so it waits
-  // for the number rather than assuming zero — a ticket that flashed "Insufficient funds" on every open
-  // and then corrected itself would be worse than the button it replaces.
-  const tradingWalletUsdc = walletBalances.balances?.usdcBaseUnits ?? null;
-  const cannotFund = fundingOnly && (!portfolio.initialized || tradingWalletUsdc === 0n);
-  /**
-   * Both facts or neither.
-   *
-   * The venue balance alone used to be enough to render, so the moment it arrived saying "nothing
-   * credited" the ticket drew the deposit form while the wallet balance was still in flight — and when
-   * that landed at zero the whole form was replaced by "Insufficient funds". Two reveals for one answer,
-   * and the first was wrong. Only the deposit form needs the second fact; a tradable account's form
-   * renders as soon as the venue answers.
-   */
-  const settled = portfolio !== null &&
-    !(fundingOnly && (tradingWalletUsdc === null || portfolioState.checking));
-  /** What the percentage presets divide and the card prints: Phoenix's spendable plus movable USDC. */
-  const availableBaseUnits = portfolio === null
+  const total = portfolio === null
     ? null
     : availableTradingFundsBaseUnits(
         input.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend,
         walletBalances.balances,
       );
+  const market = portfolio?.riskContext?.markets.get(input.symbol);
+  const availableBaseUnits = total !== null && portfolio !== null && market !== undefined && input.marginMode === 'cross'
+    ? maximumCrossCollateral(total, input.leverage, phoenixPortfolioFees(portfolio, market)) : total;
 
   return {
     availableBaseUnits,
-    cannotFund,
-    fundingOnly,
+    cannotFund: availableBaseUnits === 0n && walletBalances.balances !== null,
     portfolio,
     portfolioState,
     recovery,
     session,
-    settled,
+    settled: portfolio !== null,
   };
-}
-
-function hasCreditedPhoenixCollateral(portfolio: PhoenixPortfolioSnapshot): boolean {
-  return parseAmount(portfolio.balance, 6).baseUnits > 0n ||
-    portfolio.positionsCount > 0 ||
-    portfolio.ordersCount > 0 ||
-    portfolio.stopOrdersCount > 0;
 }

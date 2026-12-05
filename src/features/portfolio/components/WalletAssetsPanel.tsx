@@ -13,12 +13,15 @@ const EMPTY_METADATA: TokenMetadataMap = new Map();
 
 export function WalletAssetsPanel({
   balances,
+  legacySnapshot,
   snapshot,
 }: {
   readonly balances: WalletBalances | null;
+  readonly legacySnapshot: PhoenixPortfolioSnapshot | null;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const metadata = balances?.tokenMetadata ?? EMPTY_METADATA;
+  const legacyWallet = balances?.tradingWallet;
   return (
     <View style={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>Assets</Text>
@@ -26,19 +29,24 @@ export function WalletAssetsPanel({
         <Text accessibilityRole="header" style={styles.sectionTitle}>Available funds</Text>
         <WalletTokenList metadata={metadata} wallet={balances?.mainWallet ?? null} />
       </View>
-      <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>Funds set aside for trading</Text>
-        <WalletTokenList metadata={metadata} wallet={balances?.tradingWallet ?? null} />
-      </View>
       <PhoenixBalance metadata={metadata} snapshot={snapshot} />
+      {legacyWallet && (legacyWallet.solLamports > 0n || legacyWallet.holdings.some(({ baseUnits }) => baseUnits > 0n)) ? (
+        <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Previous wallet</Text>
+          <WalletTokenList metadata={metadata} wallet={legacyWallet} />
+        </View>
+      ) : null}
+      {legacySnapshot?.initialized ? <PhoenixBalance legacy metadata={metadata} snapshot={legacySnapshot} /> : null}
     </View>
   );
 }
 
 function PhoenixBalance({
+  legacy = false,
   metadata,
   snapshot,
 }: {
+  readonly legacy?: boolean;
   readonly metadata: TokenMetadataMap;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
@@ -50,7 +58,7 @@ function PhoenixBalance({
     <View style={styles.providerRow}>
       <TokenLogo url={imageUrl} />
       <View style={styles.providerCopy}>
-        <Text style={styles.providerLabel}>Trading equity</Text>
+        <Text style={styles.providerLabel}>{legacy ? 'Previous trading equity' : 'Trading equity'}</Text>
         <Text style={styles.providerName}>Phoenix</Text>
       </View>
       {snapshot === null ? (

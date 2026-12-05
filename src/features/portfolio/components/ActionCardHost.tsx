@@ -5,6 +5,7 @@ import { readAppConfig } from '@/config/appConfig';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
 import { ReceivePanel } from '@/features/portfolio/components/ReceivePanel';
+import { PhoenixReturnPanel } from '@/features/portfolio/components/PhoenixReturnPanel';
 import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
@@ -20,6 +21,8 @@ const TITLES: Record<ActionCardKind, string> = {
   receive: 'Receive',
   swap: 'Swap',
   withdraw: 'Send',
+  'return-collateral': 'Return to wallet',
+  'return-legacy': 'Return previous funds',
 };
 
 /**
@@ -48,8 +51,8 @@ function ActionCardBody({ kind }: { readonly kind: ActionCardKind }) {
   const session = useTradingSession();
   const ready = session.status === 'ready';
   const portfolio = usePhoenixPortfolio(
-    config.ok && kind === 'withdraw' ? config.value.perps.phoenixApiOrigin : '',
-    ready ? session.address : null,
+    config.ok && kind !== 'receive' && kind !== 'swap' ? config.value.perps.phoenixApiOrigin : '',
+    ready ? (kind === 'return-collateral' ? session.mainWalletAddress : session.address) : null,
   );
   const wallet = useWalletBalances({
     tradingAddress: kind !== 'receive' && ready ? session.address : null,
@@ -61,9 +64,14 @@ function ActionCardBody({ kind }: { readonly kind: ActionCardKind }) {
   if (kind === 'swap') {
     return <WalletSwapPanel balances={wallet.balances} onBalancesChanged={wallet.refresh} />;
   }
+  if (kind === 'return-collateral') {
+    return <PhoenixReturnPanel key={session.mainWalletAddress} snapshot={portfolio.snapshot} onBalancesChanged={wallet.refresh} onPhoenixRefresh={portfolio.refresh} />;
+  }
   return (
     <DirectWithdrawPanel
+      key={kind}
       balances={wallet.balances}
+      initialTrading={kind === 'return-legacy'}
       onBalancesChanged={wallet.refresh}
       onPhoenixRefresh={portfolio.refresh}
       snapshot={portfolio.snapshot}

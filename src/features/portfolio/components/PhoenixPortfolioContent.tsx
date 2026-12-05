@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
+import { ActionButton } from '@/components/ui/ActionButton';
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { FundsSheet, type FundsRequest } from '@/features/portfolio/components/FundsSheet';
@@ -36,29 +37,29 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 type Props = {
   readonly balances: WalletBalances | null;
-  readonly onBalancesChanged: () => void;
   readonly onPhoenixRefresh: () => void;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
+  readonly legacySnapshot: PhoenixPortfolioSnapshot | null;
+  readonly onLegacyRefresh: () => void;
 };
 
 export function PhoenixPortfolioContent({
   balances,
-  onBalancesChanged,
   onPhoenixRefresh,
+  onLegacyRefresh,
   snapshot,
+  legacySnapshot,
 }: Props) {
   const config = readAppConfig();
   const session = useTradingSession();
-  const positions = snapshot?.positions ?? [];
-  const orders = snapshot?.orders ?? [];
+  const positionCount = (snapshot?.positions.length ?? 0) + (legacySnapshot?.positions.length ?? 0);
+  const legacyWallet = balances?.tradingWallet;
+  const hasLegacy = legacySnapshot?.initialized === true || (legacyWallet?.solLamports ?? 0n) > 0n ||
+    legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
+  const [legacyActivity, setLegacyActivity] = useState(false);
   const [fundsRequest, setFundsRequest] = useState<FundsRequest | null>(null);
   const [section, setSection] = useState<PortfolioSection>('activity');
-  // An intent handed over by another screen. The order ticket sends `funds=deposit` when a trade cannot
-  // be collateralised, because the funding flow takes minutes and belongs here rather than inside a
-  // ticket. Consumed once per arrival: the ref is what stops a param that outlives the navigation from
-  // reopening the sheet every time this tab is focused.
-  // The tab bar's quick actions send `funds` as well, with an `at` stamp so the same action chosen
-  // twice is two requests.
+  // Consume each incoming card request once, even if the route param outlives this focus.
   const { funds, at } = useLocalSearchParams<{ funds?: string; at?: string }>();
   const consumedFunds = useRef<string | null>(null);
 
@@ -67,13 +68,11 @@ export function PhoenixPortfolioContent({
     const key = `${funds}:${at ?? ''}`;
     if (consumedFunds.current === key) return;
     consumedFunds.current = key;
-    if (funds === 'deposit') setFundsRequest({ mode: 'deposit' });
+    if (funds === 'receive' || funds === 'deposit') openActionCard('receive');
     else if (funds === 'swap' || funds === 'withdraw') openActionCard(funds);
   }, [at, funds]);
 
-  const hasOrders = orders.length > 0;
-
-  const cancel = (order: PhoenixOpenOrder) => Alert.alert(
+  const cancel = (order: PhoenixOpenOrder, legacy: boolean) => Alert.alert(
     `Cancel ${order.symbol} order?`,
     `${order.side === 'bid' ? 'Buy' : 'Sell'} ${order.initialAmount} at ${order.price}. Network fee up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}.`,
     [
@@ -82,19 +81,20 @@ export function PhoenixPortfolioContent({
         text: 'Confirm and sign',
         style: 'destructive',
         onPress: () => {
-          if (!config.ok || session.address === null || session.mainWalletAddress === null || session.signer === null) return;
+          const account = legacy ? session.address : session.mainWalletAddress;
+          if (!config.ok || account === null || session.mainWalletAddress === null || session.signer === null) return;
           const scopeToken = captureInAppNotificationScope();
           void cancelPhoenixOrder({
-            account: session.address,
+            account,
             apiOrigin: config.value.perps.phoenixApiOrigin,
             clientOrderId: order.clientOrderId,
             feePayer: session.mainWalletAddress,
-            publicSigner: session.feePayerSigner,
+            publicSigner: legacy ? session.feePayerSigner : session.phoenixSigner,
             orderId: order.orderId,
             signer: session.signer,
             symbol: order.symbol,
           }).then((result) => {
-            onPhoenixRefresh();
+            (legacy ? onLegacyRefresh : onPhoenixRefresh)();
             publishInAppNotification({
               correlations: [{
                 namespace: 'phoenix-order',
@@ -152,61 +152,73 @@ export function PhoenixPortfolioContent({
     ],
   );
 
+  const positionsFor = (venue: PhoenixPortfolioSnapshot | null, legacy: boolean) => {
+    if (venue === null || (venue.positions.length === 0 && venue.orders.length === 0)) return null;
+    return (
+      <View style={styles.open}>
+        {legacy ? <Text accessibilityRole="header" style={styles.heading}>Previous trading account</Text> : null}
+        <OpenPositions
+          apiOrigin={config.ok ? config.value.perps.phoenixApiOrigin : ''}
+          assetOrigin={config.ok ? config.value.perps.phoenixAssetOrigin : ''}
+          enabled={section === 'positions'}
+          legacy={legacy}
+          onClosed={legacy ? onLegacyRefresh : onPhoenixRefresh}
+          positions={venue.positions}
+          wsOrigin={config.ok ? config.value.perps.phoenixWsOrigin : ''}
+        />
+        {venue.orders.length === 0 ? null : (
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.heading}>Open orders</Text>
+            {venue.orders.map((order) => (
+              <OrderCard key={phoenixOrderKey(order)} onCancel={() => cancel(order, legacy)} order={order} />
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  };
+
   return (
     <AppScreen contentContainerStyle={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>Portfolio</Text>
 
       <PortfolioSummaryCard
         balances={balances}
-        onAction={(action) => {
-          // Receive, swap, and send open as a card; deposit keeps its funding sheet.
-          if (action === 'deposit') setFundsRequest({ mode: 'deposit' });
-          else openActionCard(action);
-        }}
+        onAction={openActionCard}
         onViewAssets={() => setFundsRequest({ mode: 'assets' })}
         portfolio={snapshot}
+        legacyPortfolio={legacySnapshot}
       />
+      {hasLegacy ? (
+        <ActionButton label="Return previous funds" onPress={() => openActionCard('return-legacy')} tone="neutral" />
+      ) : null}
 
       <PortfolioSections
         activity={(
-          <GlobalActivityTracker
-            account={session.address ?? ''}
-            apiOrigin={config.ok ? config.value.perps.phoenixApiOrigin : ''}
-            generation={session.generation}
-            phoenixProgramId={config.ok ? config.value.perps.phoenixProgramId : ''}
-            paused={fundsRequest !== null || balances === null}
-            mainAccount={session.mainWalletAddress}
-            rpcUrl={config.ok ? config.value.api.rpcUrl : ''}
-            signer={session.signer}
-            usdcMint={config.ok ? config.value.perps.usdcMint : ''}
-            usdtMint={config.ok ? config.value.perps.usdtMint : ''}
-          />
+          <View style={styles.section}>
+            {hasLegacy ? <ActionButton label={legacyActivity ? 'Current activity' : 'Previous trading activity'}
+              onPress={() => setLegacyActivity((value) => !value)} tone="neutral" /> : null}
+            <GlobalActivityTracker
+              account={(legacyActivity ? session.address : session.mainWalletAddress) ?? ''}
+              apiOrigin={config.ok ? config.value.perps.phoenixApiOrigin : ''}
+              generation={session.generation}
+              phoenixProgramId={config.ok ? config.value.perps.phoenixProgramId : ''}
+              paused={fundsRequest !== null || balances === null}
+              mainAccount={session.mainWalletAddress}
+              previousWallet={session.address ?? ''}
+              rpcUrl={config.ok ? config.value.api.rpcUrl : ''}
+              signer={session.signer}
+              usdcMint={config.ok ? config.value.perps.usdcMint : ''}
+              usdtMint={config.ok ? config.value.perps.usdtMint : ''}
+            />
+          </View>
         )}
         onSectionChange={setSection}
-        positionCount={positions.length}
-        // What is open now: the positions, then any resting orders under them.
-        positions={positions.length === 0 && !hasOrders ? null : (
+        positionCount={positionCount}
+        positions={positionCount === 0 && !snapshot?.orders.length && !legacySnapshot?.orders.length ? null : (
           <View style={styles.open}>
-            <OpenPositions
-              apiOrigin={config.ok ? config.value.perps.phoenixApiOrigin : ''}
-              assetOrigin={config.ok ? config.value.perps.phoenixAssetOrigin : ''}
-              enabled={section === 'positions'}
-              onClosed={onPhoenixRefresh}
-              positions={positions}
-              wsOrigin={config.ok ? config.value.perps.phoenixWsOrigin : ''}
-            />
-            {hasOrders ? (
-              <View style={styles.section}>
-                <Text accessibilityRole="header" style={styles.heading}>Open orders</Text>
-                {orders.map((order) => (
-                  <OrderCard
-                    key={`phoenix:${phoenixOrderKey(order)}`}
-                    onCancel={() => cancel(order)}
-                    order={order}
-                  />
-                ))}
-              </View>
-            ) : null}
+            {positionsFor(snapshot, false)}
+            {positionsFor(legacySnapshot, true)}
           </View>
         )}
         section={section}
@@ -214,9 +226,8 @@ export function PhoenixPortfolioContent({
 
       <FundsSheet
         balances={balances}
-        onBalancesChanged={onBalancesChanged}
         onClose={() => setFundsRequest(null)}
-        onPhoenixRefresh={onPhoenixRefresh}
+        legacySnapshot={legacySnapshot}
         request={fundsRequest}
         snapshot={snapshot}
       />

@@ -46,6 +46,7 @@ export function GlobalActivityTracker({
   phoenixProgramId,
   paused,
   mainAccount,
+  previousWallet,
   rpcUrl,
   signer,
   usdcMint,
@@ -63,6 +64,7 @@ export function GlobalActivityTracker({
    */
   readonly paused: boolean;
   readonly mainAccount: string | null;
+  readonly previousWallet: string;
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner | null;
   readonly usdcMint: string;
@@ -71,7 +73,7 @@ export function GlobalActivityTracker({
   const remote = usePhoenixActivity(apiOrigin, account);
   const wallet = useSolanaWalletActivity({
     phoenixProgramId,
-    tradingAddress: account,
+    tradingAddress: previousWallet,
     mainAddress: mainAccount,
     paused,
     rpcUrl,

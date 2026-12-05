@@ -19,11 +19,8 @@ export const TICKET_TONES: Readonly<Record<TicketTone, { readonly ink: string; r
 };
 
 /**
- * The ticket's colour, decided in one place: green for a long, red for a short, and the accent on the
- * deposit form, which is not a trade and has no side. Every selection on the ticket and its action use it,
- * so what is chosen and what it is chosen for always agree.
+ * Every selection on the ticket follows the trade's side.
  */
-export function ticketTone(deposit: boolean, side: PhoenixOrderSide): TicketTone {
-  if (deposit) return 'accent';
+export function ticketTone(side: PhoenixOrderSide): TicketTone {
   return side === 'long' ? 'positive' : 'negative';
 }

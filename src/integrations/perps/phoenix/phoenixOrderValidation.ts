@@ -177,6 +177,17 @@ export function estimatePhoenixOrderFee(
   return (notionalBaseUnits * rate + scale - 1n) / scale;
 }
 
+/** Reserve the cross-margin taker fee within the available balance before applying Max. */
+export function maximumCrossCollateral(
+  available: bigint,
+  leverage: number,
+  fees: Parameters<typeof estimatePhoenixOrderFee>[2],
+): bigint {
+  const scale = 100_000_000n;
+  const rate = estimatePhoenixOrderFee(scale, 'market', fees);
+  return available * scale / (scale + BigInt(leverage) * rate);
+}
+
 export function parseDecimal(value: string, decimals: number): bigint {
   if (!/^\d+(?:\.\d+)?$/u.test(value)) throw new Error('Phoenix decimal value is invalid.');
   const [whole = '0', fraction = ''] = value.split('.');

@@ -130,6 +130,12 @@ export async function phoenixNetworkFee(transaction: Transaction, input: Phoenix
   return BigInt(value);
 }
 
+export class PhoenixTransactionSimulationError extends Error {
+  constructor(readonly exceedsComputeBudget: boolean) {
+    super('Solana could not verify this Phoenix transaction. Check your balance and try again.');
+  }
+}
+
 export async function quotePhoenixTransaction(
   transaction: Transaction,
   input: PhoenixRpc,
@@ -152,7 +158,9 @@ export async function quotePhoenixTransaction(
     ]),
   ]);
   if (simulation.value.err !== null) {
-    throw new Error('Solana could not verify this Phoenix transaction. Check your balance and try again.');
+    const error = simulation.value.err;
+    const detail = typeof error === 'object' && 'InstructionError' in error ? error.InstructionError : null;
+    throw new PhoenixTransactionSimulationError(Array.isArray(detail) && detail[1] === 'ComputationalBudgetExceeded');
   }
   const accountLamports = (simulation.value.accounts ?? []).map((account) =>
     account === null ? null : BigInt(account.lamports));

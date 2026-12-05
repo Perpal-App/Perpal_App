@@ -128,6 +128,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     verifySignatures: false,
   });
   const message = transaction.serializeMessage();
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
   const signed = await authority.signTransaction(Transaction.from(refreshedUnsigned));
   const ownerSignature = signed.signatures.find((entry) => entry.publicKey.equals(owner));
   const signature = ownerSignature?.signature;
@@ -151,6 +152,7 @@ export async function signAndSubmitLegacyTransaction(input: {
   const signedTransactionBase64 = base64.encode(
     signed.serialize({ requireAllSignatures: true, verifySignatures: true }),
   );
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
   const submissionStartedAtMs = performance.now();
   if (input.tradeTiming !== undefined) {

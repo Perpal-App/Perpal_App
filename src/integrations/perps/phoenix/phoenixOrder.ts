@@ -36,6 +36,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { newTraceId } from '@/integrations/observability/clientTelemetry';
 import type { PhoenixRpc } from '@/integrations/perps/phoenix/phoenixTransactions';
+import { preparePhoenixDeposit } from './phoenixDeposit';
 
 export {
   PhoenixOrderValidationError,
@@ -85,6 +86,13 @@ export type PhoenixOrderPlan = {
   readonly stopLoss: PhoenixTriggerOrder | null;
   readonly takeProfit: PhoenixTriggerOrder | null;
   readonly traceId: string;
+  readonly owner?: string;
+  readonly walletFunding?: {
+    readonly owner: string;
+    readonly amountBaseUnits: bigint;
+    readonly walletUsdcBaseUnits: bigint;
+    readonly rentLamports: bigint;
+  };
 };
 
 /** Everything an order plan is priced from, apart from the account's current margin setting. */
@@ -96,6 +104,7 @@ export type PhoenixOrderPlanInput = {
   readonly market: PhoenixMarket;
   readonly orderPrice: string | undefined;
   readonly orderType: PhoenixOrderType;
+  readonly owner?: string;
   readonly portfolio: PhoenixPortfolioSnapshot;
   readonly positionSubaccountIndex?: number;
   readonly side: PhoenixOrderSide;
@@ -103,6 +112,7 @@ export type PhoenixOrderPlanInput = {
   readonly stopLossPrice?: string;
   readonly takeProfitPrice?: string;
   readonly triggerPrice: string | undefined;
+  readonly walletFundingAddress?: string;
 };
 
 /** Reads the account's current margin setting for the market, then prices the plan against it. */
@@ -110,7 +120,7 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   readonly account: string;
   readonly apiOrigin: string;
   readonly signal?: AbortSignal | undefined;
-  readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string };
+  readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string; readonly usdcMint?: string };
 }): Promise<PhoenixOrderPlan> {
   const [reviewedSetting, otherSnapshots] = await Promise.all([
     input.action === 'open'
@@ -127,17 +137,36 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
       : undefined,
   ]);
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  const plan = buildPhoenixOrderPlan({ ...input, reviewedSetting, otherSnapshots });
-  if (!plan.isolated?.needsRegistration) return plan;
-  if (input.transactionQuote === undefined) throw new Error('Phoenix account rent is unavailable.');
-  const rentLamports = await quotePhoenixIsolatedRent({
-    ...input.transactionQuote, account: input.account, apiOrigin: input.apiOrigin,
-    subaccountIndex: plan.isolated.subaccountIndex,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
+  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account, reviewedSetting, otherSnapshots });
+  const quote = input.transactionQuote;
+  const cancellation = input.signal === undefined ? {} : { signal: input.signal };
+  if (plan.walletFunding !== undefined) {
+    if (quote?.usdcMint === undefined || quote.feePayer !== input.account || plan.walletFunding.owner !== input.account) {
+      throw new Error('Wallet funding is unavailable.');
+    }
+    const deposit = await preparePhoenixDeposit({
+      ...quote, ...cancellation, apiOrigin: input.apiOrigin, mint: quote.usdcMint, owner: input.account,
+      amountBaseUnits: plan.walletFunding.amountBaseUnits,
+      providerBalanceBeforeBaseUnits: parseDecimal(input.portfolio.balance, 6),
+    });
+    if (deposit.simulation !== 'passed') {
+      throw new PhoenixOrderValidationError(deposit.simulation === 'insufficient-token'
+        ? 'Not enough wallet USDC.' : 'Add SOL for fees and rent.');
+    }
+    plan = { ...plan, walletFunding: { ...plan.walletFunding,
+      rentLamports: deposit.rentLamports, walletUsdcBaseUnits: deposit.tokenBalanceBaseUnits } };
+  }
+  if (plan.isolated?.needsRegistration) {
+    if (quote === undefined) throw new Error('Phoenix account rent is unavailable.');
+    const rentLamports = await quotePhoenixIsolatedRent({
+      ...quote, ...cancellation, account: input.account, apiOrigin: input.apiOrigin,
+      subaccountIndex: plan.isolated.subaccountIndex,
+    });
+    plan = { ...plan, isolated: { ...plan.isolated, rentLamports } };
+  }
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   if (!isPhoenixPriceCurrent(input.snapshot)) throw new Error('Phoenix price changed. Review the order again.');
-  return { ...plan, isolated: { ...plan.isolated, rentLamports } };
+  return plan;
 }
 
 /**
@@ -202,9 +231,6 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     transferBaseUnits: input.action === 'open' ? input.collateralBaseUnits : 0n,
     rentLamports: needsRegistration ? null : 0n,
   };
-  if (isolated !== null && isolated.transferBaseUnits > parseDecimal(input.portfolio.availableToIsolate, 6)) {
-    throw new PhoenixOrderValidationError('Not enough trading balance.');
-  }
   if (input.action === 'close' && (input.takeProfitPrice || input.stopLossPrice)) {
     throw new PhoenixOrderValidationError('TP/SL is for new positions.');
   }
@@ -278,6 +304,12 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     );
   }
   const estimatedFeeBaseUnits = estimatePhoenixOrderFee(notionalBaseUnits, input.orderType, fees);
+  const required = input.collateralBaseUnits + (isolated === null ? estimatedFeeBaseUnits : 0n);
+  const available = parseDecimal(isolated === null ? input.portfolio.availableToSpend : input.portfolio.availableToIsolate, 6);
+  const shortfall = input.action === 'open' && required > available ? required - available : 0n;
+  if (shortfall > 0n && input.walletFundingAddress === undefined) {
+    throw new PhoenixOrderValidationError('Not enough trading balance.');
+  }
   const reviewedSetting = input.action === 'open' ? input.reviewedSetting : null;
   if (input.action === 'open' && (reviewedSetting === null || reviewedSetting.marginMode !== input.marginMode ||
       reviewedSetting.leverage !== input.market.maxLeverage)) {
@@ -294,6 +326,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
         sizingPriceBaseUnits: sizingPrice,
         snapshot: input.snapshot,
         symbol: input.market.venueRef,
+        walletFundingBaseUnits: shortfall,
       })
     : null;
 
@@ -324,12 +357,18 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     stopLoss,
     takeProfit,
     traceId: newTraceId(),
+    ...(input.owner === undefined ? {} : { owner: input.owner }),
+    ...(shortfall === 0n || input.walletFundingAddress === undefined ? {} : {
+      walletFunding: { owner: input.walletFundingAddress, amountBaseUnits: shortfall, walletUsdcBaseUnits: 0n, rentLamports: 0n },
+    }),
   };
 }
 
 export {
   cancelPhoenixOrder,
+  PhoenixCombinedOrderLimitError,
   PhoenixCommandPendingError,
+  previewFundedPhoenixOrder,
   submitPhoenixOrder,
   type PhoenixCancellationResult,
   type PhoenixOrderSubmission,

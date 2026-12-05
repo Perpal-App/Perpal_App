@@ -1,0 +1,29 @@
+import { useLayoutEffect } from 'react';
+
+import { readAppConfig } from '@/config/appConfig';
+import { setInAppNotificationScope } from '@/storage/inAppNotifications';
+import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+
+import { PhoenixAccountLifecycleMonitor } from './PhoenixAccountLifecycleMonitor';
+
+export function PhoenixAccountMonitors() {
+  const session = useTradingSession();
+  const config = readAppConfig();
+  const main = session.mainWalletAddress;
+  const network = config.ok ? config.value.cluster : null;
+
+  useLayoutEffect(() => {
+    setInAppNotificationScope(main === null || network === null ? null : { network, ownerAddress: main });
+    return () => setInAppNotificationScope(null);
+  }, [main, network]);
+
+  if (session.status !== 'ready') return null;
+  return (
+    <>
+      <PhoenixAccountLifecycleMonitor account={main} />
+      {session.address === null || session.address === main ? null : (
+        <PhoenixAccountLifecycleMonitor account={session.address} legacy />
+      )}
+    </>
+  );
+}

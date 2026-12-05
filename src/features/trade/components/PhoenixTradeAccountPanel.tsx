@@ -66,7 +66,7 @@ export function PhoenixTradeAccountPanel({
   readonly wsOrigin: string;
 }) {
   const session = useTradingSession();
-  const account = session.status === 'ready' ? session.address : null;
+  const account = session.status === 'ready' ? session.mainWalletAddress : null;
   const accountData = useTradeAccountData(apiOrigin, account);
   const [tab, setTab] = useState<AccountTab>('positions');
   const portfolio = accountData.state.portfolio;

@@ -1,4 +1,6 @@
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import { base64 } from '@scure/base';
+import { Transaction } from '@solana/web3.js';
 import { SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
 import {
   readPendingTradeAction,
@@ -93,8 +95,9 @@ export async function reconcilePendingTradeAction(input: {
   }
 
   const versioned = record.kind === 'conversion' || record.kind === 'trade';
-  const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'collateral' ||
-    record.kind === 'withdraw-with-fee-payer' || record.kind === 'phoenix-order';
+  const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'withdraw-with-fee-payer' ||
+    ((record.kind === 'collateral' || record.kind === 'phoenix-order') &&
+      Transaction.from(base64.decode(record.signedTransactionBase64)).signatures.length > 1);
   const current = versioned
     ? await storedVersionedTransactionIsCurrent({
         rpcUrl: input.rpcUrl,

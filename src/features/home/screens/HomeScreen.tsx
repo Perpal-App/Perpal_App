@@ -62,6 +62,10 @@ export function HomeScreen() {
   const mainBalance = walletBalances.balances?.mainWallet ?? null;
   const portfolio = usePhoenixPortfolio(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
+    tradingSession.status === 'ready' ? tradingSession.mainWalletAddress : null,
+  );
+  const legacyPortfolio = usePhoenixPortfolio(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
     tradingSession.status === 'ready' ? tradingSession.address : null,
   );
   const mainWalletPending = mainWallet.status === 'provisioning';
@@ -151,6 +155,7 @@ export function HomeScreen() {
       <RiseInView delay={motion.rise.stagger} layout={layoutMorph()} style={styles.summary}>
         <AccountOverviewCard
           balances={walletBalances.balances}
+          legacyPortfolio={legacyPortfolio.snapshot}
           portfolio={portfolio.snapshot}
           walletAction={walletAction}
         />

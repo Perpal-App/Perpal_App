@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { readAppConfig } from '@/config/appConfig';
@@ -41,7 +41,6 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
   readInAppNotificationStatus,
-  setInAppNotificationScope,
   type InAppNotificationCorrelation,
   type InAppNotificationScopeToken,
 } from '@/storage/inAppNotifications';
@@ -59,22 +58,14 @@ const BACKFILL_AFTER_MS = 60_000;
  * and performs an authoritative catch-up as soon as the app returns to the foreground. It does
  * not claim to replace server-backed push notifications.
  */
-export function PhoenixAccountLifecycleMonitor() {
+export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { readonly account: string | null; readonly legacy?: boolean }) {
   const session = useTradingSession();
   const config = readAppConfig();
   const ownerAddress = session.mainWalletAddress;
-  const account = session.status === 'ready' ? session.address : null;
-  const signer = session.status === 'ready' ? session.signer : null;
+  const signer = session.signer;
   const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : '';
   const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
   const network = config.ok ? config.value.cluster : null;
-
-  useLayoutEffect(() => {
-    setInAppNotificationScope(ownerAddress === null || network === null
-      ? null
-      : { network, ownerAddress });
-    return () => setInAppNotificationScope(null);
-  }, [network, ownerAddress]);
 
   useEffect(() => {
     if (
@@ -226,7 +217,7 @@ export function PhoenixAccountLifecycleMonitor() {
               REFRESH_INTERVAL_MS,
               MAX_RETRY_INTERVAL_MS,
             )
-          : REFRESH_INTERVAL_MS);
+          : legacy && !portfolio.initialized ? MAX_RETRY_INTERVAL_MS : REFRESH_INTERVAL_MS);
       } catch (cause) {
         if (disposed || request.signal.aborted || controller !== request) return;
         failures += 1;
@@ -277,7 +268,7 @@ export function PhoenixAccountLifecycleMonitor() {
       clearPhoenixPortfolioSnapshot(apiOrigin, account);
       subscription.remove();
     };
-  }, [account, apiOrigin, network, ownerAddress, rpcUrl, signer]);
+  }, [account, apiOrigin, legacy, network, ownerAddress, rpcUrl, signer]);
 
   return null;
 }

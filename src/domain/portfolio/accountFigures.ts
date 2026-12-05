@@ -49,11 +49,12 @@ export function tradingEquity(portfolio: PhoenixPortfolioSnapshot | null): Amoun
 export function totalFunds(
   balances: WalletPair | null,
   portfolio: PhoenixPortfolioSnapshot | null,
+  legacyPortfolio: PhoenixPortfolioSnapshot | null = null,
 ): Amount | null {
   if (balances === null) return null;
   return sumAmounts(
     sumAmounts(walletFunds(balances.mainWallet), walletFunds(balances.tradingWallet)),
-    tradingEquity(portfolio),
+    sumAmounts(tradingEquity(portfolio), tradingEquity(legacyPortfolio)),
   );
 }
 

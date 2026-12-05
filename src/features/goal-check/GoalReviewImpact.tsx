@@ -17,12 +17,10 @@ export function GoalFundingImpact({ walletBaseUnits, transferBaseUnits }: {
   return <GoalReviewLine copy={copy} />;
 }
 
-export function GoalWalletImpact({ kind }: { readonly kind: 'collateral' | 'order' }) {
+export function GoalWalletImpact() {
   const { plan } = useGoalCheck();
   if (plan === null) return null;
-  return <GoalReviewLine copy={kind === 'order'
-    ? 'Uses Phoenix collateral. Your wallet USDC plan stays the same.'
-    : 'Uses USDC from your trading wallet. Your wallet USDC plan stays the same.'} />;
+  return <GoalReviewLine copy="This order uses your Phoenix collateral." />;
 }
 
 function GoalReviewLine({ copy }: { readonly copy: string }) {

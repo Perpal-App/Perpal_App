@@ -24,6 +24,8 @@ export type TradingSession = {
   readonly mainWalletAddress: string | null;
   readonly address: string | null;
   readonly feePayerSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
+  /** Signs with the main wallet. A specified co-signer must occupy the second slot. */
+  readonly phoenixSigner: (coSignerAddress?: string) => Promise<PublicMultiAuthorityLegacySigner>;
   readonly signer: GatewayRequestSigner | null;
   readonly generation: number;
   readonly recovery: TradingSessionRecovery | null;

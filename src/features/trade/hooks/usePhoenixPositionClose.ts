@@ -34,11 +34,12 @@ type ChartCloseQuote = { readonly markPrice: string; readonly publishedAtMs: num
 export function usePhoenixPositionClose(input: {
   readonly apiOrigin: string;
   readonly assetOrigin: string;
+  readonly legacy?: boolean;
   /** After any close attempt ends, for a screen that keeps its own account read beside the shared one. */
   readonly onSettled?: () => void;
 }) {
   const session = useTradingSession();
-  const { apiOrigin, onSettled } = input;
+  const { apiOrigin, legacy, onSettled } = input;
   const [closing, setClosing] = useState<string | null>(null);
   const inFlight = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -46,7 +47,7 @@ export function usePhoenixPositionClose(input: {
   useEffect(() => () => controller.current?.abort(), []);
 
   const close = useCallback(async (shown: PhoenixPosition, chartQuote?: ChartCloseQuote) => {
-    const account = session.status === 'ready' ? session.address : null;
+    const account = session.status === 'ready' ? (legacy ? session.address : session.mainWalletAddress) : null;
     const signer = session.signer;
     const feePayer = session.mainWalletAddress;
     if (account === null || feePayer === null || signer === null || inFlight.current) return;
@@ -88,7 +89,7 @@ export function usePhoenixPositionClose(input: {
         apiOrigin,
         intentStartedAtMs: performance.now(),
         feePayer,
-        publicSigner: session.feePayerSigner,
+        publicSigner: legacy ? session.feePayerSigner : session.phoenixSigner,
         signal: abort.signal,
         plan,
         signer,
@@ -128,7 +129,7 @@ export function usePhoenixPositionClose(input: {
         onSettled?.();
       }
     }
-  }, [apiOrigin, onSettled, session]);
+  }, [apiOrigin, legacy, onSettled, session]);
 
   return {
     close: (position: PhoenixPosition, quote?: ChartCloseQuote) => void close(position, quote),

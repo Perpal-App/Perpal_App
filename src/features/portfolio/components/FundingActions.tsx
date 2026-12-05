@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
-  DepositPlusIcon,
   ReceiveArrowIcon,
   SwapIcon,
   WithdrawArrowIcon,
@@ -10,7 +9,7 @@ import {
 import { RaisedChip } from '@/components/ui/RaisedChip';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
 
-export type FundingAction = 'receive' | 'deposit' | 'swap' | 'withdraw';
+export type FundingAction = 'receive' | 'return-collateral' | 'swap' | 'withdraw';
 
 /**
  * `RaisedChip` adds hit slop around each 44pt visual control.
@@ -35,10 +34,9 @@ export function FundingActions({
         onPress={() => onAction('receive')}
       />
       <ActionChip
-        hint="Moves available USDC into trading"
-        icon={<DepositPlusIcon size={GLYPH_SIZE} />}
-        label="Fund trades"
-        onPress={() => onAction('deposit')}
+        hint="Moves available Phoenix collateral to your wallet"
+        label="Return to wallet"
+        onPress={() => onAction('return-collateral')}
       />
       <ActionChip
         hint="Opens the swap options"
@@ -63,7 +61,7 @@ function ActionChip({
   onPress,
 }: {
   readonly hint: string;
-  readonly icon: ReactNode;
+  readonly icon?: ReactNode;
   readonly label: string;
   readonly onPress: () => void;
 }) {
@@ -75,13 +73,13 @@ function ActionChip({
       pressEffect="gooey"
       style={styles.chip}
     >
-      <View
+      {icon === undefined ? null : <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         pointerEvents="none"
       >
         {icon}
-      </View>
+      </View>}
       <Text style={styles.label}>
         {label}
       </Text>

@@ -14,20 +14,22 @@ import { colors, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function PhoenixPendingReleaseCard({
+  main = false,
   onBalancesChanged,
   onPhoenixRefresh,
 }: {
+  readonly main?: boolean;
   readonly onBalancesChanged: () => void | Promise<void>;
   readonly onPhoenixRefresh: () => void | Promise<void>;
 }) {
   const config = readAppConfig();
   const session = useTradingSession();
+  const account = main ? session.mainWalletAddress : session.address;
   const [amountBaseUnits, setAmountBaseUnits] = useState<bigint | null>(null);
   const [loading, setLoading] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const account = session.address;
     if (account === null) {
       setAmountBaseUnits(null);
       return;
@@ -54,7 +56,7 @@ export function PhoenixPendingReleaseCard({
       unsubscribe();
       controller.current?.abort();
     };
-  }, [session.address]);
+  }, [account]);
 
   if (amountBaseUnits === null) return null;
 
@@ -72,7 +74,7 @@ export function PhoenixPendingReleaseCard({
   };
 
   const runResume = async () => {
-    if (!config.ok || session.address === null || session.signer === null || loading) {
+    if (!config.ok || account === null || session.signer === null || loading) {
       showAppToast({
         outcome: 'error',
         message: 'Still loading. Try again.',
@@ -85,7 +87,7 @@ export function PhoenixPendingReleaseCard({
     setLoading(true);
     try {
       await resumePhoenixCollateralWithdrawalToWallet({
-        account: session.address,
+        account,
         apiOrigin: config.value.perps.phoenixApiOrigin,
         mint: config.value.perps.usdcMint,
         rpcUrl: config.value.api.rpcUrl,

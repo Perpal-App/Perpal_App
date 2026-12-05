@@ -29,6 +29,7 @@ export function OpenPositions({
   apiOrigin,
   assetOrigin,
   enabled,
+  legacy = false,
   onClosed,
   positions,
   wsOrigin,
@@ -37,6 +38,7 @@ export function OpenPositions({
   readonly assetOrigin: string;
   /** Whether the cards are on screen, which is what holds the price feed. */
   readonly enabled: boolean;
+  readonly legacy?: boolean;
   /** After a close attempt ends, so the screen's own account read catches up. */
   readonly onClosed: () => void;
   readonly positions: readonly PhoenixPosition[];
@@ -45,7 +47,7 @@ export function OpenPositions({
   const router = useRouter();
   const { width } = useWindowDimensions();
   const live = useLivePositions({ apiOrigin, assetOrigin, enabled, positions, wsOrigin });
-  const positionClose = usePhoenixPositionClose({ apiOrigin, assetOrigin, onSettled: onClosed });
+  const positionClose = usePhoenixPositionClose({ apiOrigin, assetOrigin, legacy, onSettled: onClosed });
 
   if (positions.length === 0) return null;
 
@@ -75,10 +77,10 @@ export function OpenPositions({
               closing={positionClose.closing === key}
               onClose={() => positionClose.close(position)}
               // Only here: the market screen's own cards already sit on a market.
-              onOpen={() => router.push({
+              {...(legacy ? {} : { onOpen: () => router.push({
                 pathname: '/market/[venueRef]',
                 params: { venueRef: position.symbol },
-              })}
+              }) })}
               position={position}
             />
           </View>

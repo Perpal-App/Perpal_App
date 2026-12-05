@@ -43,7 +43,7 @@ export function useLivePositions(input: {
   const live = enabled && positions.length > 0 && apiOrigin.length > 0 && wsOrigin.length > 0;
   const venue = usePhoenixMarkets(apiOrigin, assetOrigin, wsOrigin, live);
   const settings = useMarginSettings({
-    account: session.status === 'ready' ? session.address : null,
+    account: session.status === 'ready' ? session.mainWalletAddress : null,
     apiOrigin,
     symbols: positions.map((position) => position.symbol).sort().join(','),
   });

@@ -2,10 +2,7 @@ import { PublicKey, Transaction } from '@solana/web3.js';
 import * as Crypto from 'expo-crypto';
 
 import { parseAmount } from '@/domain/money/amount';
-import {
-  signAndSubmitMultiAuthorityLegacyTransaction,
-  type PublicMultiAuthorityLegacySigner,
-} from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
+import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import {
   readNativeSolBalance,
   readSwapTokenAccount,
@@ -15,6 +12,7 @@ import type { SubmittedTransactionResult } from '@/integrations/solana/transacti
 
 import { getPhoenixDepositInstructions, phoenixCollateralMint } from './phoenixCollateralInstructions';
 import { fetchFreshPhoenixAccount } from './phoenixPortfolio';
+import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
   assertReviewedInstructions, phoenixBlockhash, phoenixNetworkFee, quotePhoenixTransaction,
   unsignedBytes, type PhoenixRpc,
@@ -49,7 +47,7 @@ export async function preparePhoenixDeposit(input: DepositIntent & PhoenixRpc & 
       input.amountBaseUnits > 0xffff_ffff_ffff_ffffn) {
     throw new Error('Enter a valid USDC deposit amount.');
   }
-  if (!new PublicKey(input.owner).equals(new PublicKey(input.signer.publicKey))) {
+  if (input.owner !== input.feePayer && !new PublicKey(input.owner).equals(new PublicKey(input.signer.publicKey))) {
     throw new Error('The trading account changed. Review the deposit again.');
   }
   const [transaction, solBalanceLamports, token, collateral, tokenRent] = await Promise.all([
@@ -101,7 +99,7 @@ export async function submitPhoenixDeposit(input: PhoenixRpc & {
   if (balanceBefore !== plan.providerBalanceBeforeBaseUnits) {
     throw new Error('Phoenix trading balance changed. Review the deposit again.');
   }
-  return signAndSubmitMultiAuthorityLegacyTransaction({
+  return signAndSubmitPhoenixTransaction({
     operation: 'phoenix_collateral',
     feePayerAddress: plan.feePayer,
     tradingOwnerAddress: plan.owner,

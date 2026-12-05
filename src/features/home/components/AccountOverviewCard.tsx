@@ -23,14 +23,16 @@ const PENDING_WIDTH = 168;
  */
 export function AccountOverviewCard({
   balances,
+  legacyPortfolio,
   portfolio,
   walletAction,
 }: {
   readonly balances: WalletBalances | null;
+  readonly legacyPortfolio: PhoenixPortfolioSnapshot | null;
   readonly portfolio: PhoenixPortfolioSnapshot | null;
   readonly walletAction: { readonly label: string; readonly onPress: () => void } | null;
 }) {
-  const total = money(totalFunds(balances, portfolio));
+  const total = money(totalFunds(balances, portfolio, legacyPortfolio));
 
   return (
     <View style={styles.card}>

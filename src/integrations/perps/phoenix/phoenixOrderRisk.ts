@@ -30,6 +30,7 @@ export function projectPhoenixOpeningRisk(input: {
   readonly side: PhoenixOrderSide;
   readonly snapshot: PhoenixMarketSnapshot;
   readonly symbol: string;
+  readonly walletFundingBaseUnits?: bigint;
 }): PhoenixProjectedRisk {
   const context = input.portfolio.riskContext;
   const market = context?.markets.get(input.symbol);
@@ -40,7 +41,9 @@ export function projectPhoenixOpeningRisk(input: {
   const isolatedAccount = input.isolated === null ? undefined : context.isolatedAccounts.find(
     (row) => row.subaccount.subaccountIndex === input.isolated?.subaccountIndex,
   );
-  const subaccount = input.isolated === null ? context.subaccount : isolatedAccount?.subaccount ?? {
+  const mainCollateral = BigInt(context.subaccount.collateralBalanceQuoteLots) + (input.walletFundingBaseUnits ?? 0n);
+  const subaccount = input.isolated === null
+    ? { ...context.subaccount, collateralBalanceQuoteLots: mainCollateral.toString() } : isolatedAccount?.subaccount ?? {
     subaccountIndex: input.isolated.subaccountIndex, collateralBalanceQuoteLots: '0', markets: [],
   };
   if (Object.values(subaccount.spotCollateralBalances ?? {}).some((amount) => BigInt(amount) !== 0n)) {

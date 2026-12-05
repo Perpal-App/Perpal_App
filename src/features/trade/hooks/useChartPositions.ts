@@ -53,7 +53,7 @@ export function useChartPositions(input: {
 } {
   const { apiOrigin, closer, market, snapshot } = input;
   const session = useTradingSession();
-  const account = session.status === 'ready' ? session.address : null;
+  const account = session.status === 'ready' ? session.mainWalletAddress : null;
   const portfolio = usePhoenixAccountSnapshot(apiOrigin, account).data;
   const [asking, setAsking] = useState<string | null>(null);
   // Where the last × asked from. Kept after the answer, so the dialog can go back into it on its way out.

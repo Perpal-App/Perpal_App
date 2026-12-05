@@ -21,6 +21,10 @@ export function PortfolioScreen() {
   const session = useTradingSession();
   const portfolio = usePhoenixPortfolio(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
+    session.status === 'ready' ? session.mainWalletAddress : null,
+  );
+  const legacy = usePhoenixPortfolio(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
     session.status === 'ready' ? session.address : null,
   );
   const walletBalances = useWalletBalances({
@@ -85,9 +89,10 @@ export function PortfolioScreen() {
   return (
     <PhoenixPortfolioContent
       balances={walletBalances.balances}
-      onBalancesChanged={walletBalances.refresh}
       onPhoenixRefresh={portfolio.refresh}
+      onLegacyRefresh={legacy.refresh}
       snapshot={portfolio.snapshot}
+      legacySnapshot={legacy.snapshot}
     />
   );
 }

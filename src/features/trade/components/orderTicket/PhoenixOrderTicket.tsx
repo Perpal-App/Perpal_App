@@ -12,11 +12,9 @@ import { formatAmountWithCommas } from '@/domain/money/amount';
 import {
   positionSizeEstimate,
   usdCentsText,
-  usdFromBaseUnits,
 } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { AmountKeypad } from '@/features/trade/components/orderTicket/AmountKeypad';
 import { CollateralCard } from '@/features/trade/components/orderTicket/CollateralCard';
-import { DepositHeading } from '@/features/trade/components/orderTicket/DepositHeading';
 import { FundingRequirementRows } from '@/features/trade/components/orderTicket/FundingRequirementRows';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import { LeverageEditor } from '@/features/trade/components/orderTicket/LeverageEditor';
@@ -84,21 +82,22 @@ export function PhoenixOrderTicket(props: {
   readonly vault: string;
 }) {
   const marginMode: PhoenixMarginMode = props.market.isolatedOnly ? 'isolated' : 'cross';
+  const ticket = useOrderTicketDraft(props.market.maxLeverage);
+  const { clearAfterOrder, draft, restart, setPreset } = ticket;
   const account = usePhoenixTicketAccount({
     apiOrigin: props.apiOrigin,
+    leverage: draft.leverage,
     marginMode,
     rpcUrl: props.rpcUrl,
+    symbol: props.market.venueRef,
     usdcMint: props.usdcMint,
   });
   const { session } = account;
-  const ticket = useOrderTicketDraft(props.market.maxLeverage);
-  const { clearAfterOrder, draft, restart, setPreset } = ticket;
   const sheetScroll = useSheetScroll();
   const reduceMotion = useReducedMotion();
 
   const flow = usePhoenixOrderFlow({
     draft: marketOrderDraft(draft, props.side, marginMode),
-    fundingOnly: account.fundingOnly,
     market: props.market,
     portfolioState: account.portfolioState,
     recovery: account.recovery,
@@ -115,7 +114,7 @@ export function PhoenixOrderTicket(props: {
   const { phase, placed, plan, preparation, reset } = flow;
   const editing = useTicketEditing({
     actions: ticket,
-    disabled: account.fundingOnly,
+    disabled: false,
     draft,
     onEdit: reset,
   });
@@ -127,7 +126,7 @@ export function PhoenixOrderTicket(props: {
     editing.close();
     return flow.abortPending;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- market or identity change only
-  }, [props.market.maxLeverage, props.market.venueRef, session.address, session.status]);
+  }, [props.market.maxLeverage, props.market.venueRef, session.mainWalletAddress, session.status]);
 
   // The review opens with something to confirm, never with placeholders: usually at once, priced on the
   // device, and otherwise when the full preparation lands, with the form's action showing the wait. Memoised,
@@ -141,7 +140,7 @@ export function PhoenixOrderTicket(props: {
   // Pushed over the form and popped back off it, rather than faded in on top of it.
   const push = usePushTransition(review !== null);
 
-  if (session.status !== 'ready' || session.address === null || session.signer === null) {
+  if (session.status !== 'ready' || session.mainWalletAddress === null || session.signer === null) {
     return (
       <TradingWalletTicketState
         baseAsset={props.market.baseAsset}
@@ -159,7 +158,7 @@ export function PhoenixOrderTicket(props: {
     );
   }
 
-  const { availableBaseUnits: available, cannotFund, fundingOnly: deposit, portfolio } = account;
+  const { availableBaseUnits: available, cannotFund, portfolio } = account;
   const { editor } = editing;
   const mark = props.snapshot.price;
   const markText = `$${formatAmountWithCommas(mark)}`;
@@ -168,7 +167,7 @@ export function PhoenixOrderTicket(props: {
   const block = reviewBlock({
     availableBaseUnits: available,
     entry: draft.entry,
-    minimum: deposit ? null : {
+    minimum: {
       baseUnits: minimumPhoenixOrderNotional(props.market, props.snapshot.price),
       leverage: draft.leverage,
     },
@@ -177,7 +176,7 @@ export function PhoenixOrderTicket(props: {
   // portfolio so the editor can say it up front. Review re-reads it from a fresh one.
   const hasExposure = portfolio.positions.some((open) => open.symbol === props.market.venueRef) ||
     portfolio.orders.some((order) => order.symbol === props.market.venueRef);
-  const tone = ticketTone(deposit, props.side);
+  const tone = ticketTone(props.side);
   // Anything laid over the form takes it out of the accessibility tree. `accessibilityViewIsModal` on the
   // covering layer does that for VoiceOver alone; TalkBack reads straight through an absolute view.
   const covered = review !== null || placed !== null;
@@ -185,7 +184,7 @@ export function PhoenixOrderTicket(props: {
   const pickPreset = (percent: number) => {
     if (available === null) return;
     reset();
-    setPreset(percent, presetEntry(available, percent, deposit ? 6 : 2));
+    setPreset(percent, presetEntry(available, percent, 2));
   };
 
   const startReview = () => {
@@ -215,42 +214,37 @@ export function PhoenixOrderTicket(props: {
           style={[styles.form, push.behindStyle]}
         >
           <MorphView style={[styles.top, editor === 'leverage' && styles.grow]}>
-            {deposit ? <DepositHeading /> : null}
             {cannotFund ? null : (
               <CollateralCard
-                available={available === null ? '--' : deposit ? usdFromBaseUnits(available) : usdCentsText(available)}
+                available={available === null ? '--' : usdCentsText(available)}
                 entry={draft.entry}
-                label={deposit ? 'Deposit' : 'Collateral'}
+                label="Collateral"
                 onPress={editor === null ? undefined : editing.close}
                 over={available !== null && committed !== null && committed > available}
                 rejectSignal={editing.rejectSignal}
               />
             )}
             <FundingRequirementRows requirement={flow.fundingRequirement} />
-            {deposit ? null : (
-              <>
-                <OptionCard
-                  accessibilityHint="Opens leverage"
-                  expanded={editor === 'leverage'}
-                  icon={(glyph) => <Ionicons {...glyph} name="speedometer-outline" />}
-                  onToggle={editing.toggle}
-                  subtitle={`${marginMode === 'cross' ? 'Cross' : 'Isolated'} margin · up to ${props.market.maxLeverage}×`}
-                  title="Leverage"
-                  value={`${draft.leverage}×`}
-                >
-                  <LeverageEditor
-                    baseAsset={props.market.baseAsset}
-                    collateral={collateral}
-                    hasExposure={hasExposure}
-                    marginMode={marginMode}
-                    max={props.market.maxLeverage}
-                    onChange={editing.changeLeverage}
-                    tone={tone}
-                    value={draft.leverage}
-                  />
-                </OptionCard>
-              </>
-            )}
+            <OptionCard
+              accessibilityHint="Opens leverage"
+              expanded={editor === 'leverage'}
+              icon={(glyph) => <Ionicons {...glyph} name="speedometer-outline" />}
+              onToggle={editing.toggle}
+              subtitle={`${marginMode === 'cross' ? 'Cross' : 'Isolated'} margin · up to ${props.market.maxLeverage}×`}
+              title="Leverage"
+              value={`${draft.leverage}×`}
+            >
+              <LeverageEditor
+                baseAsset={props.market.baseAsset}
+                collateral={collateral}
+                hasExposure={hasExposure}
+                marginMode={marginMode}
+                max={props.market.maxLeverage}
+                onChange={editing.changeLeverage}
+                tone={tone}
+                value={draft.leverage}
+              />
+            </OptionCard>
           </MorphView>
 
           {/* Every section here stays mounted and folds, rather than being added and removed: a section that
@@ -262,7 +256,7 @@ export function PhoenixOrderTicket(props: {
 
                 The widest break in the column is under these rather than above them. The figures read with
                 the options they summarise, and the presets with the keypad they fill. */}
-            <Collapsible collapsed={deposit || editor !== null} spaceAfter={spacing.md}>
+            <Collapsible collapsed={editor !== null} spaceAfter={spacing.md}>
               <View style={styles.figures}>
                 <TicketFigure label="Position size" value={positionSizeEstimate(collateral, draft.leverage)} />
                 <TicketFigure label="Mark price" screenReaderLabel="Live mark price" value={markText} />
@@ -282,7 +276,6 @@ export function PhoenixOrderTicket(props: {
                 <TicketPrimaryAction
                   block={block}
                   cannotFund={cannotFund}
-                  deposit={deposit}
                   onRequestFunding={props.onRequestFunding}
                   onReview={startReview}
                   phase={phase}
@@ -308,7 +301,6 @@ export function PhoenixOrderTicket(props: {
           <ReviewPage
             baseAsset={props.market.baseAsset}
             content={shownReview}
-            deposit={deposit}
             onBack={reset}
             onConfirmOrder={flow.confirm}
             onConfirmStep={() => void flow.submitPreparation()}

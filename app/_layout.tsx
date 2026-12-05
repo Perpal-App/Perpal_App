@@ -14,7 +14,7 @@ import { GoalCheckProvider } from '@/features/goal-check/public';
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
-import { PhoenixAccountLifecycleMonitor } from '@/integrations/perps/phoenix/PhoenixAccountLifecycleMonitor';
+import { PhoenixAccountMonitors } from '@/integrations/perps/phoenix/PhoenixAccountMonitors';
 import { AuthNavigationGate } from '@/navigation/AuthNavigationGate';
 import { colors } from '@/theme/tokens';
 import { TradingSessionProvider } from '@/wallet/trading/TradingSessionProvider';
@@ -39,7 +39,7 @@ export default function RootLayout() {
             <WalletProvisioningProvider>
               <TradingSessionProvider>
                 <ClientTelemetryBridge />
-                <PhoenixAccountLifecycleMonitor />
+                <PhoenixAccountMonitors />
                 <GoalCheckProvider>
                   <AuthNavigationGate />
                 </GoalCheckProvider>

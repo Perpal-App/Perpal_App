@@ -12,13 +12,12 @@ import {
   removePendingTradeAction,
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
-import {
-  signAndSubmitMultiAuthorityLegacyTransaction,
-  type PublicMultiAuthorityLegacySigner,
-} from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
+import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
+import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 import { phoenixClient } from './phoenixClient';
+import { getPhoenixDepositInstructions } from './phoenixCollateralInstructions';
 import { buildPhoenixIsolatedSetup, selectPhoenixIsolatedAccount } from './phoenixIsolatedMargin';
 import {
   fetchPhoenixMarketSnapshots, fetchPhoenixPrice, isPhoenixPriceCurrent, phoenixFormatTicks, phoenixMarketAcceptsOrders,
@@ -28,9 +27,10 @@ import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
 import { hasOtherPhoenixMarketExposure, projectPhoenixOpeningRisk } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees } from './phoenixPortfolio';
+import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
   assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, phoenixInstruction, quotePhoenixTransaction,
-  unsignedBytes, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
+  PhoenixTransactionSimulationError, unsignedBytes, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
 } from './phoenixTransactions';
 
 const PRICE_DECIMALS = 10;
@@ -63,12 +63,35 @@ export class PhoenixCommandPendingError extends Error {
   }
 }
 
+export class PhoenixCombinedOrderLimitError extends Error {}
+
+type OrderDraft = Omit<OrderInput, 'publicSigner'> & { readonly plan: PhoenixOrderPlan };
+
+export async function previewFundedPhoenixOrder(input: OrderDraft): Promise<void> {
+  const { instructions, reviewedRent } = await orderInstructions(input);
+  await quoteOrder(input, instructions, input.plan.expiresAtMs, reviewedRent, true);
+}
+
 export async function submitPhoenixOrder(input: OrderInput & {
   readonly intentStartedAtMs: number;
   readonly plan: PhoenixOrderPlan;
 }): Promise<PhoenixOrderSubmission> {
+  const { instructions, reviewedRent } = await orderInstructions(input);
+  const { plan } = input;
+  const signature = await submit(input, instructions, plan.clientOrderId, plan.traceId, plan.expiresAtMs, reviewedRent);
+  // A confirmation lands the IOC instruction. The venue history remains authoritative about fills.
+  return { orderId: signature, orderStatus: 'accepted', traceId: plan.traceId };
+}
+
+async function orderInstructions(input: OrderDraft) {
   const { plan } = input;
   const isolated = plan.isolated;
+  if (plan.owner !== undefined && plan.owner !== input.account) throw new Error('Review the order for your active wallet.');
+  const topUp = plan.walletFunding?.amountBaseUnits ?? 0n;
+  if (plan.walletFunding !== undefined && (input.account !== input.feePayer ||
+      input.account !== plan.walletFunding.owner || plan.reduceOnly || topUp <= 0n)) {
+    throw new Error('The reviewed funding wallet changed.');
+  }
   if (plan.triggerPrice !== null ||
       plan.stopLoss !== null || plan.takeProfit !== null || (isolated === null) !== (plan.marginMode === 'cross') ||
       (plan.orderType !== 'market' && plan.orderType !== 'limit')) {
@@ -76,7 +99,7 @@ export async function submitPhoenixOrder(input: OrderInput & {
   }
   if (Date.now() >= plan.expiresAtMs) throw new Error('The order quote expired. Review it again.');
 
-  const [{ client }, fresh, portfolio, market] = await Promise.all([
+  const [{ client, keys, usdcMint }, fresh, portfolio, market] = await Promise.all([
     verifiedPhoenixClient(input.apiOrigin),
     fetchPhoenixPrice(input.apiOrigin, plan.symbol, input.signal),
     fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
@@ -106,13 +129,13 @@ export async function submitPhoenixOrder(input: OrderInput & {
     const next = selectPhoenixIsolatedAccount(portfolio, plan.symbol);
     if (next.subaccountIndex !== isolated.subaccountIndex || (next.account === undefined) !== isolated.needsRegistration ||
         isolated.rentLamports === null || isolated.transferBaseUnits !== plan.collateralBaseUnits ||
-        isolated.transferBaseUnits > parseDecimal(portfolio.availableToIsolate, 6) ||
+        isolated.transferBaseUnits > parseDecimal(portfolio.availableToIsolate, 6) + topUp ||
         portfolio.positions.some((row) => row.symbol === plan.symbol &&
           row.subaccountIndex === isolated.subaccountIndex && row.side !== plan.side)) {
       throw new Error('The Phoenix isolated balance or account changed. Review the order again.');
     }
   } else {
-    const available = parseDecimal(portfolio.availableToSpend, 6);
+    const available = parseDecimal(portfolio.availableToSpend, 6) + topUp;
     if (available < plan.collateralBaseUnits + fee) {
       throw new Error('The available balance changed. Review the order again.');
     }
@@ -145,6 +168,7 @@ export async function submitPhoenixOrder(input: OrderInput & {
       amountBaseUnits: amount, estimatedFeeBaseUnits: fee, isolated, otherSnapshots, portfolio,
       side: plan.side, sizingPriceBaseUnits: plan.orderType === 'market' ? fresh.price.baseUnits : orderPrice,
       snapshot: fresh, symbol: plan.symbol,
+      walletFundingBaseUnits: topUp,
     });
   }
   const clientOrderId = BigInt(`0x${plan.clientOrderId.replaceAll('-', '')}`);
@@ -183,6 +207,23 @@ export async function submitPhoenixOrder(input: OrderInput & {
     throw new Error('The Phoenix order market did not match the reviewed market.');
   }
   const instructions: TransactionInstruction[] = [];
+  if (plan.walletFunding !== undefined) {
+    const config = readAppConfig();
+    if (!config.ok) throw new Error('Trading configuration is unavailable.');
+    const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
+    const [wallet, collateral, deposit] = await Promise.all([
+      readSwapTokenAccount({ ...rpc, owner: input.account, mint: usdcMint, decimals: 6 }),
+      readSwapTokenAccount({ ...rpc, owner: input.account, mint: keys.canonicalMint, decimals: 6 }),
+      getPhoenixDepositInstructions({ ...input, owner: input.account, payer: input.feePayer, mint: usdcMint, amount: topUp }),
+    ]);
+    const available = parseDecimal(isolated === null ? portfolio.availableToSpend : portfolio.availableToIsolate, 6);
+    const required = plan.collateralBaseUnits + (isolated === null ? plan.estimatedFeeBaseUnits : 0n);
+    if (wallet.amountBaseUnits < topUp || required - available !== topUp ||
+        (!collateral.exists && await readTokenAccountRent(rpc) > plan.walletFunding.rentLamports)) {
+      throw new Error('Funding changed. Review the order again.');
+    }
+    instructions.push(...deposit);
+  }
   if (isolated?.needsRegistration) {
     const setup = await buildPhoenixIsolatedSetup({ ...input, client, subaccountIndex });
     instructions.push(...setup.instructions);
@@ -204,9 +245,7 @@ export async function submitPhoenixOrder(input: OrderInput & {
   const reviewedRent = isolated?.needsRegistration && isolated.rentLamports !== null
     ? { address: traderAddress, maxLamports: isolated.rentLamports }
     : undefined;
-  const signature = await submit(input, instructions, plan.clientOrderId, plan.traceId, plan.expiresAtMs, reviewedRent);
-  // A confirmation lands the IOC instruction. The venue history remains authoritative about fills.
-  return { orderId: signature, orderStatus: 'accepted', traceId: plan.traceId };
+  return { instructions, reviewedRent };
 }
 
 export async function cancelPhoenixOrder(input: OrderInput & {
@@ -257,21 +296,8 @@ async function submit(
         throw new PhoenixCommandPendingError('A previous Phoenix action is still settling.', traceId);
       }
 
-      verifyPhoenixInstructions(instructions, [input.account, input.feePayer]);
-      const transaction = new Transaction({
-        feePayer: new PublicKey(input.feePayer), recentBlockhash: await phoenixBlockhash(rpc),
-      }).add(...instructions);
-      const { feeLamports, accountLamports } = await quotePhoenixTransaction(
-        transaction, rpc, reviewedRent === undefined ? [] : [reviewedRent.address],
-      );
-      if (reviewedRent !== undefined && (accountLamports[0] == null || accountLamports[0] > reviewedRent.maxLamports)) {
-        throw new Error('The Phoenix account rent changed. Review the order again.');
-      }
-      if (feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS || Date.now() >= expiresAtMs) {
-        throw new Error('The Solana fee or quote changed. Review the order again.');
-      }
-
-      const result = await signAndSubmitMultiAuthorityLegacyTransaction({
+      const unsignedTransaction = await quoteOrder(input, instructions, expiresAtMs, reviewedRent);
+      const result = await signAndSubmitPhoenixTransaction({
         operation: 'phoenix_order',
         feePayerAddress: input.feePayer,
         idempotencyKey,
@@ -280,7 +306,7 @@ async function submit(
         requestSigner: input.signer,
         rpcUrl: rpc.rpcUrl,
         ...(input.signal === undefined ? {} : { signal: input.signal }),
-        unsignedTransaction: unsignedBytes(transaction),
+        unsignedTransaction,
         verifyTransaction: (tx) => assertReviewedInstructions(tx, input.feePayer, instructions),
         onSigned: (signature, signedTransactionBase64) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
@@ -316,6 +342,46 @@ async function submit(
       throw cause;
     }
   });
+}
+
+async function quoteOrder(
+  input: Omit<OrderInput, 'publicSigner'>,
+  instructions: readonly TransactionInstruction[],
+  expiresAtMs: number,
+  reviewedRent?: { readonly address: string; readonly maxLamports: bigint },
+  combined = false,
+): Promise<Uint8Array> {
+  const config = readAppConfig();
+  if (!config.ok) throw new Error('Trading configuration is unavailable.');
+  const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
+  verifyPhoenixInstructions(instructions, [input.account, input.feePayer]);
+  const transaction = new Transaction({
+    feePayer: new PublicKey(input.feePayer), recentBlockhash: await phoenixBlockhash(rpc),
+  }).add(...instructions);
+  let unsignedTransaction: Uint8Array;
+  try {
+    unsignedTransaction = unsignedBytes(transaction);
+  } catch (cause) {
+    if (combined && cause instanceof Error && /too large|overruns/i.test(cause.message)) {
+      throw new PhoenixCombinedOrderLimitError('This trade requires a separate deposit.');
+    }
+    throw cause;
+  }
+  const { feeLamports, accountLamports } = await quotePhoenixTransaction(
+    transaction, rpc, reviewedRent === undefined ? [] : [reviewedRent.address],
+  ).catch((cause: unknown) => {
+    if (combined && cause instanceof PhoenixTransactionSimulationError && cause.exceedsComputeBudget) {
+      throw new PhoenixCombinedOrderLimitError('This trade requires a separate deposit.');
+    }
+    throw cause;
+  });
+  if (reviewedRent !== undefined && (accountLamports[0] == null || accountLamports[0] > reviewedRent.maxLamports)) {
+    throw new Error('The Phoenix account rent changed. Review the order again.');
+  }
+  if (feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS || Date.now() >= expiresAtMs || input.signal?.aborted) {
+    throw new Error('The Solana fee or quote changed. Review the order again.');
+  }
+  return unsignedTransaction;
 }
 
 export async function recoverPhoenixSubmission(input: PhoenixRpc & {

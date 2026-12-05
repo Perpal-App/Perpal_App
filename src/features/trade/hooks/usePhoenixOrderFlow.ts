@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { AmountError, parseAmount } from '@/domain/money/amount';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
+import { reviewPhoenixAccountSetup } from '@/features/trade/hooks/reviewPhoenixAccountSetup';
 import { useInstantOrderPlan } from '@/features/trade/hooks/useInstantOrderPlan';
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
@@ -12,9 +13,11 @@ import type {
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   preparePhoenixOrder,
+  PhoenixCombinedOrderLimitError,
   PhoenixCommandPendingError,
   PhoenixOrderValidationError,
   submitPhoenixOrder,
+  previewFundedPhoenixOrder,
   validatePhoenixOrderDraft,
   type PhoenixMarginMode,
   type PhoenixOrderAction,
@@ -119,7 +122,6 @@ export type PhoenixOrderVenue = {
  */
 export function usePhoenixOrderFlow(input: {
   readonly draft: PhoenixOrderDraft;
-  readonly fundingOnly: boolean;
   readonly market: PhoenixMarket;
   readonly portfolioState: ReturnType<typeof usePhoenixTicketPortfolio>;
   readonly recovery: ReturnType<typeof useTradeActionRecovery>;
@@ -135,8 +137,9 @@ export function usePhoenixOrderFlow(input: {
   const controller = useRef<AbortController | null>(null);
   /** An order is being signed or submitted. A ref, so it holds from the first tap, before any render. */
   const submitting = useRef(false);
+  const account = session.mainWalletAddress;
   const instantPlan = useInstantOrderPlan({
-    account: session.address,
+    account,
     apiOrigin: input.venue.apiOrigin,
     market: input.market,
   });
@@ -153,26 +156,21 @@ export function usePhoenixOrderFlow(input: {
     setPhase('idle');
   };
 
-  // A shared portfolio publication can turn the ticket into its normal trading form while this hook is
-  // still carrying the local indexing label. Once funding-only is false, that label has done its job.
   useEffect(() => {
-    if (!input.fundingOnly && phase === 'indexing') setPhase('idle');
-  }, [input.fundingOnly, phase]);
+    if (input.recovery.checked && !input.recovery.pending && phase === 'indexing' && !submitting.current) setPhase('idle');
+  }, [input.recovery.checked, input.recovery.pending, phase]);
 
   const abortPending = () => controller.current?.abort();
 
   const prepare = async () => {
     const { draft, market, snapshot, venue } = input;
-    if (session.address === null || session.mainWalletAddress === null || session.signer === null) {
+    if (submitting.current) return;
+    if (account === null || session.signer === null) {
       session.retryRestore();
       return;
     }
     try {
-      if (input.fundingOnly) {
-        const amount = parseAmount(draft.collateral, 6).baseUnits;
-        if (amount <= 0n) throw new AmountError('Enter a deposit above 0.');
-      } else {
-        validatePhoenixOrderDraft({
+      validatePhoenixOrderDraft({
           action: draft.action,
           collateral: draft.collateral,
           leverage: draft.leverage,
@@ -185,8 +183,7 @@ export function usePhoenixOrderFlow(input: {
           takeProfitPrice: draft.takeProfit,
           tpSlEnabled: draft.tpSlEnabled,
           triggerPrice: draft.triggerPrice,
-        });
-      }
+      });
     } catch (cause) {
       showAppToast({
         outcome: 'error',
@@ -198,7 +195,7 @@ export function usePhoenixOrderFlow(input: {
     // Priced on the device from reads already in hand, when they are current enough: review opens with the
     // order itself, confirmable at once. Anything more than pricing — a collateral transfer to build, a read
     // past its bound — falls through to the full path below, which reads everything afresh.
-    if (!input.fundingOnly) {
+    {
       let instant: PhoenixOrderPlan | null = null;
       try {
         instant = instantPlan.build({
@@ -243,36 +240,32 @@ export function usePhoenixOrderFlow(input: {
       const collateralBaseUnits = draft.action === 'open'
         ? parseAmount(draft.collateral, 6).baseUnits
         : 0n;
-      if (draft.action === 'open') {
-        const next = await preparePhoenixTradeCollateral({
-          apiOrigin: venue.apiOrigin,
-          feePayer: session.mainWalletAddress,
-          marginMode: draft.marginMode,
-          owner: session.address,
-          requiredBaseUnits: collateralBaseUnits,
-          rpcUrl: venue.rpcUrl,
-          signal: abort.signal,
-          signer: session.signer,
-          usdcMint: venue.usdcMint,
-        });
-        if (next !== null) {
-          setPlan(null);
-          setPreparation(next);
-          setPhase('prepared');
-          return;
-        }
-        if (input.fundingOnly) {
-          throw new Error('Phoenix already has available trading balance. Refresh the ticket.');
-        }
-      }
       const latestPortfolio = await fetchFreshPhoenixPortfolio(
         venue.apiOrigin,
-        session.address,
+        account,
         abort.signal,
       );
+      if (abort.signal.aborted) return;
       input.portfolioState.update(latestPortfolio);
+      if (!latestPortfolio.initialized) {
+        const result = await reviewPhoenixAccountSetup({
+          owner: account, apiOrigin: venue.apiOrigin, rpcUrl: venue.rpcUrl,
+          signal: abort.signal, signer: session.signer, phoenixSigner: session.phoenixSigner,
+        });
+        if (abort.signal.aborted) return;
+        if (result === 'pending') {
+          input.recovery.setPending(true);
+          showAppToast({ outcome: 'info', message: 'Phoenix setup confirming.' });
+        }
+        if (result === 'confirmed') {
+          input.portfolioState.refresh();
+          showAppToast({ outcome: 'success', message: 'Ready. Review your trade.' });
+        }
+        setPhase('idle');
+        return;
+      }
       const nextPlan = await preparePhoenixOrder({
-        account: session.address,
+        account,
         action: draft.action,
         apiOrigin: venue.apiOrigin,
         collateralBaseUnits,
@@ -285,12 +278,31 @@ export function usePhoenixOrderFlow(input: {
         side: draft.side,
         snapshot,
         signal: abort.signal,
-        transactionQuote: { feePayer: session.mainWalletAddress, rpcUrl: venue.rpcUrl, signer: session.signer },
+        walletFundingAddress: account,
+        transactionQuote: { feePayer: account, rpcUrl: venue.rpcUrl, signer: session.signer, usdcMint: venue.usdcMint },
         ...(draft.tpSlEnabled
           ? { stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit }
           : {}),
         triggerPrice: draft.triggerPrice,
       });
+      if (nextPlan.walletFunding !== undefined) {
+        const rpc = { apiOrigin: venue.apiOrigin, rpcUrl: venue.rpcUrl, signal: abort.signal, signer: session.signer };
+        try {
+          await previewFundedPhoenixOrder({ ...rpc, account, feePayer: account, plan: nextPlan });
+        } catch (cause) {
+          if (!(cause instanceof PhoenixCombinedOrderLimitError)) throw cause;
+          const step = await preparePhoenixTradeCollateral({ ...rpc,
+            owner: account, feePayer: account, usdcMint: venue.usdcMint, marginMode: draft.marginMode,
+            requiredBaseUnits: collateralBaseUnits + (draft.marginMode === 'cross' ? nextPlan.estimatedFeeBaseUnits : 0n),
+          });
+          if (abort.signal.aborted) return;
+          if (step === null) throw new Error('Funding changed. Review again.');
+          setPlan(null);
+          setPreparation(step);
+          setPhase('prepared');
+          return;
+        }
+      }
       if (!abort.signal.aborted) {
         // The setting it has just read, kept so the next review can be priced without reading it again.
         instantPlan.remember(nextPlan.reviewedSetting);
@@ -317,19 +329,20 @@ export function usePhoenixOrderFlow(input: {
   };
 
   const submitPreparation = async () => {
-    if (preparation === null || session.address === null || session.signer === null) return;
+    if (preparation === null || account === null || preparation.plan.owner !== account || session.signer === null || submitting.current) return;
+    submitting.current = true;
     const scopeToken = captureInAppNotificationScope();
     const abort = new AbortController();
     controller.current = abort;
     setPhase('submitting');
     try {
       const result = await submitTradeCollateralStep({
-        owner: session.address,
+        owner: account,
         rpcUrl: input.venue.rpcUrl,
         signal: abort.signal,
         signer: session.signer,
         step: preparation,
-        publicSigner: session.feePayerSigner,
+        publicSigner: session.phoenixSigner,
       });
       if (result.status !== 'confirmed') {
         input.recovery.setPending(true);
@@ -351,7 +364,7 @@ export function usePhoenixOrderFlow(input: {
       setPreparation(null);
       setPhase('indexing');
       const settlement = await waitForPhoenixDepositCredit({
-        account: session.address,
+        account,
         apiOrigin: input.venue.apiOrigin,
         rpcUrl: input.venue.rpcUrl,
         signal: abort.signal,
@@ -392,11 +405,13 @@ export function usePhoenixOrderFlow(input: {
           scopeToken,
         });
       }
+    } finally {
+      submitting.current = false;
     }
   };
 
   const submit = async (confirmed: PhoenixOrderPlan) => {
-    if (session.address === null || session.mainWalletAddress === null || session.signer === null) return;
+    if (account === null || session.signer === null) return;
     // Single flight, held synchronously. The button disables itself once `phase` renders as submitting,
     // but a second tap can arrive before that render, and with no dialog in between it would reach here.
     if (submitting.current) return;
@@ -407,11 +422,11 @@ export function usePhoenixOrderFlow(input: {
     setPhase('submitting');
     try {
       const result = await submitPhoenixOrder({
-        account: session.address,
+        account,
         apiOrigin: input.venue.apiOrigin,
         intentStartedAtMs: performance.now(),
-        feePayer: session.mainWalletAddress,
-        publicSigner: session.feePayerSigner,
+        feePayer: account,
+        publicSigner: session.phoenixSigner,
         plan: confirmed,
         signal: abort.signal,
         signer: session.signer,

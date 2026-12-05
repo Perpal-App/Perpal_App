@@ -44,11 +44,13 @@ const REVEAL_SIZE = 34;
  */
 export function PortfolioSummaryCard({
   balances,
+  legacyPortfolio,
   onAction,
   onViewAssets,
   portfolio,
 }: {
   readonly balances: WalletBalances | null;
+  readonly legacyPortfolio: PhoenixPortfolioSnapshot | null;
   readonly onAction: (action: FundingAction) => void;
   readonly onViewAssets: () => void;
   readonly portfolio: PhoenixPortfolioSnapshot | null;
@@ -57,7 +59,7 @@ export function PortfolioSummaryCard({
   // setting. Persisting it would belong in preferences and be a deliberate choice, not one tap.
   const [hidden, setHidden] = useState(false);
 
-  const totalDisplay = money(totalFunds(balances, portfolio));
+  const totalDisplay = money(totalFunds(balances, portfolio, legacyPortfolio));
 
   return (
     <View style={styles.stack}>

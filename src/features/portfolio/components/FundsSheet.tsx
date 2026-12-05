@@ -22,14 +22,11 @@ import Svg, { Path } from 'react-native-svg';
 import { AppToastHost } from '@/components/feedback/AppToastHost';
 import { PressableScale } from '@/components/ui/PressableScale';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { DepositFundingPanel } from '@/features/portfolio/components/DepositFundingPanel';
 import { WalletAssetsPanel } from '@/features/portfolio/components/WalletAssetsPanel';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, layout, motion, radii, spacing } from '@/theme/tokens';
 
-export type FundsRequest =
-  | { readonly mode: 'assets' }
-  | { readonly mode: 'deposit' };
+export type FundsRequest = { readonly mode: 'assets' };
 
 /**
  * Share of the sheet's own height a release must be heading past for it to close.
@@ -83,16 +80,14 @@ export function FundsSheet({
   balances,
   request,
   onClose,
-  onBalancesChanged,
-  onPhoenixRefresh,
+  legacySnapshot,
   snapshot,
 }: {
   /** Forwarded so the withdraw panel lists the tokens actually held, not every supported one. */
   readonly balances: WalletBalances | null;
   readonly request: FundsRequest | null;
   readonly onClose: () => void;
-  readonly onBalancesChanged: () => void;
-  readonly onPhoenixRefresh: () => void;
+  readonly legacySnapshot: PhoenixPortfolioSnapshot | null;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const reduceMotion = useReducedMotion();
@@ -266,15 +261,8 @@ export function FundsSheet({
                   showsVerticalScrollIndicator={false}
                   style={styles.scroll}
                 >
-                  {displayedRequest?.mode === 'deposit' ? (
-                    <DepositFundingPanel
-                      balances={balances}
-                      onBalancesChanged={onBalancesChanged}
-                      onPhoenixRefresh={onPhoenixRefresh}
-                    />
-                  ) : null}
                   {displayedRequest?.mode === 'assets' ? (
-                    <WalletAssetsPanel balances={balances} snapshot={snapshot} />
+                    <WalletAssetsPanel balances={balances} legacySnapshot={legacySnapshot} snapshot={snapshot} />
                   ) : null}
                 </ScrollView>
               </View>

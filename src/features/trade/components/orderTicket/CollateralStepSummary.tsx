@@ -17,20 +17,13 @@ import { colors, interfaceType, spacing } from '@/theme/tokens';
  * priced against it, and — when its simulation did not pass — what is missing.
  */
 export function CollateralStepSummary({
-  deposit,
   step,
 }: {
-  /** The deposit form, where this transfer is the whole point rather than a step on the way to an order. */
-  readonly deposit: boolean;
   readonly step: TradeCollateralStep;
 }) {
   return (
     <View style={styles.summary}>
-      {deposit ? null : (
-        <Text style={styles.lead}>
-          This order needs more collateral in Phoenix than is there. Move it first, then review the order.
-        </Text>
-      )}
+      <Text style={styles.lead}>This trade needs a separate deposit. Review the order again after it settles.</Text>
       <TicketPanel style={styles.panel}>
         {collateralStepRows(step).map(([label, value]) => (
           <TicketFigure key={label} label={label} value={value} />

@@ -1,13 +1,13 @@
 # Perpal
 
-Perpal is a non-custodial mobile client for Phoenix Trade perpetual futures on Solana mainnet. You sign in with Privy, trade from a second wallet whose key stays on the phone, and fund it through public Solana transactions.
+Perpal is a non-custodial mobile client for Phoenix Trade perpetual futures on Solana mainnet. Use the same Privy wallet to receive, swap, send, and fund new trades.
 
 Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for Android and iOS (`com.perpal.app`). It runs in a custom dev client. Expo Go is not supported.
 
 ## Features
 
 - Sign in with an email code, Google or X.
-- Receive funds at one Solana address. The app manages its funding and trading signers internally.
+- Receive funds at one Solana address. Fund a new Phoenix order from that wallet in one approval when the transaction fits Solana's limits.
 - Phoenix mainnet markets, with charts, order books, trades and funding by market.
 - Reviewed cross-margin and isolated-margin market orders with adjustable order sizing.
 - Confirm a full, reduce-only close from the position card or chart.
@@ -24,7 +24,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | Markets tab | `TradeScreen` | Search and the live market table |
 | `market/[venueRef]` | `MarketDetailScreen` | Price header, chart, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
 | `market-chart/[venueRef]` | `MarketChartScreen` | Full-screen chart with a landscape toggle |
-| Portfolio tab | `PortfolioScreen` | Total balance, Receive, Fund trades, Swap, Withdraw, assets, PnL, activity, positions and open orders |
+| Portfolio tab | `PortfolioScreen` | Total balance, Receive, Return to wallet, Swap, Withdraw, assets, activity, positions and open orders |
 | Profile tab | `AccountScreen` | Profile, support, sign out, version, and account recovery when needed |
 | `/receive` | `ReceiveScreen` | Solana mainnet address, QR code and Copy address |
 
@@ -66,18 +66,18 @@ flowchart TD
   Intro --> Access
   Access --> Tabs
   Tabs -.->|"background"| Wallet["Create or recover wallet M"]
-  Wallet -.-> Activate["Restore or activate wallet T"]
+  Wallet -.-> Activate["Restore gateway signing and previous account access"]
 ```
 
 `app/_layout.tsx` validates config, then mounts the providers (Privy, wallet provisioning, trading session, preferences) and the Phoenix account monitor. `src/navigation/rootRouteMode.ts` picks the route group.
 
 ## Wallets and keys
 
-| | Main wallet (M) | Trading wallet (T) |
+| | Main wallet (M) | Gateway and previous-account signer (T) |
 | --- | --- | --- |
 | Key | Privy embedded wallet, Privy recovery | On the device, in SecureStore |
 | Created | After sign-in | Derived from M's signature of a fixed message |
-| Signs | The derivation message and reviewed Solana fees, deposits, withdrawals and swaps | Phoenix trades and collateral movements, gateway requests, and transfers from T |
+| Signs | The derivation message and reviewed trades, deposits, withdrawals and swaps | Gateway requests and management of positions or funds held by the previous account |
 
 T's seed is HKDF-SHA512 over M's signature of `DERIVATION_MESSAGE`, salted with M's address (`src/wallet/trading/derivation.ts`). Ed25519 signatures are deterministic, so the same Privy account always derives the same T. The app sets up T automatically and offers a setup or recovery action if needed.
 
@@ -110,15 +110,17 @@ Set one dated goal and an optional upcoming expense on Home. Goal Check uses liv
 
 ### Receive
 
-Open Receive from Portfolio or the quick actions menu to copy or scan the Solana mainnet address. Use **Fund trades** in Portfolio to move USDC to Phoenix.
+Open Receive from Portfolio or the quick actions menu to copy or scan the Solana mainnet address. Receive USDC for trades and SOL for network fees and any account rent.
 
-### Deposits
+### Funding a trade
 
-Enter a USDC amount in **Fund trades**. The first transfer reviews the Phoenix account setup fee and rent, then reviews the deposit after setup confirms. The app checks the entered USDC amount by simulating the Phoenix transaction. The USDC transfer and Phoenix credit are in the same public Solana transaction. The app waits for the venue balance to reflect the credit before using it to trade.
+The order review shows any USDC shortfall drawn from the main wallet. The app simulates the combined deposit and order before presenting it for approval. First-time registration uses a separate reviewed setup transaction because Phoenix co-signs it. If the combined transaction hits Solana's packet or compute limit, approve a separate deposit, wait for credit, then review the order again.
 
 ### Withdrawals
 
-Choose the asset and amount. Trading USDC returns to the Perpal wallet when the destination is blank. Enter a Solana address to send to an external wallet. If the withdrawal needs Phoenix collateral, approve the release before reviewing the destination transfer. The app reads the venue fee from the on-chain withdrawal queue before review, checks it again before signing, and verifies the USDC credit from the confirmed transaction. The launch flow supports immediate releases. When Phoenix has a withdrawal queue, the app asks the user to retry.
+Use **Return to wallet** in Portfolio to withdraw free Phoenix collateral to the main wallet. The review shows the USDC credit, Phoenix withdrawal fee, maximum network fee, and any token account rent. Perpal checks the live fee and available collateral again before signing, then verifies the credited USDC. Queued releases can be retried when immediate withdrawals resume. Use Send for external transfers.
+
+Older positions and open orders remain in Portfolio under **Previous trading account**. Close or cancel them there and use **Return previous funds** to recover the released collateral or funds left in the old wallet. Pending transactions remain tied to the account that signed them.
 
 ### Swaps
 
@@ -252,10 +254,9 @@ Font choices and usage are in [Perpal typography](TYPOGRAPHY.md).
 
 ## Wallet accounts and transaction data
 
-Perpal keeps the trading wallet separate from the login wallet. Direct sends and deposits are recorded on Solana.
+Main wallet trades and transfers are recorded on Solana. Perpal preserves a previous account's identity so its positions, orders, and funds stay accessible.
 
 - Privy holds M's key. If Privy can see the derivation signature, it could derive T (noted in `derivation.ts`).
-- A deposit moves funds from M to T in one transaction, which records both accounts and the amount on-chain.
 - The app signs gateway RPC requests with T, including balance reads for M, so the gateway operator can link the two.
-- Phoenix sees every order and position of T.
+- Phoenix accounts are tied to their authority. New trades use M.
 - Telemetry is off by default.
