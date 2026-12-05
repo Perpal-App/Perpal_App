@@ -74,7 +74,7 @@ export function DirectWithdrawPanel({
   const [mainPhase, setMainPhase] = useState<DirectWithdrawalPhase>('idle');
   const [tradingPhase, setTradingPhase] = useState<DirectWithdrawalPhase>('idle');
   const [pending, setPending] = useState<DirectWithdrawalPlan | null>(null);
-  const [draft, setDraft] = useState<{ headline: string; recipient: string | null; blocker: string | null } | null>(null);
+  const [draft, setDraft] = useState<{ headline: string; recipient: string; blocker: string | null } | null>(null);
   const [releaseReceipt, setReleaseReceipt] = useState<PhoenixReleaseReceipt | null>(null);
   const controller = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
@@ -242,10 +242,6 @@ export function DirectWithdrawPanel({
 
   const prepare = async () => {
     if (running || selected === null) return;
-    const recipient = externalAddress.trim() || (source === 'trading' ? session.mainWalletAddress : null);
-    Keyboard.dismiss();
-    setChoice(selected);
-    setDraft({ headline: `${amount || '0'} ${selected.asset.symbol}`, recipient, blocker: null });
     if (
       !config.ok ||
       session.status !== 'ready' ||
@@ -255,9 +251,21 @@ export function DirectWithdrawPanel({
       asset === null ||
       maxBaseUnits === null
     ) {
-      blockReview('Wallet unavailable.');
+      showAppToast({ outcome: 'error', message: 'Wallet unavailable.' });
       return;
     }
+    const recipient = externalAddress.trim() || (source === 'trading' ? session.mainWalletAddress : null);
+    let destinationAddress: string;
+    try {
+      destinationAddress = directWithdrawalRecipient(new PublicKey(owner), recipient ?? '').toBase58();
+    } catch (cause) {
+      showAppToast({ outcome: 'error', message: directErrorMessage(cause) });
+      return;
+    }
+
+    Keyboard.dismiss();
+    setChoice(selected);
+    setDraft({ headline: `${amount || '0'} ${selected.asset.symbol}`, recipient: destinationAddress, blocker: null });
     let amountBaseUnits: bigint | 'max';
     try {
       amountBaseUnits = asset.kind === 'native' && nativeMaximum
@@ -272,14 +280,6 @@ export function DirectWithdrawPanel({
     }
     if (amountBaseUnits !== 'max' && amountBaseUnits > maxBaseUnits) {
       blockReview(maxBaseUnits <= 0n ? emptyBalanceMessage(asset) : `Not enough ${asset.symbol}.`);
-      return;
-    }
-
-    let destinationAddress: string;
-    try {
-      destinationAddress = directWithdrawalRecipient(new PublicKey(owner), recipient ?? '').toBase58();
-    } catch (cause) {
-      blockReview(directErrorMessage(cause));
       return;
     }
 
