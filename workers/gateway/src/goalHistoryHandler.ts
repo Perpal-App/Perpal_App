@@ -15,8 +15,11 @@ const OPERATION = 'goal_history.read';
 const CACHE_NAME = 'perpal-goal-history-v1';
 const CACHE_CONTROL = 'public, max-age=900, s-maxage=1800';
 const MAX_BODY_BYTES = 128 * 1024;
+const UPSTREAM_TIMEOUT_MS = 5_000;
 const SAMPLE_TOLERANCE_MS = 2 * 3_600_000;
 const MAX_END_AGE_MS = 6 * 3_600_000;
+
+type HistoryStage = 'rate_limit' | 'config' | 'cache' | 'fetch' | 'body' | 'samples';
 
 export async function handleGoalHistoryRequest(
   request: Request,
@@ -35,10 +38,14 @@ export async function handleGoalHistoryRequest(
   if (new URL(request.url).search !== '') return reject(400, 'query_not_supported', 'rejected');
   if (env.GLOBAL_RATE_LIMITER === undefined) return reject(503, 'rate_limit_unavailable', 'error');
 
+  let stage: HistoryStage = 'rate_limit';
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const limit = await env.GLOBAL_RATE_LIMITER.limit({ key: `mainnet:${GOAL_HISTORY_PATH}` });
     if (!limit.success) return reject(429, 'rate_limited', 'rejected');
+    stage = 'config';
     const config = resolveCoinGeckoConfig(env);
+    stage = 'cache';
     const cacheKey = new Request(request.url);
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(cacheKey);
@@ -48,17 +55,29 @@ export async function handleGoalHistoryRequest(
     const url = new URL('/api/v3/coins/solana/market_chart', config.origin);
     url.searchParams.set('vs_currency', 'usd');
     url.searchParams.set('days', String(GOAL_HISTORY_DAYS + 1));
+    const controller = new AbortController();
+    timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    stage = 'fetch';
     const upstream = await fetch(url, {
       headers: {
         accept: 'application/json',
         ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
       },
-      redirect: 'error',
-      signal: AbortSignal.timeout(5_000),
+      // Reject redirect responses below before credentials can be sent to another origin.
+      redirect: 'manual',
+      signal: controller.signal,
     });
-    if (!upstream.ok) return reject(502, 'goal_history_unavailable', 'error');
+    if (!upstream.ok) {
+      console.warn('[Goal history]', { traceId, stage, status: upstream.status });
+      return reject(502, 'goal_history_unavailable', 'error');
+    }
+    stage = 'body';
     const body = await readJsonBody(upstream, MAX_BODY_BYTES);
-    if (!body.ok) return reject(502, 'goal_history_unavailable', 'error');
+    if (!body.ok) {
+      console.warn('[Goal history]', { traceId, stage, code: body.code });
+      return reject(502, 'goal_history_unavailable', 'error');
+    }
+    stage = 'samples';
     const history = parseGoalHistory(body.payload, Date.now());
     const response = new Response(JSON.stringify(history), {
       headers: { ...JSON_HEADERS, 'cache-control': CACHE_CONTROL },
@@ -66,9 +85,12 @@ export async function handleGoalHistoryRequest(
     context.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
     return { response, outcome: 'ok', operation: OPERATION, upstreamMs: performance.now() - started };
   } catch (cause) {
+    console.warn('[Goal history]', { traceId, stage, code: cause instanceof Error ? cause.name : 'unknown' });
     return cause instanceof ConfigurationError
       ? reject(503, 'goal_history_unconfigured', 'error')
       : reject(502, 'goal_history_unavailable', 'error');
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
   }
 }
 

@@ -165,12 +165,13 @@ Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signatu
 
 Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
 
-Goal Check uses the CoinGecko public API by default. Set `COINGECKO_API_KEY` as a Worker secret to use a Demo key. For a paid key, also set `COINGECKO_API_ORIGIN` to `https://pro-api.coingecko.com`. The mobile app uses its existing gateway origin.
+Set `COINGECKO_API_KEY` as a Worker secret for deployed Goal Check history. For a Demo key, keep the public API origin in `wrangler.toml`. For a paid key, set `COINGECKO_API_ORIGIN` to `https://pro-api.coingecko.com` before deploying. The mobile app uses its existing gateway origin.
 
 ```sh
 cd workers/gateway
 npm install
 npx wrangler secret put HELIUS_API_KEY --env mainnet   # repeat for each secret
+npx wrangler secret put COINGECKO_API_KEY --env mainnet
 npm run deploy:mainnet
 npm run tail:mainnet                                   # live logs
 ```
