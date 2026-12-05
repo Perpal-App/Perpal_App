@@ -26,7 +26,19 @@ export type WalletAssetAmount = {
 export type SolanaWalletAction =
   | {
       readonly amount: WalletAssetAmount;
-      readonly type: 'phoenix_deposit' | 'phoenix_withdrawal' | 'receive' | 'send';
+      readonly type: 'phoenix_deposit';
+      readonly wallet: WalletScope;
+    }
+  | {
+      readonly amount: WalletAssetAmount;
+      readonly type: 'phoenix_withdrawal';
+      readonly wallet: WalletScope;
+    }
+  | {
+      readonly amount: WalletAssetAmount;
+      /** The other wallet: where a send went, or where a receive came from; null if unreadable. */
+      readonly counterparty: string | null;
+      readonly type: 'receive' | 'send';
       readonly wallet: WalletScope;
     }
   | {
@@ -38,7 +50,9 @@ export type SolanaWalletAction =
   | {
       readonly amount: WalletAssetAmount;
       readonly from: WalletScope;
+      readonly fromAddress: string;
       readonly to: WalletScope;
+      readonly toAddress: string;
       readonly type: 'transfer';
     };
 
@@ -115,7 +129,7 @@ export function parseSolanaWalletAction(input: {
   const tradingDeltas = input.tradingAddress === input.mainAddress
     ? []
     : walletDeltas(input.tradingAddress, message.accountKeys, meta, definitions);
-  const transfer = matchingTransfer(mainDeltas, tradingDeltas);
+  const transfer = matchingTransfer(mainDeltas, tradingDeltas, input.mainAddress, input.tradingAddress);
 
   if (transfer !== null) return transfer;
 
@@ -162,31 +176,93 @@ export function parseSolanaWalletAction(input: {
     }
 
     const tokenDelta = tokenDeltas.find((delta) => delta.delta !== 0n);
-    if (tokenDelta !== undefined) return movement(candidate.wallet, tokenDelta);
+    if (tokenDelta !== undefined) {
+      return movement(candidate.wallet, tokenDelta, tokenCounterparty(meta, candidate.address, tokenDelta));
+    }
 
     const solDelta = candidate.deltas.find((delta) => delta.symbol === 'SOL');
     if (
       solDelta !== undefined
       && hasSystemTransfer(candidate.address, message.instructions, meta.innerInstructions)
     ) {
-      return movement(candidate.wallet, solDelta);
+      return movement(
+        candidate.wallet,
+        solDelta,
+        systemCounterparty(candidate.address, message.instructions, meta.innerInstructions),
+      );
     }
   }
 
   return null;
 }
 
-function movement(wallet: WalletScope, delta: Delta): SolanaWalletAction {
+function movement(wallet: WalletScope, delta: Delta, counterparty: string | null): SolanaWalletAction {
   return {
     amount: magnitude(delta),
+    counterparty,
     type: delta.delta > 0n ? 'receive' : 'send',
     wallet,
   };
 }
 
+/**
+ * The owner on the other side of a token movement: the account of the same mint whose balance moved
+ * the opposite way, by the largest amount. Read from the token balances, which name owners, rather
+ * than the instruction, which names token accounts.
+ */
+function tokenCounterparty(
+  meta: NonNullable<ParsedWalletTransaction['meta']>,
+  address: string,
+  delta: Delta,
+): string | null {
+  const totals = new Map<string, bigint>();
+  const add = (balances: readonly TokenBalance[] | null | undefined, sign: bigint) => {
+    for (const balance of balances ?? []) {
+      const amount = balance.uiTokenAmount?.amount;
+      if (
+        typeof balance.owner !== 'string'
+        || balance.owner === address
+        || balance.mint !== delta.mint
+        || typeof amount !== 'string'
+        || !/^\d+$/u.test(amount)
+      ) continue;
+      totals.set(balance.owner, (totals.get(balance.owner) ?? 0n) + sign * BigInt(amount));
+    }
+  };
+  add(meta.preTokenBalances, -1n);
+  add(meta.postTokenBalances, 1n);
+  let best: { readonly owner: string; readonly size: bigint } | null = null;
+  for (const [owner, change] of totals) {
+    const opposite = delta.delta < 0n ? change > 0n : change < 0n;
+    const size = change < 0n ? -change : change;
+    if (opposite && (best === null || size > best.size)) best = { owner, size };
+  }
+  return best?.owner ?? null;
+}
+
+/** The other side of a native SOL transfer, from the system program's parsed instruction. */
+function systemCounterparty(
+  address: string,
+  instructions: readonly ParsedInstruction[] | undefined,
+  inner: NonNullable<ParsedWalletTransaction['meta']>['innerInstructions'],
+): string | null {
+  for (const instruction of [
+    ...(instructions ?? []),
+    ...(inner ?? []).flatMap((group) => group.instructions ?? []),
+  ]) {
+    const info = instruction.parsed?.info;
+    if (instruction.program !== 'system' || info === undefined) continue;
+    if (info.source === address && typeof info.destination === 'string') return info.destination;
+    if (info.destination === address && typeof info.source === 'string') return info.source;
+  }
+  return null;
+}
+
 function matchingTransfer(
   mainDeltas: readonly Delta[],
   tradingDeltas: readonly Delta[],
+  mainAddress: string,
+  tradingAddress: string,
 ): SolanaWalletAction | null {
   for (const outgoing of [...mainDeltas, ...tradingDeltas]) {
     if (outgoing.delta >= 0n) continue;
@@ -200,7 +276,9 @@ function matchingTransfer(
       return {
         amount: magnitude(outgoing),
         from: source,
+        fromAddress: source === 'main' ? mainAddress : tradingAddress,
         to: source === 'main' ? 'trading' : 'main',
+        toAddress: source === 'main' ? tradingAddress : mainAddress,
         type: 'transfer',
       };
     }

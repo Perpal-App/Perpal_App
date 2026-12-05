@@ -8,26 +8,27 @@ const POSITIVE = '#137738';
 
 /**
  * Semantic colours, light theme. Values come from the scales in `./palette` (neutral and violet at
- * hue 293). Text on `background`/`surface`: textPrimary 16.8:1, textSecondary 5.9:1, textMuted 4.8:1.
+ * hue 293; the neutrals carry a trace of that hue, OKLCH chroma 0.003–0.010, at the lightness of the
+ * flat greys they replaced). Text on `background`/`surface`: textPrimary 16.8:1, textSecondary 5.9:1, textMuted 4.8:1.
  * Price colours are the darker light-theme green and red (positive 4.9:1, negative 5.8:1 on white).
  */
 export const colors = {
-  background: '#EEEEEE',
-  surface: '#F8F8F8',
-  surfaceElevated: '#E6E6E6',
+  background: '#EEEEF1',
+  surface: '#F8F8FA',
+  surfaceElevated: '#E6E5EA',
   /**
    * A secondary control's fill on a surface that is already raised — a dialog, a sheet: one step above
    * `surfaceElevated`, so it reads as a raised object beside a lit one rather than as a hole cut in it.
    */
-  controlFill: '#E1E1E1',
+  controlFill: '#E1E0E5',
 
-  backgroundTinted: '#EAEAEA',
-  surfaceTinted: '#F2F2F2',
-  border: '#DCDCDC',
-  borderStrong: '#C4C4C4',
-  textPrimary: '#1D1D1D',
-  textSecondary: '#525252',
-  textMuted: '#636363',
+  backgroundTinted: '#EAEAED',
+  surfaceTinted: '#F2F2F5',
+  border: '#DCDBE0',
+  borderStrong: '#C4C3C9',
+  textPrimary: '#1D1C21',
+  textSecondary: '#525157',
+  textMuted: '#636268',
   accent: '#7F45EC',
   accentPressed: '#7034D8',
   accentSoft: '#6D3DCA',

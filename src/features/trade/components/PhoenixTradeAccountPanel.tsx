@@ -1,6 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useSteadyFlag } from '@/components/feedback/useSteadyFlag';
 import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
 import { formatAmountWithCommas, parseAmount } from '@/domain/money/amount';
 import type {
@@ -68,6 +69,9 @@ export function PhoenixTradeAccountPanel({
   const session = useTradingSession();
   const account = session.status === 'ready' ? session.mainWalletAddress : null;
   const accountData = useTradeAccountData(apiOrigin, account);
+  // In the layout above the positions, so it waits out a single rate-limited poll instead of
+  // blinking in and out and shifting the cards under it.
+  const stale = useSteadyFlag(accountData.state.status === 'stale', { hideAfterMs: 10_000, showAfterMs: 15_000 });
   const [tab, setTab] = useState<AccountTab>('positions');
   const portfolio = accountData.state.portfolio;
 
@@ -87,7 +91,7 @@ export function PhoenixTradeAccountPanel({
         </View>
       ) : (
         <>
-          {accountData.state.status === 'stale' ? (
+          {stale ? (
             <Text accessibilityRole="alert" style={styles.stale}>Showing the last confirmed account snapshot.</Text>
           ) : null}
           {tab === 'positions' ? (

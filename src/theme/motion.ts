@@ -22,6 +22,12 @@ export const motion = {
    * so it settles back through one soft overshoot. The give is the point — that is what reads as
    * gooey rather than as a rigid step — and it stays on the UI thread, so it cannot go choppy.
    */
+  /**
+   * How far a raised button squashes as its face goes down onto its lip (`ChunkyButton`): 4%, so a
+   * tap reads as a press from across the screen, then it springs back on `pressGooey`. A quick tap
+   * still runs the full press before the rebound, so it never looks as if nothing happened.
+   */
+  buttonSquash: 0.04,
   pressGooey: {
     damping: 11,
     stiffness: 280,
@@ -396,6 +402,17 @@ export const motion = {
    * ease-in exit holds it dark and then drops it. Ease-out both ways, leaving a little quicker.
    */
   scrim: { inMs: 220, outMs: 180 },
+  /**
+   * A filter chip being chosen: its tonal layer pops in from `fromScale` on a springy, duration-based
+   * curve while it fades in; the chip it leaves fades out quicker and shrinks back a little. On the
+   * UI thread from the tap, before the list it filters re-renders.
+   */
+  filterChip: {
+    select: { duration: 300, dampingRatio: 0.68 },
+    fromScale: 0.82,
+    fadeInMs: 140,
+    fadeOutMs: 120,
+  },
   /** Tab bar: `chip` is the selected tab's pill gliding to its new width. */
   tabBar: {
     chip: { duration: 300, dampingRatio: 0.86 },

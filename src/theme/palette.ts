@@ -36,19 +36,24 @@ export const violet = {
   12: '#321F5C',
 } as const;
 
+/**
+ * Greys tinted with the brand hue (OKLCH hue 293, chroma 0.002 at the light end rising to 0.010), at
+ * the same OKLCH lightness as the flat greys they replace, so every measured contrast holds within a
+ * few hundredths. Pure greys read cold and muddy beside the violet; these read as part of it.
+ */
 export const neutral = {
-  1: '#FDFDFD',
-  2: '#F9F9F9',
-  3: '#F2F2F2',
-  4: '#EAEAEA',
-  5: '#E3E3E3',
-  6: '#D9D9D9',
-  7: '#CACACA',
-  8: '#B1B1B1',
-  9: '#808080',
-  10: '#737373',
-  11: '#636363',
-  12: '#1D1D1D',
+  1: '#FDFDFE',
+  2: '#F9F9FB',
+  3: '#F2F2F5',
+  4: '#EAEAED',
+  5: '#E3E2E7',
+  6: '#D9D8DD',
+  7: '#CAC9CF',
+  8: '#B1B0B6',
+  9: '#807F86',
+  10: '#737279',
+  11: '#636268',
+  12: '#1D1C21',
 } as const;
 
 /**
@@ -138,15 +143,28 @@ export const light = {
    */
   marketRowPressed: '#E1DAEE',
   /**
+   * A chosen filter chip takes its own icon's hue, so a green mark sits on green and a violet one on
+   * violet, and violet is not spent on every choice. `fill` is the object's base at 16% over white,
+   * `lip` at 40% (the raised edge under it): soft enough to stay a selection, not a block of colour.
+   * `ink` is the label: violet 7.02:1, green 4.89:1, orange 4.85:1, red 5.91:1, gold 4.98:1 on the fill.
+   */
+  filterTone: {
+    violet: { fill: '#EAE0FD', lip: '#CAB2FA', ink: '#5420C2' },
+    green: { fill: '#DAF3E5', lip: '#A3E0BD', ink: '#0D763A' },
+    orange: { fill: '#FDEADB', lip: '#FBCBA5', ink: '#A84C07' },
+    red: { fill: '#FBDFE0', lip: '#F5AFB1', ink: '#A61E22' },
+    gold: { fill: '#FFF3DB', lip: '#FFE0A5', ink: '#985B00' },
+  },
+  /**
    * The disc under a market logo drawn only in light colours (NEAR's white glyph, HYPE's mint), so
    * it can be seen on the light theme: a soft charcoal rather than black (`logoContrast` decides).
    */
   marketLogoPlate: '#3A3A3F',
-  /** Portfolio summary. The balance and label share one lavender surface. */
-  portfolioCard: '#DCCDF7',
-  portfolioCardEdge: 'rgba(127, 69, 236, 0.14)',
-  portfolioInk: neutral[12],
-  portfolioLabel: '#5A4A78',
+  /** A failed event in History: the loss colour at 10% over white (#F9E9EA), loss ink on it 4.93:1. */
+  historyFailedFill: '#F9E9EA',
+  /** A pending event in History: warning amber at 12% over white (#F4EDE1), deep amber ink 5.24:1. */
+  historyPendingFill: '#F4EDE1',
+  historyPendingInk: '#8A5703',
   /** A white chip's pressed state layer: violet9 at 12% over white (#F0E9FD); violet11 on it 5.61:1. */
   chipPressedFill: '#F0E9FD',
   tabInk: neutral[10],
@@ -186,25 +204,32 @@ export const light = {
   object3dSky: { light: '#8ED8FF', base: '#33A3F0', deep: '#1F74C2' },
   object3dOrange: { light: '#FFB36B', base: '#F57C1F', deep: '#BF5608' },
   /**
-   * Receive QR: a pale violet panel (violet4) holding a white rounded plate. Modules in violet12
-   * (14.1:1 on white) and the three eyes in violet10 (6.6:1), dark enough on white for any scanner.
-   * Text on the panel in violet12 (11.78:1), secondary text in violet11 (5.52:1).
+   * Receive QR: a grey panel (the tinted neutral4, 1.13:1 against the card) holding a white rounded
+   * plate, so violet stays on the code and the Copy action. Modules in violet12 (14.1:1 on white) and
+   * the three eyes in violet10 (6.6:1), dark enough on white for any scanner. Text on the panel in
+   * neutral12 (14.10:1), secondary text in the secondary ink (6.54:1).
    */
-  qrPanel: violet[4],
+  qrPanel: neutral[4],
   qrPlate: '#FFFFFF',
   qrInk: violet[12],
   qrEye: violet[10],
-  qrOnPanel: violet[12],
-  qrOnPanelMuted: violet[11],
+  qrOnPanel: neutral[12],
+  qrOnPanelMuted: '#525157',
   /**
-   * Home balance card: a charcoal surface (pure grey, like the neutrals) holding the total. White
-   * figure 14.16:1, neutral8 label 6.60:1, the card 12.20:1 against the page. Its actions are white
-   * pills on a light grey lip (the face 14.16:1 against the card), labelled in neutral12 (16.86:1).
-   * The pending figure is a slightly lighter bar under the white sheen.
+   * The balance card (Portfolio): a raised dark grey slab, lit like the 3D icons. Near-neutral (OKLCH
+   * chroma 0.004), not pitch black: the face shades from L 0.37 at the upper left (`balanceCard`)
+   * to L 0.32 at the lower right (`balanceCardDeep`), a faint white sheen clears the top, a hairline
+   * rim catches the light, and a thin darker lip (`balanceCardLip`, L 0.28) is the dropped side
+   * under it. No drop shadow: the card sits on the page rather than floating over what follows it.
+   * White figure 10.46:1 at the lightest point, label 5.23:1. White pills on it with a light grey lip.
    */
-  balanceCard: '#2B2B2B',
-  balanceLabel: neutral[8],
-  balanceSkeleton: '#3D3D3D',
+  balanceCard: '#403F42',
+  balanceCardDeep: '#333235',
+  balanceCardLip: '#29282B',
+  balanceCardRim: 'rgba(255, 255, 255, 0.08)',
+  balanceCardSheen: ['rgba(255, 255, 255, 0.10)', 'rgba(255, 255, 255, 0)'] as const,
+  balanceLabel: '#B7B7BA',
+  balanceSkeleton: '#525255',
   onSolidFace: '#FFFFFF',
   onSolidLip: '#D1D1D1',
   onSolidInk: neutral[12],

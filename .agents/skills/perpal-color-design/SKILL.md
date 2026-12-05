@@ -17,6 +17,21 @@ Colour does one of three jobs on every surface: it separates layers, it says wha
 - Choose the solid (step 9) so white text on it reaches 4.5:1. The mascot's body colour (`mascotLavender`) is artwork and is not a UI role.
 - Record the measured contrast of every text and control pairing in the palette file when a step changes. Compute it; do not estimate by eye.
 
+## Choosing a new colour (method, not taste)
+Pick a hue and tone by these steps, compute every value, and record the numbers in `palette.ts`. A colour picked by eye ("a nice mint") is the failure this section exists to stop.
+1. Name the job (layer, action, state, container for a hero). Only an action gets the solid violet.
+2. Take the hue from the system, never from the air:
+   - the mark the surface belongs to (Portfolio's sky pie gives the Portfolio card its sky), or
+   - a tertiary hue rotated about 60° from the violet (293), as Material 3 derives its tertiary.
+   A hue unrelated to both (the old mint) reads as a different app.
+3. Set tone in OKLCH so containers across hues weigh the same: a hero container at L 0.85–0.90 and C 0.05–0.07; a pale panel at L 0.93–0.96 and C 0.02–0.04. Ink on a container is the same hue at L 0.40 or darker (4.5:1 or more); its primary figure at L 0.25 or darker.
+4. Controls on a tinted container must lift off it. A white pill on a light card needs both:
+   - the face at 1.4:1 or more against the card;
+   - a lip about 0.20 darker in L at the card's hue (2:1 or more on the card), plus a soft shadow in that hue.
+   White on a pastel with a pale lip (1.3:1 and 1.5:1) blends; this was rejected.
+5. Check the whole screen, not the component. Count the hues and solid fills in view: neutrals plus the violet accent, at most one tinted container, and the icons' own colours. If a new colour makes a fourth surface hue, change an existing one or pick from step 2 again.
+6. Neutrals are already tinted (`neutral`, hue 293). Never add a flat grey (`#EEEEEE`-style) or a pure black. Start dark text from the tinted step 12 (`#1D1C21`).
+Settled for the balance card (Portfolio; Home no longer has one): a raised dark grey slab lit like the 3D icons, near-neutral (OKLCH C 0.004), face `light.balanceCard` `#403F42` shading to `balanceCardDeep` `#333235` from the upper left, a 10% white sheen and 8% rim, a thin 3pt lip `balanceCardLip` `#29282B`, and no drop shadow (a shadow and a 6pt lip made it float over the tabs below); white `onSolid` pills. Rejected before it, so do not offer them again: gradients, slate line texture, slate, solid violet or indigo, lavender (`#DCCDF7`), cream, mint (`#C6EADB`), sky (`#B3D9F9`), flat `#2B2B2B`, and the violet-tinted `#2E2D33`.
 ## Combining colours
 - Proportion: neutrals carry most of the screen, tinted brand surfaces a smaller share, and the solid brand colour is reserved for the single primary action (the 60-30-10 habit). If two things on a screen are solid violet, one of them is wrong.
 - One accent per surface. Status colours (positive, negative, warning) appear only for real states and never as decoration.
@@ -35,15 +50,16 @@ Colour does one of three jobs on every surface: it separates layers, it says wha
 - Solid buttons: pressed shifts one or two scale steps or moves the face onto its lip. It does not change hue.
 - Raised buttons (`ChunkyButton`) use the `light.button.*` tones: a face that shades to a deeper step at its foot, a faint sheen that has cleared above the label, a hairline edge and a lip in a darker step of the same hue, and a soft shadow in the lip's hue so the button rests on the surface. White labels are at least 4.5:1 on every face.
 - Every action in a card or flow uses the same primary violet button; colour is never chosen per task or per card. The other `light.button` tones exist for moments outside those flows. Chips (Max, Paste, token) and segmented options use neutral ink, so the button stays the card's one accent.
-- Surfaces inside cards are pale: grey fields (`colors.surfaceElevated`) and pale violet panels (violet3–4, such as the receive QR panel) with dark text. A saturated or dark fill is reserved for the one primary action.
+- Surfaces inside cards are pale grey: fields (`colors.surfaceElevated`) and panels (the tinted `neutral[4]`, such as the receive QR panel) with neutral text. No pale violet panels; violet stays on the action and the content that is the brand (the QR code). A saturated or dark fill is reserved for the one primary action.
 - Text selection and carets use `light.selection` (violet at 24%) and `light.caret`; never a solid accent highlight, which hides the selected text.
 - Focus: a 2-unit border or ring in `light.focus`, at 3:1 or more against the surface.
 
 ## State layers (default for selected, pressed, hover, dragged)
 Tabs, chips, segmented options, menu rows, and list rows show interaction state with a state layer (Material 3), not a hand-picked tint or a border. Use this method every time; never choose a state fill by eye.
 - The fill is the surface's accent (violet9 `#7F45EC`) at a fixed opacity from `stateLayerOpacity` in `palette.ts`, composited over the exact surface it sits on: hover 8%, pressed 12%, selected 12%, dragged 16%.
-- Store the composite as an opaque role in `light` (for example `tabActiveFill` is violet9 at 12% over the bar `#F8F8F8` = `#E9E3F7`). Do not apply translucent fills at runtime; they shift over other backgrounds. A new surface gets its own computed role.
+- Store the composite as an opaque role in `light` (for example `tabActiveFill` is violet9 at 12% over the bar `#F8F8FA` = `#E9E3F7`). Do not apply translucent fills at runtime; they shift over other backgrounds. A new surface gets its own computed role.
 - No border, outline, or edge on a state layer. Borders mark inputs and focus only.
+- Exception, by direction: filter chips (Markets, History) are white pills with a hairline; the chosen one takes its own icon's hue from `light.filterTone` (base at 16% over white for the fill, 40% for a 3pt lip, the hue's ink at 4.8:1 or more; 22% and 55% read too loud). No single accent fill for every choice, no dark fill, no outline-only chips (they blend into the page).
 - The selected label and icon take the accent's text step (violet11), measured at 4.5:1 or more on the composite. Other text keeps its normal role.
 - Selected and pressed use the same opacity; a pressed selected item does not stack a second layer.
 - Report the composite, the surface it was computed over, and the label contrast.

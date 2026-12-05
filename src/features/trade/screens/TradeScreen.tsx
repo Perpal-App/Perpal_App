@@ -1,10 +1,11 @@
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
@@ -143,6 +144,8 @@ export function TradeScreen() {
           <MarketListPlaceholder
             compact={compact}
             filter={filter}
+            onClearSearch={() => setQuery('')}
+            onShowAll={() => setFilter('all')}
             query={query}
             status={venueStatus}
           />
@@ -213,55 +216,68 @@ const PLACEHOLDER_ROWS = 9;
 function MarketListPlaceholder({
   compact,
   filter,
+  onClearSearch,
+  onShowAll,
   query,
   status,
+  style,
 }: {
   readonly compact: boolean;
   readonly filter: MarketFilter;
+  readonly onClearSearch: () => void;
+  readonly onShowAll: () => void;
   readonly query: string;
   readonly status: 'idle' | 'loading' | 'ready' | 'error';
+  /** The list's empty slot passes its own style; merged onto the root so it can fill the space. */
+  readonly style?: StyleProp<ViewStyle>;
 }) {
   const searching = query.trim().length > 0;
+  const showAll = { label: 'Show all markets', onPress: onShowAll };
 
   if (searching) {
     return (
-      <Text accessibilityLiveRegion="polite" style={styles.empty}>
-        {`No market matches “${query.trim()}”.`}
-      </Text>
+      <EmptyResult
+        action={{ label: 'Clear search', onPress: onClearSearch }}
+        icon="grid"
+        style={style}
+        title={`No market matches “${query.trim()}”`}
+      />
     );
   }
-
   if (filter === 'favorites') {
     return (
-      <Text accessibilityLiveRegion="polite" style={styles.empty}>
-        Long-press a market to add it here.
-      </Text>
+      <EmptyResult
+        action={showAll}
+        hint="Long-press any market to add it here."
+        icon="star"
+        style={style}
+        title="No favorites yet"
+      />
     );
   }
   if (status === 'ready' && filter !== 'all') {
     return (
-      <Text accessibilityLiveRegion="polite" style={styles.empty}>
-        {filter === 'gainers' ? 'No market is up over 24h.' : 'No market is down over 24h.'}
-      </Text>
+      <EmptyResult
+        action={showAll}
+        icon={filter === 'gainers' ? 'up' : 'down'}
+        style={style}
+        title={filter === 'gainers' ? 'No market is up over 24h' : 'No market is down over 24h'}
+      />
     );
   }
   if (status === 'ready') {
-    return (
-      <Text accessibilityLiveRegion="polite" style={styles.empty}>
-        No markets reported by Phoenix.
-      </Text>
-    );
+    return <EmptyResult icon="grid" style={style} title="No markets reported by Phoenix" />;
   }
 
   return (
-    <View accessibilityLabel="Loading markets" accessibilityRole="progressbar">
+    <View accessibilityLabel="Loading markets" accessibilityRole="progressbar" style={style}>
       {Array.from({ length: PLACEHOLDER_ROWS }, (_unused, index) => (
         <MarketTableSkeletonRow
-        compact={compact}
-        first={index === 0}
-        key={index}
-        last={index === PLACEHOLDER_ROWS - 1}
-      />
+          compact={compact}
+          first={index === 0}
+          key={index}
+          last={index === PLACEHOLDER_ROWS - 1}
+        />
       ))}
     </View>
   );
@@ -302,11 +318,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     color: colors.textSecondary,
     textAlign: 'center',
-  },
-  empty: {
-    ...typography.bodyCompact,
-    paddingVertical: spacing.xl,
-    textAlign: 'center',
-    color: colors.textSecondary,
   },
 });

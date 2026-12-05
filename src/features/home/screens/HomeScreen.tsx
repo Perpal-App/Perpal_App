@@ -12,7 +12,6 @@ import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { GoalCheckCard } from '@/features/goal-check/public';
-import { AccountOverviewCard } from '@/features/home/components/AccountOverviewCard';
 import { FearGreedCard } from '@/features/home/components/FearGreedCard';
 import {
   MarketMoversSection,
@@ -23,7 +22,6 @@ import { NotificationsPanel } from '@/features/home/components/NotificationsPane
 import { LessonProgress } from '@/features/home/components/LessonProgress';
 import { useFearGreed } from '@/features/home/hooks/useFearGreed';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
-import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
@@ -60,22 +58,7 @@ export function HomeScreen() {
     signer: tradingSession.signer,
   });
   const mainBalance = walletBalances.balances?.mainWallet ?? null;
-  const portfolio = usePhoenixPortfolio(
-    config.ok ? config.value.perps.phoenixApiOrigin : '',
-    tradingSession.status === 'ready' ? tradingSession.mainWalletAddress : null,
-  );
-  const legacyPortfolio = usePhoenixPortfolio(
-    config.ok ? config.value.perps.phoenixApiOrigin : '',
-    tradingSession.status === 'ready' ? tradingSession.address : null,
-  );
   const mainWalletPending = mainWallet.status === 'provisioning';
-  const walletAction = tradingSession.status === 'inactive'
-    ? { label: 'Finish trading setup', onPress: () => void tradingSession.activate() }
-    : tradingSession.status === 'error'
-      ? { label: 'Retry trading setup', onPress: tradingSession.retryRestore }
-      : tradingSession.status === 'recovery-required'
-        ? { label: 'Review account recovery', onPress: () => router.navigate('/account') }
-        : null;
 
   // Indexed, not scanned. Every price message hands back a new snapshot array, so this
   // runs at socket tick rate — and a `find` per market made that a full pass over the
@@ -156,17 +139,9 @@ export function HomeScreen() {
           animating only the box that resized leaves all of its neighbours snapping around it. That
           was the rough shift: the movers list grew smoothly while the news below it jumped. Shared
           physics matters for the same reason; two springs at different rates visibly come apart. */}
-      <RiseInView delay={motion.rise.stagger} layout={layoutMorph()} style={styles.summary}>
-        <AccountOverviewCard
-          balances={walletBalances.balances}
-          legacyPortfolio={legacyPortfolio.snapshot}
-          portfolio={portfolio.snapshot}
-          walletAction={walletAction}
-        />
-      </RiseInView>
 
       {config.ok ? (
-        <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()}>
+        <RiseInView delay={motion.rise.stagger} layout={layoutMorph()}>
           <GoalCheckCard
             gatewayOrigin={config.value.api.origin}
             key={mainWallet.embeddedWalletAddress ?? 'waiting-for-wallet'}
@@ -177,14 +152,14 @@ export function HomeScreen() {
 
       {/* Extra air either side of the sentiment block, which has no container of its own. */}
       <RiseInView
-        delay={motion.rise.stagger * 2}
+        delay={motion.rise.stagger}
         layout={layoutMorph()}
         style={styles.sentiment}
       >
         <FearGreedCard {...fearGreed} />
       </RiseInView>
 
-      <RiseInView delay={motion.rise.stagger * 3} layout={layoutMorph()}>
+      <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()}>
         <MarketMoversSection entries={ranked} onSelect={openMarket} pending={pending} />
       </RiseInView>
 
@@ -230,6 +205,5 @@ const styles = StyleSheet.create({
   // The screen's title: the brand face, bold, one line on any phone at default text size.
   greeting: { ...typography.greeting, flexShrink: 1, color: colors.textPrimary },
   walletAction: { ...typography.label, color: colors.accentSoft },
-  summary: { width: '100%' },
   sentiment: { marginTop: spacing.xs, marginBottom: spacing.xs },
 });

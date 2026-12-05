@@ -32,12 +32,39 @@ export type ActivityItem = {
    * back.
    */
   readonly detail: string | null;
+  /** The exact figures behind the row, for its details card: market, size, price, fee, wallets. */
+  readonly facts: readonly ActivityFact[];
   readonly id: string;
   readonly kind: ActivityKind;
   readonly outcome: 'error' | 'info' | 'success';
   readonly title: string;
   readonly value: string | null;
 };
+
+export type ActivityFact = {
+  readonly label: string;
+  readonly value: string;
+  /** The full value behind a shortened one (an address, a transaction hash): tapping copies it. */
+  readonly copy?: string;
+};
+
+/**
+ * What the merge may conclude about a local event still marked in flight.
+ *
+ * A Solana transaction can land only while its blockhash lives (about 150 slots, under two minutes),
+ * and a landed one shows up in the wallet or venue feed, which then hides the local row. So a local
+ * event still "submitted" well past that window, against a feed that loaded and reaches back to it,
+ * did not land: it is shown as failed rather than pending forever.
+ */
+export type ActivityCoverage = {
+  readonly nowMs: number;
+  readonly remoteReady: boolean;
+  readonly walletReady: boolean;
+};
+
+/** Well past a blockhash's life, so a slow confirmation is never called failed early. */
+const PENDING_LIMIT_MS = 5 * 60_000;
+const IN_FLIGHT: ReadonlySet<InAppNotification['status']> = new Set(['accepted', 'submitted']);
 
 /**
  * The venue's history and this device's own log, as one list newest first.
@@ -51,8 +78,22 @@ export function mergeActivity(
   remote: PhoenixActivity | null,
   local: readonly InAppNotification[],
   walletActivity: readonly SolanaWalletActivity[] = [],
+  coverage: ActivityCoverage | null = null,
 ): readonly ActivityItem[] {
   const authoritative = authoritativeCorrelationKeys(remote);
+  const oldestWalletMs = walletActivity.reduce(
+    (oldest, item) => Math.min(oldest, item.createdAtMs),
+    Number.POSITIVE_INFINITY,
+  );
+  // The wallet feed reads the latest signatures only; an event older than its oldest row is out of reach.
+  const walletReaches = (atMs: number) => walletActivity.length === 0 || atMs >= oldestWalletMs;
+  const didNotLand = (item: InAppNotification): boolean => {
+    if (coverage === null || !IN_FLIGHT.has(item.status)) return false;
+    if (coverage.nowMs - item.createdAtMs < PENDING_LIMIT_MS) return false;
+    return item.kind === 'trade'
+      ? coverage.remoteReady
+      : coverage.walletReady && walletReaches(item.createdAtMs);
+  };
   const portfolioLocal = local.filter(isPortfolioActivity);
   const walletKeys = new Set(walletActivity.map((item) => item.correlationKey));
   const detailedTradeTimes = new Set(
@@ -72,7 +113,7 @@ export function mergeActivity(
       .filter((item) => !item.correlationKeys.some((key) => (
         authoritative.has(key) || walletKeys.has(key)
       )))
-      .map(localItem),
+      .map((item) => localItem(item, didNotLand(item))),
   ];
 
   return items.sort(
@@ -113,23 +154,6 @@ function correlationKey(
   return `${namespace}:${privateIdentifier(namespace, value)}`;
 }
 
-/**
- * Whether a row answers the search box.
- *
- * Title and detail only. The detail line already carries the market symbol, the size, the price and
- * the fee, so searching those two fields covers "SOL", "liquidat", "0.5" and a date fragment without
- * the screen having to index anything. A blank query matches everything.
- */
-export function matchesActivityQuery(item: ActivityItem, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-
-  if (needle.length === 0) return true;
-
-  return item.title.toLowerCase().includes(needle)
-    || item.detail?.toLowerCase().includes(needle) === true
-    || item.value?.toLowerCase().includes(needle) === true;
-}
-
 function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
   const direction = trade.side.endsWith('long') ? 'long' : 'short';
   const opening = trade.side.startsWith('open');
@@ -144,6 +168,13 @@ function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
   return {
     createdAtMs: trade.createdAtMs,
     detail: `${trimDecimal(trade.amount)} ${trade.symbol} at ${usd(trade.price)} · Fee ${usd(trade.fee)}`,
+    facts: [
+      { label: 'Market', value: trade.symbol },
+      { label: 'Side', value: `${opening ? 'Open' : 'Close'} ${direction}` },
+      { label: 'Size', value: `${trimDecimal(trade.amount)} ${trade.symbol}` },
+      { label: 'Price', value: usd(trade.price) },
+      { label: 'Fee', value: usd(trade.fee) },
+    ],
     id: `trade:${trade.historyId}`,
     kind: 'trade',
     outcome: trade.cause === 'normal' ? 'success' : 'info',
@@ -167,6 +198,15 @@ function orderItem(order: PhoenixOrderActivity): ActivityItem {
   return {
     createdAtMs: order.updatedAtMs,
     detail: qualifiers.join(' · '),
+    facts: [
+      { label: 'Market', value: order.symbol },
+      { label: 'Side', value: side },
+      { label: 'Order', value: words(order.orderType) },
+      { label: 'Filled', value: `${trimDecimal(order.filledAmount)} / ${trimDecimal(order.amount)} ${order.symbol}` },
+      { label: 'Price', value: price.replace(/^avg /u, '') },
+      ...(order.reduceOnly ? [{ label: 'Reduce only', value: 'Yes' }] : []),
+      ...(order.reason === null ? [] : [{ label: 'Reason', value: words(order.reason) }]),
+    ],
     id: `order:${phoenixOrderKey(order)}:${order.updatedAtMs}`,
     kind: 'trade',
     outcome: order.orderStatus === 'rejected'
@@ -185,6 +225,10 @@ function balanceItem(item: PhoenixBalanceActivity): ActivityItem {
     // The running balance after the event is the current balance restated once per row, and the
     // header at the top of the screen already owns that figure. The event's own amount is the value.
     detail: null,
+    facts: [
+      { label: 'Account', value: 'Trading account' },
+      { label: 'Balance after', value: usd(item.balance) },
+    ],
     id: `balance:${item.createdAtMs}:${item.eventType}:${item.amount}:${item.balance}`,
     kind,
     outcome: isLiquidationEvent(item.eventType) ? 'info' : 'success',
@@ -193,15 +237,16 @@ function balanceItem(item: PhoenixBalanceActivity): ActivityItem {
   };
 }
 
-function localItem(item: InAppNotification): ActivityItem {
+function localItem(item: InAppNotification, failed: boolean): ActivityItem {
   return {
     createdAtMs: item.createdAtMs,
-    detail: item.message,
+    detail: failed ? 'Did not confirm on Solana. Nothing moved.' : item.message,
+    facts: [{ label: 'Details', value: failed ? 'Did not confirm on Solana. Nothing moved.' : item.message }],
     id: `local:${item.id}`,
     kind: item.kind === 'trade'
       ? 'trade'
       : item.kind === 'withdrawal' ? 'withdrawal' : 'funding',
-    outcome: item.outcome,
+    outcome: failed ? 'error' : item.outcome,
     title: item.title,
     value: null,
   };
@@ -226,6 +271,11 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
       // The pair in words, each asset once: the title names the exchange, the amount the leg that went,
       // this line the leg that came back. The row carries no marks, so nothing else can say it.
       detail: `Received ${assetAmount(action.received)}`,
+      facts: [
+        { label: 'Paid', value: assetAmount(action.spent) },
+        { label: 'Received', value: assetAmount(action.received) },
+        hashFact(item.signature),
+      ],
       kind: 'swap',
       title: `Swapped ${action.spent.symbol} for ${action.received.symbol}`,
       // Unsigned: an exchange is neither a gain nor a loss, and the row's neutral tone says so.
@@ -237,6 +287,11 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
     return {
       ...shared,
       detail: null,
+      facts: [
+        addressFact('From', action.fromAddress),
+        addressFact('To', action.toAddress),
+        hashFact(item.signature),
+      ],
       kind: 'transfer',
       // No symbol: the amount beside it already carries one, and spelling it out here is what made
       // "Moved SOL to main wallet" wrap onto a second line for no added information.
@@ -249,6 +304,7 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
     return {
       ...shared,
       detail: null,
+      facts: [{ label: 'To', value: 'Phoenix trading account' }, hashFact(item.signature)],
       kind: 'funding',
       title: 'Deposited to Phoenix',
       value: `-${assetAmount(action.amount)}`,
@@ -259,6 +315,7 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
     return {
       ...shared,
       detail: null,
+      facts: [{ label: 'From', value: 'Phoenix trading account' }, hashFact(item.signature)],
       kind: 'withdrawal',
       title: 'Withdrew from Phoenix',
       value: `+${assetAmount(action.amount)}`,
@@ -269,10 +326,28 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
   return {
     ...shared,
     detail: null,
+    facts: [
+      ...(action.counterparty === null ? [] : [addressFact(receiving ? 'From' : 'To', action.counterparty)]),
+      hashFact(item.signature),
+    ],
     kind: receiving ? 'funding' : 'withdrawal',
     title: receiving ? 'Received' : 'Sent',
     value: `${receiving ? '+' : '-'}${assetAmount(action.amount)}`,
   };
+}
+
+/** A wallet address, shortened to its first and last six; tapping the row copies it whole. */
+function addressFact(label: 'From' | 'To', address: string): ActivityFact {
+  return { label, value: shortened(address), copy: address };
+}
+
+/** The transaction's signature, shortened the same way and copied whole. */
+function hashFact(signature: string): ActivityFact {
+  return { label: 'Transaction', value: shortened(signature), copy: signature };
+}
+
+function shortened(value: string): string {
+  return value.length > 15 ? `${value.slice(0, 6)}…${value.slice(-6)}` : value;
 }
 
 function assetAmount(amount: WalletAssetAmount): string {

@@ -17,6 +17,8 @@ export type SolanaWalletActivity = {
   readonly createdAtMs: number;
   readonly id: string;
   readonly outcome: 'success';
+  /** The transaction's signature, shown and copied in its details card. Never logged. */
+  readonly signature: string;
 };
 
 type SignatureEntry = {
@@ -109,6 +111,7 @@ export async function fetchSolanaWalletActivity(input: {
       createdAtMs: (entry.blockTime as number) * 1_000,
       id: privateIdentifier('solana-wallet-activity', signature),
       outcome: 'success' as const,
+      signature,
     }];
   }).sort((left, right) => right.createdAtMs - left.createdAtMs);
 

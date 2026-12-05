@@ -29,3 +29,34 @@ export function activityAmountColor(direction: ActivityDirection): string {
   if (direction === 'out' || direction === 'error') return colors.negative;
   return colors.textPrimary;
 }
+
+/** Words that mark an event still in flight, in the titles the app and the venue write. */
+const PENDING = /submitted|confirming|pending|reconciling|crediting|settling|syncing/iu;
+
+export type ActivityState = {
+  readonly failed: boolean;
+  readonly pending: boolean;
+  /** One plain line for what happened: "Sent", "Sending", "Send failed", "Deposited". */
+  readonly title: string;
+};
+
+/**
+ * Where an event stands, read once for the row and its details card. Local events get a plain title
+ * instead of the notification's wording; trades and venue events already read plainly.
+ */
+export function activityState(item: ActivityItem): ActivityState {
+  const failed = item.outcome === 'error';
+  const pending = !failed && PENDING.test(item.title);
+  return { failed, pending, title: plainTitle(item, failed, pending) };
+}
+
+function plainTitle(item: ActivityItem, failed: boolean, pending: boolean): string {
+  // A wallet send that landed and failed on chain reads like the local one: "Send failed", not "Sent".
+  if (!item.id.startsWith('local:')) {
+    return failed && item.kind === 'withdrawal' && item.title === 'Sent' ? 'Send failed' : item.title;
+  }
+  if (item.kind === 'withdrawal') return failed ? 'Send failed' : pending ? 'Sending' : 'Sent';
+  if (item.kind === 'funding') return failed ? 'Deposit failed' : pending ? 'Depositing' : 'Deposited';
+  if (item.kind === 'swap') return failed ? 'Swap failed' : pending ? 'Swapping' : 'Swapped';
+  return failed && item.kind === 'trade' ? 'Trade failed' : item.title;
+}

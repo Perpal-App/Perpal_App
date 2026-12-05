@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import Animated, {
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -27,9 +29,11 @@ const TONES = {
   green: button.green,
   blue: button.blue,
   neutral: button.neutral,
-  /** A white pill on a dark solid surface (the home balance card). */
+  /** A white pill on a dark solid surface (the balance card). */
   onSolid: button.onSolid,
 } as const;
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 // Busy, not invalid: the button keeps its colour and identity and simply dims. Invalid input is
 // reported on press instead of greying the action out, so the user always learns what is missing.
@@ -78,22 +82,34 @@ export function ChunkyButton({
   const unavailable = disabled || loading;
   const tone = TONES[variant];
   const raised = variant !== 'neutral' && variant !== 'onSolid';
+  const reduceMotion = useReducedMotion();
   const pressed = useSharedValue(0);
   // Whichever of release or press comes first springs the face back; the other leaves it alone, so
-  // a second spring never restarts the rebound halfway through.
+  // a second spring never restarts the rebound halfway through. A tap shorter than the press-in still
+  // finishes going down before it comes back up, so even a quick tap shows a full press.
   const released = useRef(true);
   const release = () => {
     if (released.current) return;
     released.current = true;
-    pressed.set(withSpring(0, motion.pressGooey));
+    const from = pressed.get();
+    pressed.set(from >= 0.95
+      ? withSpring(0, motion.pressGooey)
+      : withSequence(
+          withTiming(1, { ...PRESS_IN, duration: Math.round(PRESS_IN.duration * (1 - from)) }),
+          withSpring(0, motion.pressGooey),
+        ));
   };
   const faceStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: pressed.get() * LIP }],
   }));
+  // The whole button gives a little as the face goes down: transform only, on the UI thread.
+  const squashStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: reduceMotion ? 1 : 1 - pressed.get() * motion.buttonSquash }],
+  }));
   const faceHeight = size === 'compact' ? COMPACT_FACE_HEIGHT : FACE_HEIGHT;
 
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ busy: loading, disabled: unavailable }}
@@ -107,7 +123,7 @@ export function ChunkyButton({
         pressed.set(withTiming(1, PRESS_IN));
       }}
       onPressOut={release}
-      style={[styles.hit, unavailable && styles.busy, style]}
+      style={[styles.hit, unavailable && styles.busy, style, squashStyle]}
     >
       <View
         style={[
@@ -156,7 +172,7 @@ export function ChunkyButton({
           </>
         )}
       </Animated.View>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 

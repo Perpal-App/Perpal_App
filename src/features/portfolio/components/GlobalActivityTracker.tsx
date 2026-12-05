@@ -2,20 +2,26 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { EmptyHistoryMark } from '@/assets/svg/EmptyHistoryMark';
+import { EmptyResult } from '@/components/feedback/EmptyResult';
+import { useSteadyFlag } from '@/components/feedback/useSteadyFlag';
 import { PressableScale } from '@/components/ui/PressableScale';
 import {
   ActivityFilters,
+  activityFilterIcon,
   activityFilterLabel,
   type ActivityFilter,
 } from '@/features/portfolio/components/ActivityFilters';
+import { activityDayLabel } from '@/features/portfolio/components/activityFormat';
 import {
+  ActivityDayHeader,
   ActivityRow,
   ActivityRowSkeleton,
 } from '@/features/portfolio/components/ActivityRow';
 import {
-  matchesActivityQuery,
   mergeActivity,
+  type ActivityItem,
 } from '@/features/portfolio/components/activityItems';
+import { matchesActivityQuery } from '@/features/portfolio/components/activitySearch';
 import { usePhoenixActivity } from '@/features/portfolio/hooks/usePhoenixActivity';
 import { useSolanaWalletActivity } from '@/features/portfolio/hooks/useSolanaWalletActivity';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
@@ -26,6 +32,9 @@ import {
 import { colors, interfaceType, radii, spacing } from '@/theme/tokens';
 
 const VISIBLE_PAGE_SIZE = 20;
+/** A stale feed is announced only after this long; the notice clears after this long healthy. */
+const NOTICE_SHOW_MS = 15_000;
+const NOTICE_HIDE_MS = 10_000;
 
 /**
  * The account's history: trades from the venue, fund movements from the venue and from this device.
@@ -43,6 +52,7 @@ export function GlobalActivityTracker({
   account,
   apiOrigin,
   generation,
+  onOpenItem,
   phoenixProgramId,
   paused,
   mainAccount,
@@ -55,6 +65,8 @@ export function GlobalActivityTracker({
   readonly account: string;
   readonly apiOrigin: string;
   readonly generation: number;
+  /** Opens an event's details card; rows are tappable only when this is given. */
+  readonly onOpenItem?: (item: ActivityItem) => void;
   readonly phoenixProgramId: string;
   /**
    * Stops wallet-history RPC while a funding sheet owns the user's attention.
@@ -91,8 +103,12 @@ export function GlobalActivityTracker({
   const [visibleLimit, setVisibleLimit] = useState(VISIBLE_PAGE_SIZE);
 
   const items = useMemo(
-    () => mergeActivity(remote.state.data, local, wallet.state.data),
-    [local, remote.state.data, wallet.state.data],
+    () => mergeActivity(remote.state.data, local, wallet.state.data, {
+      nowMs: Date.now(),
+      remoteReady: remote.state.status === 'ready',
+      walletReady: wallet.state.status === 'ready',
+    }),
+    [local, remote.state.data, remote.state.status, wallet.state.data, wallet.state.status],
   );
   const remoteBalanceCount = remote.state.data?.balances.length ?? 0;
   const remoteOrderCount = remote.state.data?.orders.length ?? 0;
@@ -130,10 +146,17 @@ export function GlobalActivityTracker({
   );
   const displayed = visible.slice(0, visibleLimit);
 
-  const remoteUnavailable = remote.state.status === 'error'
+  const failed = remote.state.status === 'error' || wallet.state.status === 'error';
+  const remoteUnavailable = failed
     || remote.state.status === 'stale'
-    || wallet.state.status === 'error'
     || wallet.state.status === 'stale';
+  // The notice sits above the filters, so it must not blink with every rate-limited poll (each blink
+  // pushed the whole screen down and back). A failure shows at once; a stale feed only once it has
+  // stayed stale, and either clears only after the feeds have stayed healthy.
+  const notice = useSteadyFlag(remoteUnavailable, {
+    hideAfterMs: NOTICE_HIDE_MS,
+    showAfterMs: failed ? 0 : NOTICE_SHOW_MS,
+  });
   const loading = (
     remote.state.status === 'loading'
     || wallet.state.status === 'loading'
@@ -146,7 +169,7 @@ export function GlobalActivityTracker({
     <View style={styles.section}>
       {/* Named by the segment above it, so no heading of its own; the row appears only to offer the
           retry when a source could not be read. */}
-      {remoteUnavailable ? (
+      {notice ? (
         <View style={styles.header}>
           <Text accessibilityLiveRegion="polite" style={styles.notice}>Activity may be out of date.</Text>
           <PressableScale
@@ -202,15 +225,27 @@ export function GlobalActivityTracker({
         ) : items.length === 0 ? (
           <EmptyHistory />
         ) : visible.length === 0 ? (
-          <Text accessibilityLiveRegion="polite" style={styles.status}>
-            {query.trim().length > 0
-              ? `No activity matches “${query.trim()}”.`
-              : 'No activity of this kind yet.'}
-          </Text>
+          <NoMatches
+            filter={filter}
+            onReset={() => {
+              setFilter('all');
+              setQuery('');
+            }}
+            query={query.trim()}
+          />
         ) : (
-          displayed.map((item) => (
-            <ActivityRow item={item} key={item.id} />
-          ))
+          // Grouped by day, newest first: a header wherever the day changes.
+          displayed.map((item, index) => {
+            const day = activityDayLabel(item.createdAtMs);
+            const previous = displayed[index - 1];
+            const newDay = previous === undefined || activityDayLabel(previous.createdAtMs) !== day;
+            return (
+              <View key={item.id} style={styles.entry}>
+                {newDay ? <ActivityDayHeader label={day} /> : null}
+                <ActivityRow item={item} {...(onOpenItem === undefined ? {} : { onPress: onOpenItem })} />
+              </View>
+            );
+          })
         )}
       </View>
 
@@ -236,6 +271,36 @@ export function GlobalActivityTracker({
         </Text>
       ) : null}
     </View>
+  );
+}
+
+/** What a filter says when it holds nothing yet, in words that read as a sentence. */
+const NOTHING_YET: Readonly<Record<ActivityFilter, string>> = {
+  all: 'No activity yet',
+  trade: 'No trades yet',
+  funding: 'No deposits yet',
+  withdrawal: 'Nothing sent yet',
+  swap: 'No swaps yet',
+  transfer: 'No transfers yet',
+};
+
+/** A filter or search that matches nothing: the shared centred empty state with one way out. */
+function NoMatches({
+  filter,
+  onReset,
+  query,
+}: {
+  readonly filter: ActivityFilter;
+  readonly onReset: () => void;
+  readonly query: string;
+}) {
+  return (
+    <EmptyResult
+      action={{ label: 'Show all activity', onPress: onReset }}
+      icon={query.length > 0 ? 'grid' : activityFilterIcon(filter)}
+      style={styles.noMatches}
+      title={query.length > 0 ? `No results for “${query}”` : NOTHING_YET[filter]}
+    />
   );
 }
 
@@ -266,7 +331,8 @@ function EmptyHistory() {
 const styles = StyleSheet.create({
   // No top rule. The screen separates its blocks with its own gap, and a hairline above every section
   // drew a line across a page that already has a card edge every few points.
-  section: { gap: spacing.sm },
+  // Grows to the screen's height, so an empty result can centre in the space under the filters.
+  section: { flexGrow: 1, gap: spacing.sm },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -289,10 +355,14 @@ const styles = StyleSheet.create({
   // No top rule any more. It existed to close the first row's open top edge when the rows were bands
   // in one container; each row now carries its own rim, so the rule was a line drawn above a card
   // that already had one. The gap is what separates them.
-  list: { overflow: 'hidden', gap: spacing.xs },
+  // Pulled out 12 so the cards' content lands on the screen gutter, like the assets list.
+  list: { flexGrow: 1, overflow: 'hidden', gap: spacing.xs, marginHorizontal: -spacing.sm },
+  entry: { gap: spacing.xs },
   // The list's own rhythm, so the placeholder cards sit exactly where the real ones will.
   loading: { gap: spacing.xs },
-  status: { ...interfaceType.body, paddingVertical: spacing.md, color: colors.textSecondary },
+  // Centred in the column; the list's −12 bleed is undone so the centre is the screen's.
+  // The list's −12 bleed undone, so the empty state centres on the screen.
+  noMatches: { marginHorizontal: spacing.sm },
   error: { ...interfaceType.caption, color: colors.negative },
   more: {
     minHeight: 40,
@@ -303,7 +373,14 @@ const styles = StyleSheet.create({
   },
   moreText: { ...interfaceType.control, color: colors.textPrimary },
   count: { ...interfaceType.figureCaption, color: colors.textMuted },
-  empty: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl },
+  empty: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xxl * 2,
+  },
   emptyTitle: { ...interfaceType.headline, marginTop: spacing.xs, color: colors.textPrimary },
   emptyMessage: {
     ...interfaceType.caption,

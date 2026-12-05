@@ -19,6 +19,7 @@ import {
  * violet. Inset to the screen gutter so its edges line up with the heading above and the list below.
  */
 export function SearchField({
+  autoCapitalize = 'characters',
   compact = false,
   face = 'brand',
   flush = false,
@@ -26,6 +27,8 @@ export function SearchField({
   placeholder,
   value,
 }: {
+  /** Tickers by default (the markets list); `none` where the query is ordinary words (history). */
+  readonly autoCapitalize?: 'characters' | 'none';
   readonly compact?: boolean;
   /**
    * The face the query is typed in. `brand`, the default, sets it in Poppins with the markets list it
@@ -51,7 +54,7 @@ export function SearchField({
       <SearchGlyph />
       <TextInput
         accessibilityLabel={placeholder}
-        autoCapitalize="characters"
+        autoCapitalize={autoCapitalize}
         autoCorrect={false}
         onBlur={() => setFocused(false)}
         onChangeText={onChangeText}
