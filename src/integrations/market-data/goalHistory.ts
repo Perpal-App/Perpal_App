@@ -1,22 +1,34 @@
 import { fetch } from 'expo/fetch';
 
 import {
-  GOAL_HISTORY_DAY_MS, GOAL_HISTORY_DAYS, GOAL_HISTORY_PATH,
+  GOAL_HISTORY_DAY_MS, GOAL_HISTORY_DAYS, GOAL_HISTORY_PATH, GOAL_HISTORY_WEEK_MS,
   type GoalHistory, type GoalHistoryPoint,
 } from '@/integrations/market-data/goalHistoryProtocol';
 
 const CACHE_AGE_MS = 15 * 60_000;
+const HISTORY_TIMEOUT_MS = 7_000;
+export const COINGECKO_ATTRIBUTION_URL = 'https://www.coingecko.com/en/api';
 let cache: { readonly origin: string; readonly data: GoalHistory; readonly fetchedAtMs: number } | null = null;
 
 export async function fetchGoalHistory(origin: string, signal: AbortSignal): Promise<GoalHistory> {
   if (cache?.origin === origin && Date.now() - cache.fetchedAtMs < CACHE_AGE_MS) return cache.data;
-  const response = await fetch(new URL(GOAL_HISTORY_PATH, origin).toString(), {
-    headers: { accept: 'application/json' }, signal,
-  });
-  if (!response.ok) throw new Error('Historical SOL prices are unavailable.');
-  const data = parseHistory(await response.json());
-  if (!signal.aborted) cache = { origin, data, fetchedAtMs: Date.now() };
-  return data;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, HISTORY_TIMEOUT_MS);
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
+  try {
+    const response = await fetch(new URL(GOAL_HISTORY_PATH, origin).toString(), {
+      headers: { accept: 'application/json' }, signal: controller.signal,
+    });
+    if (!response.ok) throw new Error('Historical SOL prices are unavailable.');
+    const data = parseHistory(await response.json());
+    if (!controller.signal.aborted) cache = { origin, data, fetchedAtMs: Date.now() };
+    return data;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 function parseHistory(value: unknown): GoalHistory {
@@ -26,10 +38,19 @@ function parseHistory(value: unknown): GoalHistory {
       data.end.atMs > Date.now() + 60_000 || Date.now() - data.end.atMs > 7 * 3_600_000) {
     throw new Error('Historical SOL prices are unavailable.');
   }
-  return { asset: data.asset, source: data.source, start: data.start, end: data.end };
+  const week = data.worstWeek;
+  const worstWeek = week != null && validPoint(week.start) && validPoint(week.end) &&
+    week.end.atMs - week.start.atMs === GOAL_HISTORY_WEEK_MS &&
+    week.start.atMs >= data.end.atMs - GOAL_HISTORY_DAYS * GOAL_HISTORY_DAY_MS &&
+    week.end.atMs <= data.end.atMs && priceBaseUnits(week.end) < priceBaseUnits(week.start) ? week : null;
+  return { asset: data.asset, source: data.source, start: data.start, end: data.end, worstWeek };
+}
+
+function priceBaseUnits(point: GoalHistoryPoint): bigint {
+  return BigInt(point.priceUsd.replace('.', ''));
 }
 
 function validPoint(value: GoalHistoryPoint | undefined): value is GoalHistoryPoint {
   return value != null && Number.isSafeInteger(value.atMs) && value.atMs > 0 && typeof value.priceUsd === 'string' &&
-    /^\d{1,9}\.\d{8}$/u.test(value.priceUsd) && value.priceUsd !== '0.00000000';
+    /^(?:0|[1-9]\d{0,8})\.\d{8}$/u.test(value.priceUsd) && value.priceUsd !== '0.00000000';
 }

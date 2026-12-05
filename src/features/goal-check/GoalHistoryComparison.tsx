@@ -3,12 +3,10 @@ import { useCallback, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { compareGoalWithHistory, formatGoalUsdc } from '@/domain/goals/goalPlan';
-import { fetchGoalHistory } from '@/integrations/market-data/goalHistory';
+import { COINGECKO_ATTRIBUTION_URL, fetchGoalHistory } from '@/integrations/market-data/goalHistory';
 import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol';
 import { showAppToast } from '@/storage/appToast';
 import { interfaceType, layout, light, spacing } from '@/theme/tokens';
-
-const COINGECKO_ATTRIBUTION_URL = 'https://www.coingecko.com/en/api';
 
 export function GoalHistoryComparison({ gatewayOrigin, targetBaseUnits }: {
   readonly gatewayOrigin: string;

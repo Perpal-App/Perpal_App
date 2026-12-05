@@ -2,7 +2,9 @@ import {
   GOAL_HISTORY_DAY_MS,
   GOAL_HISTORY_DAYS,
   GOAL_HISTORY_PATH,
+  GOAL_HISTORY_WEEK_MS,
   type GoalHistory,
+  type GoalHistoryWindow,
 } from '../../../src/integrations/market-data/goalHistoryProtocol';
 
 import { ConfigurationError, resolveCoinGeckoConfig, type WorkerEnv } from './env';
@@ -12,7 +14,7 @@ import type { WorkerWaitUntilContext } from './marketBriefingHandler';
 import type { PublicDataResult } from './publicDataRouter';
 
 const OPERATION = 'goal_history.read';
-const CACHE_NAME = 'perpal-goal-history-v1';
+const CACHE_NAME = 'perpal-goal-history-v2';
 const CACHE_CONTROL = 'public, max-age=900, s-maxage=1800';
 const MAX_BODY_BYTES = 128 * 1024;
 const UPSTREAM_TIMEOUT_MS = 5_000;
@@ -122,5 +124,31 @@ export function parseGoalHistory(value: unknown, nowMs: number): GoalHistory {
     source: 'CoinGecko',
     start: { atMs: start.atMs, priceUsd: start.price.toFixed(8) },
     end: { atMs: end.atMs, priceUsd: end.price.toFixed(8) },
+    worstWeek: worstCompletedWeek(points, targetMs),
   };
+}
+
+function worstCompletedWeek(
+  points: readonly { atMs: number; price: number }[],
+  earliestMs: number,
+): GoalHistoryWindow | null {
+  const days = new Map<number, { priceUsd: string; scaled: bigint }>();
+  for (const { atMs, price } of points) {
+    if (atMs < earliestMs || atMs % GOAL_HISTORY_DAY_MS !== 0) continue;
+    const priceUsd = price.toFixed(8);
+    days.set(atMs, { priceUsd, scaled: BigInt(priceUsd.replace('.', '')) });
+  }
+
+  let worst: GoalHistoryWindow | null = null;
+  let worstStart = 1n;
+  let worstEnd = 1n;
+  for (const [atMs, start] of days) {
+    const endMs = atMs + GOAL_HISTORY_WEEK_MS;
+    const end = days.get(endMs);
+    if (end === undefined || end.scaled * worstStart >= start.scaled * worstEnd) continue;
+    worst = { start: { atMs, priceUsd: start.priceUsd }, end: { atMs: endMs, priceUsd: end.priceUsd } };
+    worstStart = start.scaled;
+    worstEnd = end.scaled;
+  }
+  return worst;
 }

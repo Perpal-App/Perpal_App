@@ -14,6 +14,20 @@ describe('Goal Check history', () => {
       source: 'CoinGecko',
       start: { atMs: start + hour / 2, priceUsd: '102.50000000' },
       end: { atMs: end, priceUsd: '110.00000000' },
+      worstWeek: null,
+    });
+  });
+
+  it('picks the largest percentage decline across exact seven-day UTC samples', () => {
+    const midnight = Date.UTC(2026, 11, 5);
+    const day = 24 * hour;
+    const history = parseGoalHistory({ prices: [
+      [midnight - 8 * day, 100], [midnight, 90], [start, 113], [midnight - 24 * day, 200],
+      [midnight - day, 60], [midnight - 17 * day, 150], [end, 101], [midnight - hour, 1],
+    ] }, now);
+    expect(history.worstWeek).toEqual({
+      start: { atMs: midnight - 8 * day, priceUsd: '100.00000000' },
+      end: { atMs: midnight - day, priceUsd: '60.00000000' },
     });
   });
 

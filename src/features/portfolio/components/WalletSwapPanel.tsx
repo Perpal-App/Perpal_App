@@ -1,6 +1,6 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { ActionButton } from '@/components/ui/ActionButton';
@@ -9,7 +9,9 @@ import { StatusRow } from '@/components/ui/StatusRow';
 import { readAppConfig } from '@/config/appConfig';
 import { parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
+import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
 import { WalletSwapConfirmationDialog } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
+import { useBuyExitCheck } from '@/features/portfolio/hooks/useBuyExitCheck';
 import { useWalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
   formatSol,
@@ -63,6 +65,9 @@ export function WalletSwapPanel({
   const submitInFlight = useRef(false);
   const to: SwapAsset = from === 'USDC' ? 'SOL' : 'USDC';
   const owner = scope === 'main' ? session.mainWalletAddress : session.address;
+  const buyPlan = plan?.from === 'USDC' && plan.owner === owner ? plan : null;
+  const buyExitData = useBuyExitCheck(config.ok ? config.value.api.origin : null, buyPlan, session.signer);
+  const advisory = buyPlan === null ? null : <BuyExitCheck data={buyExitData} swap={buyPlan} />;
   const walletBalance = (scope === 'main'
     ? balances?.mainWallet
     : balances?.tradingWallet) ?? null;
@@ -164,6 +169,7 @@ export function WalletSwapPanel({
         });
       }
       if (!controller.signal.aborted) {
+        if (next.from === 'USDC') Keyboard.dismiss();
         setAmount(formatSwapAmount(next.amountBaseUnits, next.from));
         setPlan(next);
         setPhase('idle');
@@ -325,6 +331,7 @@ export function WalletSwapPanel({
       <StatusRow label="You receive" value={plan === null
         ? to
         : `${formatSwapAmount(plan.swap.minimumOutputBaseUnits, to)} ${to} minimum`} />
+      {advisory}
       {plan === null ? null : (
         <>
           <StatusRow label="Network fee" value={formatSol(plan.swap.feeLamports)} />
@@ -365,6 +372,7 @@ export function WalletSwapPanel({
 
       {plan === null ? null : (
         <WalletSwapConfirmationDialog
+          advisory={advisory}
           estimatedEndingSol={formatSol(plan.swap.estimatedEndingSolLamports)}
           expiresAt={formatSwapExpiry(plan.expiresAtMs)}
           fee={formatSol(plan.swap.feeLamports)}

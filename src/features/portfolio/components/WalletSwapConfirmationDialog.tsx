@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -5,6 +6,7 @@ import { StatusRow } from '@/components/ui/StatusRow';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 
 export type WalletSwapConfirmationDialogProps = {
+  readonly advisory?: ReactNode;
   readonly estimatedEndingSol?: string | null;
   readonly expiresAt: string;
   readonly fee: string;
@@ -25,6 +27,7 @@ export type WalletSwapConfirmationDialogProps = {
 
 /** A financial review surface that knows presentation, not swap-plan implementation details. */
 export function WalletSwapConfirmationDialog({
+  advisory,
   estimatedEndingSol,
   expiresAt,
   fee,
@@ -82,6 +85,8 @@ export function WalletSwapConfirmationDialog({
             <StatusRow label="Estimated SOL after" selectable singleLine value={estimatedEndingSol} />
           )}
         </View>
+
+        {advisory}
 
         {temporaryRentRefundNote === null || temporaryRentRefundNote === undefined ? null : (
           <Text selectable style={styles.note}>{temporaryRentRefundNote}</Text>

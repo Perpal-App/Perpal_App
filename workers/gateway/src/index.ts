@@ -1,4 +1,5 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
+import { SWAP_EXIT_QUOTE_OPERATION, SWAP_EXIT_QUOTE_PATH } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 
 import {
   ConfigurationError,
@@ -42,6 +43,7 @@ import {
   handleSwapBuildRequest,
   SWAP_BUILD_PATH,
 } from './swapBuildHandler';
+import { handleSwapExitQuoteRequest } from './swapExitQuoteHandler';
 
 const MAX_RPC_BODY_BYTES = 256 * 1024;
 const MAX_TELEMETRY_BODY_BYTES = 16 * 1024;
@@ -167,7 +169,8 @@ export default {
       );
     }
 
-    if (!['/v1/rpc', '/v1/telemetry', SWAP_BUILD_PATH].includes(url.pathname)) {
+    const swapRoute = url.pathname === SWAP_BUILD_PATH || url.pathname === SWAP_EXIT_QUOTE_PATH;
+    if (!swapRoute && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
       return complete(
         errorResponse(404, 'not_found', 'Unknown route.', traceId),
         'rejected',
@@ -205,7 +208,7 @@ export default {
       request,
       url.pathname === '/v1/rpc'
         ? MAX_RPC_BODY_BYTES
-        : url.pathname === SWAP_BUILD_PATH
+        : swapRoute
           ? MAX_SWAP_BODY_BYTES
           : MAX_TELEMETRY_BODY_BYTES,
     );
@@ -250,8 +253,8 @@ export default {
       if (validation.batchRequests !== null) {
         batchRequests = validation.batchRequests;
       }
-    } else if (url.pathname === SWAP_BUILD_PATH) {
-      operation = 'swap.build';
+    } else if (swapRoute) {
+      operation = url.pathname === SWAP_EXIT_QUOTE_PATH ? SWAP_EXIT_QUOTE_OPERATION : 'swap.build';
     } else {
       operation = 'telemetry.write';
     }
@@ -297,7 +300,7 @@ export default {
       });
     }
 
-    if (url.pathname === SWAP_BUILD_PATH) {
+    if (swapRoute) {
       if (config.jupiter === null) {
         return complete(
           errorResponse(
@@ -311,7 +314,8 @@ export default {
           { auth: authDuration },
         );
       }
-      const result = await handleSwapBuildRequest({
+      const handleSwap = url.pathname === SWAP_EXIT_QUOTE_PATH ? handleSwapExitQuoteRequest : handleSwapBuildRequest;
+      const result = await handleSwap({
         config: config.jupiter,
         payload: bodyResult.payload,
         traceId,

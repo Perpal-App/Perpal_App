@@ -124,6 +124,8 @@ Choose the asset and amount. Trading USDC returns to the Perpal wallet when the 
 
 USDC and SOL, in either wallet. The gateway fetches a Jupiter route (`/v1/swap/build`). Before signing, the device checks the mints, the amount, a 0.5% slippage limit, the instructions and a fee cap of 0.002 SOL.
 
+Buy & Exit Check appears in the USDC-to-SOL review. It shows the remaining wallet budget, the effect of the largest seven-day SOL decline over the past 30 days, and a fresh Jupiter estimate for selling the minimum SOL received. The two market-data reads load independently of the swap review and signing.
+
 ### Interruptions
 
 Funding steps and orders save their progress to SecureStore before each send, and resume from the last confirmed stage after a crash or app switch. A lost Solana send is retried with the same signed bytes. Order and withdrawal recovery use the saved Solana signature. Phoenix History supplies the final fill state.
@@ -153,6 +155,7 @@ The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `sc
 | --- | --- | --- |
 | `POST /v1/rpc` | Signed | Solana RPC with Helius/Alchemy failover, a method allowlist and idempotent writes |
 | `POST /v1/swap/build` | Signed | Jupiter swap route |
+| `POST /v1/swap/exit-quote` | Signed | Read-only Jupiter estimate for selling the reviewed SOL amount back to USDC |
 | `POST /v1/telemetry` | Signed | Client telemetry into Workers Analytics Engine |
 | `/v1/token-prices` | Public | Jupiter USD prices |
 | `/v1/sentiment/fear-greed` | Public | Fear and Greed index |

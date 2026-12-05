@@ -1,3 +1,3 @@
 export { GoalCheckCard } from './GoalCheckCard';
-export { GoalCheckProvider } from './GoalCheckProvider';
+export { GoalCheckProvider, useGoalCheck } from './GoalCheckProvider';
 export { GoalFundingImpact, GoalWalletImpact } from './GoalReviewImpact';
