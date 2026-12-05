@@ -182,7 +182,7 @@ export async function prepareStablecoinSwap(
     simulation.value.unitsConsumed <= 0
   ) {
     throw new StablecoinSwapError(
-      'The token-swap preview failed. No transaction was signed.',
+      'Preview failed. Nothing signed.',
       'simulation_failed',
     );
   }
@@ -251,7 +251,7 @@ export function assertStablecoinSwapTransactionUnchanged(
     )
   ) {
     throw new StablecoinSwapError(
-      'The token swap changed after review. Request a fresh quote.',
+      'Quote changed. Try again.',
       'transaction_mismatch',
     );
   }
@@ -274,17 +274,17 @@ export function assertStablecoinSwapSolFunding(
     fee > MAX_SWAP_NETWORK_FEE_LAMPORTS
   ) {
     throw new StablecoinSwapError(
-      'The network fee could not be verified.',
+      'Couldn’t check the fee.',
       'fee_invalid',
     );
   }
   if (balance < fee + rent + nativeInputLamports) {
     throw new StablecoinSwapError(
       nativeInputLamports > 0n
-        ? 'The wallet does not have enough SOL for this amount, rent, and fee.'
+        ? 'Not enough SOL with the fee.'
         : rent > 0n
-          ? 'The wallet needs more SOL for token-account rent and the fee.'
-          : 'The wallet needs more SOL for the network fee.',
+          ? 'Add SOL for rent and fee.'
+          : 'Add SOL for the fee.',
       'insufficient_sol',
     );
   }
@@ -380,7 +380,7 @@ function assertWrappedSolAccountEmpty(
   const wrapped = wrappedSolSnapshot(input, inputAccount, outputAccount);
   if (wrapped.amountBaseUnits !== 0n) {
     throw new StablecoinSwapError(
-      'Unwrap the existing WSOL balance before using native SOL swap.',
+      'Unwrap your WSOL first.',
       'wsol_balance_present',
     );
   }
@@ -406,7 +406,7 @@ function feeNumberToBigInt(value: number | null): bigint {
   const fee = safeLamports(value);
   if (fee === null) {
     throw new StablecoinSwapError(
-      'The network fee could not be verified.',
+      'Couldn’t check the fee.',
       'fee_invalid',
     );
   }
@@ -422,7 +422,7 @@ function safeLamports(value: number | bigint | null): bigint | null {
 
 function invalidPlan(): StablecoinSwapError {
   return new StablecoinSwapError(
-    'The token swap does not match the confirmed intent.',
+    'Swap changed. Try again.',
     'plan_invalid',
   );
 }

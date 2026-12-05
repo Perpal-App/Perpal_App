@@ -198,7 +198,7 @@ function unsignedAmount(value: string): bigint {
 
 function invalidPlan(): StablecoinSwapError {
   return new StablecoinSwapError(
-    'The token swap does not match the confirmed intent.',
+    'Swap changed. Try again.',
     'plan_invalid',
   );
 }

@@ -281,9 +281,8 @@ export function FastPhoenixFundingPanel({
         ) : null}
         confirming={phase === 'submitting' || phase === 'pending'}
         headline={plan.registration === null ? `${token(plan.amountBaseUnits)} USDC` : 'Set up trading'}
-        note={plan.registration === null
-          ? 'This transfer is public on Solana.'
-          : 'Review the USDC transfer once account setup confirms.'}
+        logoUrl={config.ok ? balances?.tokenMetadata.get(config.value.perps.usdcMint)?.imageUrl ?? null : null}
+        note={plan.registration === null ? null : 'Review the USDC transfer once account setup confirms.'}
         onBack={() => {
           controller.current?.abort();
           setPlan(null);
@@ -303,9 +302,9 @@ export function FastPhoenixFundingPanel({
             ? [{ label: 'Account rent', value: `${sol(plan.rentLamports)} SOL` }]
             : []),
         ]}
-        slideLabel={plan.registration === null ? 'Slide to deposit' : 'Slide to set up'}
+        confirmLabel={plan.registration === null ? 'Deposit' : 'Set up'}
+        icon={plan.registration === null ? 'deposit' : undefined}
         title={plan.registration === null ? 'Review deposit' : 'Review account setup'}
-        workingLabel={plan.registration === null ? 'Depositing' : 'Setting up'}
       />
     );
   }

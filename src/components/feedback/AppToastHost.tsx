@@ -16,29 +16,19 @@ import {
   dismissAppToast,
   readAppToast,
   subscribeAppToast,
-  TOAST_MESSAGE_LIMIT,
-  TOAST_ONE_LINE_CHARACTERS,
   type AppToast,
 } from '@/storage/appToast';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /**
- * How long a one-line toast stays before it closes itself, every outcome included. Measured from
- * when the toast is up; the entrance and exit are on top of this.
+ * How long a toast stays before it closes itself, every outcome included. Measured from when the
+ * toast is up; the entrance and exit are on top of this. Every toast is one short line.
  */
-const DISMISS_AFTER_MS = 2_000;
-/** Reading time added for each character past the first line (about 200 words a minute). */
-const READING_MS_PER_CHARACTER = 45;
+const DISMISS_AFTER_MS = 2_200;
 const MARK = 18;
 const { toast: timing } = motion;
 const EXIT_EASING = Easing.in(Easing.cubic);
 const NUDGE_TO = 0.92;
-
-function dismissDelayMs(message: string): number {
-  const shown = Math.min(message.length, TOAST_MESSAGE_LIMIT);
-  const secondLine = Math.max(0, shown - TOAST_ONE_LINE_CHARACTERS);
-  return DISMISS_AFTER_MS + secondLine * READING_MS_PER_CHARACTER;
-}
 
 type Outcome = AppToast['outcome'];
 
@@ -79,7 +69,7 @@ export function AppToastHost() {
 
   useEffect(() => {
     if (toast === null) return;
-    const timer = setTimeout(() => dismissAppToast(toast.id), dismissDelayMs(toast.message));
+    const timer = setTimeout(() => dismissAppToast(toast.id), DISMISS_AFTER_MS);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -218,7 +208,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: radii.lg,
+    // One line, so a full pill.
+    borderRadius: radii.pill,
     borderCurve: 'continuous',
     boxShadow: [
       { offsetX: 0, offsetY: 2, blurRadius: 4, color: light.shadowNear },
@@ -226,6 +217,6 @@ const styles = StyleSheet.create({
     ],
   },
   mark: { width: MARK, height: MARK, flexShrink: 0 },
-  // Wraps instead of truncating; `TOAST_MESSAGE_LIMIT` keeps copy to about two lines.
+  // One line at default text size (`TOAST_MESSAGE_LIMIT`); wraps rather than cuts at larger sizes.
   message: { ...typography.toast, flexShrink: 1, color: light.textOnSolid },
 });

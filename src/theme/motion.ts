@@ -356,12 +356,6 @@ export const motion = {
     drop: 24,
   },
   /**
-   * Tab bar and its quick actions. `chip` is the selected tab's pill gliding to its new width.
-   * `menuOpenMs` grows the menu out of the action button toward the top left on an ease-out curve;
-   * `menuCloseMs` folds it back on an ease-in curve, quicker than it opened. `menuFrom` is the scale
-   * it grows from: 0.6, so the card travels a short distance and arrives quickly.
-   */
-  /**
    * The floating action card (receive, swap, send), drawn in the app's own tree rather than a native
    * modal so it starts moving on the frame after the tap.
    *
@@ -377,17 +371,61 @@ export const motion = {
     fromScale: 0.96,
     closeMs: 180,
     closeTravel: 24,
+    /**
+     * Drag down to close, tuned against accidental closes: the drag starts after `startDistance`
+     * points and fails on sideways movement; it closes past `distanceShare` of the card's height or on
+     * a flick faster than `flickVelocity` (points a second) that has travelled `flickMinDistance`.
+     * Otherwise it springs back on `settle`. Taps outside are ignored for `tapGuardMs` after opening.
+     */
+    /**
+     * A chooser card centred over this one (the token picker): it grows from `fromScale` and fades in
+     * on `open`, a short spring with a breath of settle; it leaves on `closeMs`, shrinking only to
+     * `leaveScale`. Meanwhile this card recedes `lift` points up and `shrink` of its size.
+     */
+    stack: {
+      open: { duration: 320, dampingRatio: 0.86 },
+      closeMs: 160,
+      fromScale: 0.92,
+      leaveScale: 0.96,
+      lift: 6,
+      shrink: 0.03,
+    },
+    dismiss: {
+      startDistance: 12,
+      distanceShare: 0.33,
+      flickVelocity: 900,
+      flickMinDistance: 40,
+      lockedResistance: 0.15,
+      settle: { duration: 300, dampingRatio: 0.9 },
+      tapGuardMs: 350,
+    },
   },
+  /**
+   * The dimming scrim behind a menu or card. Its own curve, never the card's spring: a scrim tied to
+   * a spring's fast start dims the screen in a couple of frames, which reads as a flash, and an
+   * ease-in exit holds it dark and then drops it. Ease-out both ways, leaving a little quicker.
+   */
+  scrim: { inMs: 220, outMs: 180 },
+  /** Tab bar: `chip` is the selected tab's pill gliding to its new width. */
   tabBar: {
     chip: { duration: 300, dampingRatio: 0.86 },
     /** The selected tab's name: fades in just after the chip starts opening, out quicker. */
     label: { inMs: 180, inDelayMs: 60, outMs: 120 },
     /** The bar leaving while a screen is pushed over the shell: the same spring as `screen.push`. */
     dismiss: { duration: 280, dampingRatio: 1 },
-    menuOpenMs: 190,
-    menuCloseMs: 130,
-    menuFrom: 0.6,
-    press: { duration: 180, dampingRatio: 0.6 },
+    /**
+     * The quick-action menu, a container morph out of the action button (iOS menus grow from their
+     * control). `open` stretches the button's circle into the card on a duration-based spring with a
+     * breath of settle, long enough to read as the button expanding; the rows fade in over the last
+     * half and grow from `rowsFromScale`. `closeMs` shrinks it back into the button on a standard
+     * curve, quicker than it opened. The plus turns to a cross on the same progress.
+     */
+    menu: { open: { duration: 340, dampingRatio: 0.84 }, closeMs: 220, rowsFromScale: 0.92 },
+    /**
+     * The action button's face springing back up off its lip: quick and only just under critical
+     * damping, so it returns in one clean move. A lower ratio wobbled the face, which felt heavy.
+     */
+    press: { duration: 160, dampingRatio: 0.9 },
   },
   launch: {
     squash: { ms: 90, scaleX: 0.08, scaleY: 0.1 },

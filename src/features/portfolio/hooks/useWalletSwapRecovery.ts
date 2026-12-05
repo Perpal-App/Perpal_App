@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
 import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage';
-import { showAppToast } from '@/storage/appToast';
+import { showAppToast, toastReason } from '@/storage/appToast';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -83,7 +83,7 @@ export function useWalletSwapRecovery({
         } else {
           showAppToast({
             outcome: 'success',
-            message: `${walletLabel} balances were updated.`,
+            message: 'Balances updated.',
           });
         }
         onBalancesChanged();
@@ -131,7 +131,7 @@ export function useWalletSwapRecovery({
         } else {
           showAppToast({
             outcome: 'error',
-            message: cause instanceof Error ? cause.message : 'Swap recovery could not continue.',
+            message: toastReason(cause, 'Swap check paused.'),
           });
         }
       }

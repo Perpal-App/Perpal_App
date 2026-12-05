@@ -9,7 +9,7 @@ import {
   resumePhoenixCollateralWithdrawalToWallet,
   subscribePhoenixWithdrawal,
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
-import { showAppToast } from '@/storage/appToast';
+import { showAppToast, toastReason } from '@/storage/appToast';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -75,7 +75,7 @@ export function PhoenixPendingReleaseCard({
     if (!config.ok || session.address === null || session.signer === null || loading) {
       showAppToast({
         outcome: 'error',
-        message: 'Withdrawal services are still loading.',
+        message: 'Still loading. Try again.',
       });
       return;
     }
@@ -133,9 +133,7 @@ export function PhoenixPendingReleaseCard({
 }
 
 function message(cause: unknown): string {
-  return cause instanceof Error
-    ? cause.message
-    : 'The saved release could not be checked. No new request was created.';
+  return toastReason(cause, 'Couldn’t check the release.');
 }
 
 const styles = StyleSheet.create({

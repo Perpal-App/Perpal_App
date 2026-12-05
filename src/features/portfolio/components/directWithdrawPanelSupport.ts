@@ -1,7 +1,10 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 
 import { readAppConfig } from '@/config/appConfig';
-import { parseAmount } from '@/domain/money/amount';
+import { NATIVE_MINT } from '@solana/spl-token';
+import { amountFromBaseUnits, formatDetailedUsd, parseAmount } from '@/domain/money/amount';
+import { valueTokenHoldingsUsd } from '@/domain/money/tokenValuation';
+import type { TokenPriceBatch } from '@/integrations/market-data/tokenPrices';
 import type {
   WalletBalance,
   WalletBalances,
@@ -25,6 +28,7 @@ import {
 } from '@/integrations/privy/privySolanaTransactionAuthority';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawal';
 import { TransactionSigningError } from '@/integrations/solana/signedLegacyTransaction';
+import { toastReason } from '@/storage/appToast';
 
 export type DirectWithdrawalSource = 'trading' | 'main';
 
@@ -147,10 +151,10 @@ export async function preparePhoenixReleaseRequirement(input: {
   if (pending !== null) return { amountBaseUnits: pending, kind: 'resume' };
 
   const { feeBaseUnits, queued } = await input.fetchTerms();
-  if (queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
+  if (queued) throw new Error('Phoenix is busy. Retry soon.');
   const amountBaseUnits = shortfall + feeBaseUnits;
   if (amountBaseUnits > input.grossAvailableBaseUnits) {
-    throw new Error('Phoenix withdrawal amount changed. Review the updated maximum.');
+    throw new Error('Release amount changed.');
   }
   return {
     amountBaseUnits,
@@ -188,11 +192,11 @@ async function withdrawalProvider(
   wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
 ) {
   if (!isConnected(wallet)) {
-    throw new DirectWithdrawalError('Reconnect your account to withdraw.', 'signer_unavailable');
+    throw new DirectWithdrawalError('Reconnect to send.', 'signer_unavailable');
   }
   const publicWallet = wallet.wallets.find((candidate) => candidate.walletIndex === 0);
   if (publicWallet === undefined || !isPrivyWalletAddress(owner, publicWallet.address)) {
-    throw new DirectWithdrawalError('Account changed. Review the withdrawal again.', 'signer_mismatch');
+    throw new DirectWithdrawalError('Account changed. Retry.', 'signer_mismatch');
   }
   return publicWallet.getProvider();
 }
@@ -207,15 +211,15 @@ async function withdrawalProvider(
  * cost a network fee, and that is still stated.
  */
 export function directErrorMessage(cause: unknown): string {
-  if (cause instanceof DirectWithdrawalError) return cause.message;
+  if (cause instanceof DirectWithdrawalError) return toastReason(cause, 'Send failed. Try again.');
   if (cause instanceof TransactionSigningError) {
     if (cause.code === 'transaction_failed') {
-      return 'Transfer failed on-chain. Amount unmoved, fee may apply.';
+      return 'Send failed on-chain.';
     }
     if (cause.code === 'submission_rejected') {
-      return 'Solana rejected the transfer. Amount unmoved.';
+      return 'Solana rejected it. Nothing sent.';
     }
-    if (cause.code === 'blockhash_expired') return 'Preview expired. Review it again.';
+    if (cause.code === 'blockhash_expired') return 'Preview expired. Try again.';
     if (cause.code.includes('signature')) return 'Not approved. No funds moved.';
   }
   if (cause instanceof Error && (
@@ -223,11 +227,11 @@ export function directErrorMessage(cause: unknown): string {
     cause.message.includes('trading withdrawal')
   )) {
     if (cause.message.includes('Phoenix status is unavailable')) {
-      return 'Phoenix status is unavailable. Your release is saved to resume.';
+      return 'Phoenix status unavailable.';
     }
-    return cause.message;
+    return toastReason(cause, 'Release failed. Try again.');
   }
-  return 'Withdrawal did not complete. Balances refreshed.';
+  return 'Send didn’t complete.';
 }
 
 export function sol(lamports: bigint): string {
@@ -246,25 +250,6 @@ function usdc(baseUnits: bigint): string {
  * in lamports: the exact fee is on the review, and spelling it out here pushed the line past the width
  * the toast has. SPL amounts are the whole balance, so there is nothing to explain.
  */
-export function withdrawalMaximumMessage(token: WithdrawalOption, maximum: bigint): string {
-  const release = token.phoenixRelease;
-  if (release === undefined) return maxAmountMessage({
-    decimals: token.asset.decimals, kind: token.asset.kind, maxBaseUnits: maximum, symbol: token.asset.symbol,
-  });
-  return `Withdraw all ${formatTokenAmount(release.walletBaseUnits + release.grossBaseUnits, 6)} USDC. ` +
-    `Receive ${formatTokenAmount(maximum, 6)} USDC after the withdrawal fee.`;
-}
-
-export function maxAmountMessage(input: {
-  readonly decimals: number;
-  readonly kind: 'native' | 'spl';
-  readonly maxBaseUnits: bigint;
-  readonly symbol: string;
-}): string {
-  const amount = `Max ${formatTokenAmount(input.maxBaseUnits, input.decimals)} ${input.symbol}.`;
-  return input.kind === 'native' ? `${amount} Fee reserved.` : amount;
-}
-
 /**
  * Why "Max" had nothing to offer, as the missing prerequisite rather than a range to type into.
  *
@@ -276,8 +261,8 @@ export function emptyBalanceMessage(input: {
   readonly symbol: string;
 }): string {
   return input.kind === 'native'
-    ? 'Not enough SOL for the network fee.'
-    : `No ${input.symbol} left to withdraw.`;
+    ? 'Not enough SOL for the fee.'
+    : `No ${input.symbol} to send.`;
 }
 
 export function shortAddress(address: string): string {
@@ -306,6 +291,9 @@ function phoenixAvailability(
 export function directReviewRows(
   plan: {
     readonly amountBaseUnits: bigint;
+    readonly decimals: number;
+    readonly kind: 'native' | 'spl';
+    readonly symbol: string;
     readonly destinationAddress: string;
     readonly feeLamports: bigint;
     readonly feePayer: string;
@@ -313,7 +301,7 @@ export function directReviewRows(
     readonly rentLamports: bigint;
   },
   release: PhoenixReleaseReceipt | null = null,
-): readonly { readonly label: string; readonly value: string }[] {
+): readonly { readonly label: string; readonly value: string; readonly emphasis?: boolean }[] {
   const walletContribution = release === null || plan.amountBaseUnits <= release.creditedBaseUnits
     ? 0n
     : plan.amountBaseUnits - release.creditedBaseUnits;
@@ -334,8 +322,7 @@ export function directReviewRows(
     ...(retainedCredit > 0n
       ? [{ label: 'Remaining in app', value: usdc(retainedCredit) }]
       : []),
-    { label: 'To', value: shortAddress(plan.destinationAddress) },
-    { label: 'Route', value: 'Public on Solana' },
+    { label: 'Network', value: 'Solana, public' },
     { label: 'Network fee', value: sol(plan.feeLamports) },
     ...(plan.feePayer !== plan.owner
       ? [{ label: 'Network costs from', value: 'Available SOL' }]
@@ -343,7 +330,36 @@ export function directReviewRows(
     ...(plan.rentLamports > 0n
       ? [{ label: 'Account rent', value: sol(plan.rentLamports) }]
       : []),
+    { label: 'Total', value: reviewTotal(plan), emphasis: true },
   ];
 }
 
-export const DIRECT_REVIEW_NOTE = 'A failed transfer leaves the amount available.';
+
+/** What leaves the wallet in all: one figure for SOL, the token plus its SOL costs otherwise. */
+function reviewTotal(plan: {
+  readonly amountBaseUnits: bigint;
+  readonly decimals: number;
+  readonly feeLamports: bigint;
+  readonly kind: 'native' | 'spl';
+  readonly rentLamports: bigint;
+  readonly symbol: string;
+}): string {
+  const costs = plan.feeLamports + plan.rentLamports;
+  if (plan.kind === 'native') return sol(plan.amountBaseUnits + costs);
+  return `${formatTokenAmount(plan.amountBaseUnits, plan.decimals)} ${plan.symbol} + ${sol(costs)}`;
+}
+
+/**
+ * A dollar estimate of the amount being sent, from the last Jupiter price the wallet read, or null
+ * without a current price. A hint under the exact token amount, never the figure that is signed.
+ */
+export function estimatedUsd(
+  plan: { readonly amountBaseUnits: bigint; readonly decimals: number; readonly kind: 'native' | 'spl'; readonly mint: string },
+  pricing: TokenPriceBatch | null,
+): string | null {
+  if (pricing === null) return null;
+  const mint = plan.kind === 'native' ? NATIVE_MINT.toBase58() : plan.mint;
+  const value = valueTokenHoldingsUsd([{ mint, baseUnits: plan.amountBaseUnits, decimals: plan.decimals }], pricing.prices);
+  if (value.unpricedAssetCount > 0) return null;
+  return `≈ ${formatDetailedUsd(amountFromBaseUnits(value.usdBaseUnits, 6))}`;
+}

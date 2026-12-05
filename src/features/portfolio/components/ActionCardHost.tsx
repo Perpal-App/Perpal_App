@@ -32,8 +32,8 @@ export function ActionCardHost() {
   const shown = useRetainedValue(kind);
   return (
     <ActionCard
+      accessibilityLabel={shown === null ? '' : TITLES[shown]}
       onClose={closeActionCard}
-      title={shown === null ? '' : TITLES[shown]}
       visible={kind !== null}
     >
       {shown === null ? null : <ActionCardBody kind={shown} />}

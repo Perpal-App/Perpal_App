@@ -96,6 +96,8 @@ export const typography = {
     letterSpacing: -0.2,
   },
   /** A micro card's label and value on the Profile stat card. */
+  /** An amount being typed into a card (Send, Swap): large, bold, tabular, a step under the balance. */
+  amountEntry: { ...interfaceType.amountLarge, fontSize: 32, lineHeight: 40, letterSpacing: -0.5 },
   /** The home balance: the interface face's large figure, bold with tabular digits. */
   balance: { ...interfaceType.amountLarge },
   statLabel: {
@@ -116,6 +118,19 @@ export const typography = {
     letterSpacing: -1.2,
   },
   /** A card's title, such as `Receive`. Poppins Bold. */
+  /** A floating card's title (Send, Receive, Review): Poppins Bold, one step under a screen title. */
+  cardHeading: {
+    fontFamily: fonts.bold,
+    fontSize: 24,
+    lineHeight: 32,
+    letterSpacing: -0.4,
+  },
+  /** The label above a field's value inside a card ("You send", "To"): the interface face, medium. */
+  fieldLabel: {
+    ...interfaceType.overline,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   cardTitle: {
     fontFamily: fonts.bold,
     fontSize: 20,

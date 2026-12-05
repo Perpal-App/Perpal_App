@@ -35,7 +35,7 @@ export function projectPhoenixOpeningRisk(input: {
   const market = context?.markets.get(input.symbol);
   if (context === undefined || market === undefined || input.snapshot.venueRef !== input.symbol ||
       !isPhoenixPriceCurrent(input.snapshot)) {
-    throw new PhoenixOrderValidationError('Phoenix risk data is unavailable. Refresh the market.');
+    throw new PhoenixOrderValidationError('Risk data unavailable.');
   }
   const isolatedAccount = input.isolated === null ? undefined : context.isolatedAccounts.find(
     (row) => row.subaccount.subaccountIndex === input.isolated?.subaccountIndex,
@@ -44,14 +44,14 @@ export function projectPhoenixOpeningRisk(input: {
     subaccountIndex: input.isolated.subaccountIndex, collateralBalanceQuoteLots: '0', markets: [],
   };
   if (Object.values(subaccount.spotCollateralBalances ?? {}).some((amount) => BigInt(amount) !== 0n)) {
-    throw new PhoenixOrderValidationError('This Phoenix account uses unsupported spot collateral.');
+    throw new PhoenixOrderValidationError('Spot collateral unsupported.');
   }
   const snapshots = new Map(input.otherSnapshots?.map((row) => [row.venueRef, row]));
   const markets = Object.fromEntries(subaccount.markets.filter((row) => input.isolated === null && row.symbol !== input.symbol).map(({ symbol }) => {
     const config = context.markets.get(symbol);
     const snapshot = snapshots.get(symbol);
     if (config === undefined || snapshot === undefined || !isPhoenixPriceCurrent(snapshot)) {
-      throw new PhoenixOrderValidationError(`Phoenix risk data for ${symbol} is unavailable. Refresh the market.`);
+      throw new PhoenixOrderValidationError(`${symbol} risk data unavailable.`);
     }
     return [symbol, normalizeRiskMarket(config, snapshot)];
   }));
@@ -78,7 +78,7 @@ export function projectPhoenixOpeningRisk(input: {
   const maintenance = BigInt(margin.maintenanceMarginQuoteLots);
   const available = equity - initial;
   if (equity <= 0n || available < 0n || maintenance <= 0n || equity <= maintenance) {
-    throw new PhoenixOrderValidationError('Phoenix does not have enough margin for this order and its estimated fee.');
+    throw new PhoenixOrderValidationError('Not enough margin.');
   }
   const currentInitial = input.isolated === null ? parseDecimal(input.portfolio.totalMarginUsed, 6)
     : isolatedAccount?.initialMarginBaseUnits ?? 0n;

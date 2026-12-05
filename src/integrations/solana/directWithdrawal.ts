@@ -143,7 +143,7 @@ export async function prepareDirectWithdrawal(input: {
 
   if (input.kind === 'native') {
     if (input.mint !== NATIVE_MINT.toBase58() || input.decimals !== 9) {
-      throw new DirectWithdrawalError('The native SOL withdrawal details are invalid.', 'plan_invalid');
+      throw new DirectWithdrawalError('SOL send details invalid.', 'plan_invalid');
     }
     transaction.add(SystemProgram.transfer({
       fromPubkey: owner,
@@ -154,19 +154,19 @@ export async function prepareDirectWithdrawal(input: {
     const mint = publicKey(input.mint, 'Token mint');
     const mintAccount = await readAccount(mint.toBase58(), input);
     if (mintAccount === null) {
-      throw new DirectWithdrawalError('The selected token mint does not exist.', 'mint_invalid');
+      throw new DirectWithdrawalError('Token not found.', 'mint_invalid');
     }
     const programId = tokenProgram(mintAccount.owner);
     tokenProgramId = programId.toBase58();
     const mintState = unpackMint(mint, accountInfo(mintAccount), programId);
     if (mintState.decimals !== input.decimals || !mintState.isInitialized) {
-      throw new DirectWithdrawalError('The selected token details changed.', 'mint_invalid');
+      throw new DirectWithdrawalError('Token details changed.', 'mint_invalid');
     }
     if (getExtensionTypes(mintState.tlvData).some(
       (extension) => UNSUPPORTED_TOKEN_2022_EXTENSIONS.has(extension),
     )) {
       throw new DirectWithdrawalError(
-        'This Token-2022 mint has transfer rules that cannot be reviewed safely in-app.',
+        'Token can’t be sent in-app.',
         'token_rules_unsupported',
       );
     }
@@ -181,14 +181,14 @@ export async function prepareDirectWithdrawal(input: {
     if (usableAccounts.some(
       (account) => account.programId !== programId.toBase58() || account.decimals !== input.decimals,
     )) {
-      throw new DirectWithdrawalError('A source token account changed.', 'balance_invalid');
+      throw new DirectWithdrawalError('Token account changed.', 'balance_invalid');
     }
     const sourceBalance = usableAccounts.reduce((total, account) => total + account.amount, 0n);
     if (sourceBalance === 0n) {
-      throw new DirectWithdrawalError(`This wallet does not hold ${input.symbol}.`, 'balance_invalid');
+      throw new DirectWithdrawalError(`No ${input.symbol} in this wallet.`, 'balance_invalid');
     }
     if (targetAccount !== null && targetAccount.owner !== programId.toBase58()) {
-      throw new DirectWithdrawalError('The destination token account is invalid.', 'destination_invalid');
+      throw new DirectWithdrawalError('Destination account invalid.', 'destination_invalid');
     }
     if (input.amountBaseUnits === 'max') amountBaseUnits = sourceBalance;
     if (
@@ -196,7 +196,7 @@ export async function prepareDirectWithdrawal(input: {
       sourceBalance < amountBaseUnits
     ) {
       throw new DirectWithdrawalError(
-        `This wallet does not hold enough ${input.symbol}.`,
+        `Not enough ${input.symbol}.`,
         'insufficient_token',
       );
     }
@@ -249,8 +249,8 @@ export async function prepareDirectWithdrawal(input: {
     // ellipsizes — and the tail is where the reader is told what is short.
     throw new DirectWithdrawalError(
       input.kind === 'native'
-        ? 'Not enough SOL for the amount and network fee.'
-        : 'Add SOL using Receive to cover the network fee and account rent.',
+        ? 'Not enough SOL with the fee.'
+        : 'Add SOL for the fee.',
       'insufficient_sol',
     );
   }
@@ -287,8 +287,8 @@ function serializeWithdrawal(transaction: Transaction, splitAcrossAccounts: bool
   } catch {
     throw new DirectWithdrawalError(
       splitAcrossAccounts
-        ? 'This token is spread across too many accounts to send in one transaction.'
-        : 'The withdrawal transaction could not be prepared safely.',
+        ? 'Too many token accounts.'
+        : 'Couldn’t prepare the send.',
       splitAcrossAccounts ? 'transaction_too_large' : 'transaction_invalid',
     );
   }
@@ -302,7 +302,7 @@ export async function submitDirectWithdrawal(input: {
   readonly transactionAuthority?: LegacyTransactionAuthority;
 }): Promise<SubmittedTransactionResult> {
   if (Date.now() >= input.plan.expiresAtMs) {
-    throw new DirectWithdrawalError('The withdrawal preview expired. Review it again.', 'plan_expired');
+    throw new DirectWithdrawalError('Review expired. Try again.', 'plan_expired');
   }
   assertReviewedTransaction(input.plan);
   const separateFeePayer = input.plan.feePayer !== input.plan.owner;
@@ -310,7 +310,7 @@ export async function submitDirectWithdrawal(input: {
     separateFeePayer !== (input.feePayerAuthority !== undefined) ||
     (separateFeePayer && input.transactionAuthority !== undefined)
   ) {
-    throw new DirectWithdrawalError('The withdrawal signers changed. Review it again.', 'signer_mismatch');
+    throw new DirectWithdrawalError('Signers changed. Try again.', 'signer_mismatch');
   }
 
   const [destination, solBalance, tokenBalances, nativeRentMinimum] = await Promise.all([
@@ -326,12 +326,12 @@ export async function submitDirectWithdrawal(input: {
   const destinationExists = input.plan.destinationTokenAccount === null || destination !== null;
   const currentRent = destinationExists ? 0n : input.plan.tokenAccountRentLamports;
   if (currentRent > input.plan.rentLamports) {
-    throw new DirectWithdrawalError('Account rent changed. Review the withdrawal again.', 'balance_changed');
+    throw new DirectWithdrawalError('Rent changed. Try again.', 'balance_changed');
   }
   const requiredSol = input.plan.feeLamports + currentRent +
     (input.plan.kind === 'native' ? input.plan.amountBaseUnits : 0n);
   if (solBalance < requiredSol || (input.plan.nativeAmountIsMax && solBalance !== requiredSol)) {
-    throw new DirectWithdrawalError('The SOL balance changed. Review a fresh withdrawal.', 'balance_changed');
+    throw new DirectWithdrawalError('SOL balance changed.', 'balance_changed');
   }
   if (nativeRentMinimum !== null) {
     resolveNativeWithdrawalAmount({
@@ -346,7 +346,7 @@ export async function submitDirectWithdrawal(input: {
     balance.decimals !== input.plan.decimals
   ))) {
     throw new DirectWithdrawalError(
-      `The ${input.plan.symbol} balance changed. Review a fresh withdrawal.`,
+      `${input.plan.symbol} balance changed.`,
       'balance_changed',
     );
   }
@@ -411,7 +411,7 @@ function assertReviewedTransaction(
 ): void {
   const actual = transaction ?? Transaction.from(plan.unsignedTransaction);
   if (actual.recentBlockhash === undefined) {
-    throw new DirectWithdrawalError('The withdrawal transaction is invalid.', 'transaction_invalid');
+    throw new DirectWithdrawalError('Send transaction invalid.', 'transaction_invalid');
   }
   const owner = new PublicKey(plan.owner);
   const feePayer = new PublicKey(plan.feePayer);
@@ -430,7 +430,7 @@ function assertReviewedTransaction(
       plan.destinationTokenAccount === null ||
       plan.tokenProgramId === null
     ) {
-      throw new DirectWithdrawalError('The withdrawal transaction is invalid.', 'transaction_invalid');
+      throw new DirectWithdrawalError('Send transaction invalid.', 'transaction_invalid');
     }
     const mint = new PublicKey(plan.mint);
     const programId = new PublicKey(plan.tokenProgramId);
@@ -458,7 +458,7 @@ function assertReviewedTransaction(
 
   if (!Buffer.from(actual.serializeMessage()).equals(Buffer.from(expected.serializeMessage()))) {
     throw new DirectWithdrawalError(
-      'The withdrawal transaction no longer matches your review.',
+      'Send changed. Review again.',
       'transaction_mismatch',
     );
   }
@@ -477,7 +477,7 @@ function allocateTokenSources(
     remaining -= next;
   }
   if (remaining !== 0n) {
-    throw new DirectWithdrawalError('The token balance changed. Review a fresh withdrawal.', 'balance_changed');
+    throw new DirectWithdrawalError('Token balance changed.', 'balance_changed');
   }
   return sources;
 }

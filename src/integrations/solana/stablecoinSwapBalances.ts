@@ -39,7 +39,7 @@ export async function readNativeSolBalance(input: RpcInput): Promise<bigint> {
   });
   if (!Number.isSafeInteger(response.value) || response.value < 0) {
     throw new StablecoinSwapError(
-      'The wallet SOL balance could not be verified.',
+      'Couldn’t check SOL balance.',
       'balance_invalid',
     );
   }
@@ -141,7 +141,7 @@ export async function readTokenAccountRent(input: Omit<RpcInput, 'owner'>): Prom
   });
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new StablecoinSwapError(
-      'Token-account rent could not be verified.',
+      'Couldn’t check account rent.',
       'rent_invalid',
     );
   }

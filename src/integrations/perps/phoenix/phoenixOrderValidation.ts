@@ -30,7 +30,7 @@ export function validatePhoenixOrderDraft(input: {
   readonly triggerPrice: string;
 }): void {
   if (input.action === 'close' && input.orderType !== 'market') {
-    throw new PhoenixOrderValidationError('Close now uses a reduce-only market order.');
+    throw new PhoenixOrderValidationError('Close uses a market order.');
   }
   const leverage = Number(input.leverage);
   if (input.action === 'open') {
@@ -38,18 +38,18 @@ export function validatePhoenixOrderDraft(input: {
     try {
       collateral = parseDecimal(input.collateral.trim(), 6);
     } catch {
-      throw new PhoenixOrderValidationError('Enter a valid USDC collateral amount with up to 6 decimals.');
+      throw new PhoenixOrderValidationError('Enter a valid USDC amount.');
     }
-    if (collateral <= 0n) throw new PhoenixOrderValidationError('Enter collateral greater than zero.');
+    if (collateral <= 0n) throw new PhoenixOrderValidationError('Enter an amount above 0.');
     if (!Number.isInteger(leverage) || leverage < 1 || leverage > input.market.maxLeverage) {
-      throw new PhoenixOrderValidationError(`Choose leverage from 1× to ${input.market.maxLeverage}×.`);
+      throw new PhoenixOrderValidationError(`Use 1× to ${input.market.maxLeverage}× leverage.`);
     }
   }
   if (input.tpSlEnabled && input.takeProfitPrice.trim().length === 0 && input.stopLossPrice.trim().length === 0) {
-    throw new PhoenixOrderValidationError('Enter a take-profit or stop-loss price.');
+    throw new PhoenixOrderValidationError('Add a TP or SL price.');
   }
   if (isStopOrder(input.orderType) && input.tpSlEnabled) {
-    throw new PhoenixOrderValidationError('TP/SL cannot be attached to a stop entry order.');
+    throw new PhoenixOrderValidationError('No TP/SL on stop entries.');
   }
   const mark = input.snapshot.price.baseUnits;
   orderPrices({
@@ -93,7 +93,7 @@ export function orderPrices(input: {
     const invalid = signedSide(input.action, input.side) === 'bid' ? order < trigger : order > trigger;
     if (invalid) {
       throw new PhoenixOrderValidationError(
-        `Stop-limit price must be ${signedSide(input.action, input.side) === 'bid' ? 'at or above' : 'at or below'} the trigger price.`,
+        `Limit must be ${signedSide(input.action, input.side) === 'bid' ? '≥' : '≤'} trigger.`,
       );
     }
   }
@@ -131,7 +131,7 @@ export function validateTriggerPrice(
   const price = requestedPrice(value, label, tickSize, decimals);
   const above = triggerSideOfMark(kind, side) === 'above';
   if ((above && price <= mark) || (!above && price >= mark)) {
-    throw new PhoenixOrderValidationError(`${label} must be ${above ? 'above' : 'below'} the current mark.`);
+    throw new PhoenixOrderValidationError(`${label} must be ${above ? 'above' : 'below'} mark.`);
   }
   return formatDecimal(price, decimals);
 }
@@ -140,7 +140,7 @@ export function validateStopDirection(trigger: bigint, mark: bigint, side: 'bid'
   const invalid = side === 'bid' ? trigger <= mark : trigger >= mark;
   if (invalid) {
     throw new PhoenixOrderValidationError(
-      `Trigger price must be ${side === 'bid' ? 'above' : 'below'} the current mark.`,
+      `Trigger must be ${side === 'bid' ? 'above' : 'below'} mark.`,
     );
   }
 }
@@ -201,7 +201,7 @@ function requestedPrice(value: string | undefined, label: string, tickSize: stri
   }
   const tick = parseDecimal(tickSize, decimals);
   if (price <= 0n || tick <= 0n || price % tick !== 0n) {
-    throw new PhoenixOrderValidationError(`${label} must be a positive multiple of the ${tickSize} tick size.`);
+    throw new PhoenixOrderValidationError(`${label}: steps of ${tickSize}.`);
   }
   return price;
 }

@@ -36,7 +36,7 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { showAppToast } from '@/storage/appToast';
+import { showAppToast, toastReason } from '@/storage/appToast';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export type PhoenixOrderPhase =
@@ -170,7 +170,7 @@ export function usePhoenixOrderFlow(input: {
     try {
       if (input.fundingOnly) {
         const amount = parseAmount(draft.collateral, 6).baseUnits;
-        if (amount <= 0n) throw new AmountError('Enter a deposit greater than zero.');
+        if (amount <= 0n) throw new AmountError('Enter a deposit above 0.');
       } else {
         validatePhoenixOrderDraft({
           action: draft.action,
@@ -190,7 +190,7 @@ export function usePhoenixOrderFlow(input: {
     } catch (cause) {
       showAppToast({
         outcome: 'error',
-        message: cause instanceof Error ? cause.message : 'Review the order inputs.',
+        message: toastReason(cause, 'Check the order.'),
       });
       return;
     }
@@ -211,7 +211,7 @@ export function usePhoenixOrderFlow(input: {
         // The order builder's refusals are the same whichever path asks, so they are shown now rather
         // than after a round of network calls. Anything else, such as a stale price, is the full path's.
         if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
-          showAppToast({ outcome: 'error', message: cause.message });
+          showAppToast({ outcome: 'error', message: toastReason(cause, 'Check the order.') });
           return;
         }
       }
@@ -303,12 +303,12 @@ export function usePhoenixOrderFlow(input: {
         if (cause instanceof TradeFundingRequirementError) {
           setFundingRequirement(cause.requirement);
         } else if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
-          showAppToast({ outcome: 'error', message: cause.message });
+          showAppToast({ outcome: 'error', message: toastReason(cause, 'Check the order.') });
         } else {
           logTradeError('phoenix', 'preparation', cause);
           showAppToast({
             outcome: 'error',
-            message: cause instanceof Error ? cause.message : 'Phoenix order preview failed.',
+            message: toastReason(cause, 'Preview failed. Try again.'),
           });
         }
         setPhase('idle');

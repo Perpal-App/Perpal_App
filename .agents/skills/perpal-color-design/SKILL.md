@@ -33,6 +33,10 @@ Colour does one of three jobs on every surface: it separates layers, it says wha
 - Do not disable a primary action to signal invalid input. Keep it enabled, validate on press, and say what is missing next to the field. A greyed-out button explains nothing and looks broken.
 - Use the dimmed state only for "busy" (a request is in flight). Dim the whole control so it keeps its identity; do not repaint it grey.
 - Solid buttons: pressed shifts one or two scale steps or moves the face onto its lip. It does not change hue.
+- Raised buttons (`ChunkyButton`) use the `light.button.*` tones: a face that shades to a deeper step at its foot, a faint sheen that has cleared above the label, a hairline edge and a lip in a darker step of the same hue, and a soft shadow in the lip's hue so the button rests on the surface. White labels are at least 4.5:1 on every face.
+- Every action in a card or flow uses the same primary violet button; colour is never chosen per task or per card. The other `light.button` tones exist for moments outside those flows. Chips (Max, Paste, token) and segmented options use neutral ink, so the button stays the card's one accent.
+- Surfaces inside cards are pale: grey fields (`colors.surfaceElevated`) and pale violet panels (violet3–4, such as the receive QR panel) with dark text. A saturated or dark fill is reserved for the one primary action.
+- Text selection and carets use `light.selection` (violet at 24%) and `light.caret`; never a solid accent highlight, which hides the selected text.
 - Focus: a 2-unit border or ring in `light.focus`, at 3:1 or more against the surface.
 
 ## State layers (default for selected, pressed, hover, dragged)

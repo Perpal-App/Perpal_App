@@ -23,7 +23,10 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PerpalMascotMotion } from '@/components/brand/PerpalMascotMotion';
+import { PerpalWordmark } from '@/components/brand/PerpalWordmark';
+import { launchWordmark } from '@/theme/palette';
 import { colors, light, motion } from '@/theme/tokens';
 
 // 0 → 717 ms: the centred face blinks twice while the session restores. Then, on the UI thread, a
@@ -166,6 +169,16 @@ export function LaunchTransition({
   ]);
 
   const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.get() }));
+  // The system splash shows only the face, so the wordmark fades in once React draws, rather than
+  // popping in, and leaves with the face: it fades as the face shrinks away.
+  const wordmarkIn = useSharedValue(reduceMotion ? 1 : 0);
+  useEffect(() => {
+    wordmarkIn.set(withTiming(1, { duration: launch.fadeMs, easing: Easing.out(Easing.quad) }));
+  }, [wordmarkIn]);
+  const wordmarkStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(wordmarkIn.get(), Math.min(Math.max(faceScale.get(), 0), 1)),
+  }));
+  const insets = useSafeAreaInsets();
   const blobStyle = useAnimatedStyle(() => {
     const size = blob.get();
     const jiggle = wobble.get() * launch.blobWobble;
@@ -217,6 +230,13 @@ export function LaunchTransition({
           >
             <StatusBar style="dark" />
             <View style={[StyleSheet.absoluteFill, styles.backdrop]} />
+            {/* Under the blob, so the growing surface covers it as the scene changes. Navigation
+                chrome over every screen, so it reads the bottom inset itself, like the tab bar. */}
+            <Animated.View
+              style={[styles.wordmark, { bottom: insets.bottom + WORDMARK_BOTTOM }, wordmarkStyle]}
+            >
+              <PerpalWordmark color={launchWordmark} width={WORDMARK_WIDTH} />
+            </Animated.View>
             <Animated.View style={[styles.blob, { backgroundColor: blobColor }, blobStyle]} />
             <Animated.View style={[styles.face, faceStyle]}>
               <PerpalMascotMotion
@@ -234,8 +254,13 @@ export function LaunchTransition({
   );
 }
 
+/** The wordmark at the foot of the splash: 100 wide (about a quarter of the screen, as Coinbase and Duolingo size theirs), 40 above the home indicator. */
+const WORDMARK_WIDTH = 100;
+const WORDMARK_BOTTOM = 40;
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  wordmark: { position: 'absolute', alignSelf: 'center' },
   overlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   backdrop: { backgroundColor: colors.launchBackdrop },
   blob: {

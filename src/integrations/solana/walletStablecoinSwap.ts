@@ -68,7 +68,7 @@ export async function prepareWalletStablecoinSwap(
 ): Promise<WalletStablecoinSwapPlan> {
   if (input.amountBaseUnits <= 0n) {
     throw new StablecoinSwapError(
-      'Enter an amount greater than zero.',
+      'Enter an amount above 0.',
       'amount_invalid',
     );
   }
@@ -115,7 +115,7 @@ export async function prepareMaximumWalletStablecoinSwap(
   }
 
   throw new StablecoinSwapError(
-    'The exact maximum changed while fees were being calculated. Try again.',
+    'Max changed. Try again.',
     'max_unstable',
   );
 }
@@ -277,7 +277,7 @@ function assertAuthority(
       new PublicKey(authority.publicKey).equals(owner);
   } catch {
     throw new StablecoinSwapError(
-      'The selected wallet signer is unavailable.',
+      'Wallet signer unavailable.',
       'signer_mismatch',
     );
   }
@@ -286,7 +286,7 @@ function assertAuthority(
     (plan.scope === 'main' && (requestSignerIsOwner || !authorityIsOwner))
   ) {
     throw new StablecoinSwapError(
-      'The selected wallet signer is unavailable.',
+      'Wallet signer unavailable.',
       'signer_mismatch',
     );
   }
@@ -294,7 +294,7 @@ function assertAuthority(
 
 function insufficientSource(asset: SwapAsset): StablecoinSwapError {
   return new StablecoinSwapError(
-    `The selected wallet does not have enough ${asset}.`,
+    `Not enough ${asset}.`,
     'insufficient_balance',
   );
 }

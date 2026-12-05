@@ -1,14 +1,20 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
-import { SkeletonText } from '@/components/feedback/Skeleton';
-import { ActionButton } from '@/components/ui/ActionButton';
-import { Button } from '@/components/ui/Button';
-import { StatusRow } from '@/components/ui/StatusRow';
+import { useActionCardLock } from '@/components/ui/ActionCard';
+import { NATIVE_MINT } from '@solana/spl-token';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { RollingText } from '@/components/motion/RollingText';
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
+import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
+import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
+import { CardField } from '@/features/portfolio/components/cardForm/CardField';
+import { SegmentedField } from '@/features/portfolio/components/cardForm/SegmentedField';
+import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { WalletSwapConfirmationDialog } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
 import { useBuyExitCheck } from '@/features/portfolio/hooks/useBuyExitCheck';
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
@@ -30,6 +36,7 @@ import {
   prepareMaximumWalletStablecoinSwap,
   prepareWalletStablecoinSwap,
   submitWalletStablecoinSwap,
+  swapAssetDecimals,
   type SwapAsset,
   type WalletStablecoinSwapPlan,
   type WalletSwapScope,
@@ -38,7 +45,8 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { toastReason } from '@/storage/appToast';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function WalletSwapPanel({
@@ -94,6 +102,9 @@ export function WalletSwapPanel({
   const swapBlocker = swapError ?? (phase === 'preparing' ? 'Checking fees…'
     : recovery.blocked ? 'Swap still confirming' : plan === null ? 'Swap unavailable'
       : plan.owner !== owner ? 'Wallet changed' : null);
+  // Signing cannot be walked away from: the card stays put until the submission settles.
+  useActionCardLock(phase === 'submitting');
+
   const invalidate = useCallback((resetAmountMode = true) => {
     prepareAbort.current?.abort();
     setConfirmationVisible(false);
@@ -223,94 +234,59 @@ export function WalletSwapPanel({
     }
   };
 
+  // Logos only from the wallet's token metadata read (Helius DAS), cached there and by expo-image.
+  const logoOf = (asset: SwapAsset): string | null => {
+    const mint = asset === 'SOL' ? NATIVE_MINT.toBase58() : config.ok ? config.value.perps.usdcMint : null;
+    return mint === null ? null : balances?.tokenMetadata.get(mint)?.imageUrl ?? null;
+  };
   return (
     <View style={styles.container}>
-
-      <View style={styles.controlBlock}>
-        <Text style={styles.fieldLabel}>Spend from</Text>
-        <View accessibilityRole="radiogroup" style={styles.selector}>
-          {(['main', 'trading'] as const).map((value) => (
-            <ActionButton
-              disabled={controlsLocked}
-              key={value}
-              label={walletLabel(value)}
-              onPress={() => selectScope(value)}
-              selected={scope === value}
-              style={styles.selectorButton}
-              tone={scope === value ? 'accent' : 'neutral'}
-            />
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.controlBlock}>
-        <Text style={styles.fieldLabel}>From</Text>
-        <View accessibilityRole="radiogroup" style={styles.selector}>
-          {(['USDC', 'SOL'] as const).map((symbol) => (
-            <ActionButton
-              disabled={controlsLocked}
-              key={symbol}
-              label={symbol}
-              onPress={() => selectFrom(symbol)}
-              selected={from === symbol}
-              style={styles.selectorButton}
-              tone={from === symbol ? 'accent' : 'neutral'}
-            />
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.amountBlock}>
-        <View style={styles.amountHeader}>
-          <Text style={styles.fieldLabel}>You pay</Text>
-          {sourceBalance === null ? (
-            <SkeletonText align="right" role="caption" width={128} />
-          ) : (
-            <Text style={styles.balance}>
-              Available {formatSwapAmount(sourceBalance, from)} {from}
-            </Text>
-          )}
-        </View>
-        <View style={styles.inputRow}>
-          <TextInput
-            accessibilityLabel={`Amount of ${from} to swap`}
-            editable={!controlsLocked}
-            keyboardType="decimal-pad"
-            onChangeText={(value) => {
-              invalidate();
-              setAmount(value);
-            }}
-            placeholder="0"
-            placeholderTextColor={colors.textMuted}
-            selectionColor={colors.accentSoft}
-            style={styles.input}
-            value={amount}
-          />
-          <Text style={styles.symbol}>{from}</Text>
-          <ActionButton
-            disabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
-            label="Max"
-            onPress={fillMaximum}
-            style={styles.max}
-            tone="neutral"
-          />
-        </View>
-      </View>
-
-      {amountExceedsBalance ? (
-        <Text accessibilityLiveRegion="polite" style={styles.warning}>
-          Available: {sourceBalance === null ? 'Loading' : formatSwapAmount(sourceBalance, from)} {from}
-        </Text>
-      ) : null}
-
-      <StatusRow
-        label={estimate === null ? 'You receive' : 'Estimated receive'}
-        value={receiveAmount !== null
-          ? `${formatSwapAmount(receiveAmount, to)} ${to}`
-          : estimate === 'loading' ? 'Getting quote…' : estimate === 'unavailable' ? 'Quote unavailable' : to}
+      <SegmentedField
+        disabled={controlsLocked}
+        label="Wallet"
+        onSelect={selectScope}
+        options={(['main', 'trading'] as const).map((id) => ({ id, label: walletLabel(id) }))}
+        selected={scope}
       />
-
-      <Button
+      <AmountField
+        accessibilityLabel={`Amount of ${from} to swap`}
+        available={sourceBalance === null ? null : `Available ${shortBalance(sourceBalance, swapAssetDecimals(from))} ${from}`}
+        decimals={swapAssetDecimals(from)}
+        availableWarning={amountExceedsBalance}
+        editable={!controlsLocked}
+        label="You pay"
+        maxDisabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
+        onChange={(value) => {
+          invalidate();
+          setAmount(value);
+        }}
+        onMax={fillMaximum}
+        token={(
+          <SwapTokenToggle
+            disabled={controlsLocked}
+            from={from}
+            logoUrl={logoOf(from)}
+            onToggle={() => selectFrom(to)}
+          />
+        )}
+        value={amount}
+      />
+      <CardField label="You receive">
+        <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
+          <TokenLogo size={RECEIVE_LOGO_SIZE} url={logoOf(to)} />
+          <RollingText
+            style={[styles.receive, receiveAmount === null && styles.receivePending]}
+            text={receiveAmount === null ? `${estimate === null ? '0' : '—'} ${to}` : `${formatSwapAmount(receiveAmount, to)} ${to}`}
+          />
+        </View>
+        {estimate !== null ? (
+          <Text style={styles.note}>
+            {estimate === 'loading' ? 'Getting quote…'
+              : estimate === 'unavailable' ? 'Quote unavailable' : 'Estimated receive'}
+          </Text>
+        ) : null}
+      </CardField>
+      <ChunkyButton
         disabled={controlsLocked || enteredBaseUnits === null || enteredBaseUnits <= 0n}
         label={recovery.state === 'checking'
           ? 'Checking swap'
@@ -319,8 +295,8 @@ export function WalletSwapPanel({
             : 'Review'}
         loading={recovery.state === 'checking'}
         onPress={() => void openReview()}
+        style={styles.action}
       />
-
       {enteredBaseUnits === null || enteredBaseUnits <= 0n ? null : (
         <WalletSwapConfirmationDialog
           advisory={advisory}
@@ -381,8 +357,7 @@ function userMessage(cause: unknown): string {
     if (cause.code === 'quote_stale') return 'Review a fresh quote';
     if (cause.code === 'swap_route_unavailable') return 'No swap route';
   }
-  return cause instanceof Error && cause.message.length > 0 && cause.message.length <= 30
-    ? cause.message : 'Swap failed. Try again.';
+  return toastReason(cause, 'Swap failed. Try again.');
 }
 
 function reviewReceive(plan: WalletStablecoinSwapPlan | null, estimate: ReturnType<typeof useWalletSwapQuote>, asset: SwapAsset): string {
@@ -402,28 +377,70 @@ function logSwapFailure(phase: 'preparation' | 'submission', cause: unknown): vo
   });
 }
 
+/**
+ * The token being paid, as a chip beside the amount: tapping it swaps direction (USDC to SOL, or
+ * SOL to USDC), the convention in swap screens. A white pill like the field's other chips.
+ */
+function SwapTokenToggle({
+  disabled,
+  from,
+  logoUrl,
+  onToggle,
+}: {
+  readonly disabled: boolean;
+  readonly from: SwapAsset;
+  readonly logoUrl: string | null;
+  readonly onToggle: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityHint={`Switches to paying with ${from === 'USDC' ? 'SOL' : 'USDC'}`}
+      accessibilityLabel={`Paying with ${from}`}
+      accessibilityRole="button"
+      disabled={disabled}
+      hitSlop={4}
+      onPress={onToggle}
+      style={({ pressed }) => [
+        styles.token,
+        logoUrl !== null && styles.tokenWithLogo,
+        pressed && styles.tokenPressed,
+        disabled && styles.disabled,
+      ]}
+    >
+      <TokenLogo size={TOKEN_CHIP_LOGO_SIZE} url={logoUrl} />
+      <Text style={styles.tokenLabel}>{from}</Text>
+      <Svg height={14} viewBox="0 0 24 24" width={14}>
+        <Path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" fill="none" stroke={colors.textMuted} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} />
+      </Svg>
+    </Pressable>
+  );
+}
+
+const TOKEN_CHIP_LOGO_SIZE = 24;
+const RECEIVE_LOGO_SIZE = 32;
+
 const styles = StyleSheet.create({
-  container: { gap: spacing.md },
-  controlBlock: { gap: spacing.xs },
-  selector: { flexDirection: 'row', gap: spacing.sm },
-  selectorButton: { flex: 1 },
-  amountBlock: { gap: spacing.xs },
-  amountHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
-  fieldLabel: { ...typography.label, color: colors.textSecondary },
-  balance: { ...typography.caption, color: colors.textMuted, textAlign: 'right', flexShrink: 1 },
-  inputRow: {
-    minHeight: 58,
+  // Fields close as one group; the action gets the wider gap above it.
+  container: { gap: spacing.xs },
+  action: { marginTop: spacing.sm },
+  // The figure the swap returns, in the entry figure's role so both amounts read alike.
+  receive: { ...typography.amountEntry, color: colors.textPrimary, includeFontPadding: false },
+  receivePending: { color: colors.textMuted },
+  note: { ...typography.caption, color: colors.textSecondary },
+  token: {
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceElevated,
-    paddingHorizontal: spacing.md,
+    gap: spacing.xxs,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm,
+    borderRadius: radii.pill,
+    backgroundColor: light.sheet,
   },
-  input: { ...typography.heading, color: colors.textPrimary, flex: 1, paddingVertical: spacing.sm },
-  symbol: { ...typography.label, color: colors.textSecondary },
-  max: { minWidth: 64 },
-  warning: { ...typography.caption, color: colors.negative },
+  // 24 in a 40 pill, 8 from its edge: the logo and the chip's end share a centre.
+  tokenWithLogo: { gap: spacing.xs, paddingLeft: spacing.xs },
+  tokenPressed: { backgroundColor: light.chipPressedFill },
+  receiveRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  disabled: { opacity: 0.4 },
+  tokenLabel: { ...typography.label, color: colors.textPrimary },
 });

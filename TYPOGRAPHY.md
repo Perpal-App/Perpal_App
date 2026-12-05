@@ -1,6 +1,6 @@
 # Perpal typography
 
-Use **Poppins for brand moments** and **the operating system’s sans serif for the interface and financial data**. Poppins gives the mascot, welcome screen, buttons, celebrations, and milestones a distinct voice. The `perpal` wordmark alone is Nunito ExtraBold, outlined as a shape, so it needs no font file. San Francisco on iOS and the Android system sans, typically Roboto, keep forms and dense data familiar and add no font files. [Poppins design and language coverage](https://github.com/itfoundry/Poppins) · [Apple system fonts](https://developer.apple.com/fonts/) · [Android system font configuration](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/data/fonts/fonts.xml)
+Use **Poppins for brand moments** and **the operating system’s sans serif for the interface and financial data**. Poppins gives the mascot, welcome screen, buttons, celebrations, and milestones a distinct voice. The `perpal` wordmark alone is Figtree Bold, outlined as a shape, so it needs no font file. [Figtree](https://github.com/erikdkennedy/figtree) (SIL OFL 1.1). San Francisco on iOS and the Android system sans, typically Roboto, keep forms and dense data familiar and add no font files. [Poppins design and language coverage](https://github.com/itfoundry/Poppins) · [Apple system fonts](https://developer.apple.com/fonts/) · [Android system font configuration](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/data/fonts/fonts.xml)
 
 ## Free options considered
 
@@ -18,7 +18,7 @@ The OFL allows commercial use and bundling. Keep the applicable notices and lice
 
 | Content | Use |
 | --- | --- |
-| Perpal wordmark, welcome headline, quest or achievement title | `PerpalWordmark` (outlined Nunito), or `typography.welcome`, `typography.button` in Poppins Bold. |
+| Perpal wordmark, welcome headline, quest or achievement title | `PerpalWordmark` (outlined Figtree Bold), or `typography.welcome`, `typography.button` in Poppins Bold. |
 | Page title, navigation, form label, button, caption, or explanatory copy | Shared `typography` roles or the appropriate text role from `interfaceType`. |
 | Prices, balances, percentages, fees, leverage, PnL, and numeric input | `interfaceType` figure, amount, or keypad roles. They request `tabular-nums` for stable digit widths. |
 | Addresses, signatures, and debug IDs | Platform monospace when fixed character widths help inspect an identifier. |

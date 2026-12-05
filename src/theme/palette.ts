@@ -58,6 +58,13 @@ export const neutral = {
  */
 export const stateLayerOpacity = { hover: 0.08, pressed: 0.12, selected: 0.12, dragged: 0.16 } as const;
 
+/**
+ * The wordmark on the launch splash: white with 12% of the launch lavender mixed in (#F5F1FF), so it
+ * sits in the scene as a soft tint rather than a pasted-on white. A logotype (2.4:1 on the backdrop,
+ * exempt from text contrast); flat, no shadow.
+ */
+export const launchWordmark = '#F5F1FF';
+
 /** The mascot's own body colour. Brand artwork, not a UI role: never use it for text or controls. */
 export const mascotLavender = '#A78BFA';
 
@@ -124,6 +131,8 @@ export const light = {
   tabActiveFill: '#E9E3F7',
   tabPressedFill: '#E9E3F7',
   tabActiveInk: violet[11],
+  /** A white chip's pressed state layer: violet9 at 12% over white (#F0E9FD); violet11 on it 5.61:1. */
+  chipPressedFill: '#F0E9FD',
   tabInk: neutral[10],
   /**
    * Game icons (perpal-icons): each icon colour is a base, a shade one step deeper for the cel
@@ -161,16 +170,16 @@ export const light = {
   object3dSky: { light: '#8ED8FF', base: '#33A3F0', deep: '#1F74C2' },
   object3dOrange: { light: '#FFB36B', base: '#F57C1F', deep: '#BF5608' },
   /**
-   * Receive QR: a violet panel holding a white rounded plate. Modules in violet12 (14.1:1 on white)
-   * and the three eyes in violet10 (6.6:1), dark enough on white for any scanner. White text on the
-   * panel 6.6:1, violet4 secondary text 5.5:1.
+   * Receive QR: a pale violet panel (violet4) holding a white rounded plate. Modules in violet12
+   * (14.1:1 on white) and the three eyes in violet10 (6.6:1), dark enough on white for any scanner.
+   * Text on the panel in violet12 (11.78:1), secondary text in violet11 (5.52:1).
    */
-  qrPanel: violet[10],
+  qrPanel: violet[4],
   qrPlate: '#FFFFFF',
   qrInk: violet[12],
   qrEye: violet[10],
-  qrOnPanel: '#FFFFFF',
-  qrOnPanelMuted: violet[4],
+  qrOnPanel: violet[12],
+  qrOnPanelMuted: violet[11],
   /**
    * Home balance card: a charcoal surface (pure grey, like the neutrals) holding the total. White
    * figure 14.16:1, neutral8 label 6.60:1, the card 12.20:1 against the page. Its actions are white
@@ -183,6 +192,30 @@ export const light = {
   onSolidFace: '#FFFFFF',
   onSolidLip: '#D1D1D1',
   onSolidInk: neutral[12],
+  /**
+   * Raised buttons (`ChunkyButton`). Each colour is a face, a deeper step the face shades to at its
+   * foot, the lip it sits on, and a soft shadow in the lip's hue. White labels on every face are at
+   * least 4.5:1 (violet 5.30, orange 4.73, green 4.82, blue 4.94). Every card and flow action uses
+   * violet, the brand; the other tones are for moments outside those flows, never one per task.
+   */
+  button: {
+    violet: { face: '#7F45EC', deep: '#723ED4', lip: '#562FA0', shadow: 'rgba(86, 47, 160, 0.30)', label: '#FFFFFF' },
+    orange: { face: '#C84A0C', deep: '#B4430B', lip: '#883208', shadow: 'rgba(136, 50, 8, 0.30)', label: '#FFFFFF' },
+    green: { face: '#16833F', deep: '#147639', lip: '#0F592B', shadow: 'rgba(15, 89, 43, 0.30)', label: '#FFFFFF' },
+    blue: { face: '#1F6FD1', deep: '#1C64BC', lip: '#154B8E', shadow: 'rgba(21, 75, 142, 0.30)', label: '#FFFFFF' },
+    neutral: { face: '#FFFFFF', deep: '#F5F5F5', lip: '#D1D1D1', shadow: 'rgba(29, 29, 29, 0.10)', label: '#1D1D1D' },
+    onSolid: { face: '#FFFFFF', deep: '#F2F2F2', lip: '#D1D1D1', shadow: 'rgba(0, 0, 0, 0)', label: neutral[12] },
+  },
+  /**
+   * Text selection and the caret in inputs: the brand violet at 24% (over a field, #CDBFE7, text on it
+   * 9.80:1) so a selected address stays readable, and a solid violet caret.
+   */
+  selection: 'rgba(127, 69, 236, 0.24)',
+  /** A card's drag handle: neutral7, quiet on the card surface. Decorative; screen readers get a close action. */
+  grabber: neutral[7],
+  caret: violet[9],
+  /** The light sheen across the top of a raised button face; clear by the label's top. */
+  buttonSheen: ['rgba(255, 255, 255, 0.20)', 'rgba(255, 255, 255, 0)'] as const,
   /** Mint is trading activity; sky is dates and time. Both read on the violet stat card. */
   mint: '#5EE0A8',
   mintShade: '#26B97C',
@@ -190,7 +223,11 @@ export const light = {
   sky: '#6CC4FF',
   skyShade: '#2F95E6',
   skyLight: '#E0F4FF',
-  /** Dims a light screen behind a sheet. Applied at reduced opacity; neutral12, never pure black. */
+  /**
+   * Dims a light screen behind a menu or card: neutral12, never pure black, at `scrimOpacity`. Every
+   * floating layer uses the same opacity, so one handing over to another never dips or doubles.
+   */
   scrim: neutral[12],
+  scrimOpacity: 0.36,
   warning: '#A06604',
 } as const;

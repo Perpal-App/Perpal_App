@@ -19,8 +19,8 @@ const TOKEN_MARK = 22;
  * trading form's figure is margin that sizes a position, the deposit form's is a transfer into the venue.
  */
 const EXPLANATIONS = {
-  Collateral: 'Collateral is the USDC you commit. Position size is collateral × leverage.',
-  Deposit: "Deposits move USDC from your trading wallet into Phoenix's vault.",
+  Collateral: 'Size = collateral × leverage.',
+  Deposit: 'Moves USDC into Phoenix.',
 } as const;
 
 /**

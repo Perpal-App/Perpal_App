@@ -5,6 +5,8 @@ import { PublicKey } from '@solana/web3.js';
 
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
+import { sharedWalletData } from '@/features/account/hooks/walletBalanceCache';
+import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { DirectWithdrawForm } from '@/features/portfolio/components/DirectWithdrawForm';
 import { PhoenixPendingReleaseCard } from '@/features/portfolio/components/PhoenixPendingReleaseCard';
 import {
@@ -12,9 +14,9 @@ import {
   parseTokenAmount,
 } from '@/features/portfolio/components/withdrawalAssets';
 import {
-  DIRECT_REVIEW_NOTE,
   directErrorMessage,
   directReviewRows,
+  estimatedUsd,
   directWithdrawalOptions,
   emptyBalanceMessage,
   preparePhoenixReleaseRequirement,
@@ -22,7 +24,6 @@ import {
   publicTransactionAuthority,
   shortAddress,
   walletAssetBalance,
-  withdrawalMaximumMessage,
   type PhoenixReleaseRequirement,
   type WithdrawalOption,
 } from '@/features/portfolio/components/directWithdrawPanelSupport';
@@ -98,12 +99,9 @@ export function DirectWithdrawPanel({
   const asset = selected?.asset ?? null;
   const phoenixRelease = selected?.phoenixRelease ?? null;
   const maxBaseUnits = selected?.baseUnits ?? null;
-  const amountHint = asset === null || maxBaseUnits === null
-    ? undefined
-    : [
-        selected?.balanceLabel,
-        `${formatTokenAmount(maxBaseUnits, asset.decimals)} ${asset.symbol} ${asset.kind === 'native' ? 'balance' : 'available'}`,
-      ].filter(Boolean).join(' · ');
+  const available = asset === null || maxBaseUnits === null
+    ? null
+    : `${selected?.phoenixRelease !== undefined ? 'After fee' : selected?.balanceLabel ?? 'Balance'} ${shortBalance(maxBaseUnits, asset.decimals)} ${asset.symbol}`;
   const owner = source === 'main' ? session.mainWalletAddress : session.address;
   const { amount, nativeMaximum, checkingMaximum, fillMaximum, setAmount } = useWithdrawalAmount(
     owner, config.ok ? config.value.api.rpcUrl : null, session.signer,
@@ -112,6 +110,8 @@ export function DirectWithdrawPanel({
   const feesFromReceiveAccount = source === 'trading' && asset?.kind === 'spl';
   const feePayer = feesFromReceiveAccount ? session.mainWalletAddress : owner;
   const balancesReady = balances?.mainWallet != null && balances.tradingWallet !== null && snapshot !== null;
+  // Still waiting on balances or the fee: show the form with a placeholder, not a waiting message.
+  const loadingAssets = tokens.length === 0 && !fee.feeUnavailable && !(balancesReady && !fee.loadingFee);
 
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -232,12 +232,9 @@ export function DirectWithdrawPanel({
   };
 
   const fillMaximumAmount = () => {
-    if (selected === null || running || maxBaseUnits === null || maxBaseUnits <= 0n) return;
+    if (selected === null || running) return;
     setChoice(selected);
     void fillMaximum(selected);
-    if (selected.asset.kind === 'spl') {
-      showAppToast({ outcome: 'info', message: withdrawalMaximumMessage(selected, maxBaseUnits) });
-    }
   };
 
   const prepare = async () => {
@@ -427,16 +424,17 @@ export function DirectWithdrawPanel({
     return (
       <WithdrawReviewStep
         blocker={blocker}
+        confirmLabel="Send"
         confirming={phase === 'submitting' || (pending !== null && phase === 'pending')}
         headline={pending === null ? draft.headline : `${formatTokenAmount(pending.amountBaseUnits, pending.decimals)} ${pending.symbol}`}
-        note={DIRECT_REVIEW_NOTE}
+        icon="withdraw"
+        logoUrl={balances?.tokenMetadata.get(pending?.mint ?? selected?.asset.mint ?? '')?.imageUrl ?? null}
         onBack={cancelReview}
         onConfirm={() => { if (pending !== null) void submit(pending); }}
         recipient={pending?.destinationAddress ?? draft.recipient}
         rows={pending === null ? [] : directReviewRows(pending, releaseReceipt)}
-        slideLabel="Slide to withdraw"
-        title="Review withdrawal"
-        workingLabel="Withdrawing"
+        subline={pending === null ? null : estimatedUsd(pending, sharedWalletData.pricing)}
+        title="Review"
       />
     );
   }
@@ -454,19 +452,19 @@ export function DirectWithdrawPanel({
           A withdrawal is confirming on Solana.
         </Text>
       ) : null}
-      {tokens.length === 0 && !running ? (
+      {tokens.length === 0 && !running && !loadingAssets ? (
         <Text style={withdrawSheetStyles.note}>
-          {fee.feeUnavailable ? 'Phoenix fee unavailable. Reopen to retry.'
-            : balancesReady && !fee.loadingFee ? 'No assets available to withdraw.' : 'Checking available funds…'}
+          {fee.feeUnavailable ? 'Phoenix fee unavailable. Reopen to retry.' : 'No assets available to send.'}
         </Text>
       ) : (
         <DirectWithdrawForm
           amount={amount}
-          {...(amountHint === undefined ? {} : { amountHint })}
+          available={available}
           disabled={asset === null}
           externalAddress={externalAddress}
           addressPlaceholder={source === 'trading' ? 'Your Perpal wallet' : 'Solana address'}
           maxDisabled={maxBaseUnits === null || maxBaseUnits <= 0n}
+          metadata={balances?.tokenMetadata ?? null}
           onAmountChange={(value) => {
             if (choice === null && selected !== null) setChoice(selected);
             setAmount(value);

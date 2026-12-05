@@ -22,7 +22,7 @@ export function selectPhoenixIsolatedAccount(portfolio: PhoenixPortfolioSnapshot
   readonly subaccountIndex: number;
 } {
   const accounts = portfolio.riskContext?.isolatedAccounts;
-  if (accounts === undefined) throw new PhoenixOrderValidationError('Phoenix isolated accounts are unavailable.');
+  if (accounts === undefined) throw new PhoenixOrderValidationError('Isolated accounts unavailable.');
   const sorted = [...accounts].sort((a, b) => a.subaccount.subaccountIndex - b.subaccount.subaccountIndex);
   const existing = sorted.find((row) => row.activeSymbols.length === 1 && row.activeSymbols[0] === symbol) ??
     sorted.find((row) => row.activeSymbols.length === 0 && row.reusable);
@@ -32,7 +32,7 @@ export function selectPhoenixIsolatedAccount(portfolio: PhoenixPortfolioSnapshot
   for (let index = 1; index <= MAX_SUBACCOUNTS; index += 1) {
     if (!occupied.has(index)) return { account: undefined, subaccountIndex: index };
   }
-  throw new PhoenixOrderValidationError('All Phoenix isolated margin slots are in use.');
+  throw new PhoenixOrderValidationError('All isolated slots in use.');
 }
 
 export async function buildPhoenixIsolatedSetup(input: {
@@ -43,7 +43,7 @@ export async function buildPhoenixIsolatedSetup(input: {
 }) {
   const { client, subaccountIndex } = input;
   if (!Number.isInteger(subaccountIndex) || subaccountIndex < 1 || subaccountIndex > MAX_SUBACCOUNTS) {
-    throw new PhoenixOrderValidationError('Invalid Phoenix isolated account.');
+    throw new PhoenixOrderValidationError('Isolated account invalid.');
   }
   const authority = input.account as Authority;
   const [sync, childAddress, logAuthorityAddress, globalConfigurationAddress] = await Promise.all([

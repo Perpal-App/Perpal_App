@@ -55,7 +55,7 @@ export function parseAmount(input: string, decimals: TokenDecimals): Amount {
   const [whole = '', fraction = ''] = unsigned.split('.');
 
   if (unsigned.split('.').length > 2) {
-    throw new AmountError('Amount has more than one decimal point.');
+    throw new AmountError('Too many decimal points.');
   }
 
   if (whole.length === 0 && fraction.length === 0) {
@@ -63,16 +63,16 @@ export function parseAmount(input: string, decimals: TokenDecimals): Amount {
   }
 
   if (whole.length > 0 && !DIGITS_ONLY.test(whole)) {
-    throw new AmountError('Amount contains non-digit characters.');
+    throw new AmountError('Use digits only.');
   }
 
   if (fraction.length > 0 && !DIGITS_ONLY.test(fraction)) {
-    throw new AmountError('Amount contains non-digit characters.');
+    throw new AmountError('Use digits only.');
   }
 
   if (fraction.length > decimals) {
     throw new AmountError(
-      `Amount has ${fraction.length} decimal places but the token supports ${decimals}.`,
+      `Up to ${decimals} decimals.`,
     );
   }
 

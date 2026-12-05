@@ -1,3 +1,4 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
@@ -10,20 +11,26 @@ import Animated, {
 import { Loader } from '@/components/feedback/Loader';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
-// The face sits on a darker lip; pressing pushes the face down onto it.
+// The face sits on a darker lip of the same shape; pressing pushes the face down onto it.
 const LIP = 4;
 const FACE_HEIGHT = 52;
 /** Compact face: 44 plus the lip is a 48 target, for a pair of actions inside a card. */
 const COMPACT_FACE_HEIGHT = 44;
+const PRESS_IN = { duration: 70, easing: Easing.out(Easing.quad) } as const;
 
-type Variant = 'primary' | 'neutral' | 'onSolid';
+export type ChunkyButtonVariant = 'primary' | 'orange' | 'green' | 'blue' | 'neutral' | 'onSolid';
 
-const tones = {
-  primary: { face: light.solid, lip: light.solidLip, label: light.textOnSolid },
-  neutral: { face: light.neutralFace, lip: light.neutralLip, label: light.text },
+const { button } = light;
+const TONES = {
+  primary: button.violet,
+  orange: button.orange,
+  green: button.green,
+  blue: button.blue,
+  neutral: button.neutral,
   /** A white pill on a dark solid surface (the home balance card). */
-  onSolid: { face: light.onSolidFace, lip: light.onSolidLip, label: light.onSolidInk },
+  onSolid: button.onSolid,
 } as const;
+
 // Busy, not invalid: the button keeps its colour and identity and simply dims. Invalid input is
 // reported on press instead of greying the action out, so the user always learns what is missing.
 const BUSY_OPACITY = 0.6;
@@ -39,16 +46,23 @@ type ChunkyButtonProps = Naming & {
   icon?: ReactNode;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
-  variant?: Variant;
+  /** The colour. A task's action takes its icon's colour (send orange, receive green, swap violet). */
+  variant?: ChunkyButtonVariant;
   /** `compact` for a pair of actions inside a card: a 44 face, 20 icon slot, smaller label. */
   size?: 'regular' | 'compact';
 };
 
 /**
- * Fully rounded (a pill), face and lip alike.
+ * The raised action (Duolingo-style depth): a pill face over a lip of the same shape in a deeper
+ * step of its colour, read as one solid object rather than a flat chip.
  *
- * Raised brand action for light surfaces (sign-in, onboarding, confirmations): a solid face over a
- * darker lip, pressed in on touch and sprung back on release, with a bold sentence-case label.
+ * - The face shades from its colour to a slightly deeper step at its foot, with a faint sheen across
+ *   the top that has cleared before the label starts, so the label keeps its full contrast.
+ * - A hairline edge in the lip's colour runs round the face, joining face and lip into one form.
+ * - A soft shadow in the lip's hue sits under the lip, so the button rests on the surface instead
+ *   of hovering over it. It never changes, so it costs nothing while the face moves.
+ * - The face is pushed down onto the lip on touch and springs back on release (transform only).
+ *   It releases in `onPress` too, before the handler runs, so heavy work there never holds it down.
  */
 export function ChunkyButton({
   label,
@@ -62,7 +76,8 @@ export function ChunkyButton({
   size = 'regular',
 }: ChunkyButtonProps) {
   const unavailable = disabled || loading;
-  const tone = tones[variant];
+  const tone = TONES[variant];
+  const raised = variant !== 'neutral' && variant !== 'onSolid';
   const pressed = useSharedValue(0);
   // Whichever of release or press comes first springs the face back; the other leaves it alone, so
   // a second spring never restarts the rebound halfway through.
@@ -72,10 +87,10 @@ export function ChunkyButton({
     released.current = true;
     pressed.set(withSpring(0, motion.pressGooey));
   };
-
   const faceStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: pressed.get() * LIP }],
   }));
+  const faceHeight = size === 'compact' ? COMPACT_FACE_HEIGHT : FACE_HEIGHT;
 
   return (
     <Pressable
@@ -84,29 +99,46 @@ export function ChunkyButton({
       accessibilityState={{ busy: loading, disabled: unavailable }}
       disabled={unavailable}
       onPress={() => {
-        // Release first. Pressable delays `onPressOut` by its minimum press time on a JS timer, so a
-        // press whose handler mounts something heavy would hold the face down until that work ends.
-        // Starting the spring here hands it to the UI thread before the handler runs.
         release();
         onPress();
       }}
       onPressIn={() => {
         released.current = false;
-        pressed.set(withTiming(1, { duration: 70, easing: Easing.out(Easing.quad) }));
+        pressed.set(withTiming(1, PRESS_IN));
       }}
       onPressOut={release}
       style={[styles.hit, unavailable && styles.busy, style]}
     >
-      <View style={[styles.lip, { backgroundColor: tone.lip }]} />
+      <View
+        style={[
+          styles.lip,
+          { backgroundColor: tone.lip },
+          raised && { boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 10, color: tone.shadow }] },
+        ]}
+      />
       <Animated.View
         style={[
           styles.face,
-          { backgroundColor: tone.face },
-          variant === 'neutral' && styles.neutralFace,
-          size === 'compact' && styles.compactFace,
+          { minHeight: faceHeight, borderColor: tone.lip },
           faceStyle,
         ]}
       >
+        <LinearGradient
+          colors={[tone.face, tone.deep]}
+          end={{ x: 0.5, y: 1 }}
+          pointerEvents="none"
+          start={{ x: 0.5, y: 0 }}
+          style={styles.fill}
+        />
+        {raised ? (
+          <LinearGradient
+            colors={light.buttonSheen}
+            end={{ x: 0.5, y: 0.4 }}
+            pointerEvents="none"
+            start={{ x: 0.5, y: 0 }}
+            style={styles.fill}
+          />
+        ) : null}
         {loading ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Loader color={tone.label} />
@@ -129,12 +161,8 @@ export function ChunkyButton({
 }
 
 const styles = StyleSheet.create({
-  hit: {
-    paddingBottom: LIP,
-  },
-  busy: {
-    opacity: BUSY_OPACITY,
-  },
+  hit: { paddingBottom: LIP },
+  busy: { opacity: BUSY_OPACITY },
   lip: {
     position: 'absolute',
     top: LIP,
@@ -142,27 +170,24 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderRadius: radii.pill,
+    borderCurve: 'continuous',
   },
   face: {
-    minHeight: FACE_HEIGHT,
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.pill,
+    borderCurve: 'continuous',
   },
-  compactFace: { minHeight: COMPACT_FACE_HEIGHT, paddingHorizontal: spacing.md, paddingVertical: 0 },
-  compactLabel: typography.buttonCompact,
-  neutralFace: {
-    borderWidth: 1.5,
-    borderColor: light.neutralBorder,
-  },
-  // Wraps rather than truncating at large text sizes; the face grows to fit.
+  fill: { ...StyleSheet.absoluteFill },
   label: {
     flexShrink: 1,
     textAlign: 'center',
     ...typography.button,
   },
+  compactLabel: typography.buttonCompact,
 });

@@ -172,7 +172,7 @@ async function openArticle(url: string): Promise<void> {
   } catch {
     showAppToast({
       outcome: 'error',
-      message: 'Could not open the article.',
+      message: 'Couldn’t open the article.',
     });
   }
 }

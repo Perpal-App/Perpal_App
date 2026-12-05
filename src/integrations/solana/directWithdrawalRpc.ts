@@ -105,7 +105,7 @@ export async function readOwnedTokenAccounts(
       !/^\d+$/u.test(tokenAmount.amount) ||
       !Number.isInteger(tokenAmount.decimals)
     ) {
-      throw new DirectWithdrawalError('A source token account is invalid.', 'balance_invalid');
+      throw new DirectWithdrawalError('Token account invalid.', 'balance_invalid');
     }
     return {
       address: new PublicKey(entry.pubkey).toBase58(),
@@ -134,7 +134,7 @@ export async function transactionFee(
     [base64.encode(transaction.serializeMessage()), { commitment: 'confirmed' }],
   );
   if (response.value === null) {
-    throw new DirectWithdrawalError('The network fee could not be verified.', 'fee_invalid');
+    throw new DirectWithdrawalError('Couldn’t check the fee.', 'fee_invalid');
   }
   return integer(response.value, 'network fee');
 }
@@ -153,7 +153,7 @@ export async function simulate(
   );
   if (response.value.err !== null) {
     throw new DirectWithdrawalError(
-      'The direct withdrawal preview failed. No funds were moved.',
+      'Preview failed. Nothing sent.',
       'simulation_failed',
     );
   }
@@ -162,7 +162,7 @@ export async function simulate(
 export function tokenProgram(owner: string): PublicKey {
   if (owner === TOKEN_PROGRAM_ID.toBase58()) return TOKEN_PROGRAM_ID;
   if (owner === TOKEN_2022_PROGRAM_ID.toBase58()) return TOKEN_2022_PROGRAM_ID;
-  throw new DirectWithdrawalError('The selected mint is not an SPL token.', 'mint_invalid');
+  throw new DirectWithdrawalError('Not an SPL token.', 'mint_invalid');
 }
 
 export function accountInfo(value: WithdrawalRpcAccount): AccountInfo<Buffer> {
@@ -185,7 +185,7 @@ export function publicKey(value: string, label: string): PublicKey {
 
 function integer(value: number, label: string): bigint {
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw new DirectWithdrawalError(`Solana returned an invalid ${label}.`, 'rpc_invalid');
+    throw new DirectWithdrawalError(`Solana sent a bad ${label}.`, 'rpc_invalid');
   }
   return BigInt(value);
 }
@@ -202,7 +202,7 @@ async function rpc<T>(input: WithdrawalRpcInput, method: string, params: unknown
 
 function record(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new DirectWithdrawalError('A source token account is invalid.', 'balance_invalid');
+    throw new DirectWithdrawalError('Token account invalid.', 'balance_invalid');
   }
   return value as Record<string, unknown>;
 }

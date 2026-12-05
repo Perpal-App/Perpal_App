@@ -82,14 +82,14 @@ export function useDirectWithdrawalRecovery({
         setPhase('pending');
         showAppToast({
           outcome: 'info',
-          message: 'Withdrawal is confirming on Solana.',
+          message: 'Send confirming on Solana.',
         });
         return;
       }
       setPhase('idle');
       showAppToast({
         outcome: 'info',
-        message: 'Transfer expired. Funds unmoved.',
+        message: 'Transfer expired. Nothing sent.',
       });
     }).catch((cause) => {
       if (abort.signal.aborted) return;
@@ -181,7 +181,7 @@ export function useDirectWithdrawalRecovery({
         // the amount really is where it started.
         settle(() => showAppToast({
           outcome: 'info',
-          message: 'Transfer expired. Funds unmoved.',
+          message: 'Transfer expired. Nothing sent.',
         }));
         return;
       }

@@ -1,9 +1,10 @@
 import { PrivyProvider } from '@privy-io/expo';
-import type { ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
 import { readPrivyPublicConfig } from '@/config/publicEnv';
+import { PrivyInitRetryContext } from '@/integrations/privy/privyInitRetry';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
 
 type PrivyBoundaryProps = {
@@ -17,26 +18,35 @@ type PrivyBoundaryProps = {
  * supplied. Public app/client IDs are validated before mounting the SDK. A
  * misconfigured build fails closed with a useful local message instead of
  * initializing auth with placeholder identifiers.
+ *
+ * Keyed by the initialization attempt: the SDK initializes once per mount and never retries, so a
+ * failed start (no network yet) is retried by remounting the provider (see `privyInitRetry`).
  */
 export function PrivyBoundary({ children }: PrivyBoundaryProps) {
   const config = readPrivyPublicConfig();
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const initRetry = useMemo(() => ({ attempt, retry }), [attempt, retry]);
 
   if (!config.ok) {
     return <PrivyConfigurationError missing={config.missing} />;
   }
 
   return (
-    <PrivyProvider
-      appId={config.value.appId}
-      clientId={config.value.clientId}
-      config={{
-        embedded: {
-          solana: { createOnLogin: 'users-without-wallets' },
-        },
-      }}
-    >
-      {children}
-    </PrivyProvider>
+    <PrivyInitRetryContext.Provider value={initRetry}>
+      <PrivyProvider
+        appId={config.value.appId}
+        clientId={config.value.clientId}
+        config={{
+          embedded: {
+            solana: { createOnLogin: 'users-without-wallets' },
+          },
+        }}
+        key={attempt}
+      >
+        {children}
+      </PrivyProvider>
+    </PrivyInitRetryContext.Provider>
   );
 }
 

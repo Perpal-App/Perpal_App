@@ -30,6 +30,7 @@ import {
 } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 import type { SubmittedTransactionResult } from '@/integrations/solana/transactionConfirmation';
+import { toastReason } from '@/storage/appToast';
 
 const PLAN_LIFETIME_MS = 45_000;
 const USDC_DECIMALS = 6;
@@ -100,7 +101,7 @@ export async function prepareFastPhoenixDeposit(input: {
     publicWallet.equals(tradingWallet) ||
     !tradingWallet.equals(new PublicKey(input.signer.publicKey))
   ) {
-    throw new FastPhoenixDepositError('The active funding wallets changed.', 'signer_mismatch');
+    throw new FastPhoenixDepositError('Funding wallets changed.', 'signer_mismatch');
   }
 
   const [blockhash, publicToken, tradingToken, publicSolLamports, tokenAccountRent, portfolio, collateralToken] =
@@ -149,7 +150,7 @@ export async function prepareFastPhoenixDeposit(input: {
 
   const depositAmountBaseUnits = input.amountBaseUnits + tradingToken.amountBaseUnits;
   if (depositAmountBaseUnits > U64_MAX) {
-    throw new FastPhoenixDepositError('The combined deposit amount is too large.', 'amount_invalid');
+    throw new FastPhoenixDepositError('Deposit is too large.', 'amount_invalid');
   }
 
   const intent = {
@@ -166,7 +167,7 @@ export async function prepareFastPhoenixDeposit(input: {
   };
   if (!publicToken.exists || publicToken.amountBaseUnits < input.amountBaseUnits) {
     throw new FastPhoenixDepositError(
-      'The main wallet has less than the requested USDC.',
+      'Not enough USDC.',
       'insufficient_usdc',
     );
   }
@@ -184,7 +185,7 @@ export async function prepareFastPhoenixDeposit(input: {
 
   if (publicSolLamports < feeLamports + rentLamports) {
     throw new FastPhoenixDepositError(
-      'The main wallet needs more SOL for the network fee and account rent.',
+      'Add SOL for rent and fee.',
       'insufficient_sol',
     );
   }
@@ -222,10 +223,10 @@ async function executeFastPhoenixDeposit(
   input: Parameters<typeof submitFastPhoenixDeposit>[0],
 ): Promise<SubmittedTransactionResult> {
   if (await readPendingTradeAction(input.plan.tradingWalletAddress, 'phoenix') !== null) {
-    throw new FastPhoenixDepositError('Your previous Phoenix transaction is still settling.', 'pending');
+    throw new FastPhoenixDepositError('Last deposit still settling.', 'pending');
   }
   if (Date.now() >= input.plan.expiresAtMs) {
-    throw new FastPhoenixDepositError('Fast deposit preview expired. Review it again.', 'expired');
+    throw new FastPhoenixDepositError('Review expired. Try again.', 'expired');
   }
 
   if (input.plan.registration !== null) {
@@ -275,7 +276,7 @@ async function executeFastPhoenixDeposit(
   }
   if (tradingToken.amountBaseUnits !== input.plan.stagedUsdcBaseUnits) {
     throw new FastPhoenixDepositError(
-      'The staged USDC balance changed. Review the updated total.',
+      'USDC balance changed.',
       'balance_changed',
     );
   }
@@ -293,7 +294,7 @@ async function executeFastPhoenixDeposit(
   const reviewed = Transaction.from(input.plan.unsignedTransaction);
   assertFastTransaction(input.plan, reviewed, instructions);
   if (await phoenixNetworkFee(reviewed, input) > input.plan.feeLamports) {
-    throw new FastPhoenixDepositError('The network fee changed. Review the new fee.', 'fee_changed');
+    throw new FastPhoenixDepositError('Fee changed. Review again.', 'fee_changed');
   }
   try {
     const result = await signAndSubmitMultiAuthorityLegacyTransaction({
@@ -337,10 +338,14 @@ async function executeFastPhoenixDeposit(
 }
 
 export function fastDepositErrorMessage(cause: unknown): string {
-  if (cause instanceof FastPhoenixDepositError || cause instanceof TransactionSigningError) {
-    return cause.message;
+  // One short line for the toast: the deposit's own reasons are written to fit; signing failures are
+  // named by what the reader can do about them.
+  if (cause instanceof FastPhoenixDepositError) return toastReason(cause, 'Deposit failed. Try again.');
+  if (cause instanceof TransactionSigningError) {
+    if (cause.code === 'blockhash_expired') return 'Review expired. Try again.';
+    if (cause.code.includes('signature')) return 'Not approved. Nothing sent.';
   }
-  return 'Fast deposit did not complete. Review it again.';
+  return 'Deposit failed. Try again.';
 }
 
 type FastIntent = Pick<
@@ -406,12 +411,12 @@ function assertFastTransaction(
   instructions: readonly TransactionInstruction[],
 ): void {
   if (actual.recentBlockhash === undefined) {
-    throw new FastPhoenixDepositError('Fast deposit has no current blockhash.', 'transaction_invalid');
+    throw new FastPhoenixDepositError('Deposit expired. Try again.', 'transaction_invalid');
   }
   const expected = buildFastTransaction(plan, actual.recentBlockhash, instructions);
   if (!Buffer.from(expected.serializeMessage()).equals(Buffer.from(actual.serializeMessage()))) {
     throw new FastPhoenixDepositError(
-      'Fast deposit no longer matches the reviewed amount and wallets.',
+      'Deposit changed. Review again.',
       'transaction_mismatch',
     );
   }

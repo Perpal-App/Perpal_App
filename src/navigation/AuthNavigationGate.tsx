@@ -3,6 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import {
+  logPrivyInitFailure,
+  PRIVY_INIT_RETRY_DELAYS_MS,
+  usePrivyInitRetry,
+} from '@/integrations/privy/privyInitRetry';
 import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { AuthHandoffProvider } from '@/navigation/authHandoff';
 import { LaunchTransition } from '@/navigation/LaunchTransition';
@@ -26,6 +32,18 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
  */
 export function AuthNavigationGate() {
   const { initializationError, isAuthenticated, isReady } = usePrivyAuth();
+  const { attempt, retry } = usePrivyInitRetry();
+  // A failed start is retried a few times on a short backoff before anything is shown, so a launch
+  // without network for a moment never lands on an error screen. Bounded, and cancelled on unmount.
+  const retryDelay = PRIVY_INIT_RETRY_DELAYS_MS[attempt];
+  const autoRetrying = initializationError !== null && retryDelay !== undefined;
+  useEffect(() => {
+    if (initializationError === null) return undefined;
+    logPrivyInitFailure(initializationError, attempt);
+    if (retryDelay === undefined) return undefined;
+    const timer = setTimeout(retry, retryDelay);
+    return () => clearTimeout(timer);
+  }, [attempt, initializationError, retry, retryDelay]);
   const currentSession: ResolvedSession | null = isAuthenticated
     ? 'authenticated'
     : isReady && initializationError === null
@@ -68,14 +86,14 @@ export function AuthNavigationGate() {
     isAuthenticated: session === 'authenticated',
     isAwaitingEntry,
   });
-  const destination = initializationError !== null
+  const destination = initializationError !== null && !autoRetrying
     ? 'error'
-    : session === null ? 'pending' : routeMode;
+    : session === null || autoRetrying ? 'pending' : routeMode;
   const showApp = destination === 'app';
 
   return (
     <LaunchTransition destination={destination}>
-      {destination === 'error' ? <SessionError /> : null}
+      {destination === 'error' ? <SessionError onRetry={retry} /> : null}
       {destination === 'auth' || showApp ? (
         <AuthHandoffProvider value={handoff}>
           <Stack
@@ -102,15 +120,14 @@ export function AuthNavigationGate() {
   );
 }
 
-function SessionError() {
+/** Shown only after the automatic retries: a way to try again without closing the app. */
+function SessionError({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <AppScreen>
       <View accessibilityRole="alert" style={styles.state}>
-        <Text style={styles.title}>Session unavailable</Text>
-        <Text style={styles.message}>
-          We couldn’t verify your saved session. Check your connection, then
-          close and reopen Perpal.
-        </Text>
+        <Text style={styles.title}>Can’t reach sign-in</Text>
+        <Text style={styles.message}>Check your connection and try again.</Text>
+        <ChunkyButton label="Try again" onPress={onRetry} style={styles.retry} />
       </View>
     </AppScreen>
   );
@@ -138,4 +155,5 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
   },
+  retry: { alignSelf: 'stretch', marginTop: spacing.sm },
 });

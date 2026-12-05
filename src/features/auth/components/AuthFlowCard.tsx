@@ -30,12 +30,12 @@ function socialFailureMessage(
   kind: PrivyAuthErrorKind,
   provider: SocialAuthProvider,
 ): string {
-  if (kind === 'configuration') return 'Social sign-in is not enabled for this app.';
-  if (kind === 'network') return 'Check your connection and try again.';
+  if (kind === 'configuration') return 'Social sign-in is off.';
+  if (kind === 'network') return 'Check your connection.';
   if (kind === 'rate-limited') {
-    return 'Too many attempts. Please wait a moment and try again.';
+    return 'Too many tries. Wait a moment.';
   }
-  return `Could not continue with ${provider === 'twitter' ? 'X' : 'Google'}. Please try again.`;
+  return `${provider === 'twitter' ? 'X' : 'Google'} sign-in failed. Retry.`;
 }
 
 /**
@@ -166,7 +166,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
       setMessage(
         normalizedEmail.length === 0
           ? 'Enter your email address.'
-          : 'Check the email address and try again.',
+          : 'Check your email address.',
       );
       return;
     }
@@ -187,12 +187,12 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
       setEmailError(true);
       setMessage(
         kind === 'configuration'
-          ? 'Email sign-in is not enabled for this app.'
+          ? 'Email sign-in is off.'
           : kind === 'rate-limited'
-            ? 'Too many attempts. Please wait a moment and try again.'
+            ? 'Too many tries. Wait a moment.'
             : kind === 'network'
-              ? 'Check your connection and try again.'
-              : 'We could not send a code. Please try again.',
+              ? 'Check your connection.'
+              : 'Couldn’t send a code. Retry.',
       );
     } finally {
       setPending(null);
@@ -202,7 +202,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   const handleVerifyCode = async (verificationCode = code) => {
     if (verificationCode.length !== OTP_LENGTH || pending !== null) {
       if (verificationCode.length !== OTP_LENGTH) {
-        setMessage('Enter the 6-digit code from your email.');
+        setMessage('Enter the 6-digit code.');
       }
       return;
     }
@@ -217,17 +217,17 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
       });
 
       if (!authenticated) {
-        setMessage('Invalid code. Request a new code and try again.');
+        setMessage('Wrong code. Try again.');
       }
     } catch (error) {
       const kind = auth.getErrorKind(error);
 
       setMessage(
         kind === 'network'
-          ? 'Check your connection and try again.'
+          ? 'Check your connection.'
           : kind === 'rate-limited'
-            ? 'Too many attempts. Request a new code in a moment.'
-            : 'That code is invalid or has expired. Please try again.',
+            ? 'Too many tries. Wait a moment.'
+            : 'Code expired. Get a new one.',
       );
     } finally {
       setPending(null);

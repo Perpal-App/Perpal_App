@@ -163,37 +163,37 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   );
   const leverage = input.action === 'open' ? input.leverage : 1;
   if (!Number.isInteger(leverage) || leverage < 1 || leverage > input.market.maxLeverage) {
-    throw new PhoenixOrderValidationError(`Choose leverage from 1× to ${input.market.maxLeverage}×.`);
+    throw new PhoenixOrderValidationError(`Use 1× to ${input.market.maxLeverage}× leverage.`);
   }
   if (input.triggerPrice ||
       input.takeProfitPrice || input.stopLossPrice || isStopOrder(input.orderType)) {
-    throw new PhoenixOrderValidationError('Perpal supports Phoenix market and limit orders.');
+    throw new PhoenixOrderValidationError('Use a market or limit order.');
   }
   if (input.action === 'close' && position === undefined) {
-    throw new PhoenixOrderValidationError(`No ${input.side} ${input.market.baseAsset} position is open.`);
+    throw new PhoenixOrderValidationError(`No open ${input.market.baseAsset} ${input.side}.`);
   }
   if (input.action === 'close' && input.orderType !== 'market') {
-    throw new PhoenixOrderValidationError('Close now uses a reduce-only market order.');
+    throw new PhoenixOrderValidationError('Close uses a market order.');
   }
   if (input.action === 'open' && input.collateralBaseUnits <= 0n) {
-    throw new PhoenixOrderValidationError('Enter collateral greater than zero.');
+    throw new PhoenixOrderValidationError('Enter an amount above 0.');
   }
   if (input.market.isolatedOnly && input.marginMode !== 'isolated') {
-    throw new PhoenixOrderValidationError(`${input.market.baseAsset} supports isolated margin only.`);
+    throw new PhoenixOrderValidationError(`${input.market.baseAsset} is isolated only.`);
   }
-  if (!input.market.tradingAvailable) throw new PhoenixOrderValidationError('Phoenix trading is unavailable for this market.');
+  if (!input.market.tradingAvailable) throw new PhoenixOrderValidationError('Trading unavailable here.');
   const config = input.portfolio.riskContext?.markets.get(input.market.venueRef);
   if (config === undefined || phoenixFormatTicks(1n, config) !== input.market.tickSize ||
       phoenixFormatLots(1n, config.baseLotsDecimals) !== input.market.lotSize ||
       config.leverageTiers[0]?.maxLeverage !== input.market.maxLeverage) {
-    throw new PhoenixOrderValidationError('Phoenix market parameters changed. Refresh the market.');
+    throw new PhoenixOrderValidationError('Market changed. Refresh it.');
   }
   const selection = input.marginMode === 'isolated' && input.action === 'open'
     ? selectPhoenixIsolatedAccount(input.portfolio, input.market.venueRef) : null;
   const subaccountIndex = selection?.subaccountIndex ?? position?.subaccountIndex ?? 0;
   if (input.action === 'open' && input.portfolio.positions.some((row) =>
     row.symbol === input.market.venueRef && row.side !== input.side && row.subaccountIndex === subaccountIndex)) {
-    throw new PhoenixOrderValidationError('Close the existing position before opening the opposite side.');
+    throw new PhoenixOrderValidationError('Close your position first.');
   }
   const needsRegistration = selection !== null && selection.account === undefined;
   const isolated: PhoenixIsolatedOrder | null = input.marginMode === 'cross' ? null : {
@@ -203,13 +203,13 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     rentLamports: needsRegistration ? null : 0n,
   };
   if (isolated !== null && isolated.transferBaseUnits > parseDecimal(input.portfolio.availableToIsolate, 6)) {
-    throw new PhoenixOrderValidationError('There is not enough trading balance to fund this isolated order.');
+    throw new PhoenixOrderValidationError('Not enough trading balance.');
   }
   if (input.action === 'close' && (input.takeProfitPrice || input.stopLossPrice)) {
-    throw new PhoenixOrderValidationError('TP/SL can only be attached when opening a position.');
+    throw new PhoenixOrderValidationError('TP/SL is for new positions.');
   }
   if (isStopOrder(input.orderType) && (input.takeProfitPrice || input.stopLossPrice)) {
-    throw new PhoenixOrderValidationError('TP/SL cannot be attached to a stop entry order.');
+    throw new PhoenixOrderValidationError('No TP/SL on stop entries.');
   }
 
   const markBaseUnits = input.snapshot.price.baseUnits;
@@ -259,12 +259,12 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   if (lot <= 0n) throw new Error('Phoenix lot size is invalid.');
   if (input.action === 'close' && amountBaseUnits % lot !== 0n) {
     throw new PhoenixOrderValidationError(
-      'Phoenix returned a position size that cannot be closed without leaving dust.',
+      'Position can’t close cleanly.',
     );
   }
   const roundedAmount = amountBaseUnits - amountBaseUnits % lot;
   if (roundedAmount <= 0n) {
-    throw new PhoenixOrderValidationError('Order size is below Phoenix market limits.');
+    throw new PhoenixOrderValidationError('Order is below the minimum.');
   }
   const notionalBaseUnits = usdNotional(
     formatDecimal(roundedAmount, SIZE_DECIMALS),
@@ -274,7 +274,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   const maximum = parseDecimal(input.market.maxOrderSize, SIZE_DECIMALS);
   if (roundedAmount < minimum || roundedAmount > maximum) {
     throw new PhoenixOrderValidationError(
-      `Phoenix requires ${input.market.minOrderSize}–${input.market.maxOrderSize} ${input.market.baseAsset} for this market.`,
+      `Size ${input.market.minOrderSize}–${input.market.maxOrderSize} ${input.market.baseAsset}.`,
     );
   }
   const estimatedFeeBaseUnits = estimatePhoenixOrderFee(notionalBaseUnits, input.orderType, fees);

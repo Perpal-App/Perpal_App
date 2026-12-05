@@ -22,7 +22,7 @@ import {
 import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
-import { showAppToast } from '@/storage/appToast';
+import { showAppToast, toastReason } from '@/storage/appToast';
 import { layout, motion } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -56,7 +56,7 @@ export function AccountScreen() {
     } catch (cause) {
       showAppToast({
         outcome: 'error',
-        message: cause instanceof Error ? cause.message : 'Recovery paused. Identity kept.',
+        message: toastReason(cause, 'Recovery paused. Identity kept.'),
       });
     } finally {
       setWalletActionLoading(false);
@@ -72,7 +72,7 @@ export function AccountScreen() {
     void auth.logout()
       .catch(() => showAppToast({
         outcome: 'error',
-        message: 'Sign out did not complete.',
+        message: 'Sign out failed. Try again.',
       }))
       .finally(() => {
         signOutInFlight.current = false;
@@ -134,7 +134,7 @@ export function AccountScreen() {
               accessibilityLabel={`Email support at ${SUPPORT_EMAIL}`}
               icon="mail"
               label="Email support"
-              onPress={() => void openLink(mailtoUrl(version), 'Mail is unavailable on this device.')}
+              onPress={() => void openLink(mailtoUrl(version), 'No mail app on this device.')}
               value={SUPPORT_EMAIL}
             />
             <SettingsRow
@@ -142,7 +142,7 @@ export function AccountScreen() {
               accessibilityLabel={`Perpal on X, ${X_HANDLE}`}
               icon="x"
               label="Perpal on X"
-              onPress={() => void openLink(X_URL, 'The link could not be opened.')}
+              onPress={() => void openLink(X_URL, 'Couldn’t open the link.')}
               value={X_HANDLE}
             />
           </SettingsGroup>

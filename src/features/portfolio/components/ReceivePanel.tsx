@@ -87,7 +87,7 @@ export function ReceivePanel() {
       await Clipboard.setStringAsync(address);
       showAppToast({ outcome: 'success', message: 'Address copied.' });
     } catch {
-      showAppToast({ outcome: 'error', message: 'Could not copy the address.' });
+      showAppToast({ outcome: 'error', message: 'Couldn’t copy the address.' });
     }
   };
 

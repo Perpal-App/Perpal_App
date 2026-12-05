@@ -14,7 +14,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
-import { showAppToast } from '@/storage/appToast';
+import { showAppToast, toastReason } from '@/storage/appToast';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -62,14 +62,14 @@ export function usePhoenixPositionClose(input: {
       const prepared = await prepareClose({ account, apiOrigin, position: shown, signal: abort.signal });
       if (abort.signal.aborted) return;
       if (prepared === null) {
-        showAppToast({ outcome: 'info', message: `${shown.symbol} ${shown.side} is already closed.` });
+        showAppToast({ outcome: 'info', message: `${shown.symbol} is already closed.` });
         return;
       }
       baseAsset = prepared.baseAsset;
       if (!closesWhatWasShown(prepared.plan, shown)) {
         showAppToast({
           outcome: 'info',
-          message: `${baseAsset} ${shown.side} changed since it was shown. Nothing was sent; check it and close again.`,
+          message: `${baseAsset} changed. Nothing sent.`,
         });
         return;
       }
@@ -105,7 +105,7 @@ export function usePhoenixPositionClose(input: {
         logTradeError('phoenix', 'preparation', cause);
         showAppToast({
           outcome: 'error',
-          message: cause instanceof Error ? cause.message : `${baseAsset} close could not be prepared.`,
+          message: toastReason(cause, `Couldn’t close ${baseAsset}.`),
         });
         return;
       }

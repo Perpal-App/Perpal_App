@@ -1,22 +1,27 @@
-import { Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { ActionButton } from '@/components/ui/ActionButton';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { AddressField } from '@/features/portfolio/components/cardForm/AddressField';
+import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import type { WithdrawalOption } from '@/features/portfolio/components/directWithdrawPanelSupport';
 import { WithdrawalTokenSelector } from '@/features/portfolio/components/WithdrawalTokenSelector';
-import {
-  WITHDRAW_RADIUS,
-  withdrawSheetStyles as styles,
-} from '@/features/portfolio/components/withdrawSheetStyles';
 import type { DirectWithdrawalPhase } from '@/features/portfolio/hooks/useDirectWithdrawalRecovery';
-import { colors } from '@/theme/tokens';
+import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
+import { spacing } from '@/theme/tokens';
 
+/**
+ * The Send card's form: the amount, the destination, and one action, built from the shared card
+ * fields so every card form lines up the same way. Each field keeps its height whatever it holds,
+ * so loading a balance or pasting an address never moves the card. The action is the app's primary.
+ */
 export function DirectWithdrawForm({
   addressPlaceholder,
   amount,
-  amountHint,
+  available,
   disabled,
   externalAddress,
   maxDisabled,
+  metadata,
   onAmountChange,
   onExternalAddress,
   onMax,
@@ -30,16 +35,15 @@ export function DirectWithdrawForm({
 }: {
   readonly addressPlaceholder: string;
   readonly amount: string;
-  /** Gross source balance and provider fee when the field itself is the net destination amount. */
-  readonly amountHint?: string;
-  /** True while there is no selected asset to withdraw. */
+  /** What can be sent, already formatted with its symbol; null while balances load. */
+  readonly available: string | null;
+  /** True while there is no selected asset to send. */
   readonly disabled: boolean;
   readonly externalAddress: string;
-  /**
-   * True when there is no balance to fill in. Kept apart from `disabled` because Max only reads the
-   * selected token; a destination the review still needs is no reason to refuse to fill the amount.
-   */
+  /** True when there is no balance to fill in. */
   readonly maxDisabled: boolean;
+  /** Token logos, from the wallet's metadata read. */
+  readonly metadata: TokenMetadataMap | null;
   readonly onAmountChange: (value: string) => void;
   readonly onExternalAddress: (value: string) => void;
   readonly onMax: () => void;
@@ -52,77 +56,59 @@ export function DirectWithdrawForm({
   readonly tokens: readonly WithdrawalOption[];
 }) {
   return (
-    <View style={styles.panel}>
-      <View style={styles.amountRow}>
-        <TextInput
-          accessibilityLabel={`${symbol} withdrawal amount`}
-          editable={!running}
-          inputMode="decimal"
-          onChangeText={onAmountChange}
-          placeholder="0.00"
-          placeholderTextColor={colors.textMuted}
-          style={[styles.input, styles.amountInput]}
-          value={amount}
-        />
-        <WithdrawalTokenSelector
-          disabled={(running && phase !== 'pending') || tokens.length === 0}
-          onSelect={onTokenChange}
-          selectedMint={selectedId}
-          symbol={symbol}
-          tokens={tokens}
-        />
-        <ActionButton
-          accessibilityHint="Fills the amount with everything available to withdraw"
-          disabled={maxDisabled || running}
-          label="Max"
-          onPress={onMax}
-          radius={WITHDRAW_RADIUS}
-          style={styles.max}
-          tone="neutral"
-        />
-      </View>
-
-      {amountHint === undefined ? null : (
-        <Text style={styles.note}>{amountHint}</Text>
-      )}
-
-      <TextInput
-        accessibilityLabel="Destination Solana address"
-        autoCapitalize="none"
-        autoCorrect={false}
+    <View style={styles.form}>
+      <AmountField
+        accessibilityLabel={`${symbol} amount to send`}
+        available={available}
+        decimals={tokens.find((token) => token.id === selectedId)?.asset.decimals ?? null}
         editable={!running}
-        onChangeText={onExternalAddress}
+        label="You send"
+        maxDisabled={maxDisabled || running}
+        onChange={onAmountChange}
+        onMax={onMax}
+        token={(
+          <WithdrawalTokenSelector
+            disabled={(running && phase !== 'pending') || tokens.length === 0}
+            metadata={metadata}
+            onSelect={onTokenChange}
+            selectedMint={selectedId}
+            symbol={symbol}
+            tokens={tokens}
+          />
+        )}
+        value={amount}
+      />
+      <AddressField
+        editable={!running}
+        label="To"
+        onChange={onExternalAddress}
         placeholder={addressPlaceholder}
-        placeholderTextColor={colors.textSecondary}
-        style={styles.input}
         value={externalAddress}
       />
-
-      <ActionButton
+      <ChunkyButton
         disabled={disabled || running}
         label={ctaLabel(phase)}
-        loading={
-          phase === 'preparing' ||
-          phase === 'submitting' ||
-          phase === 'pending'
-        }
+        loading={phase === 'preparing' || phase === 'submitting' || phase === 'pending'}
         onPress={onReview}
-        radius={WITHDRAW_RADIUS}
-        style={styles.cta}
+        style={styles.action}
       />
     </View>
   );
 }
 
 /**
- * What the primary action says at each stage.
- *
- * `submitting` is still listed even though the review takes over the screen before signing: a recovered
- * withdrawal can land the panel in that phase without the review ever having been on screen.
+ * What the primary action says at each stage. `submitting` is listed because a recovered send can land
+ * the panel in that phase without the review ever having been on screen.
  */
 function ctaLabel(phase: DirectWithdrawalPhase): string {
-  if (phase === 'pending') return 'Withdrawal confirming';
+  if (phase === 'pending') return 'Confirming';
   if (phase === 'preparing') return 'Checking fees';
-  if (phase === 'submitting') return 'Submitting withdrawal';
-  return 'Review withdrawal';
+  if (phase === 'submitting') return 'Sending';
+  return 'Review';
 }
+
+const styles = StyleSheet.create({
+  // Fields sit close as one group; the action gets the wider gap, since it is a different decision.
+  form: { gap: spacing.xs },
+  action: { marginTop: spacing.sm },
+});

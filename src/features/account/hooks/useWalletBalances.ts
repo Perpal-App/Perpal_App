@@ -1,10 +1,4 @@
-import {
-  getAssociatedTokenAddressSync,
-  NATIVE_MINT,
-  TOKEN_2022_PROGRAM_ID,
-  TOKEN_PROGRAM_ID,
-} from '@solana/spl-token';
-import { PublicKey } from '@solana/web3.js';
+import { NATIVE_MINT, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -26,6 +20,17 @@ import {
   fetchTokenMetadata,
   type TokenMetadataMap,
 } from '@/integrations/solana/tokenMetadata';
+import {
+  cachedBalances,
+  rememberWallet,
+  sharedWalletData as shared,
+} from '@/features/account/hooks/walletBalanceCache';
+import {
+  associatedTokenAmount,
+  mergeHoldings,
+  object,
+  tokenHoldings,
+} from '@/features/account/hooks/walletBalanceParsing';
 
 export type WalletValuation = {
   readonly source: 'Jupiter Price API V3';
@@ -52,9 +57,6 @@ export type WalletBalances = {
 };
 
 type RawWalletBalance = Omit<WalletBalance, 'valuation'>;
-type TokenAccountHolding = TokenHolding & {
-  readonly address: string;
-};
 
 type BalanceStatus = 'idle' | 'loading' | 'ready' | 'error';
 const REFRESH_INTERVAL_MS = 30_000;
@@ -63,20 +65,20 @@ const PRICE_REFRESH_INTERVAL_MS = 60_000;
 const PRICE_CACHE_MAX_AGE_MS = 120_000;
 const STARTUP_RETRY_LIMIT = 3;
 const STARTUP_RETRY_MS = 1_000;
-
 export function useWalletBalances(input: {
   readonly tradingAddress: string | null;
   readonly mainAddress: string | null;
   readonly signer: GatewayRequestSigner | null;
 }) {
-  const [balances, setBalances] = useState<WalletBalances | null>(null);
-  const [status, setStatus] = useState<BalanceStatus>('idle');
+  const [initial] = useState(() => cachedBalances(input.tradingAddress, input.mainAddress));
+  const [balances, setBalances] = useState<WalletBalances | null>(initial?.balances ?? null);
+  const [status, setStatus] = useState<BalanceStatus>(initial === null ? 'idle' : 'ready');
   const [refreshRevision, setRefreshRevision] = useState(0);
-  const hasBalances = useRef(false);
-  const balanceUpdatedAtMs = useRef(0);
-  const balancesRef = useRef<WalletBalances | null>(null);
-  const pricingRef = useRef<TokenPriceBatch | null>(null);
-  const metadataRef = useRef<TokenMetadataMap>(new Map());
+  const hasBalances = useRef(initial !== null);
+  const balanceUpdatedAtMs = useRef(initial?.atMs ?? 0);
+  const balancesRef = useRef<WalletBalances | null>(initial?.balances ?? null);
+  const pricingRef = useRef<TokenPriceBatch | null>(shared.pricing);
+  const metadataRef = useRef<TokenMetadataMap>(shared.metadata);
   const forceRefresh = useRef(false);
   const refresh = useCallback(() => {
     forceRefresh.current = true;
@@ -84,14 +86,18 @@ export function useWalletBalances(input: {
   }, []);
 
   useEffect(() => {
-    hasBalances.current = false;
-    balanceUpdatedAtMs.current = 0;
-    balancesRef.current = null;
-    setBalances(null);
+    // On a wallet change, start from that wallet's last read if there is one rather than from nothing.
+    const cached = cachedBalances(input.tradingAddress, input.mainAddress);
+    hasBalances.current = cached !== null;
+    balanceUpdatedAtMs.current = cached?.atMs ?? 0;
+    balancesRef.current = cached?.balances ?? null;
+    setBalances(cached?.balances ?? null);
     setStatus(
-      (input.tradingAddress !== null || input.mainAddress !== null) && input.signer !== null
-        ? 'loading'
-        : 'idle',
+      cached !== null
+        ? 'ready'
+        : (input.tradingAddress !== null || input.mainAddress !== null) && input.signer !== null
+          ? 'loading'
+          : 'idle',
     );
   }, [input.tradingAddress, input.mainAddress, input.signer]);
 
@@ -158,6 +164,8 @@ export function useWalletBalances(input: {
               tokenMetadata: metadataRef.current,
             };
             balancesRef.current = raw;
+            rememberWallet(input.mainAddress, raw.mainWallet, balanceUpdatedAtMs.current);
+            rememberWallet(input.tradingAddress, raw.tradingWallet, balanceUpdatedAtMs.current);
             setBalances(raw);
             setStatus('ready');
           }
@@ -215,14 +223,20 @@ export function useWalletBalances(input: {
           if (active) {
             if (pricing !== null) {
               pricingRef.current = pricing;
+              shared.pricing = pricing;
             }
-            if (metadata !== null) metadataRef.current = metadata;
+            if (metadata !== null) {
+              metadataRef.current = metadata;
+              shared.metadata = metadata;
+            }
             const valued = {
               mainWallet: walletWithPricing(mainWallet, pricing ?? cachedPricing),
               tradingWallet: walletWithPricing(tradingWallet, pricing ?? cachedPricing),
               tokenMetadata: metadataRef.current,
             };
             balancesRef.current = valued;
+            rememberWallet(input.mainAddress, valued.mainWallet, balanceUpdatedAtMs.current);
+            rememberWallet(input.tradingAddress, valued.tradingWallet, balanceUpdatedAtMs.current);
             setBalances(valued);
           }
         } catch (cause) {
@@ -362,88 +376,6 @@ function batchValue(result: SignedRpcBatchResult<unknown> | undefined): unknown 
   if (result === undefined) throw new Error('Wallet balance response is incomplete.');
   if (!result.ok) throw result.error;
   return result.value;
-}
-
-function tokenHoldings(value: unknown, owner: string): readonly TokenAccountHolding[] {
-  const entries = object(value).value;
-  if (!Array.isArray(entries)) throw new Error('Token accounts are invalid.');
-  return entries.map((raw) => {
-    const entry = object(raw);
-    const account = object(entry.account);
-    if (typeof entry.pubkey !== 'string') throw new Error('Token account is invalid.');
-    return {
-      ...parseTokenHolding(account.data, owner),
-      address: new PublicKey(entry.pubkey).toBase58(),
-    };
-  });
-}
-
-function parseTokenHolding(value: unknown, owner: string): TokenHolding {
-  const record = object(value);
-  const parsed = object(record.parsed);
-  const info = object(parsed.info);
-  const tokenAmount = object(info.tokenAmount);
-  const amount = tokenAmount.amount;
-  const decimals = tokenAmount.decimals;
-  const mint = info.mint;
-
-  if (
-    info.owner !== owner ||
-    typeof mint !== 'string' ||
-    typeof amount !== 'string' ||
-    !/^\d+$/u.test(amount) ||
-    !Number.isInteger(decimals) ||
-    (decimals as number) < 0 ||
-    (decimals as number) > 255
-  ) {
-    throw new Error('Token balance is invalid.');
-  }
-
-  return { mint, baseUnits: BigInt(amount), decimals: decimals as number };
-}
-
-function object(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Token balance is invalid.');
-  }
-  return value as Record<string, unknown>;
-}
-
-function mergeHoldings(holdings: readonly TokenHolding[]): readonly TokenHolding[] {
-  const merged = new Map<string, TokenHolding>();
-
-  for (const holding of holdings) {
-    if (holding.baseUnits === 0n) continue;
-    const current = merged.get(holding.mint);
-    if (current !== undefined && current.decimals !== holding.decimals) {
-      throw new Error('Token decimals are inconsistent.');
-    }
-    merged.set(holding.mint, {
-      ...holding,
-      baseUnits: (current?.baseUnits ?? 0n) + holding.baseUnits,
-    });
-  }
-
-  return [...merged.values()];
-}
-
-function associatedTokenAmount(
-  accounts: readonly TokenAccountHolding[],
-  owner: string,
-  mint: string,
-): bigint {
-  const ownerKey = new PublicKey(owner);
-  const mintKey = new PublicKey(mint);
-  const addresses = new Set([
-    getAssociatedTokenAddressSync(mintKey, ownerKey, false, TOKEN_PROGRAM_ID).toBase58(),
-    getAssociatedTokenAddressSync(mintKey, ownerKey, false, TOKEN_2022_PROGRAM_ID).toBase58(),
-  ]);
-  return accounts.reduce(
-    (total, account) => account.mint === mint && addresses.has(account.address)
-      ? total + account.baseUnits
-      : total,
-    0n,
-  );
 }
 
 function uniqueMints(holdings: readonly TokenHolding[]): readonly string[] {

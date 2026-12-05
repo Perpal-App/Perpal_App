@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton } from '@/components/feedback/Skeleton';
+import { RollingText } from '@/components/motion/RollingText';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { money, totalFunds } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
@@ -44,9 +45,9 @@ export function AccountOverviewCard({
             />
           </View>
         ) : (
-          <Text accessibilityLiveRegion="polite" selectable style={styles.total}>
-            {total}
-          </Text>
+          <View accessibilityLiveRegion="polite">
+            <RollingText style={styles.total} text={total} />
+          </View>
         )}
         <Text style={styles.label}>Total balance</Text>
       </View>

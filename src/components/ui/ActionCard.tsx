@@ -1,5 +1,23 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  BackHandler,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   runOnJS,
@@ -8,51 +26,110 @@ import Animated, {
   useSharedValue,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
-import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+
+import { useDragDismiss } from '@/components/motion/useDragDismiss';
+import { colors, layout, light, motion, radii, spacing } from '@/theme/tokens';
 
 /**
- * Card geometry on the 8-point radius scale, stepping down 8 per nesting level so every level reads
- * as the same family of curves: card 32, the surfaces in it 24, the plate on those 16, the marks on
- * that 8, and pills for buttons. Where a level sits on its parent's padding of 8 the step is also
- * exactly concentric (16 − 8 = 8).
+ * Card geometry, concentric at every level: a nested corner's radius is its parent's radius less the
+ * gap between them, so both curves share one centre and the band between them stays even.
+ *
+ * - The card floats 8 inside the screen edge, so its 40 is the phone's own corner less that margin.
+ * - Its content sits 16 in, so the surfaces in it (fields, panels) take 40 − 16 = 24.
+ * - A field's content sits 16 in again, so anything in a field's corner takes 24 − 16 = 8. Controls
+ *   centred on an edge (chips, buttons) are pills: they meet no corner.
  */
-const CARD_RADIUS = radii.panel; // 32
-const CARD_PADDING = spacing.md; // 16, on every side and for the header, so all edges align
-export const ACTION_CARD_INNER_RADIUS = CARD_RADIUS - spacing.xs; // 24, one step below the card
+const CARD_PADDING = spacing.md; // 16
+export const ACTION_CARD_INNER_RADIUS = radii.lg; // 24
+const CARD_RADIUS = ACTION_CARD_INNER_RADIUS + CARD_PADDING; // 40
 const CARD_MARGIN = spacing.xs; // 8
-const CLOSE_SIZE = 40;
-const SCRIM_OPACITY = 0.4;
+const GRABBER_WIDTH = 36;
+const GRABBER_HEIGHT = 5;
 
 const { actionCard } = motion;
+const { dismiss } = actionCard;
 const FADE_IN = { duration: actionCard.fadeMs, easing: Easing.out(Easing.cubic) } as const;
 const CLOSE = { duration: actionCard.closeMs, easing: Easing.in(Easing.cubic) } as const;
 const REDUCED = { duration: 120 } as const;
+const SCRIM_IN = { duration: motion.scrim.inMs, easing: Easing.out(Easing.quad) } as const;
+const SCRIM_OUT = { duration: motion.scrim.outMs, easing: Easing.out(Easing.quad) } as const;
+
+/**
+ * Registers a lock while a step must not be dismissed (signing, submitting). Returns the release.
+ * `null` outside a card.
+ */
+const LockContext = createContext<(() => () => void) | null>(null);
+
+type Layers = {
+  /** 0 to 1 as a stacked card opens over this one; this card recedes by it. */
+  readonly stack: SharedValue<number>;
+  readonly setLayer: (layer: ReactNode) => void;
+};
+const LayerContext = createContext<Layers | null>(null);
+
+/**
+ * Shows `layer` above the card (a picker that opens over it), rendered by the card so it covers the
+ * card and is not clipped by its scroll view. Pass the layer for as long as the caller is mounted,
+ * with its own `visible` flag, so it can animate out; it is removed when the caller unmounts.
+ * Outside a card it does nothing.
+ */
+export function useActionCardLayer(layer: ReactNode): void {
+  const layers = useContext(LayerContext);
+  useEffect(() => {
+    layers?.setLayer(layer);
+  }, [layer, layers]);
+  useEffect(() => () => layers?.setLayer(null), [layers]);
+}
+
+/** The value a stacked layer drives (0 to 1) to make the card recede; null outside a card. */
+export function useActionCardStack(): SharedValue<number> | null {
+  return useContext(LayerContext)?.stack ?? null;
+}
+
+/**
+ * Keeps the card open while `locked`: a drag only gives a little and springs back, and the scrim and
+ * the back button do nothing. Returns whether this is inside an `ActionCard`.
+ */
+export function useActionCardLock(locked: boolean): boolean {
+  const lock = useContext(LockContext);
+  useEffect(() => (locked && lock !== null ? lock() : undefined), [lock, locked]);
+  return lock !== null;
+}
 
 /**
  * A floating card for a short task (receive, swap, send) over the current screen instead of a new
- * one. It sizes to its content and scrolls only when the content is taller than the space left by
- * the safe area and the keyboard. The scrim, the close button, and Android's back button dismiss it.
+ * one. No title and no close button: its content says what it is, and it closes the way iOS sheets
+ * do, by dragging it down or tapping outside it. Android's back button closes it too.
  *
- * Drawn in the app's own tree, not a native modal. Presenting a modal window took several frames
- * before anything could move, so a tap looked ignored and the card then arrived all at once. Here the
- * card mounts in the commit after the tap and its entrance starts in the effect straight after, on
- * the UI thread: it rises and settles on a duration-based spring while it fades in, and leaves
- * quicker on an ease-in curve (`motion.actionCard`). It stays mounted until its exit has finished.
+ * Built so it does not close by accident:
+ * - A drag only starts after 12 points of downward travel and fails on sideways movement, so taps,
+ *   typing, and text selection in its fields never move it. While its body is scrolled, dragging
+ *   scrolls; the card follows only from the top of its content, and never upward.
+ * - It closes only past a third of its height or on a clear downward flick; anything less springs it
+ *   back.
+ * - With the keyboard up, the first tap outside only puts the keyboard away.
+ * - Taps outside in the first moments after opening are ignored, so the tap that opened it, or one
+ *   landing a frame late, cannot close it.
+ * - While a step holds a lock (signing a transaction), it cannot be dismissed at all.
+ * Screen readers get the scrim as a labelled close button and the escape gesture.
  *
- * It is a floating layer above the screen rather than a screen, so it keeps its own safe-area edges.
+ * Drawn in the app's own tree, not a native modal, so it moves on the frame after the tap: it rises on
+ * a duration-based spring while it fades in, and leaves quicker on an ease-in curve. It keeps its own
+ * safe-area edges and lifts above the keyboard with its own `KeyboardAvoidingView`.
  */
 export function ActionCard({
+  accessibilityLabel,
   children,
   onClose,
-  title,
   visible,
 }: {
+  /** What the card is, for screen readers (there is no visible title). */
+  readonly accessibilityLabel: string;
   readonly children: ReactNode;
   readonly onClose: () => void;
-  readonly title: string;
   readonly visible: boolean;
 }) {
   const reduceMotion = useReducedMotion();
@@ -60,16 +137,42 @@ export function ActionCard({
   // as the request to show it, not one render later.
   const [present, setPresent] = useState(visible);
   if (visible && !present) setPresent(true);
-  // Only while the card fades: drawn as one cached layer, so fading a card of content composites a
-  // bitmap instead of redrawing every view through an offscreen pass. Dropped once it has landed.
+  // Only while the card fades: drawn as one cached layer. Dropped once it has landed.
   const [settling, setSettling] = useState(false);
   const rise = useSharedValue(0);
   const fade = useSharedValue(0);
   const leaving = useSharedValue(0);
+  const dim = useSharedValue(0);
+  const locks = useSharedValue(0);
+  const { drag, height, onLayout: measure, onScroll: scrollHandler, pan, scroll } = useDragDismiss({
+    enabled: visible,
+    locks,
+    margin: CARD_MARGIN,
+    onDismiss: onClose,
+  });
+  // A card stacked on this one (a picker): this one recedes a little behind it, as iOS stacks sheets.
+  const stack = useSharedValue(0);
+  const [layer, setLayer] = useState<ReactNode>(null);
+  const layers = useMemo(() => ({ stack, setLayer }), [stack]);
+  const openedAt = useRef(0);
+  const keyboardUp = useRef(false);
+
+  const lock = useCallback(() => {
+    locks.set(locks.get() + 1);
+    return () => locks.set(Math.max(0, locks.get() - 1));
+  }, [locks]);
+
+  const requestClose = useCallback(() => {
+    if (locks.get() > 0) return;
+    onClose();
+  }, [locks, onClose]);
 
   useEffect(() => {
     if (visible) {
+      openedAt.current = Date.now();
       leaving.set(0);
+      drag.set(0);
+      dim.set(withTiming(1, SCRIM_IN));
       setSettling(true);
       rise.set(reduceMotion ? 1 : withSpring(1, actionCard.open));
       fade.set(withTiming(1, reduceMotion ? REDUCED : FADE_IN, (done) => {
@@ -78,35 +181,60 @@ export function ActionCard({
       return;
     }
     leaving.set(1);
-    setSettling(true);
+    dim.set(withTiming(0, SCRIM_OUT));
     rise.set(withTiming(0, reduceMotion ? REDUCED : CLOSE));
     fade.set(withTiming(0, reduceMotion ? REDUCED : CLOSE, (done) => {
-      if (done === true) {
-        runOnJS(setSettling)(false);
-        runOnJS(setPresent)(false);
-      }
+      if (done === true) runOnJS(setPresent)(false);
     }));
-  }, [fade, leaving, reduceMotion, rise, visible]);
+  }, [dim, drag, fade, leaving, reduceMotion, rise, visible]);
+
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      keyboardUp.current = true;
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardUp.current = false;
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!visible) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
+      requestClose();
       return true;
     });
     return () => subscription.remove();
-  }, [onClose, visible]);
+  }, [requestClose, visible]);
 
-  const scrimStyle = useAnimatedStyle(() => ({ opacity: fade.get() * SCRIM_OPACITY }));
+  const tapOutside = () => {
+    if (Date.now() - openedAt.current < dismiss.tapGuardMs) return;
+    if (keyboardUp.current) {
+      Keyboard.dismiss();
+      return;
+    }
+    requestClose();
+  };
+
+
+  const scrimStyle = useAnimatedStyle(() => {
+    // The scrim lightens as the card is dragged away, so the drag reads as the card leaving.
+    const share = height.get() === 0 ? 0 : Math.min(Math.max(drag.get(), 0) / height.get(), 1);
+    return { opacity: dim.get() * light.scrimOpacity * (1 - share * 0.6) };
+  });
   const cardStyle = useAnimatedStyle(() => {
-    if (reduceMotion) return { opacity: fade.get() };
+    if (reduceMotion) return { opacity: fade.get(), transform: [{ translateY: drag.get() }] };
     const p = rise.get();
     const travel = leaving.get() === 1 ? actionCard.closeTravel : actionCard.travel;
+    const behind = stack.get();
     return {
       opacity: fade.get(),
       transform: [
-        { translateY: (1 - p) * travel },
-        { scale: actionCard.fromScale + (1 - actionCard.fromScale) * p },
+        { translateY: (1 - p) * travel + drag.get() - behind * actionCard.stack.lift },
+        { scale: (actionCard.fromScale + (1 - actionCard.fromScale) * p) * (1 - behind * actionCard.stack.shrink) },
       ],
     };
   });
@@ -117,50 +245,56 @@ export function ActionCard({
     <View pointerEvents={visible ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} />
       <Pressable
-        accessibilityLabel={`Close ${title}`}
+        accessibilityLabel={`Close ${accessibilityLabel}`}
         accessibilityRole="button"
-        onPress={onClose}
+        onPress={tapOutside}
         style={StyleSheet.absoluteFill}
       />
       <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={styles.fill}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          pointerEvents="box-none"
-          style={styles.anchor}
-        >
-          <Animated.View
-            accessibilityViewIsModal
-            onAccessibilityEscape={onClose}
-            renderToHardwareTextureAndroid={Platform.OS === 'android' && settling}
-            shouldRasterizeIOS={Platform.OS === 'ios' && settling}
-            style={[styles.card, cardStyle]}
-          >
-            <View style={styles.header}>
-              <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-              <Pressable
+        {/* The keyboard never covers the card, on either platform: the app draws edge to edge on
+            Android, so the window does not resize there either, and padding works on both. */}
+        <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={styles.anchor}>
+          <GestureDetector gesture={pan}>
+            <Animated.View
+              accessibilityLabel={accessibilityLabel}
+              accessibilityViewIsModal
+              onAccessibilityEscape={requestClose}
+              onLayout={measure}
+              renderToHardwareTextureAndroid={Platform.OS === 'android' && settling}
+              shouldRasterizeIOS={Platform.OS === 'ios' && settling}
+              style={[styles.card, cardStyle]}
+            >
+              <View
+                accessibilityActions={[{ name: 'activate', label: 'Close' }]}
+                accessibilityHint="Drag down or tap outside to close"
                 accessibilityLabel="Close"
                 accessibilityRole="button"
-                hitSlop={4}
-                onPress={onClose}
-                style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
+                accessible
+                onAccessibilityAction={requestClose}
+                style={styles.grabberArea}
               >
-                <Svg fill="none" height={16} viewBox="0 0 16 16" width={16}>
-                  <Path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke={colors.textPrimary} strokeLinecap="round" strokeWidth={2} />
-                </Svg>
-              </Pressable>
-            </View>
-            <ScrollView
-              bounces={false}
-              contentContainerStyle={styles.body}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              style={styles.scroll}
-            >
-              {children}
-            </ScrollView>
-          </Animated.View>
+                <View style={styles.grabber} />
+              </View>
+              <GestureDetector gesture={scroll}>
+                <Animated.ScrollView
+                  bounces={false}
+                  contentContainerStyle={styles.body}
+                  keyboardShouldPersistTaps="handled"
+                  onScroll={scrollHandler}
+                  scrollEventThrottle={16}
+                  showsVerticalScrollIndicator={false}
+                  style={styles.scroll}
+                >
+                  <LockContext.Provider value={lock}>
+                    <LayerContext.Provider value={layers}>{children}</LayerContext.Provider>
+                  </LockContext.Provider>
+                </Animated.ScrollView>
+              </GestureDetector>
+            </Animated.View>
+          </GestureDetector>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      {layer}
     </View>
   );
 }
@@ -183,28 +317,22 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.surface,
   },
-  header: {
-    flexDirection: 'row',
+  // The drag affordance (iOS sheet grabber): decorative, centred, with room above and below.
+  grabberArea: {
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingTop: CARD_PADDING,
-    paddingHorizontal: CARD_PADDING,
-    paddingBottom: spacing.md,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xs,
   },
-  title: { ...typography.cardTitle, flexShrink: 1, color: colors.textPrimary },
-  close: {
-    width: CLOSE_SIZE,
-    height: CLOSE_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: CLOSE_SIZE / 2,
-    backgroundColor: colors.surfaceElevated,
+  grabber: {
+    width: GRABBER_WIDTH,
+    height: GRABBER_HEIGHT,
+    borderRadius: GRABBER_HEIGHT / 2,
+    backgroundColor: light.grabber,
   },
-  closePressed: { backgroundColor: colors.controlFill },
   scroll: { flexGrow: 0 },
   body: {
     gap: spacing.md,
+    paddingTop: spacing.xs,
     paddingHorizontal: CARD_PADDING,
     paddingBottom: CARD_PADDING,
   },
