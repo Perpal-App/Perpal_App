@@ -2,9 +2,12 @@ import {
   useLoginWithEmail,
   useLoginWithOAuth,
   usePrivy,
+  usePrivyClient,
   type OAuthFlowState,
   type OtpFlowState,
 } from '@privy-io/expo';
+
+import { resolvePrivyInitializationError } from '@/integrations/privy/privyInitialization';
 
 export type SocialAuthProvider = 'google' | 'twitter';
 
@@ -158,6 +161,7 @@ function readProfile(
 
 export function usePrivyAuth(): PrivyAuth {
   const { error, isReady, logout, user } = usePrivy();
+  const client = usePrivyClient();
   const emailLogin = useLoginWithEmail();
   const oauthLogin = useLoginWithOAuth();
 
@@ -189,7 +193,7 @@ export function usePrivyAuth(): PrivyAuth {
     isReady,
     profile: readProfile(user),
     isAuthenticated: user !== null,
-    initializationError: error,
+    initializationError: resolvePrivyInitializationError(error, isReady, client.app.getConfig() !== undefined),
     emailState: emailLogin.state,
     oauthState: oauthLogin.state,
     sendEmailCode,
