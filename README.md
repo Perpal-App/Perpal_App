@@ -250,12 +250,12 @@ plugins/, patches/   Android release tuning plugin, patch-package patch
 Engineering rules (file size, money maths, safe areas, signing) are in [AGENTS.md](AGENTS.md).
 Font choices and usage are in [Perpal typography](TYPOGRAPHY.md).
 
-## Privacy limits
+## Wallet accounts and transaction data
 
-Perpal keeps your trading wallet separate from your login wallet. It does not make you anonymous.
+Perpal keeps the trading wallet separate from the login wallet. Direct sends and deposits are recorded on Solana.
 
 - Privy holds M's key. If Privy can see the derivation signature, it could derive T (noted in `derivation.ts`).
-- A deposit moves funds from M to T in one public transaction, which links them.
+- A deposit moves funds from M to T in one transaction, which records both accounts and the amount on-chain.
 - The app signs gateway RPC requests with T, including balance reads for M, so the gateway operator can link the two.
 - Phoenix sees every order and position of T.
 - Telemetry is off by default.

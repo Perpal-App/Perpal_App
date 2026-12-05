@@ -75,7 +75,7 @@ export class FastPhoenixDepositError extends Error {
  * T remains the Phoenix owner because the supported deposit instruction derives its source ATA from
  * that owner. Putting the transfer and deposit in one transaction removes the separately finalized
  * intermediary balance: Solana commits ATA creation, transfer, and Phoenix credit together or rolls all
- * three back. It does not provide privacy—the same transaction publicly links both wallets and amount.
+ * three back. The transaction records both wallets and the amount on-chain.
  */
 export async function prepareFastPhoenixDeposit(input: {
   readonly amountBaseUnits: bigint;

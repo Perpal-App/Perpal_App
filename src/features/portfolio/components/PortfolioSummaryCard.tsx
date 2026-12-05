@@ -155,7 +155,7 @@ function LiveTrendPill({
  * The unrealized move as a rate of the deposited balance, in a tinted capsule beside the figure.
  *
  * Dropped rather than faked when there is no deposited balance to measure against. While balances
- * are hidden, its original footprint remains and its value becomes a neutral mask, so privacy does
+ * are hidden, its original footprint remains and its value becomes a neutral mask, so the toggle does
  * not move the row. The amount behind this rate is on the PnL card below, so neither figure is shown
  * twice.
  */

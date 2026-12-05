@@ -14,7 +14,7 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 /**
  * Owns the on-chain transaction signature only. Gateway RPC authentication is
  * deliberately supplied separately so the Privy wallet can authorize the
- * transaction while the anonymous trading signer authenticates the RPC call.
+ * transaction while the trading signer authenticates the RPC call.
  */
 export type VersionedTransactionAuthority = {
   readonly publicKey: Uint8Array;

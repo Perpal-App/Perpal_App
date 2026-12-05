@@ -55,7 +55,6 @@
 - Treat the sub-50 ms execution goal as a real-device target to benchmark, not a promise inferred from an SDK. Measure intent-to-submission and submission-to-rollup acknowledgement separately.
 - Funding is a staged, resumable, idempotent state machine. Persist each confirmed stage before advancing, resume safely after interruption, and never report an unresolved stage as complete.
 - Before every signature, independently decode and verify the returned transaction against the user-confirmed intent: wallet, network, program, accounts, side, size, price, leverage, collateral, mint, fee, and expiry. Reject any mismatch or stale blockhash/quote.
-- Preserve the privacy boundary honestly in product copy and error states: do not overstate what is hidden, who can observe it, or which trust assumption applies to a route.
 - The assistant may prepare an order or explain an analysis, but the user must inspect and explicitly confirm every trade. It must not hold keys, sign, submit a transaction, or silently execute a recommendation.
 - The PRD defines product priorities and the HLD defines the technical flow. When they conflict or a dependency changes its behavior, write a short decision record and validate on a physical device before implementation.
 

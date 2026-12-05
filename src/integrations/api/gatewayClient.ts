@@ -10,7 +10,7 @@ import {
 const DEFAULT_TIMEOUT_MS = 8_000;
 
 export type GatewayRequestSigner = {
-  /** Raw 32-byte ed25519 public key for the anonymous trading wallet. */
+  /** Raw 32-byte ed25519 public key for the trading wallet. */
   readonly publicKey: Uint8Array;
   readonly sign: (message: Uint8Array) => Promise<Uint8Array>;
 };

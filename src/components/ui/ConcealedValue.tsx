@@ -41,7 +41,7 @@ type ConcealedValueProps = Omit<TextProps, 'children' | 'selectable' | 'style'> 
  * Masks a figure without changing the measured width or height of its original value.
  *
  * The real value is always mounted and always in flow — that is what fixes the frame's size, so a
- * balance and its mask cannot be different widths and toggling privacy never reflows the card. The
+ * balance and its mask cannot be different widths and toggling the mask never reflows the card. The
  * mask is absolutely positioned inside that frame, so it costs no layout at all.
  *
  * The two cross-fade rather than swapping on the frame the boolean flips. Both are always rendered

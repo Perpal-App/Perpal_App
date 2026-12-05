@@ -287,7 +287,7 @@ function phoenixAvailability(
   }
 }
 
-/** Review rows disclose the destination, on-chain visibility, and applicable costs. */
+/** Review rows break down funding and transaction costs. */
 export function directReviewRows(
   plan: {
     readonly amountBaseUnits: bigint;
@@ -322,7 +322,6 @@ export function directReviewRows(
     ...(retainedCredit > 0n
       ? [{ label: 'Remaining in app', value: usdc(retainedCredit) }]
       : []),
-    { label: 'Visibility', value: 'Public' },
     { label: 'Network fee', value: sol(plan.feeLamports) },
     ...(plan.feePayer !== plan.owner
       ? [{ label: 'Network costs from', value: 'Available SOL' }]
