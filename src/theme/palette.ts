@@ -131,6 +131,30 @@ export const light = {
   tabActiveFill: '#E9E3F7',
   tabPressedFill: '#E9E3F7',
   tabActiveInk: violet[11],
+  /**
+   * Markets screen, on the page (#EEEEEE). One tint for everything chosen or tagged: violet9 at 12%
+   * over the page (#E1DAEE) with violet11 ink (4.88:1), shared by the selected filter, the leverage
+   * badge, and a pressed row. The 24h move is the only other colour, as text (up 4.86:1, down 5.00:1).
+   */
+  marketRowPressed: '#E1DAEE',
+  /**
+   * The disc under a market logo drawn only in light colours (NEAR's white glyph, HYPE's mint), so
+   * it can be seen on the light theme: a soft charcoal rather than black (`logoContrast` decides).
+   */
+  marketLogoPlate: '#3A3A3F',
+  /**
+   * Portfolio summary as a flat, creamy pastel card, like the solid tiles in health and fintech
+   * dashboards: one lavender fill (#DCCDF7), a white strip inside (white at 55%, an 80% white
+   * edge), and dark ink. Figures 12.0:1; plum labels 5.6:1 on the card and 6.6:1 on the strip. A faint
+   * violet edge keeps it off the page.
+   */
+  portfolioCard: '#DCCDF7',
+  portfolioCardEdge: 'rgba(127, 69, 236, 0.14)',
+  portfolioInk: neutral[12],
+  portfolioTile: 'rgba(255, 255, 255, 0.55)',
+  portfolioTileEdge: 'rgba(255, 255, 255, 0.80)',
+  portfolioRule: 'rgba(90, 74, 120, 0.16)',
+  portfolioLabel: '#5A4A78',
   /** A white chip's pressed state layer: violet9 at 12% over white (#F0E9FD); violet11 on it 5.61:1. */
   chipPressedFill: '#F0E9FD',
   tabInk: neutral[10],

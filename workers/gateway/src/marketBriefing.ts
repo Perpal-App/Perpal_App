@@ -25,17 +25,22 @@ export type MarketBriefing = {
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1_000;
 
+/**
+ * Builds the briefing from whichever sources answered. A feed that failed is passed as `null` and
+ * simply contributes nothing, so one rate-limited source (CoinDesk answers 429 under load) no longer
+ * takes the whole briefing down. It still fails when no news feed returned a valid article.
+ */
 export function parsePublicMarketBriefing(
-  cryptoRss: string,
-  marketsRss: string,
-  fedRss: string,
+  cryptoRss: string | null,
+  marketsRss: string | null,
+  fedRss: string | null,
   calendar: unknown,
   nowMs: number,
 ): MarketBriefing {
   const news = [
-    ...parseRssFeed(cryptoRss, 'crypto', 'CoinDesk'),
-    ...parseRssFeed(marketsRss, 'markets', 'MarketWatch'),
-    ...parseRssFeed(fedRss, 'fed', 'Federal Reserve'),
+    ...parseRssFeed(cryptoRss ?? '', 'crypto', 'CoinDesk'),
+    ...parseRssFeed(marketsRss ?? '', 'markets', 'MarketWatch'),
+    ...parseRssFeed(fedRss ?? '', 'fed', 'Federal Reserve'),
   ]
     .filter((article, index, all) =>
       all.findIndex((candidate) => candidate.url === article.url) === index)
@@ -46,14 +51,12 @@ export function parsePublicMarketBriefing(
     throw new Error('Public news feeds returned no valid articles.');
   }
 
-  const root = record(calendar);
-  const quality = record(root.data_quality);
+  // No calendar, or one that is not current official data, means no events rather than no briefing.
+  const root = calendar === null ? {} : record(calendar);
+  const quality = calendar === null ? {} : record(root.data_quality);
+  const officialCalendar = calendar !== null && quality.is_official === true && quality.is_stale !== true;
 
-  if (quality.is_official !== true || quality.is_stale === true) {
-    throw new Error('The U.S. economic calendar is not current official data.');
-  }
-
-  const events = array(root.data)
+  const events = (officialCalendar ? array(root.data) : [])
     .flatMap((value) => {
       const item = record(value);
       const event = text(item.name, 160);
@@ -86,7 +89,12 @@ export function parsePublicMarketBriefing(
     events,
     fetchedAtMs: nowMs,
     news,
-    source: 'CoinDesk · MarketWatch · Federal Reserve · FXMacroData',
+    source: [
+      cryptoRss === null ? null : 'CoinDesk',
+      marketsRss === null ? null : 'MarketWatch',
+      fedRss === null ? null : 'Federal Reserve',
+      officialCalendar ? 'FXMacroData' : null,
+    ].filter((name) => name !== null).join(' · '),
   };
 }
 

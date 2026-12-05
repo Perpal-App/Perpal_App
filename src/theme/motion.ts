@@ -74,6 +74,12 @@ export const motion = {
    * composited and never moves anything in layout. `stagger` spaces consecutive
    * elements when several rise as one cascade.
    */
+  /**
+   * The markets list's first paint: the first screenful of rows rises `travel` points and fades in,
+   * each `staggerMs` after the one above, so the list reads as one cascade landing. Once per market
+   * per session; scrolling never replays it.
+   */
+  marketRow: { durationMs: 280, staggerMs: 28, travel: 12 },
   rise: {
     duration: 520,
     offsetY: 18,

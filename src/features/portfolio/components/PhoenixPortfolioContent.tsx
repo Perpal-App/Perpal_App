@@ -1,15 +1,17 @@
 import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { AppScreen } from '@/components/layout/AppScreen';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { readAppConfig } from '@/config/appConfig';
 import { parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { FundsSheet, type FundsRequest } from '@/features/portfolio/components/FundsSheet';
-import { GlobalActivityTracker } from '@/features/portfolio/components/GlobalActivityTracker';
+import { AssetList } from '@/features/portfolio/components/AssetList';
 import { OpenPositions } from '@/features/portfolio/components/OpenPositions';
 import { OrderCard } from '@/features/portfolio/components/PortfolioCards';
 import {
@@ -33,7 +35,7 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
+import { colors, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 
@@ -61,10 +63,9 @@ export function PhoenixPortfolioContent({
   const showReturn = pendingRelease || hasWithdrawableCollateral(snapshot);
   const showLegacyReturn = pendingLegacyRelease || hasWithdrawableCollateral(legacySnapshot) ||
     (legacyWallet?.solLamports ?? 0n) > 0n || legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
-  const hasLegacy = legacySnapshot?.initialized === true || showLegacyReturn;
-  const [legacyActivity, setLegacyActivity] = useState(false);
+  const router = useRouter();
   const [fundsRequest, setFundsRequest] = useState<FundsRequest | null>(null);
-  const [section, setSection] = useState<PortfolioSection>('activity');
+  const [section, setSection] = useState<PortfolioSection>('assets');
   // Consume each incoming card request once, even if the route param outlives this focus.
   const { funds, at } = useLocalSearchParams<{ funds?: string; at?: string }>();
   const consumedFunds = useRef<string | null>(null);
@@ -186,11 +187,29 @@ export function PhoenixPortfolioContent({
 
   return (
     <AppScreen contentContainerStyle={styles.container}>
-      <Text accessibilityRole="header" style={styles.title}>Portfolio</Text>
-
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>Portfolio</Text>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Icon3D name="pie" size={TITLE_ICON} />
+        </View>
+        <View style={styles.headerSpacer} />
+        {/* History has its own screen; this is the way to it. */}
+        <PressableScale
+          accessibilityHint="Opens every send, deposit, swap, and trade"
+          accessibilityLabel="History"
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={() => router.push('/history')}
+          style={styles.historyChip}
+        >
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Icon3D name="clock" size={HISTORY_ICON} />
+          </View>
+          <Text style={styles.historyLabel}>History</Text>
+        </PressableScale>
+      </View>
       <PortfolioSummaryCard
         balances={balances}
-        onViewAssets={() => setFundsRequest({ mode: 'assets' })}
         portfolio={snapshot}
         legacyPortfolio={legacySnapshot}
       />
@@ -219,25 +238,7 @@ export function PhoenixPortfolioContent({
       ) : null}
 
       <PortfolioSections
-        activity={(
-          <View style={styles.section}>
-            {hasLegacy ? <ActionButton label={legacyActivity ? 'Current activity' : 'Previous trading activity'}
-              onPress={() => setLegacyActivity((value) => !value)} tone="neutral" /> : null}
-            <GlobalActivityTracker
-              account={(legacyActivity ? session.address : session.mainWalletAddress) ?? ''}
-              apiOrigin={config.ok ? config.value.perps.phoenixApiOrigin : ''}
-              generation={session.generation}
-              phoenixProgramId={config.ok ? config.value.perps.phoenixProgramId : ''}
-              paused={fundsRequest !== null || balances === null}
-              mainAccount={session.mainWalletAddress}
-              previousWallet={session.address ?? ''}
-              rpcUrl={config.ok ? config.value.api.rpcUrl : ''}
-              signer={session.signer}
-              usdcMint={config.ok ? config.value.perps.usdcMint : ''}
-              usdtMint={config.ok ? config.value.perps.usdtMint : ''}
-            />
-          </View>
-        )}
+        assets={<AssetList balances={balances} legacySnapshot={legacySnapshot} snapshot={snapshot} />}
         onSectionChange={setSection}
         positionCount={positionCount}
         positions={positionCount === 0 && !snapshot?.orders.length && !legacySnapshot?.orders.length ? null : (
@@ -269,6 +270,9 @@ function hasWithdrawableCollateral(snapshot: PhoenixPortfolioSnapshot | null): b
   }
 }
 
+const TITLE_ICON = 28;
+const HISTORY_ICON = 22;
+
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
@@ -280,9 +284,28 @@ const styles = StyleSheet.create({
     paddingBottom: TAB_BAR_CLEARANCE,
     gap: spacing.lg,
   },
-  // The whole screen is set in the interface face, from this title down, so nothing on it is cut from a
-  // different family than what sits beside it.
-  title: { ...interfaceType.largeTitle, flexShrink: 1, color: colors.textPrimary },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  headerSpacer: { flex: 1 },
+  // The same title treatment as Markets: the brand face, with the tab's 3D mark beside it.
+  title: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary, includeFontPadding: false },
+  // A raised white pill with a soft layered shadow, the clock and a dark label (16.86:1).
+  historyChip: {
+    height: 44,
+    minWidth: 120,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.md,
+    borderRadius: radii.pill,
+    backgroundColor: light.sheet,
+    boxShadow: [
+      { offsetX: 0, offsetY: 1, blurRadius: 2, color: 'rgba(29, 29, 29, 0.10)' },
+      { offsetX: 0, offsetY: 6, blurRadius: 16, color: 'rgba(29, 29, 29, 0.08)' },
+    ],
+  },
+  historyLabel: { ...typography.label, color: colors.textPrimary },
   returnActions: { gap: spacing.xs },
   returnAction: { minHeight: layout.minTouchTarget },
   open: { gap: spacing.lg },

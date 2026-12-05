@@ -1,12 +1,12 @@
-import { LinearGradient } from 'expo-linear-gradient';
+import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
 
 import {
   colors,
   fonts,
-  gradients,
   interfaceType,
+  light,
   layout,
   radii,
   spacing,
@@ -14,12 +14,9 @@ import {
 } from '@/theme/tokens';
 
 /**
- * Search input as a rounded, raised card.
- *
- * Inset to the screen gutter so its edges line up with the heading above it and
- * the column header below it, and filled with the shallow neutral ramp those share:
- * a lit top edge over a deeper base, rimmed on all four sides, so a control the
- * user types into reads as raised out of the page rather than cut into it.
+ * Search input as a white pill on the page with a hairline edge, so it reads as a field rather than
+ * a faint band (the card surface on the page was 1.09:1 and vanished). Focused, the edge turns brand
+ * violet. Inset to the screen gutter so its edges line up with the heading above and the list below.
  */
 export function SearchField({
   compact = false,
@@ -48,25 +45,22 @@ export function SearchField({
   readonly placeholder: string;
   readonly value: string;
 }) {
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={[styles.band, compact && styles.compactGutter, flush && styles.flush]}>
-      <LinearGradient
-        colors={gradients.surfaceRaise.colors}
-        end={{ x: 0.5, y: 1 }}
-        locations={gradients.surfaceRaise.locations}
-        start={{ x: 0.5, y: 0 }}
-        style={StyleSheet.absoluteFill}
-      />
+    <View style={[styles.band, focused && styles.focused, compact && styles.compactGutter, flush && styles.flush]}>
       <SearchGlyph />
       <TextInput
         accessibilityLabel={placeholder}
         autoCapitalize="characters"
         autoCorrect={false}
+        onBlur={() => setFocused(false)}
         onChangeText={onChangeText}
+        onFocus={() => setFocused(true)}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={colors.textSecondary}
         returnKeyType="search"
-        selectionColor={colors.accent}
+        cursorColor={light.caret}
+        selectionColor={light.selection}
         // No lineHeight on an input: Android derives the caret box from the
         // font's own metrics and a forced line clips the typed text.
         style={[styles.input, face === 'interface' && styles.inputInterface]}
@@ -95,13 +89,13 @@ function SearchGlyph() {
         cy="10.5"
         fill="none"
         r="6.5"
-        stroke={colors.textMuted}
-        strokeWidth={1.8}
+        stroke={colors.textSecondary}
+        strokeWidth={2}
       />
       <Line
-        stroke={colors.textMuted}
+        stroke={colors.textSecondary}
         strokeLinecap="round"
-        strokeWidth={1.8}
+        strokeWidth={2}
         x1="15.5"
         x2="20"
         y1="15.5"
@@ -141,19 +135,22 @@ const styles = StyleSheet.create({
   // below it and separated from it, so the two read as two controls rather than as
   // one shape cut in half.
   band: {
-    minHeight: 46,
+    minHeight: layout.minTouchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    overflow: 'hidden',
-    marginHorizontal: layout.screenPadding - spacing.xs,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
+    marginHorizontal: layout.screenPadding,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: 'continuous',
+    borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radii.xs,
+    backgroundColor: light.sheet,
   },
-  compactGutter: { marginHorizontal: layout.screenPaddingCompact - spacing.xs },
+  // The focus ring (perpal-color-design): the brand violet, 4.99:1 against the page.
+  focused: { borderColor: light.focus },
+  compactGutter: { marginHorizontal: layout.screenPaddingCompact },
   // Last in the style array, so it wins over either gutter above.
   flush: { marginHorizontal: 0, marginBottom: 0 },
   input: {

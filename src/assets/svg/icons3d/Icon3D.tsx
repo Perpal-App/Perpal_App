@@ -134,6 +134,39 @@ const ICONS = {
       <Path d="M14.3 7.6h5.2v5.2" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
     ),
   },
+  // Market filters: every market (a grid), up and down movers (arrows), and favourites (a star).
+  grid: {
+    shape: 'M5.4 3.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2ZM15.4 3.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2ZM5.4 13.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2ZM15.4 13.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2Z',
+    tone: light.object3dViolet,
+  },
+  up: {
+    shape: 'M12 19.5V5.5',
+    strokeWidth: 3.4,
+    tone: light.object3dGreen,
+    extruded: (paint: string) => (
+      <Path d="M6 11l6-6 6 6" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
+  down: {
+    shape: 'M12 4.5V18.5',
+    strokeWidth: 3.4,
+    tone: light.object3dRed,
+    extruded: (paint: string) => (
+      <Path d="M6 13l6 6 6-6" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
+  star: {
+    shape: 'M11.41 4.14Q12.00 2.80 12.59 4.14L14.38 8.15Q14.70 8.88 15.50 8.96L19.86 9.42Q21.32 9.57 20.23 10.55L16.97 13.49Q16.37 14.02 16.54 14.80L17.46 19.10Q17.76 20.53 16.49 19.80L12.69 17.60Q12.00 17.20 11.31 17.60L7.51 19.80Q6.24 20.53 6.54 19.10L7.46 14.80Q7.63 14.02 7.03 13.49L3.77 10.55Q2.68 9.57 4.14 9.42L8.50 8.96Q9.30 8.88 9.62 8.15Z',
+    tone: light.object3dGold,
+  },
+  // History: a clock, in the sky tone used for dates and time.
+  clock: {
+    shape: 'M12 2.6a9.4 9.4 0 1 1 0 18.8 9.4 9.4 0 0 1 0-18.8Z',
+    tone: light.object3dSky,
+    details: () => (
+      <Path d="M12 6.8V12l3.6 2.4" fill="none" stroke={WHITE} strokeWidth={2.2} {...round} />
+    ),
+  },
   calendar: {
     shape: 'M6.4 5h11.2A3.4 3.4 0 0 1 21 8.4v9.2a3.4 3.4 0 0 1-3.4 3.4H6.4A3.4 3.4 0 0 1 3 17.6V8.4A3.4 3.4 0 0 1 6.4 5Z',
     tone: light.object3dSky,

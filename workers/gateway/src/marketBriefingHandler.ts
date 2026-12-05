@@ -12,6 +12,8 @@ export const MARKET_BRIEFING_PATH = '/v1/market-briefing';
 const CACHE_NAME = 'perpal-market-briefing-v2';
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8_000;
+/** A briefing missing a source is kept a minute at the edge, not ten, so the source is retried soon. */
+const PARTIAL_CACHE = 'public, max-age=30, s-maxage=60';
 const JSON_HEADERS = {
   'cache-control': 'public, max-age=60, s-maxage=600',
   'content-type': 'application/json',
@@ -63,7 +65,7 @@ export async function handleMarketBriefingRequest(
     }
 
     const started = performance.now();
-    const response = await fetchBriefing(config);
+    const response = await fetchBriefing(config, traceId);
     context.waitUntil(cache.put(request, response.clone()).catch(() => undefined));
     return result(response, 'ok', performance.now() - started);
   } catch (cause) {
@@ -86,26 +88,39 @@ export async function handleMarketBriefingRequest(
   }
 }
 
-async function fetchBriefing(config: PublicMarketBriefingConfig): Promise<Response> {
+async function fetchBriefing(config: PublicMarketBriefingConfig, traceId: string): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   const nowMs = Date.now();
 
   try {
-    const [crypto, markets, fed, events] = await Promise.all([
+    // Each source on its own: one failing (CoinDesk rate-limits with 429) costs its articles, not
+    // the briefing. A partial briefing is cached briefly, so the missing source is retried soon.
+    const settled = await Promise.allSettled([
       fetchText('CoinDesk news', config.cryptoNewsUrl, 'application/xml', controller.signal),
       fetchText('MarketWatch news', config.marketsNewsUrl, 'application/xml', controller.signal),
       fetchText('Federal Reserve news', config.fedNewsUrl, 'text/xml', controller.signal),
       fetchJson('FXMacroData calendar', config.economicCalendarUrl, controller.signal),
     ]);
+    const failed = settled.flatMap((entry) => entry.status === 'rejected'
+      ? [entry.reason instanceof Error ? entry.reason.message : 'unknown']
+      : []);
+    if (failed.length > 0) {
+      console.warn(JSON.stringify({ traceId, operation: 'markets.briefing.source', outcome: 'partial', failed }));
+    }
+    const value = <T,>(entry: PromiseSettledResult<T>): T | null => (entry.status === 'fulfilled' ? entry.value : null);
+    const [crypto, markets, fed, events] = settled;
     const body = parsePublicMarketBriefing(
-      crypto,
-      markets,
-      fed,
-      events,
+      value(crypto) as string | null,
+      value(markets) as string | null,
+      value(fed) as string | null,
+      value(events),
       nowMs,
     );
-    return new Response(JSON.stringify(body), { status: 200, headers: JSON_HEADERS });
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: failed.length === 0 ? JSON_HEADERS : { ...JSON_HEADERS, 'cache-control': PARTIAL_CACHE },
+    });
   } finally {
     clearTimeout(timeout);
   }

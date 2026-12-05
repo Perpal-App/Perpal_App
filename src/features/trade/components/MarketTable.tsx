@@ -1,61 +1,30 @@
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type StyleProp,
-  type TextStyle,
-  type ViewStyle,
-} from 'react-native';
-
-import { LinearGradient } from 'expo-linear-gradient';
 import { memo } from 'react';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
+import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
-import {
-  formatCompactTokenPrice,
-  formatCompactUsd,
-  type Amount,
-} from '@/domain/money/amount';
-import {
-  MARKET_LOGO_SIZE,
-  MarketLogo,
-} from '@/features/trade/components/MarketLogo';
-import { colors, gradients, interfaceType, layout, radii, spacing, typography } from '@/theme/tokens';
+import { RollingText } from '@/components/motion/RollingText';
+import { formatCompactTokenPrice, formatCompactUsd, type Amount } from '@/domain/money/amount';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { MarketLogo } from '@/features/trade/components/MarketLogo';
+import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
-/**
- * Printed wherever the venue has not published a usable value yet. Shaped like
- * the number it stands in for — the order ticket uses the same placeholder — so
- * a waiting cell keeps the column's rhythm instead of collapsing to a dash. It
- * always renders in the muted tone below, so an absent value never reads as data.
- */
+/** Printed where the venue has not published a usable value; always in the muted tone. */
 const UNAVAILABLE = '--.--';
-
-/**
- * Column proportions. Every row uses these, so the grid is identical on a 320pt
- * phone and a 430pt one and never moves as values arrive or tick. They are sized
- * from the widest strings the venue actually reports, measured in Poppins at the
- * sizes below:
- *
- *   market  — mark (26pt) + an 8-character symbol (`CRUDEOIL`) + a `200×`
- *             badge, the longest identity block in the catalog   ≈ 145pt
- *   price   — `$0.00001234`, an eight-decimal oracle price        ≈ 88pt
- *   volume  — `$417.8K`                                           ≈ 58pt
- *
- * Every column clears its worst case from 360pt of screen width up, with the
- * screen trading gutter for column room below that (see TradeScreen). Narrower
- * than 360pt the shares stay exact and the longest symbol gives up a character
- * to the ellipsis, because a clipped price would be the worse failure.
- */
-const COLUMN_FLEX = { market: 1.85, price: 1.35, volume: 1.15 } as const;
-
-/**
- * A three-column grid cannot grow sideways, so table text follows the reader's
- * text-size setting only up to this multiplier. Past it, prices would start
- * ellipsising, which is worse than slightly smaller type. Everything outside the
- * table — screen title, filters, status — scales without a cap.
- */
+const LOGO_SIZE = 40;
+/** A card is 72 tall: two lines (ticker and price, volume and move) beside a 40 logo, 12 padding. */
+const ROW_HEIGHT = 72;
+const CARD_PADDING = spacing.sm; // 12
+const CARD_INSET = spacing.xl - CARD_PADDING; // 12, so content lands on the 24 screen gutter
+const CARD_RADIUS = radii.lg; // 24, a surface on the screen
+/** The table is one line per cell, and follows the reader's text size up to here so prices never cut. */
 const MAX_TEXT_SCALE = 1.15;
+const FAVORITE_ICON = 14;
+/** Rows that rise in on first paint; anything further down is off screen and simply appears. */
+const ENTRANCE_ROWS = 10;
+
+/** Markets that have already played their entrance this session, so scrolling back never replays it. */
+const entered = new Set<string>();
 
 export type MarketTableEntry = {
   readonly detailText: string;
@@ -75,231 +44,160 @@ export type MarketTableEntry = {
   } | null;
 };
 
-/**
- * Read-only perps table: one line per market, three columns, no per-row action.
- * Each column stacks a primary value over the one figure that qualifies it —
- * symbol over next funding, price over its 24h move, volume over open interest —
- * which is the densest honest form for scanning a venue on a phone.
- *
- * Rows render as soon as the market catalog is known and fill in as the venue
- * reports, so the table never changes height when data lands.
- */
-export function MarketTableHeader({
-  compact = false,
-}: {
-  readonly compact?: boolean;
-}) {
-  return (
-    <View style={[styles.headerRow, compact && styles.compactStrip]}>
-      {/* Same raised treatment as the search field: a shallow ramp from a lit top
-          edge to a deeper base, rimmed on all four sides. */}
-      <LinearGradient
-        colors={gradients.surfaceRaise.colors}
-        end={{ x: 0.5, y: 1 }}
-        locations={gradients.surfaceRaise.locations}
-        start={{ x: 0.5, y: 0 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.marketHeader}>
-        <TableText style={styles.headerLabel}>MARKET</TableText>
-      </View>
-      <ColumnHeader label="PRICE / 24H" style={styles.priceColumn} />
-      <ColumnHeader label="24H VOL / OI" style={styles.volumeColumn} />
-    </View>
-  );
-}
-
-function ColumnHeader({
-  label,
-  style,
-}: {
-  readonly label: string;
-  readonly style: StyleProp<ViewStyle>;
-}) {
-  return (
-    <View style={style}>
-      <TableText style={styles.headerLabelEnd}>{label}</TableText>
-    </View>
-  );
-}
+/** `compact` takes the narrow gutter; `index` staggers the first screenful's entrance. */
+type RowPlace = {
+  readonly compact: boolean;
+  /** Accepted for callers that pass a list position; each market is its own card either way. */
+  readonly first?: boolean;
+  readonly last?: boolean;
+  readonly index: number;
+};
 
 /**
- * A row's geometry with every cell shimmering, for the wait before the venue's
- * first answer. It matches the real row's paddings and type roles exactly, so the
- * table does not resize when actual rows replace it.
+ * A row's geometry with every cell shimmering, for the wait before the venue's first answer. Same
+ * paddings and type roles as the real row, so the list does not move when rows replace it.
  */
-export function MarketTableSkeletonRow({
-  compact = false,
-}: {
-  readonly compact?: boolean;
-}) {
+export function MarketTableSkeletonRow({ compact }: Omit<RowPlace, 'index'>) {
   return (
-    <View style={[styles.row, compact && styles.compactGutter]}>
-      <View style={styles.marketColumn}>
-        <Skeleton
-          height={MARKET_LOGO_SIZE}
-          radius={radii.pill}
-          width={MARKET_LOGO_SIZE}
-        />
-        <View style={styles.identity}>
-          <SkeletonText role="label" width={62} />
-          <SkeletonText role="caption" width={84} />
+    <View style={[styles.card, compact && styles.cardCompact]}>
+      <Skeleton height={LOGO_SIZE} radius={radii.pill} width={LOGO_SIZE} />
+      <View style={styles.body}>
+        <View style={styles.line}>
+          <SkeletonText role="label" width={72} />
+          <SkeletonText align="right" role="label" width={72} />
+        </View>
+        <View style={styles.line}>
+          <SkeletonText role="label" width={84} />
+          <SkeletonText align="right" role="caption" width={56} />
         </View>
       </View>
-      <View style={styles.priceColumn}>
-        <SkeletonText align="right" role="label" width={70} />
-        <SkeletonText align="right" role="caption" width={46} />
-      </View>
-      <View style={styles.volumeColumn}>
-        <SkeletonText align="right" role="label" width={62} />
-        <SkeletonText align="right" role="caption" width={40} />
-      </View>
     </View>
   );
 }
 
-type MarketTableRowProps = {
+type MarketTableRowProps = RowPlace & {
   readonly entry: MarketTableEntry;
-  readonly compact?: boolean;
-  /**
-   * Takes the venue reference rather than being a closure over this row, so the screen
-   * can hand every row the same function. A per-row arrow would be a new prop on every
-   * render and would defeat the memo below.
-   */
+  readonly favorite: boolean;
+  /** Long press: add to or remove from favourites. Shared by every row, like `onSelect`. */
+  readonly onFavorite: (venueRef: string, symbol: string) => void;
+  /** Takes the venue reference, so every row shares one function and the memo holds. */
   readonly onSelect: (venueRef: string) => void;
 };
 
 /**
- * One market row, memoized on the two things it actually draws from.
- *
- * The comparison looks through `entry` at `market` and `venue` because the screen rebuilds
- * that wrapper object for every row on every price message — comparing the wrapper would
- * never match. The market objects come from the catalog and the snapshots are preserved by
- * the feed's merge for anything that did not tick, so what re-renders on a message is the
- * handful of rows whose price actually moved rather than every row on screen.
+ * One market row, memoized on what it draws: the catalog entry, its venue snapshot, and its place
+ * in the card. A price message re-renders only the rows whose snapshot changed.
  */
 export const MarketTableRow = memo(
   MarketRow,
-  (previous, next) => previous.compact === next.compact
-    && previous.onSelect === next.onSelect
+  (previous, next) => previous.onSelect === next.onSelect
+    && previous.onFavorite === next.onFavorite
+    && previous.favorite === next.favorite
+    && previous.compact === next.compact
     && previous.entry.market === next.entry.market
-    && previous.entry.venue === next.entry.venue
-    && previous.entry.detailText === next.entry.detailText,
+    && previous.entry.venue === next.entry.venue,
 );
 
-function MarketRow({ entry, compact = false, onSelect }: MarketTableRowProps) {
+/**
+ * One market as its own card: its logo (plated only when drawn in light colours), ticker with its
+ * leverage chip, price beside it; the 24h volume with the 24h move beside it. Open interest and
+ * funding live on the market's own screen (and in the row's spoken label), not in the list. The move carries its sign, so direction never rests on colour alone. The first screenful
+ * rises in once, staggered, the first time the list appears; everything after that is still.
+ */
+function MarketRow({ compact, entry, favorite, index, onFavorite, onSelect }: MarketTableRowProps) {
+  const reduceMotion = useReducedMotion();
   const { market, venue } = entry;
   const price = venue !== null && !venue.priceStale ? venue.price : null;
   const change = price === null ? null : venue?.change24hBps ?? null;
-  const volume = venue === null ? null : venue.volume24h;
-  const openInterest = venue?.openInterest ?? null;
+  const volume = venue?.volume24h ?? null;
+  const pending = venue === null;
 
   const priceText = price === null ? UNAVAILABLE : formatCompactTokenPrice(price);
   const changeText = change === null ? UNAVAILABLE : formatChange(change);
-  const volumeText = volume === null ? UNAVAILABLE : formatCompactUsd(volume);
-  const openInterestText = openInterest === null
-    ? UNAVAILABLE
-    : formatCompactUsd(openInterest);
-  // A row with no snapshot yet is still loading, so its cells shimmer. Once the
-  // venue has answered, a value it does not publish shows the placeholder
-  // instead: pending and unavailable are different states and read differently.
-  const pending = venue === null;
+  const statsText = `Vol ${volume === null ? UNAVAILABLE : formatCompactUsd(volume)}`;
+
+  const playEntrance = !reduceMotion && index < ENTRANCE_ROWS && !entered.has(market.venueRef);
+  entered.add(market.venueRef);
 
   return (
-    <Pressable
-      accessible
-      accessibilityLabel={[
-        `${market.baseAsset} perpetual, ${market.displayName}`,
-        `up to ${market.maxLeverage} times leverage`,
-        `price ${spoken(priceText)}`,
-        `24 hour change ${spoken(changeText)}`,
-        `24 hour volume ${spoken(volumeText)}`,
-        `open interest ${spoken(openInterestText)}`,
-        entry.detailText,
-      ].join('. ')}
-      accessibilityHint="Opens market details and trade controls"
-      accessibilityRole="button"
-      onPress={() => onSelect(market.venueRef)}
-      style={({ pressed }) => [
-        styles.row,
-        compact && styles.compactGutter,
-        pressed && styles.rowPressed,
-      ]}
+    <Animated.View
+      {...(playEntrance
+        ? {
+            entering: FadeInDown.duration(motion.marketRow.durationMs)
+              .delay(index * motion.marketRow.staggerMs)
+              .easing(Easing.out(Easing.cubic))
+              .withInitialValues({ opacity: 0, transform: [{ translateY: motion.marketRow.travel }] }),
+          }
+        : null)}
     >
-      <View style={styles.marketColumn}>
-        <MarketLogo symbol={market.baseAsset} url={market.iconUrl} />
-        <View style={styles.identity}>
-          <View style={styles.tickerLine}>
-            <TableText style={styles.symbol}>{market.baseAsset}</TableText>
-            <View style={styles.leverageBadge}>
-              <TableText style={styles.leverageText}>{`${market.maxLeverage}×`}</TableText>
+      <Pressable
+        accessible
+        accessibilityHint="Opens market details and trade controls"
+        accessibilityLabel={[
+          `${market.baseAsset} perpetual, ${market.displayName}`,
+          `up to ${market.maxLeverage} times leverage`,
+          `price ${spoken(priceText)}`,
+          `24 hour change ${spoken(changeText)}`,
+          entry.detailText,
+        ].join('. ')}
+        accessibilityActions={[{ name: 'longpress', label: favorite ? 'Remove from favorites' : 'Add to favorites' }]}
+        accessibilityRole="button"
+        delayLongPress={350}
+        onAccessibilityAction={() => onFavorite(market.venueRef, market.baseAsset)}
+        onLongPress={() => onFavorite(market.venueRef, market.baseAsset)}
+        onPress={() => onSelect(market.venueRef)}
+        style={({ pressed }) => [styles.card, compact && styles.cardCompact, pressed && styles.pressed]}
+      >
+        <MarketLogo size={LOGO_SIZE} symbol={market.baseAsset} url={market.iconUrl} />
+        {/* Two lines, each split left and right, so every figure sits level with what it
+            qualifies: the price beside the ticker, the move beside the volume line. */}
+        <View style={styles.body}>
+          <View style={styles.line}>
+            <View style={styles.tickerLine}>
+              <TableText style={styles.symbol}>{market.baseAsset}</TableText>
+              <View style={styles.leverage}>
+                <TableText style={styles.leverageText}>{`${market.maxLeverage}×`}</TableText>
+              </View>
+              {favorite ? (
+                <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Icon3D name="star" size={FAVORITE_ICON} />
+                </View>
+              ) : null}
             </View>
+            {pending ? (
+              <SkeletonText align="right" role="label" width={72} />
+            ) : price === null ? (
+              <TableText style={[styles.price, styles.absent]}>{UNAVAILABLE}</TableText>
+            ) : (
+              <RollingText style={styles.price} text={priceText} />
+            )}
           </View>
-          {pending ? (
-            <SkeletonText role="caption" width={72} />
-          ) : (
-            <TableText style={styles.marketName}>{entry.detailText}</TableText>
-          )}
+          <View style={styles.line}>
+            {pending ? (
+              <>
+                <SkeletonText role="label" width={84} />
+                <SkeletonText align="right" role="caption" width={56} />
+              </>
+            ) : (
+              <>
+                <TableText style={[styles.stats, styles.shrink]}>{statsText}</TableText>
+                <TableText style={[styles.changeText, changeInk(change)]}>{changeText}</TableText>
+              </>
+            )}
+          </View>
         </View>
-      </View>
-
-      <View style={styles.priceColumn}>
-        {pending ? (
-          <>
-            <SkeletonText align="right" role="label" width={70} />
-            <SkeletonText align="right" role="caption" width={46} />
-          </>
-        ) : (
-          <>
-            <TableText style={[styles.primaryValue, price === null && styles.absent]}>
-              {priceText}
-            </TableText>
-            <TableText style={[styles.secondaryValue, changeTone(change)]}>
-              {changeText}
-            </TableText>
-          </>
-        )}
-      </View>
-
-      <View style={styles.volumeColumn}>
-        {pending ? (
-          <>
-            <SkeletonText align="right" role="label" width={62} />
-            <SkeletonText align="right" role="caption" width={40} />
-          </>
-        ) : (
-          <>
-            <TableText style={[styles.primaryValue, volume === null && styles.absent]}>
-              {volumeText}
-            </TableText>
-            <TableText style={styles.secondaryValue}>{openInterestText}</TableText>
-          </>
-        )}
-      </View>
-    </Pressable>
+      </Pressable>
+    </Animated.View>
   );
 }
 
-/**
- * The placeholder is shaped for the eye, not the ear: a screen reader would read
- * it character by character, so the row's label says the value is missing.
- */
+/** A screen reader would spell the placeholder out, so the label says the value is missing. */
 function spoken(text: string): string {
   return text === UNAVAILABLE ? 'not reported' : text;
 }
 
-/**
- * Every string in the table is one capped, single line. Holding that invariant
- * in one component is what keeps the grid stable: no cell can wrap and grow a
- * row, and no text-size setting can widen a column past its share.
- */
-function TableText({
-  style,
-  children,
-}: {
-  readonly style: StyleProp<TextStyle>;
-  readonly children: string;
-}) {
+/** Every string in a row is one capped line, so no cell can wrap and grow a row. */
+function TableText({ style, children }: { readonly style: StyleProp<TextStyle>; readonly children: string }) {
   return (
     <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={style}>
       {children}
@@ -307,134 +205,69 @@ function TableText({
   );
 }
 
-function changeTone(basisPoints: number | null) {
-  if (basisPoints === null) {
-    return styles.changeUnavailable;
-  }
-
-  return basisPoints < 0 ? styles.negative : styles.positive;
+/** Up green, down red, flat grey: the only colour in a row, so the move is what the eye finds. */
+function changeInk(basisPoints: number | null) {
+  if (basisPoints === null || basisPoints === 0) return styles.flatInk;
+  return basisPoints < 0 ? styles.downInk : styles.upInk;
 }
 
-/**
- * Renders a signed basis-point move as a percentage. The sign carries the
- * direction on its own, so the value never depends on colour to be read.
- */
+/** A signed basis-point move as a percentage; the sign carries the direction on its own. */
 function formatChange(basisPoints: number): string {
   const absolute = Math.abs(basisPoints);
-  const sign = basisPoints >= 0 ? '+' : '-';
+  const sign = basisPoints >= 0 ? '+' : '−';
   const whole = Math.floor(absolute / 100);
   const fraction = (absolute % 100).toString().padStart(2, '0');
-
   return `${sign}${whole}.${fraction}%`;
 }
 
 const styles = StyleSheet.create({
-  // The band and every row own the screen gutter as padding rather than sitting
-  // inside a padded list. Their fill and rules therefore run the full width of the
-  // screen while the text stays aligned with the title above — a header band that
-  // stopped short of both edges read as a cropped rectangle instead of a rule.
-  // A rounded card whose inset and inner padding add up to the gutter: the card
-  // sits 8pt wider than the text column, and gives that 8pt back as padding, so
-  // the labels still start and end exactly where the row values below them do.
-  //
-  // The padding is what stops the right-most label being clipped: with the card
-  // flush to its content, `overflow: hidden` and the corner radius cut the last
-  // glyph. Column titles must land on their columns *and* clear the rounded edge,
-  // and this is the only arrangement that does both.
-  headerRow: {
+  // Each market is its own card: white on the page with a hairline edge, 8 apart, never joined into
+  // one list. Inset 12 from the screen with 12 of padding, so the content lands on the 24 gutter of
+  // the title and search. Radius 32 = the logo's 20 + the 12 of padding (concentric at the logo).
+  card: {
+    minHeight: ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xxs,
-    overflow: 'hidden',
-    marginHorizontal: layout.screenPadding - spacing.xs,
+    gap: spacing.sm,
+    marginHorizontal: CARD_INSET,
     marginBottom: spacing.xs,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.xs,
+    padding: CARD_PADDING,
+    borderRadius: CARD_RADIUS,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    borderRadius: radii.xs,
+    backgroundColor: light.sheet,
   },
-  compactStrip: { marginHorizontal: layout.screenPaddingCompact - spacing.xs },
-  // Rows carry no fill of their own. The data is the content here, and a gradient
-  // repeated down every row read as banding rather than as depth — the raised
-  // treatment stays on the chrome that frames the table.
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: layout.screenPadding,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  rowPressed: { backgroundColor: colors.surfaceElevated },
-  compactGutter: { paddingHorizontal: layout.screenPaddingCompact },
-  // Tracked a half step tighter than the token: at full tracking `24H VOL / OI`
-  // measures 81pt against an 80pt column on a 360pt screen, and the trailing gap
-  // that letter-spacing adds after the last glyph pushes a right-aligned label
-  // off its own edge.
-  headerLabel: { ...typography.eyebrow, letterSpacing: 0.5, color: colors.textMuted },
-  headerLabelEnd: {
-    ...typography.eyebrow,
-    letterSpacing: 0.5,
-    color: colors.textMuted,
-    textAlign: 'right',
-  },
-  // `flex` sets flexBasis to 0, so each column takes its share of the row and
-  // ignores its own content width. That is what aligns the grid across rows.
-  marketColumn: {
-    flex: COLUMN_FLEX.market,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  // Indented past the mark so the header sits over the tickers rather than over
-  // the logos, which is where the eye reads the column from.
-  marketHeader: {
-    flex: COLUMN_FLEX.market,
-    minWidth: 0,
-    paddingLeft: MARKET_LOGO_SIZE + spacing.xs,
-  },
-  priceColumn: { flex: COLUMN_FLEX.price, minWidth: 0, alignItems: 'flex-end' },
-  volumeColumn: { flex: COLUMN_FLEX.volume, minWidth: 0, alignItems: 'flex-end' },
-  // The two lines share one left edge and one flex context, so the ticker and
-  // the name stay flush with each other whatever either one contains.
-  identity: { flexShrink: 1, minWidth: 0 },
-  tickerLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    minWidth: 0,
-  },
-  symbol: { ...typography.label, flexShrink: 1, color: colors.textPrimary },
-  marketName: { ...typography.caption, color: colors.textMuted },
-  // Outlined rather than filled, like the ticket's leverage control: the accent
-  // edge marks it as a venue parameter without adding a block of colour to every
-  // row, and an unfilled pill sits quieter next to the ticker it qualifies.
-  leverageBadge: {
+  cardCompact: { marginHorizontal: layout.screenPaddingCompact - CARD_PADDING },
+  // Violet9 at 12% over the white card (#F0E9FD).
+  pressed: { backgroundColor: light.chipPressedFill },
+  body: { flex: 1, minWidth: 0, gap: 1 },
+  line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  shrink: { flexShrink: 1 },
+  tickerLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1, minWidth: 0 },
+  // 16.86:1 on the card.
+  symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
+  // The selected state layer over the card (violet9 at 12% over white) with violet11 (5.61:1).
+  leverage: {
     flexShrink: 0,
-    paddingHorizontal: spacing.xxs,
-    borderRadius: radii.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.accent,
+    paddingHorizontal: spacing.xs - 2,
+    paddingVertical: 1,
+    borderRadius: radii.pill,
+    backgroundColor: light.chipPressedFill,
   },
-  leverageText: { ...typography.eyebrow, letterSpacing: 0, color: colors.accentSoft },
-  primaryValue: {
-    ...typography.label,
-    fontVariant: interfaceType.figureStrong.fontVariant,
+  leverageText: { ...typography.eyebrow, letterSpacing: 0, color: light.link },
+  // The 24h volume, semibold in the secondary ink: 7.55:1 on the card.
+  stats: { ...typography.label, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  price: {
+    ...typography.rowLabel,
     color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
     textAlign: 'right',
   },
-  secondaryValue: {
-    ...typography.caption,
-    fontVariant: interfaceType.figureFootnote.fontVariant,
-    color: colors.textMuted,
-    textAlign: 'right',
-  },
-  positive: { color: colors.positive },
-  negative: { color: colors.negative },
-  /** Placeholder tone: a value the venue has not reported is never full white. */
   absent: { color: colors.textMuted },
-  changeUnavailable: { color: colors.textMuted },
+  // The move, semibold in its colour (up 5.64:1, down 5.80:1, flat 7.55:1 on the card).
+  changeText: { ...typography.label, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  flatInk: { color: colors.textSecondary },
+  upInk: { color: colors.positive },
+  downInk: { color: colors.negative },
 });

@@ -56,8 +56,10 @@ export default function TabsLayout() {
   // as "positively identified a pushed screen" rather than "not a root", so any unexpected
   // segment shape leaves the bar on screen instead of hiding it on a tab where it belongs.
   const leafSegment = segments[segments.length - 1];
-  const isPushedScreen =
-    segments.length > 1 && TABS.every((tab) => tab.name !== leafSegment);
+  // A root-stack route outside the tab group (`/market/…`, `/history`) is pushed over the shell.
+  const isPushedScreen = segments.length > 0 &&
+    (segments[0] !== '(tabs)' || segments.length > 1) &&
+    TABS.every((tab) => tab.name !== leafSegment);
 
   // Receive, swap, and send open as a card over the current screen, not a separate screen.
   const openQuickAction = useCallback((action: QuickAction) => openActionCard(action), []);
