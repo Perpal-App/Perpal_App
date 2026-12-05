@@ -7,6 +7,7 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import {
   formatAmountWithCommas,
   formatDetailedUsd,
+  formatPerpPrice,
   formatSignedBpsPercent,
   formatSignedDetailedUsd,
   type Amount,
@@ -190,7 +191,7 @@ export function PositionCard({
         </View>
         <View style={styles.gridRow}>
           <Cell label="Entry" spoken="Entry price" value={figures === null ? UNAVAILABLE : formatPositionPrice(figures.entryPrice, places)} />
-          <Cell label="Mark" spoken="Mark price" value={figures === null || figures.mark === null ? UNAVAILABLE : formatPositionPrice(figures.mark, places)} />
+          <Cell label="Mark" spoken="Mark price" value={figures === null || figures.mark === null ? UNAVAILABLE : formatPerpPrice(figures.mark)} />
           <Cell
             label="Liq. price"
             spoken={liquidationSpoken(liquidation)}

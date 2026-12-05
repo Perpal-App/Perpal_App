@@ -4,7 +4,7 @@ import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-rea
 
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { RollingText } from '@/components/motion/RollingText';
-import { formatCompactTokenPrice, formatCompactUsd, type Amount } from '@/domain/money/amount';
+import { formatCompactUsd, formatPerpPrice, type Amount } from '@/domain/money/amount';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
@@ -112,7 +112,7 @@ function MarketRow({ compact, entry, favorite, index, onFavorite, onSelect }: Ma
   const volume = venue?.volume24h ?? null;
   const pending = venue === null;
 
-  const priceText = price === null ? UNAVAILABLE : formatCompactTokenPrice(price);
+  const priceText = price === null ? UNAVAILABLE : formatPerpPrice(price);
   const changeText = change === null ? UNAVAILABLE : formatChange(change);
   const statsText = `Vol ${volume === null ? UNAVAILABLE : formatCompactUsd(volume)}`;
 

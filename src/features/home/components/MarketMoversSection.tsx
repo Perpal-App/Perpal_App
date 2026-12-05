@@ -23,7 +23,7 @@ import { SkeletonText } from '@/components/feedback/Skeleton';
 import { layoutMorph } from '@/components/motion/layoutMorph';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
-import { formatCompactTokenPrice, formatSignedBpsPercent } from '@/domain/money/amount';
+import { formatPerpPrice, formatSignedBpsPercent } from '@/domain/money/amount';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import type {
   PhoenixMarket,
@@ -191,7 +191,7 @@ function MoverRow({
   readonly snapshot: PhoenixMarketSnapshot;
 }) {
   const change = snapshot.change24hBps;
-  const price = formatCompactTokenPrice(snapshot.price);
+  const price = formatPerpPrice(snapshot.price);
   const changeText = formatSignedBpsPercent(change);
 
   return (

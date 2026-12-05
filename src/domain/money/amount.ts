@@ -215,6 +215,14 @@ export function formatDetailedUsd(amount: Amount): string {
   return `${negative ? '-' : ''}$${body}`;
 }
 
+/** A USD market price at cents precision, with a distinct display for positive sub-cent prices. */
+export function formatPerpPrice(amount: Amount): string {
+  if (amount.baseUnits > 0n && amount.baseUnits * 100n < 10n ** BigInt(amount.decimals)) {
+    return '<$0.01';
+  }
+  return formatDetailedUsd(amount);
+}
+
 /**
  * Dollars and cents with the direction on the front, and a true minus rather than a hyphen below zero:
  * `+$0.42`, `−$1.07`. A figure that rounds to nothing carries no sign: `$0.00`. For a profit or loss,
