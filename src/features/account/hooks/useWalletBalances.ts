@@ -36,6 +36,8 @@ export type WalletValuation = {
 
 export type WalletBalance = {
   readonly holdings: readonly TokenHolding[];
+  readonly observedAtMs: number;
+  readonly ownerAddress: string;
   readonly solLamports: bigint;
   /** Spendable balance in the wallet's canonical token account. Full holdings remain in `holdings`. */
   readonly usdcBaseUnits: bigint;
@@ -348,6 +350,8 @@ async function readWalletBalance(
   const holdings = mergeHoldings(tokenAccounts);
   return {
     holdings,
+    observedAtMs: Date.now(),
+    ownerAddress: owner,
     solLamports: BigInt(Number(sol)),
     usdcBaseUnits: associatedTokenAmount(tokenAccounts, owner, usdcMint),
     usdtBaseUnits: associatedTokenAmount(tokenAccounts, owner, usdtMint),

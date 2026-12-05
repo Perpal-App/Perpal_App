@@ -5,6 +5,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
+import { GoalFundingImpact } from '@/features/goal-check/public';
 import { WithdrawReviewStep } from '@/features/portfolio/components/WithdrawReviewStep';
 import {
   WITHDRAW_RADIUS,
@@ -111,7 +112,7 @@ export function FastPhoenixFundingPanel({
       session.mainWalletAddress === null ||
       session.signer === null
     ) {
-      showAppToast({ outcome: 'error', message: 'Funding wallets are still loading.' });
+      showAppToast({ outcome: 'error', message: 'Wallets still loading.' });
       return;
     }
 
@@ -138,7 +139,7 @@ export function FastPhoenixFundingPanel({
       });
       if (recovery === 'pending' || recovery === 'indexing') {
         setPhase('pending');
-        showAppToast({ outcome: 'info', message: 'A Phoenix deposit is still settling.' });
+        showAppToast({ outcome: 'info', message: 'Last deposit still settling.' });
         return;
       }
       const next = await prepareFastPhoenixDeposit({
@@ -177,7 +178,7 @@ export function FastPhoenixFundingPanel({
       publicWallet === undefined ||
       !isPrivyWalletAddress(confirmed.publicWalletAddress, publicWallet.address)
     ) {
-      showAppToast({ outcome: 'error', message: 'The active main wallet changed.' });
+      showAppToast({ outcome: 'error', message: 'Main wallet changed.' });
       return;
     }
 
@@ -208,7 +209,7 @@ export function FastPhoenixFundingPanel({
           await prepare();
         } else {
           setPhase('pending');
-          showAppToast({ outcome: 'info', message: 'Phoenix account setup is pending.' });
+          showAppToast({ outcome: 'info', message: 'Account setup pending.' });
         }
         return;
       }
@@ -275,6 +276,9 @@ export function FastPhoenixFundingPanel({
   if (plan !== null) {
     return (
       <WithdrawReviewStep
+        advisory={plan.registration === null ? (
+          <GoalFundingImpact transferBaseUnits={plan.publicTransferBaseUnits} walletBaseUnits={plan.publicUsdcBaseUnits} />
+        ) : null}
         confirming={phase === 'submitting' || phase === 'pending'}
         headline={plan.registration === null ? `${token(plan.amountBaseUnits)} USDC` : 'Set up trading'}
         note={plan.registration === null

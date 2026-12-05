@@ -11,6 +11,7 @@ import { readAppConfig } from '@/config/appConfig';
 import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
+import { GoalCheckCard } from '@/features/goal-check/public';
 import { AccountOverviewCard } from '@/features/home/components/AccountOverviewCard';
 import { FearGreedCard } from '@/features/home/components/FearGreedCard';
 import {
@@ -33,12 +34,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 const AVATAR_SIZE = layout.minTouchTarget;
 
 /**
- * Landing screen: what the venue is doing right now, and the ways into it.
- *
- * It answers one question — where is there movement — through a single filtered list of
- * movers, either end of the 24h ranking or the reader's own bookmarks, and leaves depth to
- * the markets tab. Everything here is derived from the same venue feed the markets table
- * uses, so opening the app costs no additional request.
+ * The account overview, Goal Check, and a short read on what moved in the venue.
  */
 export function HomeScreen() {
   const router = useRouter();
@@ -63,6 +59,7 @@ export function HomeScreen() {
     mainAddress: mainWallet.embeddedWalletAddress,
     signer: tradingSession.signer,
   });
+  const mainBalance = walletBalances.balances?.mainWallet ?? null;
   const portfolio = usePhoenixPortfolio(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
     tradingSession.status === 'ready' ? tradingSession.address : null,
@@ -158,6 +155,16 @@ export function HomeScreen() {
           walletAction={walletAction}
         />
       </RiseInView>
+
+      {config.ok ? (
+        <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()}>
+          <GoalCheckCard
+            gatewayOrigin={config.value.api.origin}
+            key={mainWallet.embeddedWalletAddress ?? 'waiting-for-wallet'}
+            wallet={mainBalance?.ownerAddress === mainWallet.embeddedWalletAddress ? mainBalance : null}
+          />
+        </RiseInView>
+      ) : null}
 
       {/* Extra air either side of the sentiment block, which has no container of its own. */}
       <RiseInView

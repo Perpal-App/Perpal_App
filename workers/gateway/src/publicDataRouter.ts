@@ -1,5 +1,8 @@
+import { GOAL_HISTORY_PATH } from '../../../src/integrations/market-data/goalHistoryProtocol';
+
 import type { WorkerEnv } from './env';
 import { FEAR_GREED_PATH, handleFearGreedRequest } from './fearGreedHandler';
+import { handleGoalHistoryRequest } from './goalHistoryHandler';
 import {
   handleMarketBriefingRequest,
   MARKET_BRIEFING_PATH,
@@ -27,6 +30,8 @@ export async function routePublicData(
   traceId: string,
 ): Promise<PublicDataResult | null> {
   const path = new URL(request.url).pathname;
+
+  if (path === GOAL_HISTORY_PATH) return handleGoalHistoryRequest(request, env, context, traceId);
 
   if (
     path === MARKET_DATA_PATH ||

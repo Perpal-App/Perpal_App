@@ -12,7 +12,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 - Reviewed cross-margin and isolated-margin market orders with adjustable order sizing.
 - Confirm a full, reduce-only close from the position card or chart.
 - Phoenix USDC deposits, direct Solana withdrawals, and USDC/SOL swaps.
-- Home feed: account overview, Fear and Greed, market movers, news and major U.S. events.
+- Home feed: account overview, Goal Check, Fear and Greed, market movers, news and major U.S. events.
 
 ## Screens
 
@@ -20,7 +20,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | --- | --- | --- |
 | `/` | Onboarding | Intro, shown until it has been seen |
 | `(auth)/access` | Sign in | Email code, Google, X |
-| Home tab | `HomeScreen` | Account overview, notifications, Fear and Greed, movers, news and events |
+| Home tab | `HomeScreen` | Account overview, Goal Check, notifications, Fear and Greed, movers, news and events |
 | Markets tab | `TradeScreen` | Search and the live market table |
 | `market/[venueRef]` | `MarketDetailScreen` | Price header, chart, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
 | `market-chart/[venueRef]` | `MarketChartScreen` | Full-screen chart with a landscape toggle |
@@ -104,6 +104,10 @@ sequenceDiagram
 
 Balances are read through the gateway, and USD values come from Jupiter prices. The portfolio total includes both signers’ holdings and Phoenix equity.
 
+### Goal Check
+
+Set one dated goal and an optional upcoming expense on Home. Goal Check uses live mainnet wallet USDC to show what the plan covers, what is still needed, and how much is flexible. The plan is stored on the device and funds stay spendable. A dated CoinGecko SOL comparison shows how the goal amount would have changed over the previous 30 days. Funding reviews show the effect of the amount coming from the main wallet. Orders and collateral moves using funds already in trading keep the wallet plan unchanged.
+
 ### Receive
 
 Open Receive from Portfolio or the quick actions menu to copy or scan the Solana mainnet address. Use **Fund trades** in Portfolio to move USDC to Phoenix.
@@ -153,12 +157,15 @@ The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `sc
 | `/v1/token-prices` | Public | Jupiter USD prices |
 | `/v1/sentiment/fear-greed` | Public | Fear and Greed index |
 | `/v1/market-briefing` | Public | CoinDesk, MarketWatch and Fed feeds plus the U.S. economic calendar |
+| `GET /v1/goal-history` | Public | Cached CoinGecko SOL/USD prices for the 30-day Goal Check comparison |
 | `GET /health` | Public | Health check |
 | `/v1/markets` (and `/history`, `/stream`), `/v1/rpc/public` | Public | Pyth markets and public RPC. Not used by the app |
 
 Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signature` and `-timestamp`, plus `-idempotency-key` on writes. The Worker rejects timestamps outside 60 s and rate-limits each wallet to 120 requests a minute per route (3000 a minute per route overall). A Cloudflare Durable Object scoped to the network and wallet keeps nonces for 120 s and completed write results for six hours. The Worker returns 503 when request state or the limiters are unavailable.
 
 Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
+
+Goal Check uses the CoinGecko public API by default. Set `COINGECKO_API_KEY` as a Worker secret to use a Demo key. For a paid key, also set `COINGECKO_API_ORIGIN` to `https://pro-api.coingecko.com`. The mobile app uses its existing gateway origin.
 
 ```sh
 cd workers/gateway
@@ -175,7 +182,7 @@ npm run tail:mainnet                                   # live logs
 Local storage:
 
 - **MMKV**: preferences, notifications, bookmarks, the account monitor checkpoint and the telemetry queue.
-- **SecureStore**: T's seed and identity, pending orders and trade actions, and withdrawal records.
+- **SecureStore**: T's seed and identity, pending orders and trade actions, withdrawal records, and the Goal Check plan.
 
 ## Getting started
 

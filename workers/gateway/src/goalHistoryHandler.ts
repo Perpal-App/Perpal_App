@@ -1,0 +1,104 @@
+import {
+  GOAL_HISTORY_DAY_MS,
+  GOAL_HISTORY_DAYS,
+  GOAL_HISTORY_PATH,
+  type GoalHistory,
+} from '../../../src/integrations/market-data/goalHistoryProtocol';
+
+import { ConfigurationError, resolveCoinGeckoConfig, type WorkerEnv } from './env';
+import { errorResponse, JSON_HEADERS } from './gatewayResponses';
+import { isOriginAllowed, readJsonBody } from './http';
+import type { WorkerWaitUntilContext } from './marketBriefingHandler';
+import type { PublicDataResult } from './publicDataRouter';
+
+const OPERATION = 'goal_history.read';
+const CACHE_NAME = 'perpal-goal-history-v1';
+const CACHE_CONTROL = 'public, max-age=900, s-maxage=1800';
+const MAX_BODY_BYTES = 128 * 1024;
+const SAMPLE_TOLERANCE_MS = 2 * 3_600_000;
+const MAX_END_AGE_MS = 6 * 3_600_000;
+
+export async function handleGoalHistoryRequest(
+  request: Request,
+  env: WorkerEnv,
+  context: WorkerWaitUntilContext,
+  traceId: string,
+): Promise<PublicDataResult> {
+  function reject(status: number, code: string, outcome: 'error' | 'rejected'): PublicDataResult {
+    const response = errorResponse(status, code, 'Historical SOL prices are unavailable.', traceId);
+    response.headers.set('cache-control', 'no-store');
+    return { response, outcome, operation: OPERATION };
+  }
+
+  if (!isOriginAllowed(request, [])) return reject(403, 'origin_not_allowed', 'rejected');
+  if (request.method !== 'GET') return reject(405, 'method_not_allowed', 'rejected');
+  if (new URL(request.url).search !== '') return reject(400, 'query_not_supported', 'rejected');
+  if (env.GLOBAL_RATE_LIMITER === undefined) return reject(503, 'rate_limit_unavailable', 'error');
+
+  try {
+    const limit = await env.GLOBAL_RATE_LIMITER.limit({ key: `mainnet:${GOAL_HISTORY_PATH}` });
+    if (!limit.success) return reject(429, 'rate_limited', 'rejected');
+    const config = resolveCoinGeckoConfig(env);
+    const cacheKey = new Request(request.url);
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(cacheKey);
+    if (cached !== undefined) return { response: new Response(cached.body, cached), outcome: 'ok', operation: OPERATION };
+
+    const started = performance.now();
+    const url = new URL('/api/v3/coins/solana/market_chart', config.origin);
+    url.searchParams.set('vs_currency', 'usd');
+    url.searchParams.set('days', String(GOAL_HISTORY_DAYS + 1));
+    const upstream = await fetch(url, {
+      headers: {
+        accept: 'application/json',
+        ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!upstream.ok) return reject(502, 'goal_history_unavailable', 'error');
+    const body = await readJsonBody(upstream, MAX_BODY_BYTES);
+    if (!body.ok) return reject(502, 'goal_history_unavailable', 'error');
+    const history = parseGoalHistory(body.payload, Date.now());
+    const response = new Response(JSON.stringify(history), {
+      headers: { ...JSON_HEADERS, 'cache-control': CACHE_CONTROL },
+    });
+    context.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
+    return { response, outcome: 'ok', operation: OPERATION, upstreamMs: performance.now() - started };
+  } catch (cause) {
+    return cause instanceof ConfigurationError
+      ? reject(503, 'goal_history_unconfigured', 'error')
+      : reject(502, 'goal_history_unavailable', 'error');
+  }
+}
+
+export function parseGoalHistory(value: unknown, nowMs: number): GoalHistory {
+  const prices = typeof value === 'object' && value !== null && 'prices' in value ? value.prices : null;
+  if (!Array.isArray(prices) || prices.length > 2_000) throw new Error('Invalid CoinGecko history.');
+  const points: { atMs: number; price: number }[] = [];
+  for (const row of prices) {
+    if (!Array.isArray(row)) continue;
+    const [atMs, price] = row as unknown[];
+    if (typeof atMs !== 'number' || !Number.isSafeInteger(atMs) || atMs <= 0 || atMs > nowMs ||
+        typeof price !== 'number' || !Number.isFinite(price) || price < 0.00000001 || price >= 1e9) continue;
+    points.push({ atMs, price });
+  }
+  let end = points[0];
+  for (const point of points) if (end === undefined || point.atMs > end.atMs) end = point;
+  if (end === undefined || nowMs - end.atMs > MAX_END_AGE_MS) throw new Error('No current SOL history.');
+
+  const targetMs = end.atMs - GOAL_HISTORY_DAYS * GOAL_HISTORY_DAY_MS;
+  let start: (typeof points)[number] | undefined;
+  for (const point of points) {
+    if (start === undefined || Math.abs(point.atMs - targetMs) < Math.abs(start.atMs - targetMs)) start = point;
+  }
+  if (start === undefined || Math.abs(start.atMs - targetMs) > SAMPLE_TOLERANCE_MS) {
+    throw new Error('The SOL history window is incomplete.');
+  }
+  return {
+    asset: 'SOL',
+    source: 'CoinGecko',
+    start: { atMs: start.atMs, priceUsd: start.price.toFixed(8) },
+    end: { atMs: end.atMs, priceUsd: end.price.toFixed(8) },
+  };
+}

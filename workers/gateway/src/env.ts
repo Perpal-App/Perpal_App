@@ -20,6 +20,7 @@ export type WorkerEnv = {
   readonly ALCHEMY_API_KEY?: string;
   readonly PYTH_API_KEY?: string;
   readonly JUPITER_API_KEY?: string;
+  readonly COINGECKO_API_KEY?: string;
 
   // Vars
   readonly PERPS_PROVIDERS?: string;
@@ -34,6 +35,7 @@ export type WorkerEnv = {
   readonly FED_MONETARY_NEWS_FEED_URL?: string;
   readonly USD_ECONOMIC_CALENDAR_URL?: string;
   readonly JUPITER_API_ORIGIN?: string;
+  readonly COINGECKO_API_ORIGIN?: string;
   readonly SWAP_ASSET_MINTS?: string;
   readonly STABLECOIN_MINTS?: string;
 
@@ -80,6 +82,19 @@ export class ConfigurationError extends Error {
     super(`Missing or invalid Worker configuration: ${missing.join(', ')}`);
     this.name = 'ConfigurationError';
   }
+}
+
+export function resolveCoinGeckoConfig(env: WorkerEnv) {
+  const issues: string[] = [];
+  const origin = parseHttpsOrigin(env.COINGECKO_API_ORIGIN, 'COINGECKO_API_ORIGIN', issues);
+  if (issues.length > 0) throw new ConfigurationError(issues);
+  const host = new URL(origin).hostname;
+  if (host !== 'api.coingecko.com' && host !== 'pro-api.coingecko.com') {
+    throw new ConfigurationError(['COINGECKO_API_ORIGIN']);
+  }
+  const apiKey = env.COINGECKO_API_KEY?.trim() || null;
+  if (host === 'pro-api.coingecko.com' && apiKey === null) throw new ConfigurationError(['COINGECKO_API_KEY']);
+  return { origin, apiKey, keyHeader: host === 'api.coingecko.com' ? 'x-cg-demo-api-key' : 'x-cg-pro-api-key' };
 }
 
 const HELIUS_HOST = 'https://mainnet.helius-rpc.com';

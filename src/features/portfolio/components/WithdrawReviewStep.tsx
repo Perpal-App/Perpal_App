@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -41,6 +42,7 @@ const BACK_GLYPH = 18;
  * be mistaken for the action, and it leaves the slide alone at the bottom as the only thing to reach for.
  */
 export function WithdrawReviewStep({
+  advisory,
   confirming,
   headline,
   note,
@@ -51,6 +53,7 @@ export function WithdrawReviewStep({
   title,
   workingLabel,
 }: {
+  readonly advisory?: ReactNode;
   readonly confirming: boolean;
   /** The amount, set large. Pass it already formatted with its symbol. */
   readonly headline: string;
@@ -105,6 +108,7 @@ export function WithdrawReviewStep({
           ))}
         </View>
 
+        {advisory}
         <Text style={styles.note}>{note}</Text>
       </View>
 

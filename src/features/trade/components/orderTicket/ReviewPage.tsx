@@ -1,6 +1,7 @@
 import { StyleSheet, Text } from 'react-native';
 
 import { MorphView } from '@/components/motion/MorphView';
+import { GoalWalletImpact } from '@/features/goal-check/public';
 import { confirmCollateralStep } from '@/features/trade/components/orderTicket/collateralStepCopy';
 import { CollateralStepSummary } from '@/features/trade/components/orderTicket/CollateralStepSummary';
 import { PreparedOrderSummary } from '@/features/trade/components/orderTicket/PreparedOrderSummary';
@@ -97,6 +98,7 @@ export function ReviewPage({
           <CollateralStepSummary deposit={deposit} step={content.step} />
         </MorphView>
       )}
+      <GoalWalletImpact kind={content.kind} />
     </TicketPageLayout>
   );
 }

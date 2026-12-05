@@ -44,7 +44,7 @@ export function isOriginAllowed(
 }
 
 export async function readJsonBody(
-  request: Request,
+  request: Pick<Request, 'body' | 'headers'>,
   maxBytes: number,
 ): Promise<BodyReadResult> {
   const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim();
