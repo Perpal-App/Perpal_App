@@ -9,7 +9,6 @@ import { DirectWithdrawForm } from '@/features/portfolio/components/DirectWithdr
 import { PhoenixPendingReleaseCard } from '@/features/portfolio/components/PhoenixPendingReleaseCard';
 import {
   formatTokenAmount,
-  MAX_SOL_ENTRY,
   parseTokenAmount,
 } from '@/features/portfolio/components/withdrawalAssets';
 import {
@@ -35,6 +34,7 @@ import {
   type DirectWithdrawalPhase,
 } from '@/features/portfolio/hooks/useDirectWithdrawalRecovery';
 import { usePhoenixWithdrawalFee } from '@/features/portfolio/hooks/usePhoenixWithdrawalFee';
+import { useWithdrawalAmount } from '@/features/portfolio/hooks/useWithdrawalAmount';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { showPhoenixReleaseConfirmation } from '@/features/portfolio/components/phoenixReleaseConfirmation';
 import {
@@ -69,7 +69,6 @@ export function DirectWithdrawPanel({
   const config = readAppConfig();
   const embeddedWallet = useEmbeddedSolanaWallet();
   const session = useTradingSession();
-  const [amount, setAmount] = useState('');
   const [choice, setChoice] = useState<Pick<WithdrawalOption, 'id' | 'source'> | null>(null);
   const [externalAddress, setExternalAddress] = useState('');
   const [mainPhase, setMainPhase] = useState<DirectWithdrawalPhase>('idle');
@@ -104,8 +103,11 @@ export function DirectWithdrawPanel({
         selected?.balanceLabel,
         `${formatTokenAmount(maxBaseUnits, asset.decimals)} ${asset.symbol} ${asset.kind === 'native' ? 'balance' : 'available'}`,
       ].filter(Boolean).join(' · ');
-  const running = phase !== 'idle';
   const owner = source === 'main' ? session.mainWalletAddress : session.address;
+  const { amount, nativeMaximum, checkingMaximum, fillMaximum, setAmount } = useWithdrawalAmount(
+    owner, config.ok ? config.value.api.rpcUrl : null, session.signer,
+  );
+  const running = phase !== 'idle' || checkingMaximum;
   const feesFromReceiveAccount = source === 'trading' && asset?.kind === 'spl';
   const feePayer = feesFromReceiveAccount ? session.mainWalletAddress : owner;
   const balancesReady = balances?.mainWallet != null && balances.tradingWallet !== null && snapshot !== null;
@@ -118,7 +120,7 @@ export function DirectWithdrawPanel({
       setReleaseReceipt(null);
       setAmount('');
     }
-  }, [pending, phase]);
+  }, [pending, phase, setAmount]);
 
   useDirectWithdrawalRecovery({
     onBalancesChanged,
@@ -163,6 +165,7 @@ export function DirectWithdrawPanel({
         : {}),
     });
     if (input.signal.aborted) return;
+    if (input.amountBaseUnits === 'max') setAmount(formatTokenAmount(plan.amountBaseUnits, plan.decimals), true);
     review(plan, input.releaseReceipt ?? null);
   };
 
@@ -220,17 +223,10 @@ export function DirectWithdrawPanel({
   };
 
   const fillMaximumAmount = () => {
-    if (selected === null || asset === null || maxBaseUnits === null) {
-      showAppToast({ outcome: 'error', message: 'Select an available asset.' });
-      return;
-    }
-    if (maxBaseUnits <= 0n) {
-      showAppToast({ outcome: 'error', message: emptyBalanceMessage(asset) });
-      return;
-    }
+    if (selected === null || running || maxBaseUnits === null || maxBaseUnits <= 0n) return;
     setChoice(selected);
-    setAmount(asset.kind === 'native' ? MAX_SOL_ENTRY : formatTokenAmount(maxBaseUnits, asset.decimals));
-    if (asset.kind !== 'native') {
+    void fillMaximum(selected);
+    if (selected.asset.kind === 'spl') {
       showAppToast({ outcome: 'info', message: withdrawalMaximumMessage(selected, maxBaseUnits) });
     }
   };
@@ -252,7 +248,7 @@ export function DirectWithdrawPanel({
     }
     let amountBaseUnits: bigint | 'max';
     try {
-      amountBaseUnits = asset.kind === 'native' && amount === MAX_SOL_ENTRY
+      amountBaseUnits = asset.kind === 'native' && nativeMaximum
         ? 'max' : parseTokenAmount(amount, asset.decimals);
       if (amountBaseUnits !== 'max' && (amountBaseUnits <= 0n || amountBaseUnits > maxBaseUnits)) throw new Error('out of range');
     } catch {
@@ -486,7 +482,7 @@ export function DirectWithdrawPanel({
             setAmount('');
             setReleaseReceipt(null);
           }}
-          phase={phase}
+          phase={checkingMaximum ? 'preparing' : phase}
           running={running}
           selectedId={selected?.id ?? ''}
           symbol={asset?.symbol ?? 'Token'}

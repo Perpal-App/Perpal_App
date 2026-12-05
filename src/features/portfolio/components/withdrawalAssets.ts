@@ -23,9 +23,6 @@ export type WithdrawableToken = {
   };
 };
 
-/** The SOL amount is resolved from the live balance and fee in the send review. */
-export const MAX_SOL_ENTRY = 'Max';
-
 export function listWalletTokens(
   wallet: WalletBalance | null,
   configured: readonly ProviderCollateral[],
