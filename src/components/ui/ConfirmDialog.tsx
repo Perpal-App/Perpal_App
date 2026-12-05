@@ -43,6 +43,7 @@ type ConfirmDialogProps = ConfirmDialogBody & {
    */
   readonly actions?: 'row' | 'stack';
   readonly cancelLabel?: string;
+  readonly confirmDisabled?: boolean;
   readonly confirmLabel: string;
   readonly confirmLoading?: boolean;
   readonly onCancel: () => void;
@@ -59,6 +60,7 @@ export function ConfirmDialog({
   actions = 'stack',
   cancelLabel = 'Cancel',
   children,
+  confirmDisabled = false,
   confirmLabel,
   confirmLoading = false,
   message,
@@ -79,6 +81,7 @@ export function ConfirmDialog({
     onCancel();
   };
   const requestConfirm = () => {
+    if (confirmDisabled || confirmLoading) return;
     if (Platform.OS === 'ios') {
       void Haptics.impactAsync(tone === 'negative'
         ? Haptics.ImpactFeedbackStyle.Medium
@@ -158,13 +161,14 @@ export function ConfirmDialog({
                 tone={inline ? 'secondary' : 'neutral'}
               />
               <ActionButton
+                disabled={confirmDisabled}
                 gooey
                 label={confirmLabel}
                 loading={confirmLoading}
                 onPress={requestConfirm}
                 {...(inline ? { radius: radii.pill } : {})}
-                style={inline ? styles.actionInline : styles.action}
-                tone={tone}
+                style={[inline ? styles.actionInline : styles.action, confirmDisabled && styles.confirmStatus]}
+                tone={confirmDisabled ? 'secondary' : tone}
               />
             </View>
           </Animated.View>
@@ -226,6 +230,8 @@ const styles = StyleSheet.create({
   // Full-width actions survive small screens and large text without shortening a consequential label.
   actions: { gap: spacing.sm, marginTop: spacing.xs },
   action: { width: '100%' },
+  // A disabled action can carry the reason it is blocked, so its text stays at full contrast.
+  confirmStatus: { opacity: 1 },
   // Backing out on the left and going ahead on the right, in equal halves, so neither answer is the
   // bigger target.
   actionsRow: { flexDirection: 'row' },

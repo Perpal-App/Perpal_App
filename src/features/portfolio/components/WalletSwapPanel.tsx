@@ -7,7 +7,6 @@ import { ActionButton } from '@/components/ui/ActionButton';
 import { Button } from '@/components/ui/Button';
 import { StatusRow } from '@/components/ui/StatusRow';
 import { readAppConfig } from '@/config/appConfig';
-import { parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
 import { WalletSwapConfirmationDialog } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
@@ -31,7 +30,6 @@ import {
   prepareMaximumWalletStablecoinSwap,
   prepareWalletStablecoinSwap,
   submitWalletStablecoinSwap,
-  swapAssetDecimals,
   type SwapAsset,
   type WalletStablecoinSwapPlan,
   type WalletSwapScope,
@@ -40,7 +38,6 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { showAppToast } from '@/storage/appToast';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -62,6 +59,7 @@ export function WalletSwapPanel({
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
   const [plan, setPlan] = useState<WalletStablecoinSwapPlan | null>(null);
   const [confirmationVisible, setConfirmationVisible] = useState(false);
+  const [swapError, setSwapError] = useState<string | null>(null);
   const [phase, setPhase] = useState<'idle' | 'preparing' | 'submitting'>('idle');
   const prepareAbort = useRef<AbortController | null>(null);
   const submitInFlight = useRef(false);
@@ -80,10 +78,9 @@ export function WalletSwapPanel({
       : walletBalance.solLamports;
   const enteredBaseUnits = parseSwapInput(amount, from);
   const estimate = useWalletSwapQuote(
-    config.ok ? config.value.api.origin : null, from, plan === null ? enteredBaseUnits : null, session.signer,
+    config.ok ? config.value.api.origin : null, from, enteredBaseUnits, session.signer,
   );
-  const receiveAmount = plan?.swap.minimumOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
-  const amountIsMax = plan?.amountMode === 'max';
+  const receiveAmount = typeof estimate === 'bigint' ? estimate : null;
   const amountExceedsBalance = sourceBalance !== null &&
     enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
   const recovery = useWalletSwapRecovery({
@@ -93,13 +90,16 @@ export function WalletSwapPanel({
     signer: session.signer,
     walletLabel: walletLabel(scope),
   });
-  const controlsLocked = phase !== 'idle' || recovery.blocked;
-
-  const invalidate = useCallback(() => {
+  const controlsLocked = confirmationVisible || phase !== 'idle' || recovery.blocked;
+  const swapBlocker = swapError ?? (phase === 'preparing' ? 'Checking fees…'
+    : recovery.blocked ? 'Swap still confirming' : plan === null ? 'Swap unavailable'
+      : plan.owner !== owner ? 'Wallet changed' : null);
+  const invalidate = useCallback((resetAmountMode = true) => {
     prepareAbort.current?.abort();
     setConfirmationVisible(false);
     setPlan(null);
-    setAmountMode('exact');
+    setSwapError(null);
+    if (resetAmountMode) setAmountMode('exact');
     setPhase('idle');
   }, []);
 
@@ -126,31 +126,17 @@ export function WalletSwapPanel({
     setAmountMode('max');
   };
 
-  const prepare = async (mode: 'exact' | 'max') => {
+  const openReview = async () => {
+    if (controlsLocked || enteredBaseUnits === null || enteredBaseUnits <= 0n) return;
+    Keyboard.dismiss();
+    setConfirmationVisible(true);
+    setSwapError(null);
     if (!config.ok || owner === null || session.signer === null) {
-      showAppToast({
-        outcome: 'error',
-        message: 'Wallet is still starting up.',
-      });
+      setSwapError('Wallet unavailable');
       return;
     }
-
-    let amountBaseUnits: bigint | null = null;
-    try {
-      if (balances === null || sourceBalance === null) {
-        throw new Error('Wallet balances are still loading.');
-      }
-      if (mode === 'exact') {
-        amountBaseUnits = parseAmount(amount, swapAssetDecimals(from)).baseUnits;
-        if (amountBaseUnits <= 0n) throw new Error('Enter an amount greater than zero.');
-        if (amountBaseUnits > sourceBalance) {
-          throw new Error(`Available balance is ${formatSwapAmount(sourceBalance, from)} ${from}.`);
-        }
-      } else if (sourceBalance <= 0n) {
-        throw new Error(`No ${from} is available to swap.`);
-      }
-    } catch (cause) {
-      showAppToast({ outcome: 'error', message: userMessage(cause) });
+    if (amountMode === 'exact' && amountExceedsBalance) {
+      setSwapError(`Not enough ${from}`);
       return;
     }
 
@@ -170,42 +156,29 @@ export function WalletSwapPanel({
         swapBuildUrl: config.value.api.swapBuildUrl,
         usdcMint: config.value.perps.usdcMint,
       } as const;
-      let next: WalletStablecoinSwapPlan;
-      if (mode === 'max') {
-        next = await prepareMaximumWalletStablecoinSwap(preparation);
-      } else {
-        if (amountBaseUnits === null) {
-          throw new Error('Enter an amount greater than zero.');
-        }
-        next = await prepareWalletStablecoinSwap({
-          ...preparation,
-          amountBaseUnits,
-        });
-      }
-      if (!controller.signal.aborted) {
-        if (next.from === 'USDC') Keyboard.dismiss();
-        setAmount(formatSwapAmount(next.amountBaseUnits, next.from));
-        setPlan(next);
-        setPhase('idle');
-      }
+      const next = amountMode === 'max'
+        ? await prepareMaximumWalletStablecoinSwap(preparation)
+        : await prepareWalletStablecoinSwap({ ...preparation, amountBaseUnits: enteredBaseUnits });
+      if (!controller.signal.aborted) setPlan(next);
     } catch (cause) {
       if (!controller.signal.aborted) {
         logSwapFailure('preparation', cause);
-        setPhase('idle');
-        showAppToast({ outcome: 'error', message: userMessage(cause) });
+        setSwapError(userMessage(cause));
       }
+    } finally {
+      if (!controller.signal.aborted) setPhase('idle');
     }
   };
 
   const submit = async (confirmedPlan: WalletStablecoinSwapPlan) => {
-    if (submitInFlight.current || recovery.isBlocked()) return;
+    if (submitInFlight.current || swapBlocker !== null || confirmedPlan.owner !== owner) return;
+    if (recovery.isBlocked()) {
+      setSwapError('Swap still confirming');
+      return;
+    }
     const notificationScope = captureInAppNotificationScope();
     if (!config.ok || session.signer === null) {
-      setConfirmationVisible(false);
-      showAppToast({
-        outcome: 'error',
-        message: 'Wallet is still starting up.',
-      });
+      setSwapError('Wallet unavailable');
       return;
     }
     submitInFlight.current = true;
@@ -243,18 +216,11 @@ export function WalletSwapPanel({
     } catch (cause) {
       logSwapFailure('submission', cause);
       setPhase('idle');
-      setConfirmationVisible(false);
-      if (errorCode(cause) === 'quote_stale') setPlan(null);
-      showAppToast({ outcome: 'error', message: userMessage(cause) });
+      setSwapError(userMessage(cause));
       recovery.resume();
     } finally {
       submitInFlight.current = false;
     }
-  };
-
-  const confirm = () => {
-    if (plan === null) return;
-    setConfirmationVisible(true);
   };
 
   return (
@@ -335,80 +301,50 @@ export function WalletSwapPanel({
         <Text accessibilityLiveRegion="polite" style={styles.warning}>
           Available: {sourceBalance === null ? 'Loading' : formatSwapAmount(sourceBalance, from)} {from}
         </Text>
-      ) : amountIsMax ? (
-        <Text accessibilityLiveRegion="polite" style={styles.note}>
-          {from === 'SOL'
-            ? 'Max keeps the live network fee and required rent in SOL.'
-            : 'Max uses the full USDC balance.'}
-        </Text>
       ) : null}
 
       <StatusRow
-        label={plan === null && estimate !== null ? 'Estimated receive' : 'You receive'}
+        label={estimate === null ? 'You receive' : 'Estimated receive'}
         value={receiveAmount !== null
-          ? `${formatSwapAmount(receiveAmount, to)} ${to}${plan === null ? '' : ' minimum'}`
+          ? `${formatSwapAmount(receiveAmount, to)} ${to}`
           : estimate === 'loading' ? 'Getting quote…' : estimate === 'unavailable' ? 'Quote unavailable' : to}
       />
-      {advisory}
-      {plan === null ? null : (
-        <>
-          <StatusRow label="Network fee" value={formatSol(plan.swap.feeLamports)} />
-          <StatusRow label="SOL required" value={formatSol(plan.swap.requiredSolLamports)} />
-          <StatusRow label="Maximum slippage" value="0.5%" />
-          {plan.swap.persistentRentLamports > 0n ? (
-            <Text style={styles.note}>
-              Includes {formatSol(plan.swap.persistentRentLamports)} token-account rent.
-            </Text>
-          ) : null}
-          {plan.swap.temporaryRentLamports > 0n ? (
-            <Text style={styles.note}>
-              {formatSol(plan.swap.temporaryRentLamports)} temporary WSOL rent is returned after the swap.
-            </Text>
-          ) : null}
-        </>
-      )}
 
       <Button
-        disabled={
-          recovery.blocked ||
-          balances === null ||
-          owner === null ||
-          session.signer === null ||
-          sourceBalance === null ||
-          sourceBalance === 0n ||
-          amountExceedsBalance ||
-          (plan === null && (enteredBaseUnits === null || enteredBaseUnits <= 0n))
-        }
+        disabled={controlsLocked || enteredBaseUnits === null || enteredBaseUnits <= 0n}
         label={recovery.state === 'checking'
           ? 'Checking swap'
           : recovery.state === 'pending'
             ? 'Swap confirming'
-            : plan === null ? 'Review swap' : 'Confirm swap'}
-        loading={phase === 'preparing' || phase === 'submitting' || recovery.state === 'checking'}
-        onPress={plan === null ? () => void prepare(amountMode) : confirm}
+            : 'Review'}
+        loading={recovery.state === 'checking'}
+        onPress={() => void openReview()}
       />
 
-      {plan === null ? null : (
+      {enteredBaseUnits === null || enteredBaseUnits <= 0n ? null : (
         <WalletSwapConfirmationDialog
           advisory={advisory}
-          estimatedEndingSol={formatSol(plan.swap.estimatedEndingSolLamports)}
-          expiresAt={formatSwapExpiry(plan.expiresAtMs)}
-          fee={formatSol(plan.swap.feeLamports)}
+          blocker={swapBlocker}
+          estimatedEndingSol={plan === null ? null : formatSol(plan.swap.estimatedEndingSolLamports)}
+          expiresAt={plan === null ? null : formatSwapExpiry(plan.expiresAtMs)}
+          fee={plan === null ? null : formatSol(plan.swap.feeLamports)}
           loading={phase === 'submitting'}
-          maxNotice={maxConfirmationNotice(plan)}
-          minimumReceive={`${formatSwapAmount(plan.swap.minimumOutputBaseUnits, plan.to)} ${plan.to}`}
-          onCancel={() => setConfirmationVisible(false)}
-          onConfirm={() => void submit(plan)}
-          persistentRent={optionalSol(plan.swap.persistentRentLamports)}
+          maxNotice={plan === null ? null : maxConfirmationNotice(plan)}
+          onCancel={() => invalidate(false)}
+          onConfirm={() => { if (plan !== null) void submit(plan); }}
+          persistentRent={plan === null ? null : optionalSol(plan.swap.persistentRentLamports)}
+          receive={reviewReceive(plan, estimate, to)}
+          receiveIsMinimum={plan !== null}
+          requiredSol={plan === null ? null : formatSol(plan.swap.requiredSolLamports)}
           slippage="0.5%"
-          spend={`${formatSwapAmount(plan.amountBaseUnits, plan.from)} ${plan.from}`}
-          temporaryRent={optionalSol(plan.swap.temporaryRentLamports)}
-          temporaryRentRefundNote={plan.swap.temporaryRentLamports > 0n
+          spend={`${formatSwapAmount(plan?.amountBaseUnits ?? enteredBaseUnits, from)} ${from}`}
+          temporaryRent={plan === null ? null : optionalSol(plan.swap.temporaryRentLamports)}
+          temporaryRentRefundNote={plan !== null && plan.swap.temporaryRentLamports > 0n
             ? 'Temporary WSOL rent returns to this wallet when the swap closes its temporary account.'
             : null}
-          title={`Review ${plan.from} → ${plan.to}`}
+          title={`Review ${from} → ${to}`}
           visible={confirmationVisible}
-          wallet={walletLabel(plan.scope)}
+          wallet={walletLabel(scope)}
         />
       )}
     </View>
@@ -441,14 +377,18 @@ async function publicTransactionAuthority(
 }
 
 function userMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : 'The swap could not be prepared.';
+  if (cause instanceof Error && 'code' in cause) {
+    if (cause.code === 'quote_stale') return 'Review a fresh quote';
+    if (cause.code === 'swap_route_unavailable') return 'No swap route';
+  }
+  return cause instanceof Error && cause.message.length > 0 && cause.message.length <= 30
+    ? cause.message : 'Swap failed. Try again.';
 }
 
-function errorCode(cause: unknown): string | null {
-  if (typeof cause !== 'object' || cause === null) return null;
-  return typeof (cause as { readonly code?: unknown }).code === 'string'
-    ? (cause as { readonly code: string }).code
-    : null;
+function reviewReceive(plan: WalletStablecoinSwapPlan | null, estimate: ReturnType<typeof useWalletSwapQuote>, asset: SwapAsset): string {
+  const value = plan?.swap.minimumOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
+  if (value !== null) return `${formatSwapAmount(value, asset)} ${asset}`;
+  return estimate === 'loading' ? 'Getting quote…' : 'Quote unavailable';
 }
 
 function logSwapFailure(phase: 'preparation' | 'submission', cause: unknown): void {
@@ -485,6 +425,5 @@ const styles = StyleSheet.create({
   input: { ...typography.heading, color: colors.textPrimary, flex: 1, paddingVertical: spacing.sm },
   symbol: { ...typography.label, color: colors.textSecondary },
   max: { minWidth: 64 },
-  note: { ...typography.caption, color: colors.textMuted },
   warning: { ...typography.caption, color: colors.negative },
 });

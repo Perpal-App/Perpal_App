@@ -7,15 +7,18 @@ import { colors, radii, spacing, typography } from '@/theme/tokens';
 
 export type WalletSwapConfirmationDialogProps = {
   readonly advisory?: ReactNode;
+  readonly blocker: string | null;
   readonly estimatedEndingSol?: string | null;
-  readonly expiresAt: string;
-  readonly fee: string;
+  readonly expiresAt: string | null;
+  readonly fee: string | null;
   readonly loading?: boolean;
   readonly maxNotice?: string | null;
-  readonly minimumReceive: string;
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
   readonly persistentRent?: string | null;
+  readonly receive: string;
+  readonly receiveIsMinimum: boolean;
+  readonly requiredSol: string | null;
   readonly slippage: string;
   readonly spend: string;
   readonly temporaryRent?: string | null;
@@ -28,15 +31,18 @@ export type WalletSwapConfirmationDialogProps = {
 /** A financial review surface that knows presentation, not swap-plan implementation details. */
 export function WalletSwapConfirmationDialog({
   advisory,
+  blocker,
   estimatedEndingSol,
   expiresAt,
   fee,
   loading = false,
   maxNotice,
-  minimumReceive,
   onCancel,
   onConfirm,
   persistentRent,
+  receive,
+  receiveIsMinimum,
+  requiredSol,
   slippage,
   spend,
   temporaryRent,
@@ -45,9 +51,12 @@ export function WalletSwapConfirmationDialog({
   visible,
   wallet,
 }: WalletSwapConfirmationDialogProps) {
+  const receiveLabel = receiveIsMinimum ? 'Minimum received' : 'Estimated receive';
   return (
     <ConfirmDialog
-      confirmLabel="Confirm and sign"
+      cancelLabel="Back"
+      confirmDisabled={blocker !== null}
+      confirmLabel={blocker ?? 'Swap'}
       confirmLoading={loading}
       onCancel={onCancel}
       onConfirm={onConfirm}
@@ -62,25 +71,30 @@ export function WalletSwapConfirmationDialog({
       >
         <View
           accessible
-          accessibilityLabel={`Spend ${spend}. Receive at least ${minimumReceive}.`}
+          accessibilityLabel={`Spend ${spend}. ${receiveLabel} ${receive}.`}
           style={styles.exchange}
         >
           <Amount label="You pay" value={spend} />
           <View accessibilityElementsHidden style={styles.divider} />
-          <Amount label="Minimum received" value={minimumReceive} />
+          <Amount label={receiveLabel} value={receive} />
         </View>
 
         <View style={styles.details}>
           <StatusRow label="Wallet" selectable value={wallet} />
-          <StatusRow label="Network fee" selectable singleLine value={fee} />
+          {fee === null ? null : <StatusRow label="Network fee" selectable singleLine value={fee} />}
+          {requiredSol === null ? null : <StatusRow label="SOL required" selectable singleLine value={requiredSol} />}
           {persistentRent === null || persistentRent === undefined ? null : (
             <StatusRow label="Token account rent" selectable singleLine value={persistentRent} />
           )}
           {temporaryRent === null || temporaryRent === undefined ? null : (
             <StatusRow label="Temporary rent" selectable singleLine value={temporaryRent} />
           )}
-          <StatusRow label="Maximum slippage" selectable singleLine value={slippage} />
-          <StatusRow label="Quote expires" selectable singleLine value={expiresAt} />
+          {expiresAt === null ? null : (
+            <>
+              <StatusRow label="Maximum slippage" selectable singleLine value={slippage} />
+              <StatusRow label="Quote expires" selectable singleLine value={expiresAt} />
+            </>
+          )}
           {estimatedEndingSol === null || estimatedEndingSol === undefined ? null : (
             <StatusRow label="Estimated SOL after" selectable singleLine value={estimatedEndingSol} />
           )}
