@@ -89,7 +89,7 @@ export function useDirectWithdrawalRecovery({
       setPhase('idle');
       showAppToast({
         outcome: 'info',
-        message: 'Transfer expired. Nothing sent.',
+        message: 'Send expired. Nothing sent.',
       });
     }).catch((cause) => {
       if (abort.signal.aborted) return;
@@ -181,7 +181,7 @@ export function useDirectWithdrawalRecovery({
         // the amount really is where it started.
         settle(() => showAppToast({
           outcome: 'info',
-          message: 'Transfer expired. Nothing sent.',
+          message: 'Send expired. Nothing sent.',
         }));
         return;
       }

@@ -222,6 +222,7 @@ export function WalletSwapPanel({
         scopeToken: notificationScope,
         status: confirmed ? 'settled' : 'submitted',
         title: confirmed ? 'Swap complete' : 'Swap submitted',
+        toast: `${confirmed ? 'Swapped to' : 'Swapping to'} ${confirmedPlan.to}`,
         message: `${formatSwapAmount(confirmedPlan.amountBaseUnits, confirmedPlan.from)} ${confirmedPlan.from} → ${confirmedPlan.to}.`,
       });
     } catch (cause) {

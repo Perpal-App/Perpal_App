@@ -1,3 +1,5 @@
+import { TOAST_MESSAGE_LIMIT } from '@/storage/appToast';
+
 /** The most whole-number digits an amount may have; past this a figure is a typo, not an amount. */
 const MAX_WHOLE_DIGITS = 12;
 
@@ -42,4 +44,33 @@ export function shortBalance(baseUnits: bigint, decimals: number): string {
   if (whole === 0n && cents === 0n) return '<0.01';
   const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
   return `${grouped}.${cents.toString().padStart(2, '0')}`;
+}
+
+/**
+ * An amount short enough for a one-line toast: two decimals from one unit up, otherwise the figure
+ * with its trailing zeros trimmed and at most six decimals ("0.002796"). Cut, never rounded up.
+ */
+export function toastAmount(baseUnits: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals);
+  if (baseUnits >= scale) return shortBalance(baseUnits, decimals);
+  const shown = Math.min(decimals, 6);
+  const fraction = (baseUnits * 10n ** BigInt(shown) / scale).toString().padStart(shown, '0').replace(/0+$/u, '');
+  return fraction.length === 0 ? '<0.000001' : `0.${fraction}`;
+}
+
+/**
+ * The toast for a completed send: "0.002796 SOL sent to CYY2…k3xQ". The address is cropped to its
+ * first and last four (then three) characters; when the line would still not fit on the toast's one
+ * line (a large amount or a long symbol), the address goes first, then the amount.
+ */
+export function sentToast(baseUnits: bigint, decimals: number, symbol: string, address: string): string {
+  const amount = `${toastAmount(baseUnits, decimals)} ${symbol}`;
+  const crop = (n: number) => (address.length > n * 2 + 1 ? `${address.slice(0, n)}…${address.slice(-n)}` : address);
+  const lines = [
+    `${amount} sent to ${crop(4)}`,
+    `${amount} sent to ${crop(3)}`,
+    `${amount} sent`,
+    `${symbol} sent`,
+  ];
+  return lines.find((line) => line.length <= TOAST_MESSAGE_LIMIT) ?? 'Sent.';
 }

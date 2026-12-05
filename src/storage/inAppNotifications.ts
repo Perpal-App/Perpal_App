@@ -1,7 +1,7 @@
 import { createMMKV, type MMKV } from 'react-native-mmkv';
 
 import { recordClientTelemetry } from '@/integrations/observability/clientTelemetry';
-import { showAppToast } from '@/storage/appToast';
+import { showAppToast, TOAST_MESSAGE_LIMIT } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
 
 export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet';
@@ -58,6 +58,12 @@ export type InAppNotificationInput = Omit<
   /** Capture before starting asynchronous work; stale identity leases are rejected. */
   readonly scopeToken: InAppNotificationScopeToken | null;
   readonly status?: InAppNotificationStatus;
+  /**
+   * The one line the toast shows ("Sent 0.5 SOL"). The notification keeps its title and message for
+   * the bell panel; the toast only says what happened. Without one, the toast takes the message or
+   * the title, whichever fits on its one line.
+   */
+  readonly toast?: string;
 };
 
 export type InAppNotificationScope = {
@@ -147,6 +153,7 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
     status: input.status ?? defaultStatus(input.outcome),
     title: input.title.slice(0, 80),
   };
+  const toast = { outcome: normalized.outcome, message: toastLine(input.toast, normalized.message, normalized.title) };
   const traceId = correlationKeys[0]?.slice(correlationKeys[0].indexOf(':') + 1);
   recordClientTelemetry({
     durationMs: 0,
@@ -183,7 +190,9 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
       version: 2,
     };
     commit([replacement, ...current.filter((_, index) => index !== correlatedIndex)]);
-    showAppToast(normalized);
+    // The same event reported again (the recovery poll confirming a send this screen already
+    // announced) updates the record quietly: one toast per change of state, never two in a row.
+    if (existing.status !== normalized.status || existing.outcome !== normalized.outcome) showAppToast(toast);
     return;
   }
 
@@ -201,7 +210,14 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
     version: 2 as const,
   };
   commit([next, ...current].slice(0, MAX_ITEMS));
-  showAppToast(normalized);
+  showAppToast(toast);
+}
+
+/** The toast's one line: the explicit one, else the message or title that fits (`TOAST_MESSAGE_LIMIT`). */
+function toastLine(explicit: string | undefined, message: string, title: string): string {
+  if (explicit !== undefined) return explicit;
+  if (message.length <= TOAST_MESSAGE_LIMIT) return message;
+  return title;
 }
 
 export function hasInAppNotificationCorrelation(

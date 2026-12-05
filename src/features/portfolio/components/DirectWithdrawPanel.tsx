@@ -6,7 +6,7 @@ import { PublicKey } from '@solana/web3.js';
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { sharedWalletData } from '@/features/account/hooks/walletBalanceCache';
-import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
+import { sentToast, shortBalance, toastAmount } from '@/features/portfolio/components/cardForm/amountEntry';
 import { DirectWithdrawForm } from '@/features/portfolio/components/DirectWithdrawForm';
 import { PhoenixPendingReleaseCard } from '@/features/portfolio/components/PhoenixPendingReleaseCard';
 import {
@@ -53,6 +53,7 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
+import { openActionCard } from '@/storage/actionCard';
 import { showAppToast } from '@/storage/appToast';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -112,6 +113,11 @@ export function DirectWithdrawPanel({
   const balancesReady = balances?.mainWallet != null && balances.tradingWallet !== null && snapshot !== null;
   // Still waiting on balances or the fee: show the form with a placeholder, not a waiting message.
   const loadingAssets = tokens.length === 0 && !fee.feeUnavailable && !(balancesReady && !fee.loadingFee);
+  const emptyAction = tokens.length === 0 && !running && !loadingAssets
+    ? fee.feeUnavailable
+      ? { label: 'Try again', onPress: () => void fee.refresh(new AbortController().signal).catch(() => undefined) }
+      : { label: 'Add funds', onPress: () => openActionCard('receive') }
+    : null;
 
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -393,6 +399,7 @@ export function DirectWithdrawPanel({
           scopeToken: notificationScope,
           status: 'settled',
           message: `${formatTokenAmount(plan.amountBaseUnits, plan.decimals)} ${plan.symbol} reached ${shortAddress(plan.destinationAddress)}.`,
+          toast: sentToast(plan.amountBaseUnits, plan.decimals, plan.symbol, plan.destinationAddress),
         });
       } else {
         setPhase('pending');
@@ -402,6 +409,7 @@ export function DirectWithdrawPanel({
           scopeToken: notificationScope,
           status: 'submitted',
           message: 'Confirming on Solana. Balances refresh once settled.',
+          toast: `Sending ${toastAmount(plan.amountBaseUnits, plan.decimals)} ${plan.symbol}`,
         });
       }
     } catch (cause) {
@@ -452,42 +460,38 @@ export function DirectWithdrawPanel({
           A withdrawal is confirming on Solana.
         </Text>
       ) : null}
-      {tokens.length === 0 && !running && !loadingAssets ? (
-        <Text style={withdrawSheetStyles.note}>
-          {fee.feeUnavailable ? 'Phoenix fee unavailable. Reopen to retry.' : 'No assets available to send.'}
-        </Text>
-      ) : (
-        <DirectWithdrawForm
-          amount={amount}
-          available={available}
-          disabled={asset === null}
-          externalAddress={externalAddress}
-          addressPlaceholder={source === 'trading' ? 'Your Perpal wallet' : 'Solana address'}
-          maxDisabled={maxBaseUnits === null || maxBaseUnits <= 0n}
-          metadata={balances?.tokenMetadata ?? null}
-          onAmountChange={(value) => {
-            if (choice === null && selected !== null) setChoice(selected);
-            setAmount(value);
-            setReleaseReceipt(null);
-          }}
-          onExternalAddress={setExternalAddress}
-          onMax={fillMaximumAmount}
-          onReview={() => void prepare()}
-          onTokenChange={(id) => {
-            if (running && phase !== 'pending') return;
-            const token = tokens.find((item) => item.id === id);
-            if (token === undefined) return;
-            setChoice(token);
-            setAmount('');
-            setReleaseReceipt(null);
-          }}
-          phase={checkingMaximum ? 'preparing' : phase}
-          running={running}
-          selectedId={selected?.id ?? ''}
-          symbol={asset?.symbol ?? 'Token'}
-          tokens={tokens}
-        />
-      )}
+      {/* Nothing to send keeps the form in place (the card holds its shape); its action is the next step. */}
+      <DirectWithdrawForm
+        action={emptyAction}
+        amount={amount}
+        available={emptyAction === null ? available : fee.feeUnavailable ? 'Fee unavailable' : 'Nothing to send yet'}
+        disabled={asset === null}
+        externalAddress={externalAddress}
+        addressPlaceholder={source === 'trading' ? 'Your Perpal wallet' : 'Solana address'}
+        maxDisabled={maxBaseUnits === null || maxBaseUnits <= 0n}
+        metadata={balances?.tokenMetadata ?? null}
+        onAmountChange={(value) => {
+          if (choice === null && selected !== null) setChoice(selected);
+          setAmount(value);
+          setReleaseReceipt(null);
+        }}
+        onExternalAddress={setExternalAddress}
+        onMax={fillMaximumAmount}
+        onReview={() => void prepare()}
+        onTokenChange={(id) => {
+          if (running && phase !== 'pending') return;
+          const token = tokens.find((item) => item.id === id);
+          if (token === undefined) return;
+          setChoice(token);
+          setAmount('');
+          setReleaseReceipt(null);
+        }}
+        phase={checkingMaximum ? 'preparing' : phase}
+        running={running}
+        selectedId={selected?.id ?? ''}
+        symbol={asset?.symbol ?? 'Token'}
+        tokens={tokens}
+      />
     </View>
   );
 }

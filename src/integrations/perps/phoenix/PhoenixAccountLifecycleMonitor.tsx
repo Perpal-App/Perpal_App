@@ -143,7 +143,7 @@ export function PhoenixAccountLifecycleMonitor() {
             outcome: 'info',
             scopeToken: notificationScope,
             status: 'confirmed',
-            title: 'Phoenix transaction confirmed',
+            title: 'Phoenix confirmed',
           });
         }
         const deposit = await recoverPhoenixDepositLifecycle({

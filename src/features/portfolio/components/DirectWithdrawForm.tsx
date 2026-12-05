@@ -15,6 +15,7 @@ import { spacing } from '@/theme/tokens';
  * so loading a balance or pasting an address never moves the card. The action is the app's primary.
  */
 export function DirectWithdrawForm({
+  action = null,
   addressPlaceholder,
   amount,
   available,
@@ -33,6 +34,8 @@ export function DirectWithdrawForm({
   symbol,
   tokens,
 }: {
+  /** Replaces Review when there is nothing to send (Add funds, Try again); the fields stay, locked. */
+  readonly action?: { readonly label: string; readonly onPress: () => void } | null;
   readonly addressPlaceholder: string;
   readonly amount: string;
   /** What can be sent, already formatted with its symbol; null while balances load. */
@@ -55,15 +58,17 @@ export function DirectWithdrawForm({
   readonly symbol: string;
   readonly tokens: readonly WithdrawalOption[];
 }) {
+  // With nothing to send the fields stay in place, locked, so the card keeps its shape.
+  const locked = running || action !== null;
   return (
     <View style={styles.form}>
       <AmountField
         accessibilityLabel={`${symbol} amount to send`}
         available={available}
         decimals={tokens.find((token) => token.id === selectedId)?.asset.decimals ?? null}
-        editable={!running}
+        editable={!locked}
         label="You send"
-        maxDisabled={maxDisabled || running}
+        maxDisabled={maxDisabled || locked}
         onChange={onAmountChange}
         onMax={onMax}
         token={(
@@ -79,17 +84,17 @@ export function DirectWithdrawForm({
         value={amount}
       />
       <AddressField
-        editable={!running}
+        editable={!locked}
         label="To"
         onChange={onExternalAddress}
         placeholder={addressPlaceholder}
         value={externalAddress}
       />
       <ChunkyButton
-        disabled={disabled || running}
-        label={ctaLabel(phase)}
-        loading={phase === 'preparing' || phase === 'submitting' || phase === 'pending'}
-        onPress={onReview}
+        disabled={action === null && (disabled || running)}
+        label={action?.label ?? ctaLabel(phase)}
+        loading={action === null && (phase === 'preparing' || phase === 'submitting' || phase === 'pending')}
+        onPress={action?.onPress ?? onReview}
         style={styles.action}
       />
     </View>

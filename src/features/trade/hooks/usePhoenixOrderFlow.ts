@@ -362,7 +362,7 @@ export function usePhoenixOrderFlow(input: {
         publishInAppNotification({
           kind: 'funding',
           outcome: 'info',
-          title: 'Phoenix is crediting collateral',
+          title: 'Crediting collateral',
           message: 'The transfer confirmed. Trading balance is still syncing.',
           scopeToken,
         });
@@ -387,7 +387,7 @@ export function usePhoenixOrderFlow(input: {
         publishInAppNotification({
           kind: 'funding',
           outcome: 'error',
-          title: 'Trading collateral not confirmed',
+          title: 'Collateral not confirmed',
           message: cause instanceof Error ? cause.message : 'Review the collateral step.',
           scopeToken,
         });
