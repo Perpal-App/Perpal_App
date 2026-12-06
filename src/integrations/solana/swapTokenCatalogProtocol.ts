@@ -2,8 +2,8 @@ import type { SwapToken } from './stablecoinSwapTypes';
 export const SWAP_TRENDING_PATH = '/v1/swap/trending';
 export const SWAP_TOKEN_CONTEXT_PATH = '/v1/swap/token-context';
 /**
- * The picker's lists, all from Jupiter's Tokens API over 24h: `trending` (toptrending), `memes`
- * (launchpad tokens among the trending and most traded), and `traded` (toptraded). Every token passes
+ * The picker's 24h lists: Jupiter Trending and Top traded, and CoinGecko's trending Solana memecoin
+ * pools. Every token passes
  * the gateway's safety screen (`screenJupiterToken`): Jupiter-verified, not flagged suspicious, freeze
  * authority disabled, the classic SPL token program, organic score above low, and at least $100k of
  * liquidity. Memecoins must also have mint authority disabled.
@@ -16,6 +16,7 @@ export type TrendingSwapToken = SwapToken & {
   /** The 24h price change in percent (`12.5` is +12.5%). */
   readonly change24hPct: number | null;
   readonly mcapUsd: number | null;
+  readonly volume24hUsd: number | null;
 };
 export type TrendingSwapPage = {
   readonly source: TrendingSwapSource;

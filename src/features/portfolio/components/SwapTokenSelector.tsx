@@ -13,7 +13,7 @@ import { shortBalance } from '@/features/portfolio/components/cardForm/amountEnt
 import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { useTrendingSwapFeed } from '@/features/portfolio/hooks/useTrendingSwapFeed';
-import { validSwapCatalogToken } from '@/integrations/solana/swapTokenCatalog';
+import { parseSwapCatalogRows } from '@/integrations/solana/swapTokenCatalog';
 import type { TrendingSwapSource, TrendingSwapToken } from '@/integrations/solana/swapTokenCatalogProtocol';
 import { SWAP_TOKEN_SEARCH_OPERATION, SWAP_TOKEN_SEARCH_PATH } from '@/integrations/solana/swapExitQuoteProtocol';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
@@ -29,14 +29,11 @@ const LIST_TITLES: Readonly<Record<TrendingSwapSource, string>> = {
   traded: 'Most traded',
 };
 const SKELETON_ROWS = 4;
-type PickerToken = SwapToken & { readonly market?: TokenRowMarket };
+type PickerToken = SwapToken & { readonly market?: TokenRowMarket; readonly balance?: bigint };
 type TokenSection = { readonly key: string; readonly title: string; readonly note: string | null; readonly data: readonly PickerToken[] };
 
 /**
- * Choosing a token to swap: a search pill, then filter badges for Jupiter's screened lists
- * (Trending, Memecoins, Top traded), with the reader's own tokens first. Listed tokens show their
- * price and 24h move; the reader's show their balance. Every list token has passed the gateway's
- * safety screen (`TrendingSwapSource`), which the list's header says in two words.
+ * Search and browse screened token lists, with positive wallet holdings first.
  */
 export function SwapTokenPicker({
   visible, label, onClose, onSelect, options, origin, selected, signer, balanceOf,
@@ -54,7 +51,7 @@ export function SwapTokenPicker({
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<TrendingSwapSource>('trending');
   const feed = useTrendingSwapFeed(origin, source, visible);
-  const [response, setResponse] = useState<{ query: string; tokens: readonly SwapToken[] | null } | null>(null);
+  const [response, setResponse] = useState<{ query: string; tokens: readonly TrendingSwapToken[] | null } | null>(null);
   const close = useCallback(() => { onClose(); setQuery(''); }, [onClose]);
   const stack = useActionCardStack();
   const search = query.trim();
@@ -63,7 +60,7 @@ export function SwapTokenPicker({
     if (!visible || search.length < 2 || origin === null || signer === null) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void postSignedGatewayRequest<SwapToken[]>({
+      void postSignedGatewayRequest<unknown>({
         body: { query: search },
         cluster: 'mainnet',
         operation: SWAP_TOKEN_SEARCH_OPERATION,
@@ -72,7 +69,9 @@ export function SwapTokenPicker({
         timeoutMs: 6_000,
         url: new URL(SWAP_TOKEN_SEARCH_PATH, origin).toString(),
       }).then((tokens) => {
-        if (!controller.signal.aborted) setResponse({ query: search, tokens: Array.isArray(tokens) ? tokens.filter(validSwapCatalogToken) : null });
+        if (!controller.signal.aborted) {
+          setResponse({ query: search, tokens: Array.isArray(tokens) ? parseSwapCatalogRows(tokens) : null });
+        }
       }).catch(() => {
         if (!controller.signal.aborted) setResponse({ query: search, tokens: null });
       });
@@ -81,32 +80,43 @@ export function SwapTokenPicker({
   }, [origin, search, signer, visible]);
 
   const sections = useMemo<readonly TokenSection[]>(() => {
-    const listed = feed.tokens.map((token): PickerToken => {
-      const market = marketOf(token);
-      return market === undefined ? token : { ...token, market };
-    });
-    const byMint = new Map(listed.map((token) => [token.mint, token]));
-    const wallet = options.map((token) => {
+    const listed = feed.tokens.map(withMarket);
+    const found = (current?.tokens ?? []).map(withMarket);
+    const byMint = new Map([...found, ...listed].map((token) => [token.mint, token]));
+    const wallet = options.flatMap((token): PickerToken[] => {
+      const balance = balanceOf(token);
+      if (balance === null || balance <= 0n) return [];
       const known = byMint.get(token.mint);
       const name = token.name ?? known?.name;
-      return { ...token, ...(name === undefined ? {} : { name }), imageUrl: token.imageUrl ?? known?.imageUrl ?? null };
+      return [{
+        ...token,
+        balance,
+        ...(name === undefined ? {} : { name }),
+        ...(known?.market === undefined ? {} : { market: known.market }),
+        imageUrl: token.imageUrl ?? known?.imageUrl ?? null,
+      }];
     });
     const walletMints = new Set(wallet.map((token) => token.mint));
     if (search === '') {
       return [
         { key: 'wallet', title: 'Your tokens', note: null, data: wallet },
-        { key: source, title: LIST_TITLES[source], note: 'Jupiter verified · 24h', data: listed.filter((token) => !walletMints.has(token.mint)) },
+        {
+          key: source,
+          title: LIST_TITLES[source],
+          note: source === 'memes' ? 'CoinGecko · 24h' : 'Jupiter · 24h',
+          data: listed.filter((token) => !walletMints.has(token.mint)),
+        },
       ].filter((section) => section.data.length > 0 || section.key === source);
     }
     const term = search.toLowerCase();
     const seen = new Set<string>();
-    const matches = [...wallet, ...listed, ...(current?.tokens ?? [])].filter((token) => {
+    const matches = [...wallet, ...listed, ...found, ...options].filter((token) => {
       if (seen.has(token.mint) || ![token.symbol, token.name, token.mint].some((field) => field?.toLowerCase().includes(term))) return false;
       seen.add(token.mint);
       return true;
     });
     return matches.length === 0 ? [] : [{ key: 'search', title: 'Results', note: null, data: matches }];
-  }, [current, feed.tokens, options, search, source]);
+  }, [balanceOf, current, feed.tokens, options, search, source]);
 
   const listEmpty = search === '' && feed.tokens.length === 0;
   const footer = search === '' ? (
@@ -141,25 +151,21 @@ export function SwapTokenPicker({
         ListFooterComponent={footer}
         renderSectionHeader={({ section }) => (
           <View style={styles.header}>
-            <Text accessibilityRole="header" numberOfLines={1} style={styles.headerTitle}>{section.title}</Text>
-            {section.note === null ? null : <Text numberOfLines={1} style={styles.headerNote}>{section.note}</Text>}
+            <Text accessibilityRole="header" style={styles.headerTitle}>{section.title}</Text>
+            {section.note === null ? null : <Text style={styles.headerNote}>{section.note}</Text>}
           </View>
         )}
-        renderItem={({ item: token }) => {
-          const balance = balanceOf(token);
-          const held = balance !== null && balance > 0n;
-          return (
-            <TokenPickerRow
-              balance={held ? shortBalance(balance, token.decimals) : null}
-              logoUrl={token.imageUrl}
-              market={held ? null : token.market ?? null}
-              onPress={() => { onSelect(token); close(); }}
-              selected={token.mint === selected.mint}
-              source={token.name ?? (search === '' ? null : `${token.mint.slice(0, 4)}…${token.mint.slice(-4)}`)}
-              symbol={token.symbol}
-            />
-          );
-        }}
+        renderItem={({ item: token }) => (
+          <TokenPickerRow
+            balance={token.balance === undefined ? null : shortBalance(token.balance, token.decimals)}
+            logoUrl={token.imageUrl}
+            market={token.market ?? null}
+            onPress={() => { onSelect(token); close(); }}
+            selected={token.mint === selected.mint}
+            source={token.name ?? (search === '' ? null : `${token.mint.slice(0, 4)}…${token.mint.slice(-4)}`)}
+            symbol={token.symbol}
+          />
+        )}
         sections={sections}
         showsVerticalScrollIndicator={false}
         stickySectionHeadersEnabled={false}
@@ -170,17 +176,37 @@ export function SwapTokenPicker({
   return null;
 }
 
-/** A listed token's price at a readable precision and its 24h move with a true minus. */
-function marketOf(token: TrendingSwapToken): TokenRowMarket | undefined {
-  if (token.priceUsd === null) return undefined;
-  const price = token.priceUsd >= 1 ? USD.format(token.priceUsd) : SMALL_USD.format(token.priceUsd);
-  const change = token.change24hPct;
-  if (change === null) return { price, change: null, up: true };
-  const body = Math.abs(change).toFixed(2);
-  return { price, change: `${change < 0 && body !== '0.00' ? '\u2212' : '+'}${body}%`, up: change >= 0 };
-}
 const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const SMALL_USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumSignificantDigits: 4 });
+const COMPACT_USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
+const PERCENT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function withMarket(token: TrendingSwapToken): PickerToken {
+  const price = token.priceUsd;
+  const change = token.change24hPct;
+  return {
+    ...token,
+    market: {
+      price: price === null ? null : (price >= 1 ? USD : SMALL_USD).format(price),
+      change: change === null ? null : changeText(change),
+      up: change === null || change >= 0,
+      cap: compactValue(token.mcapUsd),
+      volume: compactValue(token.volume24hUsd),
+    },
+  };
+}
+
+function changeText(change: number): string {
+  if (change === 0) return '0.00%';
+  const magnitude = Math.abs(change);
+  return `${change < 0 ? '−' : '+'}${magnitude < 0.01 ? '<0.01' : PERCENT.format(magnitude)}%`;
+}
+
+function compactValue(value: number | null): string | null {
+  if (value === null) return null;
+  if (value > 0 && value < 0.01) return '<$0.01';
+  return (value < 1_000 ? USD : COMPACT_USD).format(value);
+}
 
 /** A row's own shape while its list loads, so the rows that land are the rows that were held. */
 function SkeletonRow() {
@@ -226,6 +252,7 @@ const styles = StyleSheet.create({
   // Section headers align with the rows' content (their 12 inset).
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: spacing.sm,
@@ -235,7 +262,7 @@ const styles = StyleSheet.create({
   },
   // 7.36:1 on the card.
   headerTitle: { ...typography.fieldLabel, flexShrink: 1, color: colors.textSecondary },
-  headerNote: { ...typography.caption, flexShrink: 0, color: colors.textSecondary },
+  headerNote: { ...typography.caption, flexShrink: 1, color: colors.textSecondary },
   empty: { ...typography.bodyCompact, color: colors.textSecondary, textAlign: 'center', paddingVertical: spacing.lg },
   skeletonRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm },
   skeletonText: { flex: 1, gap: 4 },

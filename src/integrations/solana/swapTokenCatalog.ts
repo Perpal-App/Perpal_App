@@ -16,14 +16,24 @@ export async function fetchTrendingSwapPage(origin: string, source: TrendingSwap
   url.searchParams.set('source', source);
   const result = await read(url, signal) as Partial<TrendingSwapPage> | null;
   if (result?.source !== source || !Array.isArray(result.tokens)) throw new Error('Invalid swap trends.');
-  return { source, tokens: result.tokens.filter(validTrendingToken), nextPage: null };
+  return { source, tokens: parseSwapCatalogRows(result.tokens), nextPage: null };
 }
 
-function validTrendingToken(value: unknown): value is TrendingSwapToken {
-  if (!validSwapCatalogToken(value)) return false;
-  const token = value as Partial<TrendingSwapToken>;
-  const figure = (field: unknown) => field === null || (typeof field === 'number' && Number.isFinite(field));
-  return figure(token.priceUsd) && figure(token.change24hPct) && figure(token.mcapUsd);
+export function parseSwapCatalogRows(rows: readonly unknown[]): TrendingSwapToken[] {
+  return rows.filter(validSwapCatalogToken).map((token) => {
+    const { priceUsd, change24hPct, mcapUsd, volume24hUsd } = token as Partial<TrendingSwapToken>;
+    return {
+      ...token,
+      priceUsd: marketFigure(priceUsd, Number.MIN_VALUE),
+      change24hPct: marketFigure(change24hPct, -Infinity),
+      mcapUsd: marketFigure(mcapUsd, Number.MIN_VALUE),
+      volume24hUsd: marketFigure(volume24hUsd, 0),
+    };
+  });
+}
+
+function marketFigure(value: unknown, minimum: number): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= minimum ? value : null;
 }
 
 export async function fetchSwapTokenContext(origin: string, mint: string, signal: AbortSignal): Promise<SwapTokenMarketContext> {
@@ -37,7 +47,7 @@ export async function fetchSwapTokenContext(origin: string, mint: string, signal
   return value;
 }
 
-export function validSwapCatalogToken(value: unknown): value is SwapToken {
+function validSwapCatalogToken(value: unknown): value is SwapToken {
   if (typeof value !== 'object' || value === null) return false;
   const token = value as Partial<SwapToken>;
   return isSwapMint(token.mint) && typeof token.symbol === 'string' && token.symbol.length > 0 &&

@@ -286,7 +286,9 @@ export function WalletSwapPanel({
   return (
     <View style={styles.container}>
       <SwapTokenPicker
-        balanceOf={balanceOf}
+        balanceOf={(token) => token.mint === solMint
+          ? walletBalance?.solLamports ?? null
+          : holdings.get(token.mint)?.baseUnits ?? null}
         label={pickerSide === 'from' ? 'Select token to pay' : 'Select token to receive'}
         onClose={closePicker}
         onSelect={(token) => selectToken(pickerSide, token)}

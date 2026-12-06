@@ -5,20 +5,21 @@ import {
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import type { SwapToken } from '../../../src/integrations/solana/stablecoinSwapTypes';
 
-import { resolveCoinGeckoConfig, resolveConfig, type WorkerEnv } from './env';
+import { resolveCoinGeckoConfig, resolveConfig, type GatewayConfig, type WorkerEnv } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { isOriginAllowed, readJsonBody } from './http';
 import type { WorkerWaitUntilContext } from './marketBriefingHandler';
 import type { PublicDataResult } from './publicDataRouter';
-import { isLaunchpadToken, screenJupiterToken, volume24h } from './jupiterTokenScreen';
+import { screenJupiterToken } from './jupiterTokenScreen';
 import { object, parseJupiterSwapTokens, parseSwapToken } from './swapTokenMetadata';
 
-const CACHE_NAME = 'perpal-swap-token-catalog-v3';
+const CACHE_NAME = 'perpal-swap-token-catalog-v5';
 /** Jupiter's maximum per category request; the screen then drops most of them. */
 const JUPITER_CATEGORY_LIMIT = 100;
 /** The most rows a list shows. */
 const LIST_LIMIT = 30;
 const SOLANA_POOLS_PER_PAGE = 20;
+const MEME_PAGES = [1, 2] as const;
 const MAX_UPSTREAM_BYTES = 384 * 1024;
 
 type CatalogRequest =
@@ -91,45 +92,122 @@ function parseRequest(url: URL): CatalogRequest | null {
   const list = source === 'jupiter' ? source : TRENDING_SWAP_SOURCES.find((option) => option === source);
   return list === undefined ? null : { kind: 'list', source: list };
 }
-/**
- * One screened list. Trending and top traded are Jupiter's own 24h categories, in Jupiter's order,
- * screened. Memecoins are the launchpad tokens across both, screened with fixed supply as well, then
- * ordered by 24h volume.
- */
 async function loadJupiterList(
   env: WorkerEnv, source: TrendingSwapSource | 'jupiter',
 ): Promise<TrendingSwapPage | LegacySwapPage> {
   const config = resolveConfig(env).jupiter;
   if (config === null) throw new Error('Jupiter is unavailable.');
-  const category = async (name: 'toptrending' | 'toptraded'): Promise<readonly unknown[]> => {
-    const url = new URL(`/tokens/v2/${name}/24h`, config.origin);
-    url.searchParams.set('limit', String(JUPITER_CATEGORY_LIMIT));
-    const payload = await fetchJson(url, { 'x-api-key': config.apiKey });
-    if (!Array.isArray(payload)) throw new Error('Jupiter returned an invalid token list.');
-    return payload;
-  };
-  const screen = (entries: readonly unknown[], fixedSupply: boolean) => {
-    const tokens = new Map<string, TrendingSwapToken>();
-    for (const entry of entries) {
-      const token = screenJupiterToken(entry, fixedSupply);
-      if (token !== null && !tokens.has(token.mint)) tokens.set(token.mint, token);
-      if (tokens.size >= LIST_LIMIT) break;
-    }
-    return Array.from(tokens.values());
-  };
   if (source === 'memes') {
-    const [trending, traded] = await Promise.all([category('toptrending'), category('toptraded')]);
-    const launched = [...trending, ...traded]
-      .filter(isLaunchpadToken)
-      .sort((a, b) => volume24h(b) - volume24h(a));
-    return { source, tokens: screen(launched, true), nextPage: null };
+    return { source, tokens: await loadTrendingMemecoins(env, config), nextPage: null };
   }
-  const entries = await category(source === 'traded' ? 'toptraded' : 'toptrending');
+  const category = source === 'traded' ? 'toptraded' : 'toptrending';
+  const url = new URL(`/tokens/v2/${category}/24h`, config.origin);
+  url.searchParams.set('limit', String(JUPITER_CATEGORY_LIMIT));
+  const entries = await fetchJson(url, { 'x-api-key': config.apiKey });
+  if (!Array.isArray(entries)) throw new Error('Jupiter returned an invalid token list.');
   if (source === 'jupiter') {
     return { source, tokens: parseJupiterSwapTokens(entries, JUPITER_CATEGORY_LIMIT), nextPage: null };
   }
-  return { source, tokens: screen(entries, false), nextPage: null };
+  return { source, tokens: [...screenJupiterList(entries, false).values()].slice(0, LIST_LIMIT), nextPage: null };
 }
+
+async function loadTrendingMemecoins(
+  env: WorkerEnv, jupiter: NonNullable<GatewayConfig['jupiter']>,
+): Promise<TrendingSwapToken[]> {
+  const config = resolveCoinGeckoConfig(env);
+  const headers = config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey };
+  const signal = AbortSignal.timeout(5_000);
+  const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(3_000)]);
+  const [solana, memePools] = await Promise.allSettled([
+    loadSolanaMemePools(config.origin, headers, discoverySignal),
+    Promise.all(MEME_PAGES.map(async (page) => {
+      const url = new URL('/api/v3/onchain/categories/meme/pools', config.origin);
+      url.searchParams.set('sort', 'h24_trending');
+      url.searchParams.set('page', String(page));
+      const payload = object(await fetchJson(url, headers, discoverySignal));
+      if (!Array.isArray(payload?.data)) throw new Error('CoinGecko returned invalid meme pools.');
+      return memePoolRanks(payload.data.slice(0, SOLANA_POOLS_PER_PAGE));
+    })),
+  ]);
+  if (solana.status === 'rejected' && memePools.status === 'rejected') throw solana.reason;
+  const ranked = new Map(solana.status === 'fulfilled' ? solana.value : []);
+  for (const page of memePools.status === 'fulfilled' ? memePools.value : []) {
+    for (const [mint, cap] of page) if (ranked.get(mint) == null) ranked.set(mint, cap);
+  }
+  if (ranked.size === 0) return [];
+
+  const url = new URL('/tokens/v2/search', jupiter.origin);
+  url.searchParams.set('query', [...ranked.keys()].join(','));
+  const matches = await fetchJson(url, { 'x-api-key': jupiter.apiKey }, signal);
+  if (!Array.isArray(matches)) throw new Error('Jupiter returned an invalid mint list.');
+  const screened = screenJupiterList(matches, true);
+  const tokens: TrendingSwapToken[] = [];
+  for (const [mint, cap] of ranked) {
+    const token = screened.get(mint);
+    if (token !== undefined) tokens.push({ ...token, mcapUsd: token.mcapUsd ?? cap });
+    if (tokens.length === LIST_LIMIT) break;
+  }
+  return tokens;
+}
+
+async function loadSolanaMemePools(origin: string, headers: Record<string, string>, signal: AbortSignal) {
+  const category = new URL('/api/v3/coins/markets', origin);
+  category.search = new URLSearchParams({
+    vs_currency: 'usd', category: 'solana-meme-coins', order: 'volume_desc', per_page: '150',
+  }).toString();
+  const [coins, ...pages] = await Promise.all([
+    fetchJson(category, headers, signal),
+    ...MEME_PAGES.map((page) => {
+      const url = new URL('/api/v3/onchain/networks/solana/trending_pools', origin);
+      url.search = new URLSearchParams({ include: 'base_token', duration: '24h', page: String(page) }).toString();
+      return fetchJson(url, headers, signal);
+    }),
+  ]);
+  if (!Array.isArray(coins)) throw new Error('CoinGecko returned an invalid Solana meme category.');
+  const coinIds = new Set(coins.map((coin) => object(coin)?.id).filter((id) => typeof id === 'string'));
+  const ranked = new Map<string, number | null>();
+  for (const page of pages) {
+    const data = object(page);
+    if (!Array.isArray(data?.data) || !Array.isArray(data.included)) throw new Error('CoinGecko returned invalid Solana trends.');
+    const members = new Set<string>();
+    for (const entry of data.included) {
+      const resource = object(entry);
+      const id = object(resource?.attributes)?.coingecko_coin_id;
+      if (resource?.type === 'token' && typeof resource.id === 'string' && typeof id === 'string' && coinIds.has(id)) {
+        members.add(resource.id);
+      }
+    }
+    for (const [mint, cap] of memePoolRanks(data.data.slice(0, SOLANA_POOLS_PER_PAGE), members)) {
+      if (ranked.get(mint) == null) ranked.set(mint, cap);
+    }
+  }
+  return ranked;
+}
+
+function memePoolRanks(entries: readonly unknown[], members?: ReadonlySet<string>) {
+  const ranked = new Map<string, number | null>();
+  for (const entry of entries) {
+    const pool = object(entry);
+    const base = object(object(object(pool?.relationships)?.base_token)?.data);
+    if (base?.type !== 'token' || typeof base.id !== 'string' || !base.id.startsWith('solana_') ||
+      (members !== undefined && !members.has(base.id))) continue;
+    const mint = base.id.slice('solana_'.length);
+    if (!isSwapMint(mint) || ranked.get(mint) != null) continue;
+    const cap = Number(unsignedDecimal(object(pool?.attributes)?.market_cap_usd));
+    ranked.set(mint, cap > 0 ? cap : null);
+  }
+  return ranked;
+}
+
+function screenJupiterList(entries: readonly unknown[], fixedSupply: boolean) {
+  const tokens = new Map<string, TrendingSwapToken>();
+  for (const entry of entries) {
+    const token = screenJupiterToken(entry, fixedSupply);
+    if (token !== null && !tokens.has(token.mint)) tokens.set(token.mint, token);
+  }
+  return tokens;
+}
+
 async function loadCoinGecko(
   env: WorkerEnv, input: Exclude<CatalogRequest, { readonly kind: 'list' }>,
 ): Promise<SwapTokenMarketContext | LegacySwapPage> {
@@ -187,10 +265,12 @@ function unsignedDecimal(value: unknown): string | null {
   return typeof value === 'string' && /^\d{1,16}(?:\.\d{1,64})?$/u.test(value) ? value : null;
 }
 
-async function fetchJson(url: URL, authentication: Record<string, string>): Promise<unknown> {
+async function fetchJson(
+  url: URL, authentication: Record<string, string>, signal = AbortSignal.timeout(5_000),
+): Promise<unknown> {
   const upstream = await fetch(url, {
     headers: { ...authentication, accept: 'application/json' },
-    redirect: 'manual', signal: AbortSignal.timeout(5_000),
+    redirect: 'manual', signal,
   });
   if (!upstream.ok) throw new Error(`Token upstream HTTP ${upstream.status}.`);
   const read = await readJsonBody(upstream, MAX_UPSTREAM_BYTES);

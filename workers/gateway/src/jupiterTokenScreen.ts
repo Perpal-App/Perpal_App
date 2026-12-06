@@ -1,5 +1,5 @@
 import type { TrendingSwapToken } from '../../../src/integrations/solana/swapTokenCatalogProtocol';
-import { object, parseSwapToken } from './swapTokenMetadata';
+import { object, parseJupiterSwapToken } from './swapTokenMetadata';
 
 /** The classic SPL token program. Token-2022 mints can carry transfer hooks and fees that block sells. */
 const SPL_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -30,29 +30,7 @@ export function screenJupiterToken(value: unknown, requireFixedSupply: boolean):
   if (token.tokenProgram !== SPL_TOKEN_PROGRAM) return null;
   if (token.organicScoreLabel !== 'high' && token.organicScoreLabel !== 'medium') return null;
   if (!finite(token.liquidity) || token.liquidity < MIN_LIQUIDITY_USD) return null;
-  const parsed = parseSwapToken(token.id, token.symbol, token.name, token.icon, token.decimals);
-  if (parsed === null) return null;
-  const stats = object(token.stats24h);
-  return {
-    ...parsed,
-    priceUsd: finite(token.usdPrice) && token.usdPrice > 0 ? token.usdPrice : null,
-    change24hPct: finite(stats?.priceChange) ? stats.priceChange : null,
-    mcapUsd: finite(token.mcap) && token.mcap > 0 ? token.mcap : null,
-  };
-}
-
-/** A launchpad token (Pump.fun, LetsBonk and the like): Jupiter names the launchpad it came from. */
-export function isLaunchpadToken(value: unknown): boolean {
-  const launchpad = object(value)?.launchpad;
-  return typeof launchpad === 'string' && launchpad.trim().length > 0;
-}
-
-/** 24h volume, for ordering memecoins gathered from two lists. */
-export function volume24h(value: unknown): number {
-  const stats = object(object(value)?.stats24h);
-  const buy = finite(stats?.buyVolume) ? stats.buyVolume : 0;
-  const sell = finite(stats?.sellVolume) ? stats.sellVolume : 0;
-  return buy + sell;
+  return parseJupiterSwapToken(token);
 }
 
 function finite(value: unknown): value is number {
