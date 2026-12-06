@@ -20,9 +20,11 @@ import {
   type PhoenixPublicMarketStatus,
 } from '@/features/trade/hooks/usePhoenixPublicMarket';
 import {
+  aggregatePhoenixOrderBook,
   PHOENIX_BOOK_AGGREGATIONS,
   type PhoenixBookAggregation,
 } from '@/integrations/perps/phoenix/phoenixPublicMarket';
+import { isPhoenixPriceTimestampCurrent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 
 type AggregationId = `${PhoenixBookAggregation}`;
@@ -66,8 +68,13 @@ export function PhoenixDepthPanel({
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const anchorRef = useRef<View>(null);
-  const market = usePhoenixPublicMarket(apiOrigin, wsOrigin, symbol, aggregation);
-  const book = market.book;
+  const market = usePhoenixPublicMarket(apiOrigin, wsOrigin, symbol);
+  const liveBook = market.book?.symbol === symbol && isPhoenixPriceTimestampCurrent(market.book.publishedAtMs)
+    ? market.book : null;
+  const book = useMemo(
+    () => liveBook === null ? null : aggregatePhoenixOrderBook(liveBook, tickSize, aggregation),
+    [liveBook, tickSize, aggregation],
+  );
   const options = useMemo<readonly MenuOption<AggregationId>[]>(
     () => PHOENIX_BOOK_AGGREGATIONS.map((value) => ({
       id: String(value) as AggregationId,
@@ -123,7 +130,7 @@ export function PhoenixDepthPanel({
         </View>
       </View>
 
-      {market.status === 'live' || market.status === 'loading' ? null : (
+      {market.status === 'loading' || (market.status === 'live' && book !== null) ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.status}>
           {statusLabel(market.status)}
         </Text>
@@ -163,7 +170,7 @@ function formatPriceStep(tickSize: string, aggregation: PhoenixBookAggregation):
 }
 
 function statusLabel(status: PhoenixPublicMarketStatus): string {
-  if (status === 'reconnecting') return 'Reconnecting · showing the last book';
+  if (status === 'live' || status === 'reconnecting') return 'Updating Phoenix depth';
   if (status === 'error') return 'Retrying Phoenix depth';
   return 'Loading Phoenix depth';
 }

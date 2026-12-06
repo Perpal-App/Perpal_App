@@ -8,6 +8,11 @@ const PRICE_DECIMALS = 10;
 export const PHOENIX_PRICE_MAX_AGE_MS = 30_000;
 const CATALOG_MAX_AGE_MS = 60_000;
 
+export type PhoenixFundingSchedule = {
+  readonly intervalMs: number;
+  readonly startedAtMs: number;
+};
+
 export type PhoenixMarket = {
   readonly symbol: `${string}-PERP`;
   readonly baseAsset: string;
@@ -21,6 +26,7 @@ export type PhoenixMarket = {
   readonly maxOrderSize: string;
   readonly isolatedOnly: boolean;
   readonly tradingAvailable: boolean;
+  readonly fundingSchedule?: PhoenixFundingSchedule;
 };
 
 export type PhoenixMarketSnapshot = {
@@ -106,6 +112,13 @@ function toPhoenixMarket(market: ExchangeMarketConfig): PhoenixMarket | null {
   const lotsDecimals = market.baseLotsDecimals;
   const lotSize = phoenixFormatLots(1n, lotsDecimals);
   const icon = market.metadata?.logoUri;
+  const fundingStart = market.statsSnapshot?.fundingStartIntervalTimestamp;
+  const startedAtMs = fundingStart !== undefined && /^\d+$/u.test(fundingStart)
+    ? Number(fundingStart) * 1_000 : 0;
+  const intervalMs = market.fundingIntervalSeconds * 1_000;
+  const fundingSchedule = Number.isSafeInteger(startedAtMs) && startedAtMs > 0 &&
+    Number.isSafeInteger(intervalMs) && intervalMs > 0
+    ? { intervalMs, startedAtMs } : undefined;
   return {
     symbol: `${market.symbol}-PERP`,
     baseAsset: market.symbol,
@@ -119,6 +132,7 @@ function toPhoenixMarket(market: ExchangeMarketConfig): PhoenixMarket | null {
     maxOrderSize: phoenixFormatLots(BigInt(tier.maxSizeBaseLots), lotsDecimals),
     isolatedOnly: market.isolatedOnly,
     tradingAvailable: phoenixMarketAcceptsOrders(market),
+    ...(fundingSchedule === undefined ? {} : { fundingSchedule }),
   };
 }
 

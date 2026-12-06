@@ -1,11 +1,12 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
+import { isPhoenixPriceTimestampCurrent, PHOENIX_PRICE_MAX_AGE_MS } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   decodePhoenixOrderBook,
   fetchPhoenixOrderBook,
-  type PhoenixBookAggregation,
   type PhoenixOrderBook,
 } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 
@@ -18,12 +19,12 @@ export type PhoenixPublicMarketState = {
 
 const EMPTY: PhoenixPublicMarketState = { book: null, status: 'loading' };
 const FALLBACK_MS = 12_000;
+const STREAM_FLUSH_MS = 200;
 
 export function usePhoenixPublicMarket(
   apiOrigin: string,
   wsOrigin: string,
   symbol: string,
-  aggregation: PhoenixBookAggregation,
 ): PhoenixPublicMarketState {
   const [state, setState] = useState<PhoenixPublicMarketState>(EMPTY);
 
@@ -36,57 +37,96 @@ export function usePhoenixPublicMarket(
     const abort = new AbortController();
     const { signal } = abort;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let latestSlot = 0;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    let flush: ReturnType<typeof setTimeout> | undefined;
+    let pending: Parameters<typeof decodePhoenixOrderBook>[0] | undefined;
+    let latest: PhoenixOrderBook | null = null;
+    let refreshing = false;
     let attempts = 0;
+    const isForeground = () => AppState.currentState !== 'background';
     setState(EMPTY);
 
     const bookUpdate = (book: PhoenixOrderBook) => {
-      if (book.symbol !== symbol || signal.aborted) return;
+      if (book.symbol !== symbol || signal.aborted ||
+          !isPhoenixPriceTimestampCurrent(book.publishedAtMs)) return;
       const slot = book.lastOrderId ?? 0;
-      if (slot < latestSlot) return;
-      latestSlot = slot;
+      const latestSlot = latest?.lastOrderId ?? 0;
+      if (slot < latestSlot || (slot === latestSlot && latest !== null && (
+        (book.slotIndex ?? -1) < (latest.slotIndex ?? -1) ||
+        (book.slotIndex === latest.slotIndex && book.publishedAtMs < latest.publishedAtMs)
+      ))) return;
+      latest = book;
+      clearTimeout(expiry);
       setState({ book, status: 'live' });
+      expiry = setTimeout(() => {
+        if (!signal.aborted) setState({ book: null, status: 'reconnecting' });
+      }, book.publishedAtMs + PHOENIX_PRICE_MAX_AGE_MS - Date.now());
     };
 
     const refresh = async () => {
+      if (refreshing || signal.aborted || !isForeground()) return;
+      refreshing = true;
       try {
-        bookUpdate(await fetchPhoenixOrderBook(apiOrigin, symbol, aggregation, signal));
+        bookUpdate(await fetchPhoenixOrderBook(apiOrigin, symbol, signal));
         attempts = 0;
       } catch {
         if (signal.aborted) return;
         attempts += 1;
-        setState((current) => ({
-          ...current,
-          status: current.book === null ? 'error' : 'reconnecting',
-        }));
+        setState((current) => current.book === null ? { book: null, status: 'error' } : current);
+      } finally {
+        refreshing = false;
+        if (!signal.aborted && isForeground()) {
+          timer = setTimeout(() => void refresh(), Math.min(45_000, FALLBACK_MS * 2 ** attempts));
+        }
       }
-      if (signal.aborted) return;
-      timer = setTimeout(() => void refresh(), Math.min(45_000, FALLBACK_MS * 2 ** attempts));
     };
+
+    const foreground = AppState.addEventListener('change', (state) => {
+      clearTimeout(timer);
+      if (state !== 'active') return;
+      if (latest !== null && !isPhoenixPriceTimestampCurrent(latest.publishedAtMs)) {
+        setState({ book: null, status: 'reconnecting' });
+      }
+      void refresh();
+    });
 
     const streams = client.streams;
     if (streams) {
       void (async () => {
-        const market = await client.api.markets().getMarket(symbol);
-        const priceTick = BigInt(market.tickSize) * 10n ** BigInt(4 + market.baseLotsDecimals);
-        if (signal.aborted) return;
         for await (const next of streams.l2Book(symbol, {}, signal)) {
-          bookUpdate(decodePhoenixOrderBook({
+          const update = {
             symbol: next.market, bids: next.bids, asks: next.asks, slot: Number(next.slot),
-            publishedAtMs: next.ts, aggregation, tick: priceTick,
-          }));
+            publishedAtMs: next.ts,
+            ...(next.slotIndex === undefined ? {} : { slotIndex: next.slotIndex }),
+          };
+          if (pending === undefined || update.slot > pending.slot || (update.slot === pending.slot &&
+              (update.slotIndex ?? -1) >= (pending.slotIndex ?? -1))) pending = update;
+          flush ??= setTimeout(() => {
+            flush = undefined;
+            const current = pending;
+            pending = undefined;
+            if (current === undefined || signal.aborted) return;
+            try {
+              bookUpdate(decodePhoenixOrderBook(current));
+            } catch {
+              // The REST snapshot can recover an invalid stream update.
+            }
+          }, STREAM_FLUSH_MS);
         }
       })().catch(() => {
-        if (!signal.aborted) setState((current) => ({ ...current, status: 'reconnecting' }));
+        if (!signal.aborted && latest === null) setState({ book: null, status: 'reconnecting' });
       });
     }
     void refresh();
 
     return () => {
       abort.abort();
-      if (timer !== undefined) clearTimeout(timer);
+      foreground.remove();
+      clearTimeout(timer);
+      clearTimeout(expiry);
+      clearTimeout(flush);
     };
-  }, [aggregation, apiOrigin, symbol, wsOrigin]));
+  }, [apiOrigin, symbol, wsOrigin]));
 
   return state;
 }

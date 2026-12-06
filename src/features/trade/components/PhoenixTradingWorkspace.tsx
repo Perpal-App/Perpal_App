@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { FadeInView } from '@/components/motion/FadeInView';
 import type { AppConfig } from '@/config/appConfig';
-import { MarketStatsList } from '@/features/trade/components/MarketStatsList';
+import { PhoenixMarketOverview } from '@/features/trade/components/PhoenixMarketOverview';
 import { PhoenixDepthPanel } from '@/features/trade/components/PhoenixDepthPanel';
 import { PhoenixTradeAccountPanel } from '@/features/trade/components/PhoenixTradeAccountPanel';
 import { MarketChartSection } from '@/features/trade/components/chart/MarketChartSection';
@@ -58,7 +58,13 @@ export function PhoenixTradingWorkspace(props: {
         market={props.market}
         snapshot={props.snapshot}
       />
-      <MarketStatsList snapshot={props.snapshot} />
+      <PhoenixMarketOverview
+        apiOrigin={apiOrigin}
+        fundingSchedule={props.market.fundingSchedule}
+        snapshot={props.snapshot}
+        symbol={props.market.venueRef}
+        wsOrigin={wsOrigin}
+      />
 
       <PhoenixTradeAccountPanel
         apiOrigin={apiOrigin}
