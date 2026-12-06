@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -114,7 +114,7 @@ export function ChunkyButton({
   // Held (busy or disabled) dims the whole button on a short fade instead of snapping, so a held
   // action reads as waiting rather than flickering. Opacity only, on the UI thread.
   const dim = useSharedValue(unavailable ? BUSY_OPACITY : 1);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const timeLeft = disabledAtMs === null ? null : disabledAtMs - Date.now();
     if (timeLeft !== null && timeLeft <= 0) {
       dim.set(BUSY_OPACITY);
@@ -125,14 +125,10 @@ export function ChunkyButton({
       return;
     }
 
-    // Match the countdown on the UI thread, even if JS has not started fetching the next quote.
-    const fadeMs = reduceMotion ? 0 : Math.min(timeLeft, motion.buttonDimMs);
-    dim.set(withSequence(
-      ReduceMotion.Never,
-      withTiming(1, { duration: fadeMs }),
-      withDelay(timeLeft - fadeMs, withTiming(BUSY_OPACITY, { duration: 0 }), ReduceMotion.Never),
-    ));
-  }, [dim, disabledAtMs, reduceMotion, unavailable]);
+    // A ready quote activates the button immediately and expires with the countdown.
+    dim.set(1);
+    dim.set(withDelay(timeLeft, withTiming(BUSY_OPACITY, { duration: 0 }), ReduceMotion.Never));
+  }, [dim, disabledAtMs, unavailable]);
   const squashStyle = useAnimatedStyle(() => ({
     opacity: dim.get(),
     transform: [{ scale: reduceMotion ? 1 : 1 - pressed.get() * motion.buttonSquash }],

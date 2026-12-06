@@ -84,27 +84,20 @@ export function usePreparedWalletSwap({
             })
           : await prepareWalletStablecoinSwap({ ...preparation, amountBaseUnits });
         if (controller.signal.aborted) return;
+        if (plan.expiresAtMs <= Date.now()) {
+          timer = setTimeout(() => void prepare(), PREPARE_DEBOUNCE_MS);
+          return;
+        }
 
         const leadMs = Math.min(MAX_REFRESH_LEAD_MS,
           Math.max(MIN_REFRESH_LEAD_MS, Math.ceil(performance.now() - started) + REFRESH_BUFFER_MS));
         retryDelay = RETRY_BASE_MS;
         clearTimeout(expiryTimer);
 
-        function activate() {
-          if (controller.signal.aborted) return;
-          if (plan.expiresAtMs <= Date.now()) {
-            void prepare();
-            return;
-          }
-          activePlan = plan;
-          setResolved({ key, result: { kind: 'ready', plan } });
-          timer = setTimeout(() => void prepare(),
-            Math.max(PREPARE_DEBOUNCE_MS, plan.expiresAtMs - Date.now() - leadMs));
-        }
-        // Keep the current quote executable until its deadline, then switch to the verified replacement.
-        const waitMs = expiresAtMs - Date.now();
-        if (waitMs > 0) timer = setTimeout(activate, waitMs);
-        else activate();
+        activePlan = plan;
+        setResolved({ key, result: { kind: 'ready', plan } });
+        timer = setTimeout(() => void prepare(),
+          Math.max(PREPARE_DEBOUNCE_MS, plan.expiresAtMs - Date.now() - leadMs));
       } catch (error) {
         if (controller.signal.aborted) return;
         if (expiresAtMs <= Date.now()) setResolved({ key, result: { kind: 'error', error } });

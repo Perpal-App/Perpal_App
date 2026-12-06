@@ -116,8 +116,8 @@ export function WalletSwapPanel({
     displayedPlan === null && (insufficientSource || prepared.error !== null) ? enteredBaseUnits : null,
     session.signer,
   );
-  const swapDeadline = controlsLocked ? null : displayedPlan?.expiresAtMs ?? null;
-  const canSwap = !controlsLocked && plan !== null && swapDeadline !== null && swapDeadline > Date.now();
+  const swapDeadline = plan?.expiresAtMs ?? null;
+  const canSwap = swapDeadline !== null && swapDeadline > Date.now();
   const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
   const fromMarket = useSwapTokenContext(origin, from.mint);
   const toMarket = useSwapTokenContext(origin, to.mint);
