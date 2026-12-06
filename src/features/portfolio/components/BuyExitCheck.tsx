@@ -84,8 +84,8 @@ export function BuyExitCheck({
     <Animated.View {...(reduceMotion ? {} : { entering: rowEnter, layout: SWAP_CHECK_LAYOUT })} style={styles.panel}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Trade check</Text>
-        {refreshAtMs === null && !quotePending ? null : (
-          <QuoteTimer expiresAtMs={refreshAtMs} refreshing={refreshing || quotePending} totalMs={SWAP_EXIT_QUOTE_TTL_MS} />
+        {refreshAtMs === null && !refreshing ? null : (
+          <QuoteTimer refreshAtMs={refreshAtMs} refreshing={refreshing} totalMs={SWAP_EXIT_QUOTE_TTL_MS} />
         )}
       </View>
       <View style={styles.rows}>

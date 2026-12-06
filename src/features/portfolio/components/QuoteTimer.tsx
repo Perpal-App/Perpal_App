@@ -34,11 +34,11 @@ const { quoteTimer } = motion;
  * render. With reduced motion, the seconds still count down and the ring stays still.
  */
 export function QuoteTimer({
-  expiresAtMs,
+  refreshAtMs,
   refreshing,
   totalMs,
 }: {
-  readonly expiresAtMs: number | null;
+  readonly refreshAtMs: number | null;
   /** A new quote is being fetched: the countdown cross-fades into a spinning arc until it lands. */
   readonly refreshing: boolean;
   readonly totalMs: number;
@@ -49,7 +49,7 @@ export function QuoteTimer({
   const loading = useSharedValue(refreshing ? 1 : 0);
   const spin = useSharedValue(0);
   // Loading while a quote is fetched, or while there is none yet; a fresh quote with time left ends it.
-  const waiting = refreshing || expiresAtMs === null || expiresAtMs <= Date.now();
+  const waiting = refreshing || refreshAtMs === null || refreshAtMs <= Date.now();
   useEffect(() => {
     loading.set(withTiming(waiting ? 1 : 0, { duration: quoteTimer.fadeMs }));
   }, [loading, waiting]);
@@ -61,17 +61,16 @@ export function QuoteTimer({
     return () => cancelAnimation(spin);
   }, [reduceMotion, spin, waiting]);
   useEffect(() => {
-    if (expiresAtMs === null) return;
-    const left = Math.max(0, Math.min(totalMs, expiresAtMs - Date.now()));
+    if (refreshAtMs === null) return;
+    const left = Math.max(0, Math.min(totalMs, refreshAtMs - Date.now()));
     remaining.set(left);
-    // The moment it reaches zero the loader takes over, on the UI thread: the quote has expired, and
-    // there is no frame of "0s" while the refresh request is being started.
+    // Switch to the loader on the UI thread as the next Jupiter request starts.
     remaining.set(withTiming(0, { duration: left, easing: Easing.linear, reduceMotion: ReduceMotion.Never }, (done) => {
       if (done === true) loading.set(withTiming(1, { duration: quoteTimer.fadeMs }));
     }));
     if (!reduceMotion) pop.set(withSequence(withTiming(quoteTimer.popScale, { duration: quoteTimer.popInMs }), withSpring(1, quoteTimer.settle)));
     return () => cancelAnimation(remaining);
-  }, [expiresAtMs, loading, pop, reduceMotion, remaining, totalMs]);
+  }, [refreshAtMs, loading, pop, reduceMotion, remaining, totalMs]);
 
   const ringProps = useAnimatedProps(() => {
     const share = reduceMotion ? 1 : Math.min(Math.max(remaining.get() / totalMs, 0), 1);
@@ -91,7 +90,7 @@ export function QuoteTimer({
 
   return (
     <Animated.View
-      accessibilityLabel={waiting ? 'Getting a new quote' : `Quote refreshes every ${Math.round(totalMs / 1000)} seconds`}
+      accessibilityLabel={waiting ? 'Getting a new quote' : 'Jupiter quote refresh countdown'}
       accessibilityLiveRegion="polite"
       accessible
       style={[styles.pill, popStyle]}

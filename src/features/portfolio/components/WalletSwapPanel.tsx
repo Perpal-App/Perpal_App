@@ -1,6 +1,6 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { useActionCardLock } from '@/components/ui/ActionCard';
@@ -14,7 +14,6 @@ import { AmountField } from '@/features/portfolio/components/cardForm/AmountFiel
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
 import { DetailRows } from '@/features/portfolio/components/cardForm/DetailRows';
-import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
@@ -32,14 +31,13 @@ import {
 } from '@/integrations/privy/privySolanaTransactionAuthority';
 import {
   submitWalletStablecoinSwap,
-  WALLET_SWAP_PLAN_TTL_MS,
 } from '@/integrations/solana/walletStablecoinSwap';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { toastReason } from '@/storage/appToast';
-import { colors, interfaceType, spacing, typography } from '@/theme/tokens';
+import { showAppToast, toastReason } from '@/storage/appToast';
+import { colors, spacing, typography } from '@/theme/tokens';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -69,7 +67,6 @@ export function WalletSwapPanel({
   const { from, to } = pair ?? { from: usdc, to: sol };
   const [amount, setAmount] = useState('');
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
-  const [swapError, setSwapError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const owner = session.mainWalletAddress;
@@ -103,12 +100,14 @@ export function WalletSwapPanel({
   const controlsLocked = submitting || recovery.blocked;
   const walletReady = config.ok && owner !== null && session.signer !== null;
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
+  const forward = useWalletSwapQuoteState(origin, from.mint, to.mint, enteredBaseUnits, session.signer);
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
     enabled: !controlsLocked && !insufficientSource,
     from,
     mode: amountMode,
     owner,
+    quoteCycle: forward.cycle,
     rpcUrl,
     signer: session.signer,
     solBalance: walletBalance?.solLamports ?? null,
@@ -117,14 +116,16 @@ export function WalletSwapPanel({
     to,
   });
   const { displayedPlan, plan } = prepared;
-  const forward = useWalletSwapQuoteState(origin, from.mint, to.mint, displayedPlan === null ? enteredBaseUnits : null, session.signer);
   const estimate = forward.value;
   const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
   const fromMarket = useSwapTokenContext(origin, from.mint);
   const toMarket = useSwapTokenContext(origin, to.mint);
   const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
   const history = useSwapTokenHistory(origin, historyToken.mint, solMint);
-  const exit = useWalletSwapQuote(origin, to.mint, from.mint, receiveAmount, session.signer);
+  const exit = useWalletSwapQuote(
+    origin, to.mint, from.mint, receiveAmount, session.signer,
+    displayedPlan?.expiresAtMs ?? forward.refreshAtMs ?? 0,
+  );
   const advisory = (
     <BuyExitCheck
       amount={displayedPlan?.amountBaseUnits ?? enteredBaseUnits}
@@ -134,8 +135,8 @@ export function WalletSwapPanel({
       history={history}
       historySymbol={historyToken.symbol}
       receive={receiveAmount}
-      refreshAtMs={displayedPlan === null ? forward.expiresAtMs : null}
-      refreshing={displayedPlan === null && forward.refreshing}
+      refreshAtMs={forward.refreshAtMs}
+      refreshing={forward.refreshing || estimate === 'loading'}
       quotePending={displayedPlan === null && estimate === 'loading'}
       exitPending={exit === 'loading'}
       sourceBalance={displayedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
@@ -145,16 +146,10 @@ export function WalletSwapPanel({
       usdtMint={usdtMint}
     />
   );
-  const preparationError = enteredBaseUnits !== null && enteredBaseUnits > 0n
-    ? !walletReady ? 'Wallet unavailable'
-      : insufficientSource ? `Not enough ${from.symbol}`
-        : prepared.error === null ? null : userMessage(prepared.error)
-    : null;
   const canRetryQuote = prepared.error !== null && walletReady && !insufficientSource;
   useActionCardLock(submitting);
 
   const invalidate = () => {
-    setSwapError(null);
     setAmountMode('exact');
     prepared.refresh();
   };
@@ -179,17 +174,18 @@ export function WalletSwapPanel({
     if (submitInFlight.current || controlsLocked || plan === null || plan.owner !== owner ||
       !config.ok || session.signer === null || insufficientSource) return;
     if (plan.expiresAtMs <= Date.now()) {
+      showAppToast({ outcome: 'error', message: 'Quote changed. Try again.' });
+      forward.refresh();
       prepared.refresh();
       return;
     }
     if (recovery.isBlocked()) {
-      setSwapError('Swap still confirming');
+      showAppToast({ outcome: 'info', message: 'Swap still confirming.' });
       return;
     }
     const notificationScope = captureInAppNotificationScope();
     submitInFlight.current = true;
     setSubmitting(true);
-    setSwapError(null);
     Keyboard.dismiss();
     try {
       const transactionAuthority = await publicTransactionAuthority(plan.owner, embeddedWallet);
@@ -216,7 +212,7 @@ export function WalletSwapPanel({
       });
     } catch (cause) {
       logSwapFailure(cause);
-      setSwapError(userMessage(cause));
+      showAppToast({ outcome: 'error', message: userMessage(cause) });
       recovery.resume();
     } finally {
       submitInFlight.current = false;
@@ -240,16 +236,8 @@ export function WalletSwapPanel({
 
   const persistentRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.persistentRentLamports);
   const temporaryRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.temporaryRentLamports);
-  const quoteStatus = swapError ?? preparationError ?? (prepared.pending
-    ? displayedPlan === null ? 'Checking quote and fees…' : 'Updating quote…'
-    : null);
   const receiveField = (
-    <CardField
-      label="Estimated receive"
-      accessory={displayedPlan === null || submitting ? null : (
-        <QuoteTimer expiresAtMs={displayedPlan.expiresAtMs} refreshing={prepared.pending} totalMs={WALLET_SWAP_PLAN_TTL_MS} />
-      )}
-    >
+    <CardField label="Estimated receive">
       <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
         <View style={styles.receiveAmount}>
           <RollingText
@@ -269,7 +257,6 @@ export function WalletSwapPanel({
           ...(temporaryRent === null ? [] : [{ label: 'Refundable rent', value: temporaryRent }]),
         ]} />
       )}
-      {quoteStatus === null ? null : <Text accessibilityLiveRegion="polite" style={styles.quoteStatus}>{quoteStatus}</Text>}
     </CardField>
   );
 
@@ -317,7 +304,8 @@ export function WalletSwapPanel({
           loading={submitting || recovery.state === 'checking'}
           onPress={() => {
             if (canRetryQuote) {
-              setSwapError(null);
+              showAppToast({ outcome: 'error', message: userMessage(prepared.error, 'Couldn’t prepare a swap.') });
+              forward.refresh();
               prepared.refresh();
             } else void submit();
           }}
@@ -353,12 +341,14 @@ async function publicTransactionAuthority(
   });
 }
 
-function userMessage(cause: unknown): string {
+function userMessage(cause: unknown, fallback = 'Swap failed. Try again.'): string {
   if (cause instanceof Error && 'code' in cause) {
     if (cause.code === 'quote_stale') return 'Quote changed. Try again.';
     if (cause.code === 'swap_route_unavailable') return 'No swap route';
+    if (cause.code === 'swap_build_failed') return 'Jupiter quote unavailable.';
+    if (cause.code === 'simulation_failed') return 'Swap preview failed.';
   }
-  return toastReason(cause, 'Swap failed. Try again.');
+  return toastReason(cause, fallback);
 }
 
 function logSwapFailure(cause: unknown): void {
@@ -378,6 +368,5 @@ const styles = StyleSheet.create({
   receiveAmount: { flexShrink: 1, maxWidth: '100%' },
   receive: { ...typography.amountEntry, color: colors.textPrimary, includeFontPadding: false, flexShrink: 1 },
   receivePending: { color: colors.textMuted },
-  quoteStatus: { ...interfaceType.figureCaption, color: colors.textSecondary },
   receiveRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
 });
