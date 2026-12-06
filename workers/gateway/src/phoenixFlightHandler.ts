@@ -9,6 +9,12 @@ import type { WorkerEnv } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { readJsonBody } from './http';
 
+const REQUIRED_FLIGHT_BINDINGS = [
+  'PHOENIX_FLIGHT_API_ORIGIN',
+  'PHOENIX_FLIGHT_BUILDER_AUTHORITY',
+  'PHOENIX_FLIGHT_ONBOARDER_KEYPAIR',
+] as const;
+
 export async function handlePhoenixFlightRequest(input: {
   readonly env: WorkerEnv;
   readonly payload: unknown;
@@ -19,6 +25,13 @@ export async function handlePhoenixFlightRequest(input: {
   try {
     configuration = resolveConfiguration(input.env);
   } catch {
+    const missingBindings = REQUIRED_FLIGHT_BINDINGS.filter((name) => !input.env[name]?.trim());
+    console.warn('[Perpal Phoenix Flight]', JSON.stringify({
+      event: 'configuration_unavailable',
+      traceId: input.traceId,
+      reason: missingBindings.length === 0 ? 'invalid_bindings' : 'missing_bindings',
+      missingBindings,
+    }));
     return errorResponse(503, 'phoenix_flight_unconfigured', 'First trades are unavailable.', input.traceId);
   }
 
@@ -107,7 +120,7 @@ function resolveConfiguration(env: WorkerEnv) {
   const origin = new URL(env.PHOENIX_FLIGHT_API_ORIGIN ?? '');
   if (origin.protocol !== 'https:' || origin.username !== '' || origin.password !== '' ||
       origin.pathname !== '/' || origin.search !== '' || origin.hash !== '') throw new Error('Invalid Phoenix origin.');
-  const builderAuthority = new PublicKey(env.PHOENIX_FLIGHT_BUILDER_AUTHORITY ?? '').toBase58();
+  const builderAuthority = new PublicKey(env.PHOENIX_FLIGHT_BUILDER_AUTHORITY?.trim() ?? '').toBase58();
   const onboarderAddress = keypair.publicKey.toBase58();
   const lookupTables = (env.PHOENIX_FLIGHT_LOOKUP_TABLES ?? '').split(',').map((entry) => entry.trim())
     .filter(Boolean).map((entry) => new PublicKey(entry).toBase58());

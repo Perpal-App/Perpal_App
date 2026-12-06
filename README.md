@@ -188,8 +188,17 @@ npm run tail:mainnet                                   # live logs
 ### Enable Phoenix Flight
 
 1. Register the Perpal builder in [Phoenix Flight](https://flight.phoenix.trade/). Set its onboarding public key and verify that the dashboard shows remaining onboardings.
-2. Set `PHOENIX_FLIGHT_BUILDER_AUTHORITY` to the builder wallet's public address on `perpal-gateway-mainnet`. Store the dedicated onboarding keypair's 64-byte Solana CLI JSON array as the `PHOENIX_FLIGHT_ONBOARDER_KEYPAIR` Worker secret. The Worker derives the onboarding public address from the secret and the app checks it against the builder account. Keep the builder's admin signing key offline.
-3. Deploy the mainnet Worker and verify a first trade from a fresh wallet with SOL and USDC. For markets that need transaction compression, set `PHOENIX_FLIGHT_LOOKUP_TABLES` to a comma-separated list of up to four active mainnet lookup table addresses containing shared deposit and order accounts. A trade that exceeds Solana's limits stops before approval.
+2. Set `PHOENIX_FLIGHT_BUILDER_AUTHORITY` to the builder's public wallet address under `[env.mainnet.vars]` in `workers/gateway/wrangler.toml` so redeployments retain it. Upload the 64-byte Solana CLI JSON file for the dedicated signer whose public key is registered with the builder. Keep the builder's admin signing key offline.
+
+   ```sh
+   cd workers/gateway
+   npx wrangler secret put PHOENIX_FLIGHT_ONBOARDER_KEYPAIR --env mainnet < /secure/path/to/onboarder.json
+   npm run deploy:mainnet
+   ```
+
+3. Verify a first trade from a fresh wallet with SOL and USDC. For markets that need transaction compression, set `PHOENIX_FLIGHT_LOOKUP_TABLES` to a comma-separated list of up to four active mainnet lookup table addresses containing shared deposit and order accounts. A trade that exceeds Solana's limits stops before approval.
+
+If the app reports `phoenix_flight_unconfigured`, compare the active mainnet Worker's bindings with the names above and check the Worker logs for the same trace ID.
 
 The Worker uses the existing gateway URL. The mobile app needs no Flight secret or builder address in its build environment.
 
