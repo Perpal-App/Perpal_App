@@ -51,6 +51,8 @@ type ChunkyButtonProps = Naming & {
   disabled?: boolean;
   /** Absolute deadline for an action backed by an expiring quote. */
   disabledAtMs?: number | null;
+  /** Blocks presses while progress is shown outside the button. */
+  interactionLocked?: boolean;
   icon?: ReactNode;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -78,6 +80,7 @@ export function ChunkyButton({
   accessibilityLabel = label,
   disabled = false,
   disabledAtMs = null,
+  interactionLocked = false,
   icon,
   loading = false,
   style,
@@ -140,11 +143,11 @@ export function ChunkyButton({
     <AnimatedPressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      accessibilityState={{ busy: loading, disabled: unavailable }}
-      disabled={unavailable}
+      accessibilityState={{ busy: loading || interactionLocked, disabled: unavailable || interactionLocked }}
+      disabled={unavailable || interactionLocked}
       onPress={() => {
         release();
-        if (unavailable || (disabledAtMs !== null && disabledAtMs <= Date.now())) return;
+        if (unavailable || interactionLocked || (disabledAtMs !== null && disabledAtMs <= Date.now())) return;
         onPress();
       }}
       onPressIn={() => {

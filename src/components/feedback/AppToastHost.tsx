@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Loader } from '@/components/feedback/Loader';
 import {
   dismissAppToast,
   readAppToast,
@@ -21,7 +22,7 @@ import {
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /**
- * How long a toast stays before it closes itself, every outcome included. Measured from when the
+ * How long a completed toast stays before it closes itself. Measured from when the
  * toast is up; the entrance and exit are on top of this. Every toast is one short line.
  */
 const DISMISS_AFTER_MS = 2_200;
@@ -68,7 +69,7 @@ export function AppToastHost() {
   }, []);
 
   useEffect(() => {
-    if (toast === null) return;
+    if (toast === null || toast.pending) return;
     const timer = setTimeout(() => dismissAppToast(toast.id), DISMISS_AFTER_MS);
     return () => clearTimeout(timer);
   }, [toast]);
@@ -129,9 +130,11 @@ export function AppToastHost() {
             {...(shown.outcome === 'error' ? { accessibilityRole: 'alert' as const } : {})}
           >
             <Pressable
-              accessibilityHint="Dismisses this message"
+              accessibilityHint={shown.pending ? undefined : 'Dismisses this message'}
               accessibilityLabel={shown.message}
-              accessibilityRole="button"
+              accessibilityRole={shown.pending ? 'progressbar' : 'button'}
+              accessibilityState={shown.pending ? { busy: true } : undefined}
+              disabled={shown.pending}
               onPress={() => dismissAppToast(shown.id)}
               style={[styles.pill, { backgroundColor: FILLS[shown.outcome] }]}
             >
@@ -141,7 +144,9 @@ export function AppToastHost() {
                 pointerEvents="none"
                 style={styles.mark}
               >
-                <ToastMark outcome={shown.outcome} />
+                {shown.pending
+                  ? <Loader color={light.textOnSolid} size={MARK} />
+                  : <ToastMark outcome={shown.outcome} />}
               </View>
               <Text style={styles.message}>{shown.message}</Text>
             </Pressable>

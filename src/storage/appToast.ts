@@ -14,14 +14,16 @@ export type AppToast = {
   readonly id: number;
   readonly message: string;
   readonly outcome: 'success' | 'error' | 'info';
+  readonly pending?: true;
 };
 
 let nextId = 0;
 let snapshot: AppToast | null = null;
+let progress: AppToast | null = null;
 const listeners = new Set<() => void>();
 
 export function readAppToast(): AppToast | null {
-  return snapshot;
+  return progress ?? snapshot;
 }
 
 export function subscribeAppToast(listener: () => void): () => void {
@@ -53,7 +55,7 @@ export function toastReason(cause: unknown, fallback: string): string {
   return message.length > 0 && message.length <= TOAST_MESSAGE_LIMIT ? message : fallback;
 }
 
-export function showAppToast(input: Omit<AppToast, 'id'>): void {
+export function showAppToast(input: Omit<AppToast, 'id' | 'pending'>): void {
   // Collapsed here rather than at each call site: several messages are built from template literals
   // that wrap across source lines, and a toast is one line.
   const message = input.message.replace(/\s+/gu, ' ').trim();
@@ -70,9 +72,17 @@ export function showAppToast(input: Omit<AppToast, 'id'>): void {
   emit();
 }
 
-export function dismissAppToast(id?: number): void {
-  if (snapshot === null || (id !== undefined && snapshot.id !== id)) return;
+export function showAppProgressToast(message: string): () => void {
+  const id = nextId++;
   snapshot = null;
+  progress = { id, message, outcome: 'info', pending: true };
+  emit();
+  return () => dismissAppToast(id);
+}
+
+export function dismissAppToast(id?: number): void {
+  if (snapshot !== null && (id === undefined || snapshot.id === id)) snapshot = null;
+  if (progress !== null && (id === undefined || progress.id === id)) progress = null;
   emit();
 }
 

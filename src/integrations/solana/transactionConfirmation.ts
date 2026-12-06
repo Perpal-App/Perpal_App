@@ -76,6 +76,7 @@ export async function readSubmittedTransactionStatus(input: {
   /** Keep tracking swap failures seen only on a processed fork. */
   readonly requireConfirmedFailure?: boolean;
   readonly minimumContextSlot?: number;
+  readonly onFailure?: (diagnostic: TransactionFailureDiagnostic) => void;
 }): Promise<SubmittedTransactionStatus> {
   const result = await signedSolanaRpc<{
     readonly context: { readonly slot: number };
@@ -100,10 +101,12 @@ export async function readSubmittedTransactionStatus(input: {
   const confirmed = status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized';
   if (status.err !== null && status.err !== undefined) {
     if (input.requireConfirmedFailure && !confirmed) return 'processed';
+    const diagnostic = describeTransactionFailure(status.err, input.instructionNames);
+    input.onFailure?.(diagnostic);
     console.error('[Perpal transaction failed]', JSON.stringify({
       event: 'transaction_failed',
       operation: input.operation ?? 'transaction',
-      ...failureDiagnostic(status.err, input.instructionNames),
+      ...diagnostic,
     }));
     return 'failed';
   }
@@ -167,7 +170,7 @@ export async function confirmSignature(input: {
   return 'submitted';
 }
 
-function failureDiagnostic(
+export function describeTransactionFailure(
   value: unknown,
   instructionNames?: readonly string[],
 ): TransactionFailureDiagnostic {

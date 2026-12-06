@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
+import { SWAP_PRICE_MOVED } from '@/integrations/solana/jupiterSwapFailure';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
-import { showAppToast, toastReason } from '@/storage/appToast';
+import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -14,7 +15,6 @@ const FAST_POLL_INTERVAL_MS = 700;
 const FAST_POLL_WINDOW_MS = 8_000;
 const ERROR_RETRY_INTERVAL_MS = 5_000;
 
-type RecoveryState = 'checking' | 'idle' | 'pending';
 export type WalletSwapRecovery = ReturnType<typeof useWalletSwapRecovery>;
 
 export function useWalletSwapRecovery({
@@ -32,10 +32,35 @@ export function useWalletSwapRecovery({
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [confirmedSignature, setConfirmedSignature] = useState<string | null>(null);
   const resolvedKeyRef = useRef<string | null>(null);
   const pendingRef = useRef(false);
   const noticeOwner = useRef<string | null>(null);
   const errorNoticeOwner = useRef<string | null>(null);
+  const activeKey = useRef(key);
+  const progress = useRef<(() => void) | null>(null);
+  const inFlightRelay = useRef<(() => boolean) | null>(null);
+
+  const stopProgress = useCallback(() => {
+    if (key !== activeKey.current) return;
+    progress.current?.();
+    progress.current = null;
+  }, [key]);
+
+  const startProgress = useCallback(() => {
+    if (key === null || key !== activeKey.current) return;
+    progress.current = showAppProgressToast('Swapping…');
+  }, [key]);
+
+  useEffect(() => {
+    activeKey.current = key;
+    setConfirmedSignature(null);
+    return () => {
+      stopProgress();
+      activeKey.current = null;
+      inFlightRelay.current = null;
+    };
+  }, [key, stopProgress]);
 
   useEffect(() => {
     if (key === null || owner === null || rpcUrl === null || signer === null) {
@@ -51,12 +76,20 @@ export function useWalletSwapRecovery({
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let correlationSignature: string | null = null;
     let submittedAtMs: number | null = null;
+    const schedulePoll = (fallbackInterval: number) => {
+      const recent = submittedAtMs !== null && Date.now() - submittedAtMs < FAST_POLL_WINDOW_MS;
+      retryTimer = setTimeout(
+        () => setRevision((value) => value + 1),
+        recent ? FAST_POLL_INTERVAL_MS : fallbackInterval,
+      );
+    };
     void reconcilePendingTradeAction({
       owner,
       provider: 'wallet',
       rpcUrl,
       signal: controller.signal,
       signer,
+      isSending: () => inFlightRelay.current?.() ?? false,
       onRecord: (record) => {
         correlationSignature = record.signature;
         submittedAtMs = record.updatedAtMs;
@@ -85,9 +118,11 @@ export function useWalletSwapRecovery({
         } else if (wasPending && correlationSignature === null) {
           showAppToast({ outcome: 'error', message: 'Swap failed. Try again.' });
         }
+        if (status === 'expired' || wasPending) stopProgress();
         return;
       }
       if (status === 'confirmed') {
+        setConfirmedSignature(correlationSignature);
         pendingRef.current = false;
         noticeOwner.current = null;
         setPending(false);
@@ -105,6 +140,7 @@ export function useWalletSwapRecovery({
           });
         }
         onBalancesChanged();
+        stopProgress();
         return;
       }
 
@@ -126,15 +162,12 @@ export function useWalletSwapRecovery({
           });
         }
       }
-      retryTimer = setTimeout(
-        () => setRevision((value) => value + 1),
-        submittedAtMs !== null && Date.now() - submittedAtMs < FAST_POLL_WINDOW_MS
-          ? FAST_POLL_INTERVAL_MS : POLL_INTERVAL_MS,
-      );
+      schedulePoll(POLL_INTERVAL_MS);
     }).catch((cause) => {
       if (controller.signal.aborted) return;
       resolvedKeyRef.current = key;
-      if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') {
+      const priceMoved = cause instanceof TransactionSigningError && cause.code === SWAP_PRICE_MOVED;
+      if (priceMoved || (cause instanceof TransactionSigningError && cause.code === 'transaction_failed')) {
         pendingRef.current = false;
         noticeOwner.current = null;
         setResolvedKey(key);
@@ -144,11 +177,13 @@ export function useWalletSwapRecovery({
             correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
             kind: 'wallet', outcome: 'error', status: 'failed',
             scopeToken: notificationScope,
-            title: 'Swap failed', message: 'The swap failed on Solana.',
-            toast: 'Swap failed. Try again.',
+            title: priceMoved ? 'Swap price moved' : 'Swap failed',
+            message: priceMoved ? 'The swap fell below the approved minimum.' : 'The swap failed on Solana.',
+            toast: priceMoved ? 'Swap price moved.' : 'Swap failed. Try again.',
           });
         }
         onBalancesChanged();
+        stopProgress();
         return;
       }
       pendingRef.current = true;
@@ -171,20 +206,18 @@ export function useWalletSwapRecovery({
           });
         }
       }
-      retryTimer = setTimeout(
-        () => setRevision((value) => value + 1),
-        ERROR_RETRY_INTERVAL_MS,
-      );
+      schedulePoll(ERROR_RETRY_INTERVAL_MS);
     });
 
     return () => {
       controller.abort();
       if (retryTimer !== undefined) clearTimeout(retryTimer);
     };
-  }, [key, onBalancesChanged, owner, revision, rpcUrl, signer]);
+  }, [key, onBalancesChanged, owner, revision, rpcUrl, signer, stopProgress]);
 
-  const resume = useCallback(() => {
-    if (key === null) return;
+  const resume = useCallback((isSending: () => boolean) => {
+    if (key === null || key !== activeKey.current) return;
+    inFlightRelay.current = isSending;
     resolvedKeyRef.current = key;
     pendingRef.current = true;
     noticeOwner.current = owner;
@@ -199,8 +232,10 @@ export function useWalletSwapRecovery({
     [key],
   );
   const checking = key !== null && resolvedKey !== key;
-  const state: RecoveryState = checking ? 'checking' : pending ? 'pending' : 'idle';
-  return { blocked: checking || pending, isBlocked, resume, state } as const;
+  return {
+    blocked: checking || pending, confirmedSignature, isBlocked, pending: !checking && pending,
+    resume, startProgress, stopProgress,
+  } as const;
 }
 
 function recoveryKey(

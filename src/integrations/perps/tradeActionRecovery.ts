@@ -1,7 +1,13 @@
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { base64 } from '@scure/base';
-import { Transaction } from '@solana/web3.js';
+import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { signedSolanaRpc, SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
+import {
+  isJupiterSlippage,
+  jupiterRouteIndex,
+  SWAP_PRICE_MOVED,
+  SWAP_PRICE_MOVED_MESSAGE,
+} from '@/integrations/solana/jupiterSwapFailure';
 import {
   readPendingTradeAction,
   removePendingTradeAction,
@@ -14,7 +20,7 @@ import {
   submitSignedLegacyTransaction,
   TransactionSigningError,
 } from '@/integrations/solana/signedLegacyTransaction';
-import type { SubmittedTransactionStatus } from '@/integrations/solana/transactionConfirmation';
+import type { SubmittedTransactionStatus, TransactionFailureDiagnostic } from '@/integrations/solana/transactionConfirmation';
 import {
   FAST_DEPOSIT_INSTRUCTION_NAMES,
   submitSignedMultiAuthorityLegacyTransaction,
@@ -55,17 +61,25 @@ export async function reconcilePendingTradeAction(input: {
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
   readonly onRecord?: (record: PendingTradeAction) => void;
+  readonly isSending?: () => boolean;
 }): Promise<TradeActionRecoveryStatus> {
   const record = await readPendingTradeAction(input.owner, input.provider);
   if (record === null) return 'none';
   input.onRecord?.(record);
   const walletSwap = record.provider === 'wallet' && record.kind === 'conversion';
+  let priceMoved = false;
 
   const statusInput = {
     rpcUrl: input.rpcUrl,
     signature: record.signature,
     signer: input.signer,
-    ...(walletSwap ? { requireConfirmedFailure: true } : {}),
+    ...(walletSwap ? {
+      operation: 'wallet_swap',
+      requireConfirmedFailure: true,
+      onFailure: (failure: TransactionFailureDiagnostic) => {
+        priceMoved = isJupiterSlippage(failure, storedJupiterRouteIndex(record.signedTransactionBase64));
+      },
+    } : {}),
     ...(record.kind === 'fast-collateral'
       ? {
           instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
@@ -75,9 +89,10 @@ export async function reconcilePendingTradeAction(input: {
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   };
   const status = await readSubmittedTransactionStatus(statusInput);
-  const settled = await settleObservedStatus(record, status);
+  const settled = await settleObservedStatus(record, status, priceMoved);
   if (settled !== null) return settled;
-  if (walletSwap && status === 'processed') return 'pending';
+  // Observe immediately after checkpointing, but let the original relay own the first send.
+  if (walletSwap && (status === 'processed' || input.isSending?.())) return 'pending';
 
   // Nothing stored to inspect or resend, so the clock is the only bound there is — and here it is only
   // that: a limit on how long an untrackable record may linger, not a verdict on the transfer.
@@ -119,7 +134,7 @@ export async function reconcilePendingTradeAction(input: {
         ...statusInput,
         ...(expirySlot === undefined || expirySlot === null ? {} : { minimumContextSlot: expirySlot }),
       });
-      const settledAfterExpiry = await settleObservedStatus(record, latest);
+      const settledAfterExpiry = await settleObservedStatus(record, latest, priceMoved);
       if (settledAfterExpiry !== null) return settledAfterExpiry;
       if (latest === 'processed') return 'pending';
     }
@@ -187,7 +202,7 @@ export async function reconcilePendingTradeAction(input: {
 }
 
 async function settleObservedStatus(
-  record: PendingTradeAction, status: SubmittedTransactionStatus,
+  record: PendingTradeAction, status: SubmittedTransactionStatus, priceMoved: boolean,
 ): Promise<'confirmed' | 'indexing' | null> {
   if (status === 'confirmed') {
     if (tracksPhoenixCredit(record)) return 'indexing';
@@ -196,12 +211,22 @@ async function settleObservedStatus(
   }
   if (status === 'failed') {
     await removePendingTradeAction(record.owner, record.provider);
+    if (priceMoved) throw new TransactionSigningError(SWAP_PRICE_MOVED_MESSAGE, SWAP_PRICE_MOVED);
     throw new TransactionSigningError(
       'The previous trade preparation transaction failed on-chain.',
       'transaction_failed',
     );
   }
   return null;
+}
+
+function storedJupiterRouteIndex(signedTransactionBase64: string | null): number {
+  if (signedTransactionBase64 === null) return -1;
+  try {
+    return jupiterRouteIndex(VersionedTransaction.deserialize(base64.decode(signedTransactionBase64)));
+  } catch {
+    return -1;
+  }
 }
 
 async function finalizedWalletSwapExpirySlot(

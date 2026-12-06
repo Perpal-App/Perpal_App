@@ -1,9 +1,16 @@
 import * as Crypto from 'expo-crypto';
+import { base64 } from '@scure/base';
 import { NATIVE_MINT } from '@solana/spl-token';
 import { PublicKey } from '@solana/web3.js';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import {
+  isJupiterSlippage,
+  jupiterRouteIndex,
+  SWAP_PRICE_MOVED,
+  SWAP_PRICE_MOVED_MESSAGE,
+} from '@/integrations/solana/jupiterSwapFailure';
 import {
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
@@ -26,6 +33,7 @@ import {
   type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
 import type { SubmittedTransactionResult } from '@/integrations/solana/signedLegacyTransaction';
+import { describeTransactionFailure } from '@/integrations/solana/transactionConfirmation';
 import {
   signAndSubmitVersionedTransaction,
   type VersionedTransactionAuthority,
@@ -128,6 +136,7 @@ export async function submitWalletStablecoinSwap(input: {
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
   readonly transactionAuthority: () => Promise<VersionedTransactionAuthority>;
+  readonly onCheckpoint?: (signature: string) => void;
 }): Promise<SubmittedTransactionResult> {
   const { plan } = input;
   if (Date.now() >= plan.expiresAtMs) throw expiredQuote();
@@ -146,9 +155,8 @@ export async function submitWalletStablecoinSwap(input: {
   try {
     return await signAndSubmitVersionedTransaction({
       idempotencyKey: plan.idempotencyKey,
-      onSigned: (signature, signedTransactionBase64) => {
-        signedSignature = signature;
-        return writePendingTradeAction({
+      onSigned: async (signature, signedTransactionBase64) => {
+        await writePendingTradeAction({
           amountBaseUnits: plan.amountBaseUnits.toString(),
           expiresAtMs: plan.expiresAtMs,
           idempotencyKey: plan.idempotencyKey,
@@ -161,6 +169,8 @@ export async function submitWalletStablecoinSwap(input: {
           updatedAtMs: Date.now(),
           version: 1,
         });
+        signedSignature = signature;
+        input.onCheckpoint?.(signature);
       },
       operationLabel: 'wallet token swap',
       owner: plan.owner,
@@ -189,7 +199,7 @@ async function verifySwapForSigning(input: {
 }): Promise<void> {
   const { plan } = input;
   const rpc = { rpcUrl: input.rpcUrl, signer: input.requestSigner };
-  const [accounts, blockHeight] = await Promise.all([
+  const [accounts, blockHeight, simulation] = await Promise.all([
     readSwapSubmissionAccounts({
       ...rpc, owner: plan.owner,
       from: { mint: plan.swap.inputMint, program: plan.swap.inputTokenProgram },
@@ -197,6 +207,15 @@ async function verifySwapForSigning(input: {
     }),
     signedSolanaRpc<number>({
       ...rpc, method: 'getBlockHeight', params: [{ commitment: 'confirmed' }],
+    }),
+    signedSolanaRpc<{ readonly value: { readonly err: unknown } }>({
+      ...rpc,
+      method: 'simulateTransaction',
+      params: [
+        base64.encode(plan.swap.transaction.serialize()),
+        { commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: false, sigVerify: false },
+      ],
+      timeoutMs: 5_000,
     }),
   ]);
   const { from, to, solBalance } = accounts;
@@ -213,6 +232,13 @@ async function verifySwapForSigning(input: {
   const currentSource = plan.from.mint === NATIVE_MINT.toBase58() ? solBalance : from.amountBaseUnits;
   if (currentSource < plan.amountBaseUnits || solBalance < plan.swap.requiredSolLamports) {
     throw insufficientSource(plan.from.symbol);
+  }
+  if (simulation.value.err !== null) {
+    const failure = describeTransactionFailure(simulation.value.err);
+    if (isJupiterSlippage(failure, jupiterRouteIndex(plan.swap.transaction))) {
+      throw new StablecoinSwapError(SWAP_PRICE_MOVED_MESSAGE, SWAP_PRICE_MOVED);
+    }
+    throw new StablecoinSwapError('Swap preview failed.', 'simulation_failed');
   }
 }
 

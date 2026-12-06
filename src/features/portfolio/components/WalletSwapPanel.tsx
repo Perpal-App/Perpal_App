@@ -1,5 +1,5 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -33,10 +33,6 @@ import {
 import {
   submitWalletStablecoinSwap,
 } from '@/integrations/solana/walletStablecoinSwap';
-import {
-  captureInAppNotificationScope,
-  publishInAppNotification,
-} from '@/storage/inAppNotifications';
 import { showAppToast, toastReason } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
@@ -70,6 +66,13 @@ export function WalletSwapPanel({
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
   const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
+  const submittedSignature = useRef<string | null>(null);
+  useEffect(() => {
+    if (recovery.confirmedSignature === null || recovery.confirmedSignature !== submittedSignature.current) return;
+    submittedSignature.current = null;
+    setAmount('');
+    setAmountMode('exact');
+  }, [recovery.confirmedSignature]);
   const owner = session.mainWalletAddress;
   const rpcUrl = config.ok ? config.value.api.rpcUrl : null;
   const mainWallet = balances?.mainWallet;
@@ -91,6 +94,7 @@ export function WalletSwapPanel({
   const enteredBaseUnits = parseSwapInput(amount, from);
   const amountExceedsBalance = sourceBalance !== null && enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
   const controlsLocked = submitting || recovery.blocked;
+  const swapInProgress = submitting || recovery.pending;
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
@@ -177,44 +181,30 @@ export function WalletSwapPanel({
 
   const submit = async () => {
     if (!canSwap || submitInFlight.current || plan === null || plan.owner !== owner ||
-      !config.ok || session.signer === null || swapDeadline === null || swapDeadline <= Date.now()) return;
-    if (recovery.isBlocked()) {
-      showAppToast({ outcome: 'info', message: 'Swap still confirming.' });
-      return;
-    }
-    const notificationScope = captureInAppNotificationScope();
+      !config.ok || session.signer === null || swapDeadline === null ||
+      swapDeadline <= Date.now() || recovery.isBlocked()) return;
+    const relay = { sending: true };
     submitInFlight.current = true;
+    recovery.startProgress();
     setSubmitting(true);
     Keyboard.dismiss();
     try {
-      const result = await submitWalletStablecoinSwap({
+      await submitWalletStablecoinSwap({
         plan,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
         transactionAuthority: () => publicTransactionAuthority(plan.owner, embeddedWallet),
-      });
-      recovery.resume();
-      setAmount('');
-      setAmountMode('exact');
-      if (result.status === 'unknown') {
-        showAppToast({ outcome: 'info', message: 'Swap is still confirming.' });
-        return;
-      }
-      const confirmed = result.status === 'confirmed';
-      publishInAppNotification({
-        correlations: [{ namespace: 'solana-transaction', value: result.signature }],
-        kind: 'wallet',
-        outcome: confirmed ? 'success' : 'info',
-        scopeToken: notificationScope,
-        status: confirmed ? 'settled' : 'submitted',
-        title: confirmed ? 'Swap complete' : 'Swap submitted',
-        toast: `${confirmed ? 'Swapped to' : 'Swapping to'} ${plan.to.symbol}`,
-        message: `${formatSwapAmount(plan.amountBaseUnits, plan.from)} ${plan.from.symbol} → ${plan.to.symbol}.`,
+        onCheckpoint: (signature) => {
+          submittedSignature.current = signature;
+          recovery.resume(() => relay.sending);
+        },
       });
     } catch (cause) {
       logSwapFailure(cause);
       showAppToast({ outcome: 'error', message: userMessage(cause) });
+      recovery.stopProgress();
     } finally {
+      relay.sending = false;
       submitInFlight.current = false;
       prepared.refresh();
       setSubmitting(false);
@@ -285,15 +275,11 @@ export function WalletSwapPanel({
       {receiveField}
       <Animated.View layout={SWAP_CHECK_LAYOUT} style={styles.action}>
         <ChunkyButton
-          disabled={!canSwap}
+          disabled={!swapInProgress && !canSwap}
           disabledAtMs={swapDeadline}
-          label={submitting ? 'Swapping' : recovery.state === 'checking'
-            ? 'Checking swap'
-            : recovery.state === 'pending'
-              ? 'Swap confirming'
-              : insufficientSource ? `Not enough ${from.symbol}`
-                : prepared.error === null ? 'Swap' : userMessage(prepared.error, 'Swap unavailable')}
-          loading={submitting || recovery.state === 'checking'}
+          interactionLocked={swapInProgress}
+          label={swapInProgress ? 'Swap' : insufficientSource ? `Not enough ${from.symbol}`
+            : prepared.error === null ? 'Swap' : userMessage(prepared.error, 'Swap unavailable')}
           onPress={() => void submit()}
         />
       </Animated.View>
