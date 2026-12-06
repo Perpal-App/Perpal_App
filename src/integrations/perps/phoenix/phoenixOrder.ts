@@ -12,10 +12,6 @@ import {
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
-  fetchPhoenixMarketSetting,
-  type PhoenixMarketSetting,
-} from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
-import {
   hasOtherPhoenixMarketExposure,
   projectPhoenixOpeningRisk,
   type PhoenixProjectedRisk,
@@ -76,7 +72,6 @@ export type PhoenixOrderPlan = {
   readonly orderType: PhoenixOrderType;
   readonly reduceOnly: boolean;
   readonly positionSequenceNumber: string | null;
-  readonly reviewedSetting: PhoenixMarketSetting | null;
   readonly risk: PhoenixProjectedRisk | null;
   readonly side: PhoenixOrderSide;
   readonly signedSide: 'bid' | 'ask';
@@ -96,7 +91,7 @@ export type PhoenixOrderPlan = {
   };
 };
 
-/** Everything an order plan is priced from, apart from the account's current margin setting. */
+/** The draft, market terms, and account snapshot used to price an order. */
 export type PhoenixOrderPlanInput = {
   readonly action: PhoenixOrderAction;
   readonly collateralBaseUnits: bigint;
@@ -116,50 +111,45 @@ export type PhoenixOrderPlanInput = {
   readonly walletFundingAddress?: string;
 };
 
-/** Reads the account's current margin setting for the market, then prices the plan against it. */
 export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   readonly account: string;
   readonly apiOrigin: string;
   readonly signal?: AbortSignal | undefined;
   readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string; readonly usdcMint?: string };
 }): Promise<PhoenixOrderPlan> {
-  const [reviewedSetting, otherSnapshots] = await Promise.all([
-    input.action === 'open'
-      ? fetchPhoenixMarketSetting({
-          account: input.account,
-          apiOrigin: input.apiOrigin,
-          maxLeverage: input.market.maxLeverage,
-          signal: input.signal,
-          symbol: input.market.venueRef,
-        })
-      : null,
-    input.action === 'open' && input.marginMode === 'cross' && hasOtherPhoenixMarketExposure(input.portfolio, input.market.venueRef)
-      ? fetchPhoenixMarketSnapshots(input.apiOrigin)
-      : undefined,
-  ]);
+  const otherSnapshots = input.action === 'open' && input.marginMode === 'cross' &&
+    hasOtherPhoenixMarketExposure(input.portfolio, input.market.venueRef)
+    ? await fetchPhoenixMarketSnapshots(input.apiOrigin)
+    : undefined;
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account, reviewedSetting, otherSnapshots });
+  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account, otherSnapshots });
   const quote = input.transactionQuote;
   const cancellation = input.signal === undefined ? {} : { signal: input.signal };
-  if (plan.walletFunding !== undefined) {
-    if (quote?.usdcMint === undefined || quote.feePayer !== input.account || plan.walletFunding.owner !== input.account) {
-      throw new Error('Wallet funding is unavailable.');
-    }
-    const terms = await readPhoenixDepositTerms({ ...quote, ...cancellation, owner: input.account,
-      apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits });
-    if (terms.tokenBalanceBaseUnits < plan.walletFunding.amountBaseUnits) {
+  const { walletFunding, isolated } = plan;
+  if (walletFunding !== undefined &&
+      (quote?.usdcMint === undefined || quote.feePayer !== input.account || walletFunding.owner !== input.account)) {
+    throw new Error('Wallet funding is unavailable.');
+  }
+  if (isolated?.needsRegistration && quote === undefined) throw new Error('Phoenix account rent is unavailable.');
+  const [terms, rentLamports] = await Promise.all([
+    walletFunding !== undefined && quote?.usdcMint !== undefined
+      ? readPhoenixDepositTerms({ ...quote, ...cancellation, owner: input.account,
+          apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: walletFunding.amountBaseUnits })
+      : undefined,
+    isolated?.needsRegistration && quote !== undefined
+      ? quotePhoenixIsolatedRent({ ...quote, ...cancellation, account: input.account,
+          apiOrigin: input.apiOrigin, subaccountIndex: isolated.subaccountIndex })
+      : undefined,
+  ]);
+  if (walletFunding !== undefined && terms !== undefined) {
+    if (terms.tokenBalanceBaseUnits < walletFunding.amountBaseUnits) {
       throw new PhoenixOrderValidationError('Not enough wallet USDC.');
     }
-    plan = { ...plan, walletFunding: { ...plan.walletFunding,
+    plan = { ...plan, walletFunding: { ...walletFunding,
       rentLamports: terms.rentLamports, walletUsdcBaseUnits: terms.tokenBalanceBaseUnits } };
   }
-  if (plan.isolated?.needsRegistration) {
-    if (quote === undefined) throw new Error('Phoenix account rent is unavailable.');
-    const rentLamports = await quotePhoenixIsolatedRent({
-      ...quote, ...cancellation, account: input.account, apiOrigin: input.apiOrigin,
-      subaccountIndex: plan.isolated.subaccountIndex,
-    });
-    plan = { ...plan, isolated: { ...plan.isolated, rentLamports } };
+  if (isolated !== null && rentLamports !== undefined) {
+    plan = { ...plan, isolated: { ...isolated, rentLamports } };
   }
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   if (!isPhoenixPriceCurrent(input.snapshot)) throw new Error('Phoenix price changed. Review the order again.');
@@ -168,16 +158,13 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
 
 /**
  * An order plan priced on the device, with no network: the size, notional, fee and projected risk from the
- * portfolio and mark it is given, checked against the margin setting it is given.
+ * portfolio and mark it is given.
  *
  * Pure arithmetic over its inputs, so it is exactly as current as they are — a caller supplying cached reads
  * owns their freshness. Nothing here is trusted at signing: `submitPhoenixOrder` re-checks the plan's
- * expiry, the live price against its slippage limit, and the account's margin setting against
- * `reviewedSetting`, and refuses the order if any has moved.
+ * expiry, the live price against its slippage limit, and the current market and account before signing.
  */
 export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
-  /** The account's margin setting for the market, as read. Required to open. */
-  readonly reviewedSetting: PhoenixMarketSetting | null;
   readonly otherSnapshots?: readonly PhoenixMarketSnapshot[] | undefined;
 }): PhoenixOrderPlan {
   if (!isPhoenixPriceCurrent(input.snapshot) || input.snapshot.venueRef !== input.market.venueRef) {
@@ -307,10 +294,9 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   if (shortfall > 0n && input.walletFundingAddress === undefined) {
     throw new PhoenixOrderValidationError('Not enough trading balance.');
   }
-  const reviewedSetting = input.action === 'open' ? input.reviewedSetting : null;
-  if (input.action === 'open' && (reviewedSetting === null || reviewedSetting.marginMode !== input.marginMode ||
-      reviewedSetting.leverage !== input.market.maxLeverage)) {
-    throw new Error('Phoenix margin settings are unavailable. Refresh before preparing the order.');
+  if (input.action === 'open' && (!input.market.tradingAvailable ||
+      input.marginMode !== (input.market.isolatedOnly ? 'isolated' : 'cross'))) {
+    throw new PhoenixOrderValidationError('Phoenix market is unavailable.');
   }
   const risk = input.action === 'open'
     ? projectPhoenixOpeningRisk({
@@ -344,7 +330,6 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     orderType: input.orderType,
     reduceOnly: input.action === 'close',
     positionSequenceNumber: input.action === 'close' ? position!.positionSequenceNumber : null,
-    reviewedSetting,
     risk,
     side: input.side,
     signedSide: signedSide(input.action, input.side),

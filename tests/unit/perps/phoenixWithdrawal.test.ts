@@ -1,4 +1,8 @@
+/** @jest-environment-options {"customExportConditions":["node","node-addons"]} */
 import { availablePhoenixReturnBaseUnits } from '@/integrations/perps/phoenix/phoenixWithdrawal';
+
+jest.mock('@ellipsis-labs/rise', () => ({}));
+jest.mock('@/integrations/observability/clientTelemetry', () => ({ recordClientTelemetry: jest.fn() }));
 
 describe('availablePhoenixReturnBaseUnits', () => {
   it('deducts the quoted fee from the available collateral', () => {

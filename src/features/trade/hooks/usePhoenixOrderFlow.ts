@@ -5,7 +5,7 @@ import { orderSubmissionNotification } from '@/features/trade/components/Phoenix
 import {
   reviewFirstPhoenixOrder, reviewPhoenixActivation,
 } from '@/features/trade/components/orderTicket/phoenixFirstTradeReview';
-import { useInstantOrderPlan } from '@/features/trade/hooks/useInstantOrderPlan';
+import { buildInstantPhoenixOrderPlan } from '@/features/trade/buildInstantOrderPlan';
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
 import { logTradeError } from '@/integrations/observability/tradeError';
@@ -134,11 +134,6 @@ export function usePhoenixOrderFlow(input: {
   const awaitingFirstOrder = account !== null && account === firstOrderOwner;
   const activationRequested = !awaitingFirstOrder && input.portfolioState.portfolio?.initialized === false;
   const reviewRequested = awaitingFirstOrder || activationRequested;
-  const instantPlan = useInstantOrderPlan({
-    account,
-    apiOrigin: input.venue.apiOrigin,
-    market: input.market,
-  });
 
   const reset = () => {
     controller.current?.abort();
@@ -199,8 +194,10 @@ export function usePhoenixOrderFlow(input: {
     if (!reviewRequested) {
       let instant: PhoenixOrderPlan | null = null;
       try {
-        instant = instantPlan.build({
+        instant = buildInstantPhoenixOrderPlan({
+          account,
           draft,
+          market,
           portfolio: input.portfolioState.portfolio,
           recoveryClear: input.recovery.checked && !input.recovery.pending,
           snapshot,
@@ -237,7 +234,10 @@ export function usePhoenixOrderFlow(input: {
       const collateralBaseUnits = draft.action === 'open'
         ? parseAmount(draft.collateral, 6).baseUnits
         : 0n;
-      let portfolio = await fetchFreshPhoenixPortfolio(
+      const cached = input.portfolioState.portfolio;
+      let portfolio = !reviewRequested && cached?.initialized && Date.now() - cached.fetchedAtMs < 5_000
+        ? cached
+        : await fetchFreshPhoenixPortfolio(
         venue.apiOrigin,
         account,
         abort.signal,
@@ -283,7 +283,7 @@ export function usePhoenixOrderFlow(input: {
         }
         portfolio = await waitForActivatedPortfolio(venue.apiOrigin, account, abort.signal);
       }
-      input.portfolioState.update(portfolio);
+      if (portfolio !== cached) input.portfolioState.update(portfolio);
       if (reviewRequested) snapshot = readMarketMark();
       let nextPlan = await preparePhoenixOrder({
         account,
@@ -312,8 +312,6 @@ export function usePhoenixOrderFlow(input: {
         });
       }
       if (abort.signal.aborted) return null;
-      // The setting it has just read, kept so the next order can be priced without reading it again.
-      instantPlan.remember(nextPlan.reviewedSetting);
       return { plan: nextPlan, ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
     } catch (cause) {
       if (!abort.signal.aborted) {
@@ -335,7 +333,7 @@ export function usePhoenixOrderFlow(input: {
     }
   };
 
-  const submit = async (confirmed: PhoenixOrderPlan) => {
+  const submit = async (confirmed: PhoenixOrderPlan, intentStartedAtMs: number) => {
     if (account === null || session.signer === null) return;
     const abort = new AbortController();
     controller.current = abort;
@@ -349,7 +347,7 @@ export function usePhoenixOrderFlow(input: {
       const result = await submitPhoenixOrder({
         account,
         apiOrigin: input.venue.apiOrigin,
-        intentStartedAtMs: startedAt,
+        intentStartedAtMs,
         feePayer: account,
         publicSigner: session.phoenixSigner,
         plan: confirmed,
@@ -369,8 +367,6 @@ export function usePhoenixOrderFlow(input: {
         setPlaced({ orderId: result.orderId, orderStatus: result.orderStatus, plan: confirmed });
       }
       input.portfolioState.refresh();
-      // The order may have applied its own leverage or margin mode, so the setting in hand is re-read.
-      instantPlan.refreshSetting();
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: confirmed.clientOrderId }],
         ...orderSubmissionNotification(confirmed, input.market.baseAsset, result.orderStatus),
@@ -405,6 +401,7 @@ export function usePhoenixOrderFlow(input: {
   const place = async () => {
     if (placing.current) return;
     placing.current = true;
+    const placedAtMs = performance.now();
     try {
       const result = await price();
       if (result === null) return;
@@ -417,7 +414,7 @@ export function usePhoenixOrderFlow(input: {
           return;
         }
       }
-      await submit(plan);
+      await submit(plan, firstOrderSignal === undefined ? placedAtMs : performance.now());
     } finally {
       placing.current = false;
       setPhase((current) => current === 'indexing' ? current : 'idle');

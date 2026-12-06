@@ -37,6 +37,7 @@ export type LegacyTransactionAuthority = {
 
 export async function signAndSubmitLegacyTransaction(input: {
   readonly fastConfirmation?: true;
+  readonly confirmationWindowMs?: number;
   readonly idempotencyKey: string;
   readonly owner: string;
   readonly rpcUrl: string;
@@ -57,6 +58,7 @@ export async function signAndSubmitLegacyTransaction(input: {
    */
   readonly refreshBlockhashBeforeSigning?: boolean;
   readonly signal?: AbortSignal;
+  readonly submissionTimeoutMs?: number;
   readonly tradeTiming?: TradeTimingContext;
   readonly validateBeforeSigning?: () => Promise<void>;
   /** Independently verifies the final message, including after a blockhash refresh. */
@@ -169,7 +171,7 @@ export async function signAndSubmitLegacyTransaction(input: {
       rpcUrl: input.rpcUrl,
       signer: input.signer,
       idempotencyKey: input.idempotencyKey,
-      timeoutMs: 12_000,
+      timeoutMs: input.submissionTimeoutMs ?? 12_000,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
 
@@ -224,17 +226,21 @@ export async function signAndSubmitLegacyTransaction(input: {
     throw cause;
   }
 
-  return {
+  const acknowledgedAtMs = performance.now();
+  const status = await confirmSignature({
+    fastConfirmation: input.fastConfirmation === true,
+    failureMessage: 'The transaction failed on-chain.',
+    rpcUrl: input.rpcUrl,
     signature: expectedSignature,
-    status: await confirmSignature({
-      fastConfirmation: input.fastConfirmation === true,
-      failureMessage: 'The transaction failed on-chain.',
-      rpcUrl: input.rpcUrl,
-      signature: expectedSignature,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    }),
-  };
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.confirmationWindowMs === undefined ? {} : { confirmationWindowMs: input.confirmationWindowMs }),
+  });
+  if (input.tradeTiming !== undefined) {
+    logTradeTiming(input.tradeTiming, 'acknowledgement_to_confirmation', acknowledgedAtMs,
+      status === 'confirmed' ? 'ok' : 'unknown');
+  }
+  return { signature: expectedSignature, status };
 }
 
 export async function submitSignedLegacyTransaction(input: {

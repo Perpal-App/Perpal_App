@@ -46,29 +46,30 @@ describe('dispatchRpc', () => {
     ]);
   });
 
-  it('does not finish a write before every provider attempt settles', async () => {
+  it('returns the first accepted signature while the other provider is still responding', async () => {
     let finishSecond: ((response: Response) => void) | undefined;
     const second = new Promise<Response>((resolve) => {
       finishSecond = resolve;
     });
+    const accepted = JSON.stringify({ jsonrpc: '2.0', id: 1, result: 'test-signature' });
     const fetchMock = jest
       .fn<Promise<Response>, Parameters<typeof fetch>>()
-      .mockResolvedValueOnce(okResponse)
+      .mockResolvedValueOnce(new Response(accepted))
       .mockReturnValueOnce(second);
     globalThis.fetch = fetchMock as typeof fetch;
-    let settled = false;
-    const dispatch = dispatchRpc(
-      new ProviderRouter(ENDPOINTS, OPTIONS),
-      '{"method":"sendTransaction"}',
-      'write',
-    ).finally(() => {
-      settled = true;
-    });
-
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    finishSecond?.(okResponse);
-    await expect(dispatch).resolves.toMatchObject({ routing: 'broadcast' });
+    try {
+      const result = await dispatchRpc(
+        new ProviderRouter(ENDPOINTS, OPTIONS),
+        '{"jsonrpc":"2.0","id":1,"method":"sendTransaction"}',
+        'write',
+      );
+      expect(result.provider.id).toBe('helius');
+      expect(result.routing).toBe('broadcast');
+      await expect(result.response.text()).resolves.toBe(accepted);
+    } finally {
+      finishSecond?.(new Response(accepted));
+      await second;
+    }
   });
 
   it('fails an idempotent heavy read over to the other provider', async () => {

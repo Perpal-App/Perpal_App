@@ -68,6 +68,7 @@ export async function reconcilePendingTradeAction(input: {
   input.onRecord?.(record);
   const walletSwap = record.provider === 'wallet' && record.kind === 'conversion';
   const registration = record.kind === 'phoenix-registration';
+  const phoenixOrder = record.kind === 'phoenix-order';
   let priceMoved = false;
 
   const statusInput = {
@@ -82,6 +83,7 @@ export async function reconcilePendingTradeAction(input: {
       },
     } : {}),
     ...(registration ? { operation: 'phoenix_registration', requireConfirmedFailure: true } : {}),
+    ...(phoenixOrder ? { operation: 'phoenix_order', requireConfirmedFailure: true } : {}),
     ...(record.kind === 'fast-collateral'
       ? {
           instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
@@ -95,6 +97,7 @@ export async function reconcilePendingTradeAction(input: {
   if (settled !== null) return settled;
   // Observe immediately after checkpointing, but let the original relay own the first send.
   if (walletSwap && (status === 'processed' || input.isSending?.())) return 'pending';
+  if (phoenixOrder && status === 'processed') return 'pending';
 
   // Nothing stored to inspect or resend, so the clock is the only bound there is — and here it is only
   // that: a limit on how long an untrackable record may linger, not a verdict on the transfer.
@@ -130,7 +133,7 @@ export async function reconcilePendingTradeAction(input: {
     // `processed` means a node has already observed execution. A dead recent blockhash prevents a new
     // landing, but it does not erase that observation; keep tracking until the cluster resolves it.
     if (status === 'processed') return 'pending';
-    if (walletSwap || registration) {
+    if (walletSwap || registration || phoenixOrder) {
       // A transaction can land between the first status read and the expiry check.
       const latest = await readSubmittedTransactionStatus({
         ...statusInput,
@@ -190,7 +193,7 @@ export async function reconcilePendingTradeAction(input: {
     }
     return 'pending';
   } catch (cause) {
-    if (walletSwap && cause instanceof SolanaRpcError) return 'pending';
+    if ((walletSwap || phoenixOrder) && cause instanceof SolanaRpcError) return 'pending';
     if (cause instanceof SolanaRpcError && cause.code.startsWith('rpc_-')) {
       await removePendingTradeAction(input.owner, input.provider);
       throw new TransactionSigningError(

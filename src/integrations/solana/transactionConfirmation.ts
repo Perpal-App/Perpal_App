@@ -80,6 +80,7 @@ export async function readSubmittedTransactionStatus(input: {
   readonly minimumContextSlot?: number;
   readonly onFailure?: (diagnostic: TransactionFailureDiagnostic) => void;
   readonly recentOnly?: boolean;
+  readonly timeoutMs?: number;
 }): Promise<SubmittedTransactionStatus> {
   const result = await signedSolanaRpc<{
     readonly context: { readonly slot: number };
@@ -93,6 +94,7 @@ export async function readSubmittedTransactionStatus(input: {
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   const status = result.value[0];
   if (result.value.length !== 1 || (input.minimumContextSlot !== undefined &&
@@ -129,6 +131,7 @@ export async function readSubmittedTransactionStatus(input: {
  */
 export async function confirmSignature(input: {
   readonly fastConfirmation?: boolean;
+  readonly confirmationWindowMs?: number;
   readonly failureMessage: string;
   readonly instructionNames?: readonly string[];
   readonly operation?: string;
@@ -138,9 +141,10 @@ export async function confirmSignature(input: {
   readonly signer: GatewayRequestSigner;
 }): Promise<'confirmed' | 'submitted'> {
   const startedAt = performance.now();
+  const deadline = startedAt + (input.confirmationWindowMs ?? CONFIRMATION_WINDOW_MS);
   let readFailures = 0;
 
-  while (performance.now() - startedAt < CONFIRMATION_WINDOW_MS) {
+  while (performance.now() < deadline) {
     if (input.signal?.aborted) return 'submitted';
     // A newly submitted send can use the node's recent status cache for the first few polls.
     const fast = input.fastConfirmation === true && performance.now() - startedAt < FAST_CONFIRMATION_WINDOW_MS;
@@ -152,6 +156,9 @@ export async function confirmSignature(input: {
         rpcUrl: input.rpcUrl,
         signature: input.signature,
         signer: input.signer,
+        ...(input.confirmationWindowMs === undefined ? {} : {
+          timeoutMs: Math.max(1, Math.min(8_000, Math.ceil(deadline - performance.now()))),
+        }),
         ...(input.instructionNames === undefined
           ? {}
           : { instructionNames: input.instructionNames }),
@@ -172,7 +179,9 @@ export async function confirmSignature(input: {
       if (readFailures >= CONFIRMATION_READ_FAILURES) return 'submitted';
     }
 
-    await waitForNextStatus(fast ? FAST_CONFIRMATION_INTERVAL_MS : CONFIRMATION_INTERVAL_MS, input.signal);
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    await waitForNextStatus(Math.min(remaining, fast ? FAST_CONFIRMATION_INTERVAL_MS : CONFIRMATION_INTERVAL_MS), input.signal);
   }
 
   return 'submitted';
@@ -221,6 +230,7 @@ function safeErrorType(value: unknown): string {
 }
 
 function waitForNextStatus(intervalMs: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = () => {

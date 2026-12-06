@@ -6,6 +6,7 @@ import * as Crypto from 'expo-crypto';
 
 import { readAppConfig } from '@/config/appConfig';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import type { TradeTimingContext } from '@/integrations/observability/tradeTiming';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
 import {
   readPendingTradeAction,
@@ -13,10 +14,11 @@ import {
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
-import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
+import { readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 import { getPhoenixDepositInstructions } from './phoenixCollateralInstructions';
+import { readPhoenixWalletCollateral } from './phoenixDeposit';
 import { buildPhoenixIsolatedSetup, selectPhoenixIsolatedAccount } from './phoenixIsolatedMargin';
 import {
   fetchPhoenixMarketConfig, fetchPhoenixMarketSnapshots, fetchPhoenixPrice, isPhoenixPriceCurrent,
@@ -30,7 +32,8 @@ import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixO
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
-  assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, phoenixInstruction, quotePhoenixTransaction,
+  assertReviewedInstructions, isPhoenixActionInProgress, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash,
+  phoenixInstruction, quotePhoenixTransaction,
   PhoenixTransactionSimulationError, unsignedBytes, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
 } from './phoenixTransactions';
 
@@ -79,10 +82,11 @@ export async function submitPhoenixOrder(input: OrderInput & MarketMarkReader & 
   readonly intentStartedAtMs: number;
   readonly plan: PhoenixOrderPlan;
 }): Promise<PhoenixOrderSubmission> {
-  const { instructions, reviewedRent } = await orderInstructions(input);
   const { plan } = input;
-  const signature = await submit(input, instructions, plan.clientOrderId, plan.traceId,
-    plan.expiresAtMs, reviewedRent, plan.networkFeeLamports);
+  const signature = await submit(input, () => orderInstructions(input), plan.clientOrderId, plan.traceId,
+    plan.expiresAtMs, plan.networkFeeLamports, {
+      provider: 'phoenix', action: plan.action, intentStartedAtMs: input.intentStartedAtMs, traceId: plan.traceId,
+    });
   // A confirmation lands the IOC instruction. The venue history remains authoritative about fills.
   return { orderId: signature, orderStatus: 'accepted', traceId: plan.traceId };
 }
@@ -222,9 +226,8 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
     const config = readAppConfig();
     if (!config.ok) throw new Error('Trading configuration is unavailable.');
     const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
-    const [wallet, collateral, deposit] = await Promise.all([
-      readSwapTokenAccount({ ...rpc, owner: input.account, mint: usdcMint, decimals: 6 }),
-      readSwapTokenAccount({ ...rpc, owner: input.account, mint: keys.canonicalMint, decimals: 6 }),
+    const [{ from: wallet, to: collateral }, deposit] = await Promise.all([
+      readPhoenixWalletCollateral({ ...rpc, owner: input.account, mint: usdcMint }, keys.canonicalMint),
       getPhoenixDepositInstructions({ ...input, owner: input.account, payer: input.feePayer, mint: usdcMint, amount: topUp }),
     ]);
     const available = parseDecimal(isolated === null ? portfolio.availableToSpend : portfolio.availableToIsolate, 6);
@@ -279,7 +282,7 @@ export async function cancelPhoenixOrder(input: OrderInput & {
     orders: [{ priceInTicks: order.priceTicks, orderSequenceNumber: order.orderId }],
   });
   try {
-    await submit(input, [phoenixInstruction(ix)], traceId, traceId, Date.now() + 30_000);
+    await submit(input, () => ({ instructions: [phoenixInstruction(ix)] }), traceId, traceId, Date.now() + 30_000);
   } catch (cause) {
     if (cause instanceof PhoenixCommandPendingError) return { orderStatus: null, status: 'pending', traceId };
     throw cause;
@@ -289,26 +292,39 @@ export async function cancelPhoenixOrder(input: OrderInput & {
 
 async function submit(
   input: OrderInput,
-  instructions: readonly TransactionInstruction[],
+  prepare: () => {
+    readonly instructions: readonly TransactionInstruction[];
+    readonly reviewedRent?: { readonly address: string; readonly maxLamports: bigint } | undefined;
+  } | ReturnType<typeof orderInstructions>,
   idempotencyKey: string,
   traceId: string,
   expiresAtMs: number,
-  reviewedRent?: { readonly address: string; readonly maxLamports: bigint },
   reviewedFeeLamports?: bigint,
+  tradeTiming?: TradeTimingContext,
 ): Promise<string> {
   const config = readAppConfig();
   if (!config.ok) throw new Error('Trading configuration is unavailable.');
   return withPhoenixAction(input.account, async () => {
     try {
       const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
-      const recovery = await reconcilePendingTradeAction({
-        ...rpc, owner: input.account, provider: 'phoenix',
-      });
+      const preparation = Promise.all([
+        prepare(),
+        phoenixBlockhash(rpc),
+        input.publicSigner(),
+      ]);
+      // These are read-only, but recovery can settle a stored signature and must finish under this lock.
+      void preparation.catch(() => undefined);
+      const recovery = await reconcilePendingTradeAction({ ...rpc, owner: input.account, provider: 'phoenix' });
       if (recovery === 'pending' || recovery === 'indexing') {
-        throw new PhoenixCommandPendingError('A previous Phoenix action is still settling.', traceId);
+        throw new Error('A previous Phoenix action is still settling.');
       }
+      const [prepared, recentBlockhash, publicSigner] = await preparation;
+      // A recovered fill can change collateral and risk while the parallel reads are in progress.
+      const { instructions, reviewedRent } = recovery === 'confirmed' ? await prepare() : prepared;
 
-      const { unsignedTransaction, feeLamports } = await quoteOrder(input, instructions, expiresAtMs, reviewedRent);
+      const { unsignedTransaction, feeLamports } = await quoteOrder(
+        input, instructions, expiresAtMs, reviewedRent, false, recentBlockhash,
+      );
       if (reviewedFeeLamports !== undefined && feeLamports > reviewedFeeLamports) {
         throw new Error('The network fee changed. Review the order again.');
       }
@@ -317,12 +333,16 @@ async function submit(
         feePayerAddress: input.feePayer,
         idempotencyKey,
         tradingOwnerAddress: input.account,
-        publicSigner: await input.publicSigner(),
+        publicSigner,
         requestSigner: input.signer,
         rpcUrl: rpc.rpcUrl,
+        ...(tradeTiming === undefined ? {} : { tradeTiming }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         unsignedTransaction,
-        verifyTransaction: (tx) => assertReviewedInstructions(tx, input.feePayer, instructions),
+        verifyTransaction: (tx) => {
+          if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
+          assertReviewedInstructions(tx, input.feePayer, instructions);
+        },
         onSigned: (signature, signedTransactionBase64) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
           return writePendingTradeAction({
@@ -351,7 +371,7 @@ async function submit(
         throw cause;
       }
       const pending = await readPendingTradeAction(input.account, 'phoenix');
-      if (pending?.kind === 'phoenix-order') {
+      if (pending?.kind === 'phoenix-order' && pending.idempotencyKey === idempotencyKey) {
         throw new PhoenixCommandPendingError('The Phoenix transaction is still being checked.', traceId);
       }
       throw cause;
@@ -365,13 +385,15 @@ async function quoteOrder(
   expiresAtMs: number,
   reviewedRent?: { readonly address: string; readonly maxLamports: bigint },
   combined = false,
+  recentBlockhash?: string,
 ) {
+  if (Date.now() >= expiresAtMs || input.signal?.aborted) throw new Error('The quote expired. Review it again.');
   const config = readAppConfig();
   if (!config.ok) throw new Error('Trading configuration is unavailable.');
   const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
   verifyPhoenixInstructions(instructions, [input.account, input.feePayer]);
   const transaction = new Transaction({
-    feePayer: new PublicKey(input.feePayer), recentBlockhash: await phoenixBlockhash(rpc),
+    feePayer: new PublicKey(input.feePayer), recentBlockhash: recentBlockhash ?? await phoenixBlockhash(rpc),
   }).add(...instructions);
   let unsignedTransaction: Uint8Array;
   try {
@@ -401,9 +423,29 @@ async function quoteOrder(
 
 export async function recoverPhoenixSubmission(input: PhoenixRpc & {
   readonly account: string;
-}): Promise<string | null> {
+}): Promise<{
+  readonly clientOrderId: string;
+  readonly signature: string;
+  readonly status: 'confirmed' | 'failed' | 'expired';
+} | null> {
+  if (isPhoenixActionInProgress(input.account)) return null;
   const pending = await readPendingTradeAction(input.account, 'phoenix');
-  if (pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-registration') return null;
-  const status = await reconcilePendingTradeAction({ ...input, owner: input.account, provider: 'phoenix' });
-  return status === 'confirmed' && pending.kind !== 'phoenix-registration' ? pending.signature : null;
+  if ((pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-registration') ||
+      isPhoenixActionInProgress(input.account)) return null;
+  return withPhoenixAction(input.account, async () => {
+    const result: { order?: { clientOrderId: string; signature: string } } = {};
+    const status = await reconcilePendingTradeAction({
+      ...input, owner: input.account, provider: 'phoenix',
+      onRecord: (record) => {
+        if (record.kind === 'phoenix-order') {
+          result.order = { clientOrderId: record.idempotencyKey, signature: record.signature };
+        }
+      },
+    }).catch((cause: unknown) => {
+      if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') return 'failed' as const;
+      throw cause;
+    });
+    return result.order !== undefined && (status === 'confirmed' || status === 'failed' || status === 'expired')
+      ? { ...result.order, status } : null;
+  });
 }

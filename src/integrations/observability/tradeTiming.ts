@@ -9,22 +9,27 @@ export type TradeTimingContext = {
 
 export function logTradeTiming(
   context: TradeTimingContext,
-  phase: 'intent_to_submission' | 'submission_to_acknowledgement',
+  phase: 'intent_to_submission' | 'submission_to_acknowledgement' | 'acknowledgement_to_confirmation',
   startedAtMs: number,
   outcome: 'ok' | 'error' | 'unknown',
 ): void {
   const durationMs = Math.max(0, Math.round(performance.now() - startedAtMs));
-  console.info('[Perpal trade timing]', JSON.stringify({
-    action: context.action,
-    durationMs,
-    outcome,
-    phase,
-    provider: context.provider,
-  }));
-  recordClientTelemetry({
-    durationMs,
-    operation: `trade.${context.provider}.${context.action}.${phase}`,
-    outcome: outcome === 'ok' ? 'ok' : outcome,
-    ...(context.traceId === undefined ? {} : { traceId: context.traceId }),
-  });
+  const record = () => {
+    console.info('[Perpal trade timing]', JSON.stringify({
+      action: context.action,
+      durationMs,
+      outcome,
+      phase,
+      provider: context.provider,
+    }));
+    recordClientTelemetry({
+      durationMs,
+      operation: `trade.${context.provider}.${context.action}.${phase}`,
+      outcome,
+      ...(context.traceId === undefined ? {} : { traceId: context.traceId }),
+    });
+  };
+  // Capture time on the order path, then let native storage and telemetry run between interactions.
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(record);
+  else record();
 }

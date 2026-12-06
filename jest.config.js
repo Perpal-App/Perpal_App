@@ -4,10 +4,9 @@
  */
 const expoPreset = require('jest-expo/jest-preset');
 
-// `@noble` and `@scure` ship ESM only and back wallet derivation, so they must be
-// transformed rather than ignored. Extend jest-expo's own list instead of
-// replacing it: the preset needs its entries for expo-modules-core and friends.
-const ESM_SCOPES = ['@noble', '@scure'];
+// Wallet and Phoenix dependencies can resolve to ESM under React Native's Jest conditions.
+// Extend jest-expo's list so its native modules keep their existing transforms.
+const ESM_SCOPES = ['@noble', '@scure', 'jayson', 'rpc-websockets', 'uuid'];
 
 const transformIgnorePatterns = (
   expoPreset.transformIgnorePatterns ?? ['node_modules/']

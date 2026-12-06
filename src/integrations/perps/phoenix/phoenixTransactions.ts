@@ -7,7 +7,9 @@ import { Buffer } from 'buffer';
 import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
 import { readAppConfig } from '@/config/appConfig';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
-import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import {
+  createSolanaSimulationDiagnostic, signedSolanaRpc, signedSolanaRpcBatch,
+} from '@/integrations/api/signedSolanaRpc';
 
 import { phoenixClient } from './phoenixClient';
 
@@ -26,6 +28,10 @@ export async function withPhoenixAction<T>(owner: string, operation: () => Promi
   } finally {
     inFlight.delete(owner);
   }
+}
+
+export function isPhoenixActionInProgress(owner: string): boolean {
+  return inFlight.has(owner);
 }
 
 export type PhoenixRpc = {
@@ -145,7 +151,11 @@ export async function phoenixNetworkFee(transaction: Transaction, input: Phoenix
   const { value } = await rpc<{ value: number | null }>(input, 'getFeeForMessage', [
     base64.encode(transaction.serializeMessage()), { commitment: 'confirmed' },
   ]);
-  if (value === null || !Number.isSafeInteger(value) || value < 0) {
+  return verifiedNetworkFee(value);
+}
+
+function verifiedNetworkFee(value: unknown): bigint {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new Error('The Solana network fee is unavailable.');
   }
   return BigInt(value);
@@ -163,32 +173,42 @@ export async function quotePhoenixTransaction(
   accounts: readonly string[] = [],
 ): Promise<{ readonly feeLamports: bigint; readonly accountLamports: readonly (bigint | null)[] }> {
   type Simulation = {
-    readonly value: {
-      readonly err: unknown;
-      readonly accounts?: readonly (null | { readonly lamports: number })[];
-    };
+    readonly err: unknown;
+    readonly accounts?: readonly (null | { readonly lamports: number })[];
   };
-  const [fee, simulation] = await Promise.all([
-    phoenixNetworkFee(transaction, input),
-    rpc<Simulation>(input, 'simulateTransaction', [
-      base64.encode(unsignedBytes(transaction)),
-      {
-        sigVerify: false, encoding: 'base64', commitment: 'confirmed',
-        ...(accounts.length > 0 ? { accounts: { encoding: 'base64', addresses: accounts } } : {}),
-      },
-    ]),
-  ]);
-  if (simulation.value.err !== null) {
-    const error = simulation.value.err;
+  const [fee, simulation] = await signedSolanaRpcBatch<{ readonly value: number | Simulation | null }>({
+    ...input,
+    requests: [
+      { method: 'getFeeForMessage', params: [base64.encode(transaction.serializeMessage()), { commitment: 'confirmed' }] },
+      { method: 'simulateTransaction', params: [
+        base64.encode(unsignedBytes(transaction)),
+        {
+          sigVerify: false, encoding: 'base64', commitment: 'confirmed',
+          ...(accounts.length > 0 ? { accounts: { encoding: 'base64', addresses: accounts } } : {}),
+        },
+      ] },
+    ],
+  });
+  if (fee?.ok === false) throw fee.error;
+  if (simulation?.ok === false) throw simulation.error;
+  const feeLamports = verifiedNetworkFee(fee?.value?.value);
+  const simulated = simulation?.value?.value;
+  if (simulated == null || typeof simulated !== 'object' || simulated.err === undefined) {
+    throw new Error('Transaction simulation unavailable.');
+  }
+  if (simulated.err !== null) {
+    const diagnostic = createSolanaSimulationDiagnostic({ value: simulated });
+    if (diagnostic !== null) console.error('[Perpal RPC simulation]', JSON.stringify({ event: 'rejected', ...diagnostic }));
+    const error = simulated.err;
     if (error === 'InsufficientFundsForFee' || (typeof error === 'object' && 'InsufficientFundsForRent' in error)) {
       throw new Error('Add SOL for fees and rent.');
     }
     const detail = typeof error === 'object' && 'InstructionError' in error ? error.InstructionError : null;
     throw new PhoenixTransactionSimulationError(Array.isArray(detail) && detail[1] === 'ComputationalBudgetExceeded');
   }
-  const accountLamports = (simulation.value.accounts ?? []).map((account) =>
+  const accountLamports = (simulated.accounts ?? []).map((account) =>
     account === null ? null : BigInt(account.lamports));
-  return { feeLamports: fee, accountLamports };
+  return { feeLamports, accountLamports };
 }
 
 function rpc<T>(input: PhoenixRpc, method: string, params: readonly unknown[]): Promise<T> {

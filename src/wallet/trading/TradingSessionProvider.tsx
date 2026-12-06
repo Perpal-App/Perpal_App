@@ -352,9 +352,18 @@ export function TradingSessionProvider({
     if (walletAddressRef.current !== primaryWallet.address) {
       throw new Error('The active fee-paying wallet changed.');
     }
-    return coSignerAddress === undefined
+    const authority = coSignerAddress === undefined
       ? createPrivyLegacyTransactionAuthority({ address: primaryWallet.address, provider })
       : createPrivyMultiAuthorityLegacySigner({ address: primaryWallet.address, coSignerAddress, provider });
+    return {
+      ...authority,
+      signTransaction: (transaction: Parameters<typeof authority.signTransaction>[0]) => {
+        if (walletAddressRef.current !== primaryWallet.address) {
+          throw new Error('The active fee-paying wallet changed.');
+        }
+        return authority.signTransaction(transaction);
+      },
+    };
   }, [primaryWallet, status]);
 
   const feePayerSigner = useCallback(() => {

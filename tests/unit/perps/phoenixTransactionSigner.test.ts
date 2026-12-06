@@ -1,12 +1,17 @@
+/** @jest-environment-options {"customExportConditions":["node","node-addons"]} */
 import { base58, base64 } from '@scure/base';
 import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 
-import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { signedSolanaRpc, SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
 import { signAndSubmitPhoenixTransaction } from '@/integrations/perps/phoenix/phoenixTransactionSigner';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
 import { readPendingTradeAction, removePendingTradeAction } from '@/integrations/perps/tradeActionStorage';
 
-jest.mock('@/integrations/api/signedSolanaRpc', () => ({ signedSolanaRpc: jest.fn() }));
+jest.mock('@/integrations/api/signedSolanaRpc', () => ({
+  ...jest.requireActual('@/integrations/api/signedSolanaRpc'),
+  signedSolanaRpc: jest.fn(),
+}));
+jest.mock('@/integrations/observability/clientTelemetry', () => ({ recordClientTelemetry: jest.fn() }));
 jest.mock('@/integrations/perps/tradeActionStorage', () => ({
   readPendingTradeAction: jest.fn(),
   removePendingTradeAction: jest.fn(),
@@ -30,6 +35,7 @@ function request(tx: Transaction, signal?: AbortSignal) {
   const reviewed = transaction(7n).serializeMessage();
   return {
     feePayerAddress: owner, tradingOwnerAddress: owner, idempotencyKey, rpcUrl,
+    operation: 'phoenix_order' as const,
     ...(signal === undefined ? {} : { signal }),
     requestSigner: { publicKey: gateway.publicKey.toBytes(), sign: jest.fn<Promise<Uint8Array>, [Uint8Array]>() },
     publicSigner: { publicKey: main.publicKey.toBytes(), signTransaction: jest.fn(async (unsigned: Transaction) => {
@@ -49,15 +55,55 @@ beforeEach(() => jest.clearAllMocks());
 it('signs with the wallet once and saves the exact bytes before submission', async () => {
   const input = request(transaction(7n));
   rpc.mockResolvedValueOnce({ value: true });
-  rpc.mockImplementationOnce(async ({ params }) => {
+  rpc.mockImplementationOnce(async ({ params, timeoutMs }) => {
     const [signature, bytes] = input.onSigned.mock.calls[0] ?? [];
     expect(params).toEqual([bytes, expect.anything()]);
+    expect(timeoutMs).toBe(5_000);
     return signature;
   });
   rpc.mockResolvedValueOnce({ value: [{ err: null, confirmationStatus: 'confirmed' }] });
   await expect(signAndSubmitPhoenixTransaction(input)).resolves.toMatchObject({ status: 'confirmed' });
   expect(input.publicSigner.signTransaction).toHaveBeenCalledTimes(1);
   expect(input.requestSigner.sign).not.toHaveBeenCalled();
+});
+
+it('returns a submitted order after the foreground budget without signing or broadcasting again', async () => {
+  jest.useFakeTimers();
+  try {
+    const input = request(transaction(7n));
+    rpc.mockResolvedValueOnce({ value: true });
+    rpc.mockImplementationOnce(async () => input.onSigned.mock.calls[0]?.[0]);
+    rpc.mockResolvedValue({ value: [{ err: null, confirmationStatus: 'processed' }] });
+
+    const submission = signAndSubmitPhoenixTransaction(input);
+    await jest.advanceTimersByTimeAsync(4_000);
+
+    await expect(submission).resolves.toMatchObject({ status: 'submitted' });
+    expect(input.publicSigner.signTransaction).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls.filter(([call]) => call.method === 'sendTransaction')).toHaveLength(1);
+    expect(rpc).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'getSignatureStatuses',
+      params: [expect.anything(), { searchTransactionHistory: false }],
+    }));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('hands an acknowledgement timeout to recovery with the original signed transaction', async () => {
+  const input = request(transaction(7n));
+  rpc.mockResolvedValueOnce({ value: true })
+    .mockRejectedValueOnce(new SolanaRpcError('Timed out', 'gateway_timeout'));
+
+  const result = await signAndSubmitPhoenixTransaction(input);
+
+  const [signature, bytes] = input.onSigned.mock.calls[0] ?? [];
+  expect(result).toEqual({ signature, status: 'unknown' });
+  expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({
+    method: 'sendTransaction', idempotencyKey, params: [bytes, expect.anything()],
+  }));
+  expect(input.publicSigner.signTransaction).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledTimes(2);
 });
 
 it('rejects a different amount and an aborted approval before prompting the wallet', async () => {
@@ -86,5 +132,20 @@ it('replays a pending main-wallet order with the saved signature and idempotency
     signer: request(tx).requestSigner })).resolves.toBe('pending');
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'sendTransaction',
     idempotencyKey, params: [signedTransactionBase64, expect.anything()] }));
+  expect(removePendingTradeAction).not.toHaveBeenCalled();
+});
+
+it('keeps tracking a processed order without rebroadcasting it', async () => {
+  const tx = transaction(7n);
+  tx.sign(main);
+  readPending.mockResolvedValue({
+    owner, provider: 'phoenix', kind: 'phoenix-order', amountBaseUnits: '0',
+    expiresAtMs: 1, updatedAtMs: 0, version: 1, signature: base58.encode(tx.signature!),
+    signedTransactionBase64: base64.encode(tx.serialize()), idempotencyKey,
+  });
+  rpc.mockResolvedValueOnce({ value: [{ err: null, confirmationStatus: 'processed' }] });
+  await expect(reconcilePendingTradeAction({ owner, provider: 'phoenix', rpcUrl,
+    signer: request(tx).requestSigner })).resolves.toBe('pending');
+  expect(rpc).toHaveBeenCalledTimes(1);
   expect(removePendingTradeAction).not.toHaveBeenCalled();
 });

@@ -1,4 +1,5 @@
-import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
+import { TOKEN_PROGRAM_ID } from '@solana/spl-token';
+import { readSwapSubmissionAccounts, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 
 import { phoenixCollateralMint } from './phoenixCollateralInstructions';
 import type { PhoenixRpc } from './phoenixTransactions';
@@ -16,12 +17,18 @@ export async function readPhoenixDepositTerms(input: DepositIntent & PhoenixRpc)
       input.amountBaseUnits > 0xffff_ffff_ffff_ffffn) {
     throw new Error('Enter a valid USDC deposit amount.');
   }
-  const [token, collateral] = await Promise.all([
-    readSwapTokenAccount({ ...input, decimals: 6 }),
-    phoenixCollateralMint(input.apiOrigin).then((mint) => readSwapTokenAccount({ ...input, mint, decimals: 6 })),
-  ]);
+  const canonicalMint = await phoenixCollateralMint(input.apiOrigin);
+  const { from, to } = await readPhoenixWalletCollateral(input, canonicalMint);
   return {
-    rentLamports: collateral.exists ? 0n : await readTokenAccountRent(input),
-    tokenBalanceBaseUnits: token.amountBaseUnits,
+    rentLamports: to.exists ? 0n : await readTokenAccountRent(input),
+    tokenBalanceBaseUnits: from.amountBaseUnits,
   };
+}
+
+export function readPhoenixWalletCollateral(input: PhoenixRpc & { readonly owner: string; readonly mint: string },
+  canonicalMint: string) {
+  const program = TOKEN_PROGRAM_ID.toBase58();
+  return readSwapSubmissionAccounts({
+    ...input, from: { mint: input.mint, program }, to: { mint: canonicalMint, program },
+  });
 }

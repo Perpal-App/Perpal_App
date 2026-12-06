@@ -33,6 +33,7 @@ export type PublicMultiAuthorityLegacySigner = {
  * The first signer pays the fee and the second authorizes the operation.
  */
 export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
+  readonly confirmationWindowMs?: number;
   readonly feePayerAddress: string;
   readonly idempotencyKey: string;
   readonly operation?: 'withdrawal' | 'phoenix_order' | 'phoenix_release' | 'phoenix_collateral';
@@ -42,6 +43,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
+  readonly submissionTimeoutMs?: number;
   readonly tradingOwnerAddress: string;
   readonly unsignedTransaction: Uint8Array;
   readonly validateBeforeSigning?: () => Promise<void>;
@@ -147,6 +149,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
       requestSigner: input.requestSigner,
       rpcUrl: input.rpcUrl,
       signedTransactionBase64,
+      ...(input.submissionTimeoutMs === undefined ? {} : { timeoutMs: input.submissionTimeoutMs }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     if (submitted !== expectedSignature) {
@@ -174,7 +177,8 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   return {
     signature: expectedSignature,
     status: await confirmSignature({
-      fastConfirmation: operation === 'withdrawal',
+      fastConfirmation: operation === 'withdrawal' || operation === 'phoenix_order',
+      ...(input.confirmationWindowMs === undefined ? {} : { confirmationWindowMs: input.confirmationWindowMs }),
       failureMessage: `${label} failed on-chain.`,
       operation: operation === 'withdrawal' ? 'wallet_withdrawal' : operation,
       ...(operation === 'phoenix_fast_deposit' ? { instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES } : {}),
@@ -268,6 +272,7 @@ function sendSignedTransaction(input: {
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
   readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
 }): Promise<string> {
   return signedSolanaRpc<string>({
     method: 'sendTransaction',
@@ -286,7 +291,7 @@ function sendSignedTransaction(input: {
     rpcUrl: input.rpcUrl,
     signer: input.requestSigner,
     idempotencyKey: input.idempotencyKey,
-    timeoutMs: 12_000,
+    timeoutMs: input.timeoutMs ?? 12_000,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
 }

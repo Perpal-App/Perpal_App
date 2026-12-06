@@ -112,6 +112,24 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
 
       try {
         const mode = needsBackfill ? 'backfill' : 'latest';
+        const recovery = recoverPhoenixSubmission({ account, rpcUrl, signer, signal: request.signal })
+          .then((result) => {
+            if (result === null || request.signal.aborted) return;
+            const confirmed = result.status === 'confirmed';
+            publishInAppNotification({
+              correlations: [
+                { namespace: 'phoenix-order', value: result.clientOrderId },
+                { namespace: 'solana-transaction', value: result.signature },
+              ],
+              kind: 'trade',
+              message: confirmed ? 'Solana confirmed the transaction. Check History for fills.'
+                : result.status === 'failed' ? 'The transaction failed on-chain.' : 'The transaction expired.',
+              outcome: confirmed ? 'info' : 'error',
+              scopeToken: notificationScope,
+              status: confirmed ? 'confirmed' : 'failed',
+              title: confirmed ? 'Phoenix confirmed' : 'Phoenix transaction failed',
+            });
+          }).catch(() => undefined);
         const [portfolioResult, activityResult] = await Promise.allSettled([
           refreshPhoenixPortfolioSnapshot({
             account,
@@ -132,23 +150,11 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
               throw cause;
             },
           ),
+          recovery,
         ]);
         if (disposed || request.signal.aborted || controller !== request) return;
         if (portfolioResult.status === 'rejected') throw portfolioResult.reason;
         const portfolio = portfolioResult.value;
-        const confirmed = await recoverPhoenixSubmission({ account, rpcUrl, signer, signal: request.signal })
-          .catch(() => null);
-        if (confirmed !== null && !request.signal.aborted) {
-          publishInAppNotification({
-            correlations: [{ namespace: 'solana-transaction', value: confirmed }],
-            kind: 'trade',
-            message: 'Solana confirmed the transaction. Check History for fills.',
-            outcome: 'info',
-            scopeToken: notificationScope,
-            status: 'confirmed',
-            title: 'Phoenix confirmed',
-          });
-        }
         const deposit = await recoverPhoenixDepositLifecycle({
           account,
           apiOrigin,
