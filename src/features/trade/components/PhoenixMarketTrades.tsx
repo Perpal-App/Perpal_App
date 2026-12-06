@@ -2,20 +2,11 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { formatAmountWithCommas } from '@/domain/money/amount';
 import { usePhoenixPublicMarket } from '@/features/trade/hooks/usePhoenixPublicMarket';
-import type { Amount } from '@/domain/money/amount';
+import type { PhoenixPublicTrade } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import { colors, spacing, typography } from '@/theme/tokens';
 
 /** Executions kept on screen. The feed holds more; a reader scans the recent ones. */
 const VISIBLE_TRADES = 20;
-
-export type MarketTradeView = {
-  readonly key: string;
-  readonly price: Amount;
-  readonly amount: Amount;
-  readonly side: string;
-  readonly cause: string;
-  readonly publishedAtMs: number;
-};
 
 /**
  * Phoenix's public taker-trade stream.
@@ -48,21 +39,16 @@ export function PhoenixTradesPanel({
   );
 }
 
-/** Also the liquidations tab's table, filtered to liquidation causes by its own panel. */
-export function MarketTrades({
+function MarketTrades({
   baseAsset,
-  emptyText = 'Waiting for the next market trade.',
   trades,
-  title = 'Market trades',
 }: {
   readonly baseAsset: string;
-  readonly emptyText?: string;
-  readonly trades: readonly MarketTradeView[];
-  readonly title?: string;
+  readonly trades: readonly PhoenixPublicTrade[];
 }) {
   return (
     <View style={styles.trades}>
-      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.title}>Market trades</Text>
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
@@ -73,7 +59,7 @@ export function MarketTrades({
         <Text numberOfLines={1} style={[styles.header, styles.timeCell]}>Time</Text>
       </View>
       {trades.length === 0 ? (
-        <Text style={styles.empty}>{emptyText}</Text>
+        <Text style={styles.empty}>Waiting for the next market trade.</Text>
       ) : trades.slice(0, VISIBLE_TRADES).map((trade) => (
         <TradeRow baseAsset={baseAsset} key={trade.key} trade={trade} />
       ))}
@@ -86,7 +72,7 @@ function TradeRow({
   trade,
 }: {
   readonly baseAsset: string;
-  readonly trade: MarketTradeView;
+  readonly trade: PhoenixPublicTrade;
 }) {
   const long = trade.side.endsWith('long');
   const price = formatAmountWithCommas(trade.price);
@@ -118,7 +104,7 @@ function TradeRow({
   );
 }
 
-function tradeLabel(trade: MarketTradeView): string {
+function tradeLabel(trade: PhoenixPublicTrade): string {
   const action = trade.side.replace('_', ' ');
   return trade.cause === 'normal' ? action : `${action} · ${trade.cause.replaceAll('_', ' ')}`;
 }
@@ -135,8 +121,7 @@ const styles = StyleSheet.create({
   panel: { gap: spacing.sm, paddingTop: spacing.xs },
   title: { ...typography.bodyCompact, color: colors.textPrimary },
   status: { ...typography.caption, color: colors.textMuted },
-  // The rule above the table separates it from whatever panel is hosting it: the stream
-  // status here, the cause filters on the liquidations tab.
+  // Separate the execution status from the table.
   trades: {
     gap: spacing.xxs,
     paddingTop: spacing.sm,

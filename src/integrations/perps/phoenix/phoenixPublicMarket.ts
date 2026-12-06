@@ -4,10 +4,9 @@ import {
   type Amount,
 } from '@/domain/money/amount';
 import { phoenixClient } from './phoenixClient';
-import { formatDecimal, parseDecimal } from './phoenixOrderValidation';
+import { parseDecimal } from './phoenixOrderValidation';
 
 const DECIMALS = 10 as const;
-const FUNDING_DECIMALS = 12;
 const SCALE = 10n ** BigInt(DECIMALS);
 
 export const PHOENIX_BOOK_AGGREGATIONS = [1, 10, 100, 1000, 10000] as const;
@@ -37,12 +36,6 @@ export type PhoenixPublicTrade = {
   readonly cause: string;
   readonly publishedAtMs: number;
   readonly lastOrderId: number | null;
-};
-
-export type PhoenixFundingPoint = {
-  readonly fundingRate: string;
-  readonly fundingRateBaseUnits: bigint;
-  readonly publishedAtMs: number;
 };
 
 export async function fetchPhoenixOrderBook(
@@ -131,31 +124,6 @@ export function decodePhoenixFill(fill: {
     publishedAtMs: milliseconds(fill.timestampMs),
     lastOrderId: null,
   };
-}
-
-export async function fetchPhoenixFundingHistory(
-  apiOrigin: string,
-  symbol: string,
-  limit: number,
-  signal?: AbortSignal,
-): Promise<readonly PhoenixFundingPoint[]> {
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 4000) {
-    throw new Error('Phoenix funding history limit is invalid.');
-  }
-  const history = await phoenixClient(apiOrigin).api.funding().getFundingRateHistory(symbol, { limit });
-  if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  if (history.symbol !== symbol) throw new Error('Phoenix returned a different funding market.');
-  return history.rates.map((point) => {
-    const percentage = Number(point.fundingRatePercentage);
-    if (!Number.isFinite(percentage)) throw new Error('Phoenix returned an invalid funding rate.');
-    const rate = parseDecimal((Math.abs(percentage) / 100).toFixed(FUNDING_DECIMALS), FUNDING_DECIMALS) *
-      (percentage < 0 ? -1n : 1n);
-    return {
-      fundingRate: formatDecimal(rate, FUNDING_DECIMALS),
-      fundingRateBaseUnits: rate,
-      publishedAtMs: milliseconds(point.timestamp),
-    };
-  }).sort((a, b) => a.publishedAtMs - b.publishedAtMs);
 }
 
 function milliseconds(time: number): number {

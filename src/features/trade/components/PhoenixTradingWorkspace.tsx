@@ -4,26 +4,20 @@ import { StyleSheet, View } from 'react-native';
 import { FadeInView } from '@/components/motion/FadeInView';
 import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
 import type { AppConfig } from '@/config/appConfig';
-import { MarketInfoList } from '@/features/trade/components/MarketInfoList';
 import { MarketStatsList } from '@/features/trade/components/MarketStatsList';
 import { PhoenixDepthPanel } from '@/features/trade/components/PhoenixDepthPanel';
 import { PhoenixTradesPanel } from '@/features/trade/components/PhoenixMarketTrades';
-import { PhoenixFundingPanel } from '@/features/trade/components/PhoenixFundingPanel';
-import { PhoenixLiquidationsPanel } from '@/features/trade/components/PhoenixLiquidationsPanel';
 import { PhoenixTradeAccountPanel } from '@/features/trade/components/PhoenixTradeAccountPanel';
 import { MarketChartSection } from '@/features/trade/components/chart/MarketChartSection';
 import { usePhoenixPositionClose } from '@/features/trade/hooks/usePhoenixPositionClose';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { spacing } from '@/theme/tokens';
 
-type MarketPanel = 'orderbook' | 'trades' | 'liquidations' | 'funding' | 'info';
+type MarketPanel = 'orderbook' | 'trades';
 
 const PANELS: readonly UnderlineTabOption<MarketPanel>[] = [
   { id: 'orderbook', label: 'Order book' },
   { id: 'trades', label: 'Trades' },
-  { id: 'liquidations', label: 'Liquidations' },
-  { id: 'funding', label: 'Funding rate' },
-  { id: 'info', label: 'Market info' },
 ];
 
 /**
@@ -45,8 +39,7 @@ const PANELS: readonly UnderlineTabOption<MarketPanel>[] = [
  * Order entry moved into a sheet raised by the Buy and Sell buttons, which the screen pins below this
  * workspace rather than placing in it — same card, grabber and drag as the deposit and withdraw flows.
  * That is what let both columns go: the ticket no longer needs page width, so the book gets all of it
- * and runs at its full twelve levels in the panel strip below, alongside trades, liquidations, funding
- * and the instrument's facts.
+ * and runs at its full twelve levels in the panel strip below, alongside trades.
  *
  * The buttons deliberately are not mounted here. They belong to the screen, not to the scrolling
  * content, so they stay reachable at any scroll position — see `MarketDetailScreen`'s footer.
@@ -91,7 +84,6 @@ export function PhoenixTradingWorkspace(props: {
         apiOrigin={apiOrigin}
         market={props.market}
         panel={panel}
-        snapshot={props.snapshot}
         wsOrigin={wsOrigin}
       />
     </View>
@@ -102,7 +94,6 @@ function MarketPanelView(props: {
   readonly apiOrigin: string;
   readonly market: PhoenixMarket;
   readonly panel: MarketPanel;
-  readonly snapshot: PhoenixMarketSnapshot | null;
   readonly wsOrigin: string;
 }) {
   return (
@@ -111,17 +102,9 @@ function MarketPanelView(props: {
         // No `variant`, so the default full density: twelve levels with the size column, against the
         // nine and no size column the half-width split could carry.
         <PhoenixDepthPanel apiOrigin={props.apiOrigin} symbol={props.market.venueRef} tickSize={props.market.tickSize} wsOrigin={props.wsOrigin} />
-      ) : null}
-      {props.panel === 'trades' ? (
+      ) : (
         <PhoenixTradesPanel apiOrigin={props.apiOrigin} baseAsset={props.market.baseAsset} symbol={props.market.venueRef} wsOrigin={props.wsOrigin} />
-      ) : null}
-      {props.panel === 'liquidations' ? (
-        <PhoenixLiquidationsPanel apiOrigin={props.apiOrigin} baseAsset={props.market.baseAsset} symbol={props.market.venueRef} wsOrigin={props.wsOrigin} />
-      ) : null}
-      {props.panel === 'funding' ? (
-        <PhoenixFundingPanel apiOrigin={props.apiOrigin} symbol={props.market.venueRef} />
-      ) : null}
-      {props.panel === 'info' ? <MarketInfoList market={props.market} snapshot={props.snapshot} /> : null}
+      )}
     </FadeInView>
   );
 }
