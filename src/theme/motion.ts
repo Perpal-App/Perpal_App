@@ -412,9 +412,9 @@ export const motion = {
   swapCheck: { enterMs: 240, travel: 6, exitMs: 140, layoutMs: 260 },
   /**
    * The quote countdown: a pop when a fresh quote lands (up to `popScale` quickly, then a soft settle),
-   * and while one is fetched, the ring cross-fades over `fadeMs` into an arc spinning once per `spinMs`.
+   * and while one is fetched, an arc spins once per `spinMs`.
    */
-  quoteTimer: { popScale: 1.08, popInMs: 90, settle: { duration: 260, dampingRatio: 0.6 }, fadeMs: 160, spinMs: 800 },
+  quoteTimer: { popScale: 1.08, popInMs: 90, settle: { duration: 260, dampingRatio: 0.6 }, spinMs: 800 },
   /** A changed figure in the swap check: the old value fades out as the new one fades in. */
   valueFadeMs: 180,
   /**

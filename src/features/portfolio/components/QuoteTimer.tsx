@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { StyleSheet, TextInput, type TextInputProps } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -6,6 +6,7 @@ import Animated, {
   interpolateColor,
   ReduceMotion,
   useAnimatedProps,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -39,38 +40,40 @@ export function QuoteTimer({
   totalMs,
 }: {
   readonly refreshAtMs: number | null;
-  /** A new quote is being fetched: the countdown cross-fades into a spinning arc until it lands. */
+  /** The panel is waiting for an executable quote. */
   readonly refreshing: boolean;
   readonly totalMs: number;
 }) {
   const reduceMotion = useReducedMotion();
-  const remaining = useSharedValue(0);
+  const deadline = refreshing ? null : refreshAtMs;
+  const initialMs = deadline === null ? 0 : Math.max(0, Math.min(totalMs, deadline - Date.now()));
+  const remaining = useSharedValue(initialMs);
   const pop = useSharedValue(1);
-  const loading = useSharedValue(refreshing ? 1 : 0);
   const spin = useSharedValue(0);
-  // Loading while a quote is fetched, or while there is none yet; a fresh quote with time left ends it.
-  const waiting = refreshing || refreshAtMs === null || refreshAtMs <= Date.now();
-  useEffect(() => {
-    loading.set(withTiming(waiting ? 1 : 0, { duration: quoteTimer.fadeMs }));
-  }, [loading, waiting]);
-  // Run the spinner only while a quote is being fetched.
-  useEffect(() => {
-    if (reduceMotion || !waiting) return undefined;
-    spin.set(0);
-    spin.set(withRepeat(withTiming(360, { duration: quoteTimer.spinMs, easing: Easing.linear }), -1, false));
-    return () => cancelAnimation(spin);
-  }, [reduceMotion, spin, waiting]);
-  useEffect(() => {
-    if (refreshAtMs === null) return;
-    const left = Math.max(0, Math.min(totalMs, refreshAtMs - Date.now()));
+
+  useLayoutEffect(() => {
+    const left = deadline === null ? 0 : Math.max(0, Math.min(totalMs, deadline - Date.now()));
     remaining.set(left);
-    // Switch to the loader on the UI thread as the next Jupiter request starts.
-    remaining.set(withTiming(0, { duration: left, easing: Easing.linear, reduceMotion: ReduceMotion.Never }, (done) => {
-      if (done === true) loading.set(withTiming(1, { duration: quoteTimer.fadeMs }));
-    }));
+    if (left === 0) return;
+    // The loader and seconds read the same clock, including a prefetched quote that lands at expiry.
+    remaining.set(withTiming(0, { duration: left, easing: Easing.linear, reduceMotion: ReduceMotion.Never }));
     if (!reduceMotion) pop.set(withSequence(withTiming(quoteTimer.popScale, { duration: quoteTimer.popInMs }), withSpring(1, quoteTimer.settle)));
     return () => cancelAnimation(remaining);
-  }, [refreshAtMs, loading, pop, reduceMotion, remaining, totalMs]);
+  }, [deadline, pop, reduceMotion, remaining, totalMs]);
+
+  useAnimatedReaction(
+    () => remaining.get() <= 0 && !reduceMotion,
+    (shouldSpin, previous) => {
+      if (shouldSpin === previous) return;
+      if (shouldSpin) {
+        spin.set(withRepeat(withTiming(360, { duration: quoteTimer.spinMs, easing: Easing.linear }), -1, false));
+      } else {
+        cancelAnimation(spin);
+        spin.set(0);
+      }
+    },
+  );
+  useEffect(() => () => cancelAnimation(spin), [spin]);
 
   const ringProps = useAnimatedProps(() => {
     const share = reduceMotion ? 1 : Math.min(Math.max(remaining.get() / totalMs, 0), 1);
@@ -84,13 +87,13 @@ export function QuoteTimer({
     return { text, defaultValue: text } as TextInputProps;
   });
   const popStyle = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
-  const countdownStyle = useAnimatedStyle(() => ({ opacity: 1 - loading.get() }));
-  const spinnerStyle = useAnimatedStyle(() => ({ opacity: loading.get() }));
+  const countdownStyle = useAnimatedStyle(() => ({ opacity: remaining.get() > 0 ? 1 : 0 }));
+  const spinnerStyle = useAnimatedStyle(() => ({ opacity: remaining.get() > 0 ? 0 : 1 }));
   const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.get()}deg` }] }));
 
   return (
     <Animated.View
-      accessibilityLabel={waiting ? 'Getting a new quote' : 'Jupiter quote refresh countdown'}
+      accessibilityLabel={initialMs === 0 ? 'Getting a new quote' : 'Jupiter quote refresh countdown'}
       accessibilityLiveRegion="polite"
       accessible
       style={[styles.pill, popStyle]}
@@ -114,7 +117,7 @@ export function QuoteTimer({
         </Svg>
         <AnimatedTextInput
           animatedProps={secondsProps}
-          defaultValue={`${Math.round(totalMs / 1000)}s`}
+          defaultValue={`${Math.ceil(initialMs / 1000)}s`}
           editable={false}
           importantForAccessibility="no"
           style={styles.seconds}

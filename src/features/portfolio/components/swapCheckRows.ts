@@ -51,13 +51,13 @@ export function buildSwapCheck(input: {
   const quoted = entered && receive !== null && receive > 0n;
   const rateIndex = rows.length;
   const pending = entered && !quoted && input.quotePending;
-  if (pending) rows.push({ icon: 'tag', label: 'Quoted rate', value: null });
+  if (pending) rows.push({ icon: 'tag', label: 'Jupiter rate', value: null });
   if (quoted) {
     const baseUnits = inputIsStable ? receive : amount;
     const counterUnits = inputIsStable ? amount : receive;
     rows.push({
       icon: 'tag',
-      label: 'Quoted rate',
+      label: 'Jupiter rate',
       value: rateText(counterUnits * unit(base), baseUnits * unit(counter), base, counter),
     });
   }
@@ -84,7 +84,7 @@ export function buildSwapCheck(input: {
     } else if (!quoted) {
       rows.push({
         icon: 'gauge',
-        label: 'Market rate',
+        label: 'CoinGecko rate',
         value: rateText(basePrice.units * counterPrice.scale, counterPrice.units * basePrice.scale, base, counter),
       });
     }
@@ -171,8 +171,8 @@ function rateText(numerator: bigint, denominator: bigint, base: SwapToken, count
 function compareQuotedOutput(quoted: bigint, reference: bigint): string {
   const difference = quoted - reference;
   const magnitude = difference < 0n ? -difference : difference;
-  if (magnitude * 10_000n < reference) return 'Quote within 0.01% of spot';
+  if (magnitude * 10_000n < reference) return 'Within 0.01% of CoinGecko';
   const bps = (magnitude * 10_000n + reference / 2n) / reference;
   const percent = bps > 10_000n ? 'over 100%' : `${formatFixedWithCommas(amountFromBaseUnits(bps, 2), 2)}%`;
-  return `Quote ${percent} ${difference < 0n ? 'below' : 'above'} spot`;
+  return `${percent} ${difference < 0n ? 'fewer' : 'more'} tokens vs CoinGecko`;
 }

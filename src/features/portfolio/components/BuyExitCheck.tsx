@@ -13,7 +13,7 @@ import { COINGECKO_ATTRIBUTION_URL } from '@/integrations/market-data/goalHistor
 import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
-import { colors, light, motion, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, light, motion, spacing, typography } from '@/theme/tokens';
 
 const ICON = 24;
 const VALUE_PLACEHOLDER = 96;
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   value: { ...typography.label, flexShrink: 1, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   // 4.63:1 on the panel.
   down: { color: colors.negative },
-  detail: { ...typography.caption, color: colors.textSecondary },
+  detail: { ...interfaceType.footnote, color: colors.textSecondary },
   credit: { alignSelf: 'flex-start', paddingTop: spacing.xxs },
   creditText: { ...typography.caption, color: colors.textSecondary },
   creditBrand: { fontFamily: typography.buttonCompact.fontFamily, color: light.filterTone.green.ink },
