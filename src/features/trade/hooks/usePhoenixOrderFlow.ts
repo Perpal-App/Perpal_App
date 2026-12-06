@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AmountError, parseAmount } from '@/domain/money/amount';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
@@ -9,9 +9,7 @@ import { useInstantOrderPlan } from '@/features/trade/hooks/useInstantOrderPlan'
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
 import { logTradeError } from '@/integrations/observability/tradeError';
-import {
-  fetchPhoenixPrice, type PhoenixMarket, type PhoenixMarketSnapshot,
-} from '@/integrations/perps/phoenix/phoenixMarketData';
+import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { quotePhoenixActivation, submitPhoenixActivation } from '@/integrations/perps/phoenix/phoenixActivation';
 import {
   preparePhoenixOrder,
@@ -32,7 +30,7 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { showAppToast, toastReason } from '@/storage/appToast';
+import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export type PhoenixOrderPhase =
@@ -124,6 +122,11 @@ export function usePhoenixOrderFlow(input: {
   const activationConfirmedOwner = useRef<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const placing = useRef(false);
+  const latestMark = useRef(input.snapshot);
+  useLayoutEffect(() => {
+    latestMark.current = input.snapshot;
+  }, [input.snapshot]);
+  const readMarketMark = () => latestMark.current;
   const account = session.mainWalletAddress;
   const awaitingFirstOrder = account !== null && account === firstOrderOwner;
   const reviewRequested = awaitingFirstOrder || input.portfolioState.portfolio?.initialized === false;
@@ -241,10 +244,21 @@ export function usePhoenixOrderFlow(input: {
           const activationInput = { ...rpc, owner: account };
           const quote = await quotePhoenixActivation(activationInput);
           if (!await reviewPhoenixActivation(quote, abort.signal)) return null;
-          const status = await submitPhoenixActivation({
-            ...activationInput, reviewed: quote, publicSigner: session.phoenixSigner,
-          });
+          // A loader toast for as long as the activation is signing and landing, then one line saying
+          // how it went. A failure is reported by the catch below, once the loader is gone.
+          const stopActivating = showAppProgressToast('Activating Phoenix…');
+          let status: Awaited<ReturnType<typeof submitPhoenixActivation>>;
+          try {
+            status = await submitPhoenixActivation({
+              ...activationInput, reviewed: quote, publicSigner: session.phoenixSigner,
+            });
+          } finally {
+            stopActivating();
+          }
           if (abort.signal.aborted) return null;
+          showAppToast(status === 'submitted'
+            ? { outcome: 'info', message: 'Activation confirming…' }
+            : { outcome: 'success', message: 'Phoenix activated' });
           reviewFirstOrder = true;
           setFirstOrderOwner(account);
           if (status === 'submitted') {
@@ -257,7 +271,7 @@ export function usePhoenixOrderFlow(input: {
         portfolio = await waitForActivatedPortfolio(venue.apiOrigin, account, abort.signal);
       }
       input.portfolioState.update(portfolio);
-      if (reviewFirstOrder) snapshot = await fetchPhoenixPrice(venue.apiOrigin, market.venueRef, abort.signal);
+      if (reviewFirstOrder) snapshot = readMarketMark();
       let nextPlan = await preparePhoenixOrder({
         account,
         action: draft.action,
@@ -280,7 +294,7 @@ export function usePhoenixOrderFlow(input: {
         triggerPrice: draft.triggerPrice,
       });
       if (nextPlan.walletFunding !== undefined || reviewFirstOrder) {
-        nextPlan = await previewFundedPhoenixOrder({ ...rpc, account, feePayer: account, plan: nextPlan });
+        nextPlan = await previewFundedPhoenixOrder({ ...rpc, account, feePayer: account, plan: nextPlan, readMarketMark });
       }
       if (abort.signal.aborted) return null;
       // The setting it has just read, kept so the next order can be priced without reading it again.
@@ -309,6 +323,8 @@ export function usePhoenixOrderFlow(input: {
     controller.current = abort;
     const scopeToken = captureInAppNotificationScope();
     setPhase('submitting');
+    // The loader toast covers signing and landing; the notification below replaces it with the result.
+    const stopPlacing = showAppProgressToast(`Opening ${confirmed.side} ${input.market.baseAsset}…`);
     try {
       const result = await submitPhoenixOrder({
         account,
@@ -317,9 +333,11 @@ export function usePhoenixOrderFlow(input: {
         feePayer: account,
         publicSigner: session.phoenixSigner,
         plan: confirmed,
+        readMarketMark,
         signal: abort.signal,
         signer: session.signer,
       });
+      stopPlacing();
       if (abort.signal.aborted) return;
       setPhase('idle');
       setFirstOrderOwner(null);
@@ -339,6 +357,7 @@ export function usePhoenixOrderFlow(input: {
         scopeToken,
       });
     } catch (cause) {
+      stopPlacing();
       if (abort.signal.aborted) return;
       if (!(cause instanceof PhoenixCommandPendingError)) {
         logTradeError('phoenix', 'submission', cause);
@@ -352,6 +371,7 @@ export function usePhoenixOrderFlow(input: {
         title: cause instanceof PhoenixCommandPendingError
           ? 'Order status pending'
           : 'Order failed',
+        toast: cause instanceof PhoenixCommandPendingError ? 'Order confirming…' : 'Order failed',
         message: cause instanceof Error
           ? cause.message
           : `${input.market.baseAsset} order failed.`,

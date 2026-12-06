@@ -1,4 +1,4 @@
-import type { ExchangeMarketConfig, LatestMarketStatsResponse } from '@ellipsis-labs/rise';
+import type { ExchangeMarketConfig, LatestMarketStatsResponse, MarketStats } from '@ellipsis-labs/rise';
 
 import { amountFromBaseUnits, parseAmount, type Amount } from '@/domain/money/amount';
 import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
@@ -140,7 +140,7 @@ export async function fetchPhoenixMarketSnapshots(apiOrigin: string): Promise<re
   const result = await phoenixClient(apiOrigin).api.markets().getLatestMarketsStats();
   return result.markets.flatMap((stats) => {
     try {
-      return [toPhoenixSnapshot(stats)];
+      return [fromRestMarketStats(stats)];
     } catch {
       return [];
     }
@@ -155,7 +155,7 @@ export async function fetchPhoenixPrice(
   const stats = await phoenixClient(apiOrigin).api.markets().getLatestMarketStats(symbol);
   if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   if (stats.symbol !== symbol) throw new Error('Phoenix returned a different market snapshot.');
-  return toPhoenixSnapshot(stats);
+  return fromRestMarketStats(stats);
 }
 
 export function isPhoenixPriceCurrent(snapshot: PhoenixMarketSnapshot, now = Date.now()): boolean {
@@ -167,28 +167,55 @@ export function isPhoenixPriceTimestampCurrent(published: number, now = Date.now
     now - published < PHOENIX_PRICE_MAX_AGE_MS;
 }
 
-function toPhoenixSnapshot(stats: LatestMarketStatsResponse): PhoenixMarketSnapshot {
+export function selectCurrentPhoenixSnapshot(
+  symbol: string,
+  streamed: PhoenixMarketSnapshot | null,
+  polled: PhoenixMarketSnapshot | null,
+  now = Date.now(),
+): PhoenixMarketSnapshot | null {
+  const fallback = polled?.venueRef === symbol && isPhoenixPriceCurrent(polled, now) ? polled : null;
+  if (streamed?.venueRef !== symbol || !isPhoenixPriceCurrent(streamed, now)) return fallback;
+  return fallback === null || streamed.pricePublishedAtMs >= fallback.pricePublishedAtMs ? streamed : fallback;
+}
+
+function fromRestMarketStats(stats: LatestMarketStatsResponse): PhoenixMarketSnapshot {
+  return toPhoenixSnapshot(stats.symbol, {
+    timestamp: stats.timestamp_ms,
+    markPrice: stats.mark_price,
+    oraclePrice: stats.oracle_price,
+    prevDayMarkPrice: stats.prev_day_mark_price,
+    currentFundingRate: stats.current_funding_rate,
+    dayVolumeUsd: stats.day_volume_usd,
+    openInterest: stats.open_interest,
+  });
+}
+
+export function toPhoenixSnapshot(
+  symbol: string,
+  stats: Pick<MarketStats, 'timestamp' | 'markPrice' | 'oraclePrice' | 'prevDayMarkPrice' |
+    'currentFundingRate' | 'dayVolumeUsd' | 'openInterest'>,
+): PhoenixMarketSnapshot {
   const now = Date.now();
-  const published = Number(stats.timestamp_ms);
-  const price = usd(stats.mark_price);
-  const oraclePrice = usd(stats.oracle_price);
-  const lastDay = usd(stats.prev_day_mark_price).baseUnits;
+  const published = Number(stats.timestamp);
+  const price = usd(stats.markPrice);
+  const oraclePrice = usd(stats.oraclePrice);
+  const lastDay = usd(stats.prevDayMarkPrice).baseUnits;
   if (price.baseUnits <= 0n || oraclePrice.baseUnits <= 0n ||
       !Number.isSafeInteger(published) || published <= 0 || published > now + 5_000) {
     throw new Error('Phoenix returned an invalid market snapshot.');
   }
   // Phoenix publishes these rates in percentage points. The UI formats decimal fractions.
-  const currentFundingRate = (stats.current_funding_rate / 100).toFixed(12);
+  const currentFundingRate = (stats.currentFundingRate / 100).toFixed(12);
   return {
-    venueRef: stats.symbol,
+    venueRef: symbol,
     price,
     oraclePrice,
     priceStale: !isPhoenixPriceTimestampCurrent(published, now),
     pricePublishedAtMs: published,
     change24hBps: lastDay <= 0n ? 0 : Number((price.baseUnits - lastDay) * 10_000n / lastDay),
-    volume24h: usd(stats.day_volume_usd),
+    volume24h: usd(stats.dayVolumeUsd),
     openInterest: amountFromBaseUnits(
-      usd(stats.open_interest).baseUnits * price.baseUnits / 10n ** BigInt(PRICE_DECIMALS),
+      usd(stats.openInterest).baseUnits * price.baseUnits / 10n ** BigInt(PRICE_DECIMALS),
       PRICE_DECIMALS,
     ),
     fundingRate: currentFundingRate,

@@ -23,7 +23,7 @@ import { spacing } from '@/theme/tokens';
  * price, and the chart opened on the second tab while the first showed a form. It is now the first
  * thing on the screen and always mounted, so no interaction is needed to see the market.
  *
- * Order entry moved into a sheet raised by the Buy and Sell buttons, which the screen pins below this
+ * Order entry moved into the floating action card raised by the Buy and Sell buttons, which the screen pins below this
  * workspace rather than placing in it — same card, grabber and drag as the deposit and withdraw flows.
  * That is what let both columns go: the ticket no longer needs page width, so the book gets all of it
  * and runs at its full twelve levels below the account.
@@ -32,8 +32,8 @@ import { spacing } from '@/theme/tokens';
  * content, so they stay reachable at any scroll position — see `MarketDetailScreen`'s footer.
  *
  * What did not move: the order lifecycle. The buttons only choose a side and open the ticket. Every
- * order still passes through the same prepare, the same review page with its projected risk as the
- * explicit confirmation, and the same re-verification immediately before signing. Closing a position
+ * order still passes through the ticket's one action as the explicit confirmation, the same pricing, and
+ * the same re-verification immediately before signing. Closing a position
  * from the account panel below, or from the × on its line in the chart, prices a reduce-only market order
  * the same way, and signs it only if the plan closes exactly the side and size that were shown.
  */
@@ -54,7 +54,6 @@ export function PhoenixTradingWorkspace(props: {
         apiOrigin={apiOrigin}
         key={props.market.venueRef}
         market={props.market}
-        snapshot={props.snapshot}
       />
       <PhoenixMarketOverview
         apiOrigin={apiOrigin}

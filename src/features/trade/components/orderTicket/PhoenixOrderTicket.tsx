@@ -6,7 +6,7 @@ import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react
 import { Collapsible } from '@/components/motion/Collapsible';
 import { MorphView } from '@/components/motion/MorphView';
 import { useActionCardLock } from '@/components/ui/ActionCard';
-import { formatAmountWithCommas } from '@/domain/money/amount';
+import { formatPerpPrice } from '@/domain/money/amount';
 import {
   positionSizeEstimate,
   usdCentsText,
@@ -22,6 +22,7 @@ import { TradingWalletTicketState } from '@/features/trade/components/orderTicke
 import { entryBaseUnits, orderBlock } from '@/features/trade/components/orderTicket/orderBlock';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { TicketBalanceState } from '@/features/trade/components/orderTicket/TicketBalanceState';
+import { TicketConfirmHost } from '@/features/trade/components/orderTicket/TicketConfirm';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
 import { TicketPrimaryAction } from '@/features/trade/components/orderTicket/TicketPrimaryAction';
 import { ticketTone } from '@/features/trade/components/orderTicket/ticketTone';
@@ -144,7 +145,7 @@ export function PhoenixOrderTicket(props: {
   const { availableBaseUnits: available, cannotFund, portfolio } = account;
   const { editor } = editing;
   const mark = props.snapshot.price;
-  const markText = `$${formatAmountWithCommas(mark)}`;
+  const markText = formatPerpPrice(mark);
   const collateral = entryAmount(draft.entry);
   const size = positionSizeEstimate(collateral, draft.leverage);
   const committed = entryBaseUnits(draft.entry);
@@ -275,6 +276,7 @@ export function PhoenixOrderTicket(props: {
         </Animated.View>
       </LayoutAnimationConfig>
 
+      <TicketConfirmHost />
       {/* Last, so it covers the form. Dismissing it clears the entry: it was for the order that just
           landed, and the next one starts from its own. */}
       <OrderPlacedCard

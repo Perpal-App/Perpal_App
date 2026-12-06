@@ -1,18 +1,19 @@
+import type { MarketStats } from '@ellipsis-labs/rise';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { createContext, useCallback, useState } from 'react';
 import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
 import {
   isPhoenixPriceTimestampCurrent,
   PHOENIX_PRICE_MAX_AGE_MS,
+  toPhoenixSnapshot,
+  type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 
 /** A sampled mark: one per bucket, so a busy stream never grows the line past a few hundred points. */
 export type LiveTick = { readonly t: number; readonly v: number };
 
-export type LiveMark = {
-  /** The latest streamed mark, or null while the feed has no current mark. */
-  readonly price: number | null;
-  readonly publishedAtMs: number;
+type LiveMark = {
+  readonly snapshot: PhoenixMarketSnapshot | null;
   /** The marks of the last `WINDOW_MS`, one per `BUCKET_MS`, oldest first. */
   readonly ticks: readonly LiveTick[];
 };
@@ -21,7 +22,10 @@ const WINDOW_MS = 30 * 60_000;
 const BUCKET_MS = 10_000;
 /** At most one render a second, however fast the stream runs. */
 const FLUSH_MS = 1_000;
-const EMPTY: LiveMark = { price: null, publishedAtMs: 0, ticks: [] };
+const EMPTY: LiveMark = { snapshot: null, ticks: [] };
+
+/** One mark for the market screen, its chart, and the open order ticket. */
+export const MarketMarkContext = createContext<LiveMark>(EMPTY);
 
 /**
  * The market's mark price as it moves, from Phoenix's `marketStats` stream.
@@ -39,24 +43,25 @@ export function useLiveMarkPrice(apiOrigin: string, symbol: string): LiveMark {
     const abort = new AbortController();
     let flush: ReturnType<typeof setTimeout> | undefined;
     let expiry: ReturnType<typeof setTimeout> | undefined;
-    let pending = EMPTY;
+    let latest: MarketStats | null = null;
+    let ticks: readonly LiveTick[] = [];
     setState(EMPTY);
 
     const publish = () => {
       flush = undefined;
-      if (abort.signal.aborted) return;
-      clearTimeout(expiry);
-      const remaining = pending.publishedAtMs + PHOENIX_PRICE_MAX_AGE_MS - Date.now();
-      setState(remaining > 0 ? pending : { ...pending, price: null });
-      if (remaining > 0) {
-        expiry = setTimeout(() => setState((last) => ({ ...last, price: null })), remaining);
+      if (abort.signal.aborted || latest === null) return;
+      let snapshot: PhoenixMarketSnapshot;
+      try {
+        snapshot = toPhoenixSnapshot(symbol, latest);
+      } catch {
+        return;
       }
-    };
-    const take = (price: number, at: number) => {
-      const bucket = Math.floor(at / BUCKET_MS) * BUCKET_MS;
-      const kept = pending.ticks.filter((tick) => tick.t >= at - WINDOW_MS && tick.t !== bucket);
-      pending = { price, publishedAtMs: at, ticks: [...kept, { t: bucket, v: price }] };
-      flush ??= setTimeout(publish, FLUSH_MS);
+      clearTimeout(expiry);
+      const remaining = snapshot.pricePublishedAtMs + PHOENIX_PRICE_MAX_AGE_MS - Date.now();
+      setState({ snapshot: remaining > 0 ? snapshot : null, ticks });
+      if (remaining > 0) {
+        expiry = setTimeout(() => setState((last) => ({ ...last, snapshot: null })), remaining);
+      }
     };
 
     void (async () => {
@@ -65,8 +70,11 @@ export function useLiveMarkPrice(apiOrigin: string, symbol: string): LiveMark {
         if (update.symbol !== symbol || !Number.isFinite(markPrice) || markPrice <= 0) continue;
         // Rise normalizes the wire timestamp to milliseconds.
         const at = Number(timestamp);
-        if (at < pending.publishedAtMs || !isPhoenixPriceTimestampCurrent(at)) continue;
-        take(markPrice, at);
+        if ((latest !== null && timestamp < latest.timestamp) || !isPhoenixPriceTimestampCurrent(at)) continue;
+        latest = update.stats;
+        const bucket = Math.floor(at / BUCKET_MS) * BUCKET_MS;
+        ticks = [...ticks.filter((tick) => tick.t >= at - WINDOW_MS && tick.t !== bucket), { t: bucket, v: markPrice }];
+        flush ??= setTimeout(publish, FLUSH_MS);
       }
     })().catch(() => {
       // The polled snapshot keeps the price current when the stream is interrupted.

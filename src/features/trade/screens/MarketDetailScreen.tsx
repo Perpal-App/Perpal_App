@@ -15,6 +15,7 @@ import {
 import {
   ORDER_BAR_CLEARANCE,
   OrderActionBar,
+  OrderTicketHost,
 } from '@/features/trade/components/OrderActionBar';
 import { PhoenixTradingWorkspace } from '@/features/trade/components/PhoenixTradingWorkspace';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
@@ -26,7 +27,7 @@ import { colors, layout, motion, radii, spacing, typography } from '@/theme/toke
  *
  * The instrument header and the figure strip stay put while the section below
  * swaps, so moving between order entry and analysis never moves the price being
- * watched. Every order still ends at the explicit review-and-sign boundary.
+ * watched. Every order still ends at an explicit press of the ticket's action before signing.
  */
 export function MarketDetailScreen() {
   const params = useLocalSearchParams<{
@@ -75,6 +76,7 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
   const snapshot = venue.snapshots.find((candidate) => candidate.venueRef === market.venueRef) ?? null;
 
   return (
+    <OrderTicketHost market={market} snapshot={snapshot}>
     <AppScreen
       contentContainerStyle={[styles.content, compact && styles.compactGutter]}
       /* Floated over the page, not docked under it. The content runs beneath and shows through the
@@ -82,7 +84,7 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
          cannot reserve its own space. The tab bar already stands down for this:
          `app/(tabs)/_layout.tsx` hides the pill on a pushed screen because the capsule samples what is
          behind it and would bury these buttons and take on their colour. */
-      overlay={<OrderActionBar market={market} snapshot={snapshot} />}
+      overlay={<OrderActionBar market={market} />}
     >
       <MarketDetailHeader market={market} trailing={<OrderBookButton venueRef={market.venueRef} />} />
 
@@ -94,6 +96,7 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
         />
       </RiseInView>
     </AppScreen>
+    </OrderTicketHost>
   );
 }
 
