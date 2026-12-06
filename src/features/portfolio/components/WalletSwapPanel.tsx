@@ -8,6 +8,7 @@ import { NATIVE_MINT } from '@solana/spl-token';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { RollingText } from '@/components/motion/RollingText';
 import { readAppConfig } from '@/config/appConfig';
+import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { BuyExitCheck, SWAP_CHECK_LAYOUT } from '@/features/portfolio/components/BuyExitCheck';
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
@@ -17,7 +18,7 @@ import type { DetailRow } from '@/features/portfolio/components/cardForm/DetailR
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
-import { useWalletSwapQuote, useWalletSwapQuoteState } from '@/features/portfolio/hooks/useWalletSwapQuote';
+import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import { useWalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
   formatSol,
@@ -99,14 +100,12 @@ export function WalletSwapPanel({
   });
   const controlsLocked = submitting || recovery.blocked;
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
-  const forward = useWalletSwapQuoteState(origin, from.mint, to.mint, enteredBaseUnits, session.signer);
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
     enabled: !controlsLocked && !insufficientSource,
     from,
     mode: amountMode,
     owner,
-    quoteCycle: forward.cycle,
     rpcUrl,
     signer: session.signer,
     solBalance: walletBalance?.solLamports ?? null,
@@ -115,20 +114,27 @@ export function WalletSwapPanel({
     to,
   });
   const { displayedPlan, plan } = prepared;
-  const estimate = forward.value;
+  // Keep an indicative price available when the wallet cannot prepare a transaction.
+  const estimate = useWalletSwapQuote(
+    origin, from.mint, to.mint,
+    displayedPlan === null && (insufficientSource || prepared.error !== null) ? enteredBaseUnits : null,
+    session.signer,
+  );
+  const swapDeadline = controlsLocked ? null : displayedPlan?.expiresAtMs ?? null;
+  const canSwap = !controlsLocked && plan !== null && swapDeadline !== null && swapDeadline > Date.now();
   const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
   const fromMarket = useSwapTokenContext(origin, from.mint);
   const toMarket = useSwapTokenContext(origin, to.mint);
   const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
   const history = useSwapTokenHistory(origin, historyToken.mint, solMint);
-  const exit = useWalletSwapQuote(
-    origin, to.mint, from.mint, receiveAmount, session.signer,
-    displayedPlan?.expiresAtMs ?? forward.refreshAtMs ?? 0,
-  );
+  const exit = useWalletSwapQuote(origin, to.mint, from.mint, receiveAmount, session.signer);
   const persistentRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.persistentRentLamports);
   const temporaryRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.temporaryRentLamports);
   const swapDetails: readonly DetailRow[] = displayedPlan === null ? [] : [
-    { label: 'Minimum received', value: `${formatSwapAmount(displayedPlan.swap.minimumOutputBaseUnits, to)} ${to.symbol}` },
+    {
+      label: 'Max slippage',
+      value: `${formatAmount(amountFromBaseUnits(BigInt(displayedPlan.swap.slippageBps), 2))}%`,
+    },
     { label: 'Network fee', value: formatSol(displayedPlan.swap.feeLamports) },
     ...(persistentRent === null ? [] : [{ label: 'Account rent', value: persistentRent }]),
     ...(temporaryRent === null ? [] : [{ label: 'Refundable rent', value: temporaryRent }]),
@@ -143,9 +149,9 @@ export function WalletSwapPanel({
       history={history}
       historySymbol={historyToken.symbol}
       receive={receiveAmount}
-      refreshAtMs={forward.refreshAtMs}
-      refreshing={forward.refreshing || estimate === 'loading'}
-      quotePending={displayedPlan === null && estimate === 'loading'}
+      refreshAtMs={swapDeadline}
+      refreshing={prepared.pending}
+      quotePending={displayedPlan === null && (prepared.pending || estimate === 'loading')}
       exitPending={exit === 'loading'}
       sourceBalance={displayedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
       to={to}
@@ -154,10 +160,6 @@ export function WalletSwapPanel({
       usdtMint={usdtMint}
     />
   );
-  const swapDeadline = forward.refreshAtMs === null || displayedPlan === null
-    ? null : Math.min(forward.refreshAtMs, displayedPlan.expiresAtMs);
-  const canSwap = !controlsLocked && !insufficientSource && !forward.refreshing &&
-    plan !== null && swapDeadline !== null && swapDeadline > Date.now();
   useActionCardLock(submitting);
 
   const invalidate = () => {

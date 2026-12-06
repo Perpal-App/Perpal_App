@@ -32,7 +32,7 @@ import {
   type VersionedTransactionAuthority,
 } from '@/integrations/solana/signedVersionedTransaction';
 
-export const WALLET_SWAP_PLAN_TTL_MS = 45_000;
+export const WALLET_SWAP_PLAN_TTL_MS = 30_000;
 const MAX_PREPARATION_ATTEMPTS = 4;
 
 export type { SwapAsset } from '@/integrations/solana/stablecoinSwapTypes';
@@ -239,10 +239,14 @@ async function prepareAmount(
   if (sourceBalanceBaseUnits < amountBaseUnits) {
     throw insufficientSource(input.from.symbol);
   }
+  const expiresAtMs = swap.quoteRequestedAtMs + WALLET_SWAP_PLAN_TTL_MS;
+  if (Date.now() >= expiresAtMs) {
+    throw stalePlan('The swap quote expired. Review a fresh quote.');
+  }
   return {
     amountBaseUnits,
     amountMode,
-    expiresAtMs: Date.now() + WALLET_SWAP_PLAN_TTL_MS,
+    expiresAtMs,
     from: input.from,
     idempotencyKey: Crypto.randomUUID(),
     owner: input.owner,

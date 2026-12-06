@@ -100,6 +100,7 @@ export async function prepareStablecoinSwap(
   ]);
   assertWrappedSolAccountEmpty(input, inputTokenAccount, outputTokenAccount);
 
+  const quoteRequestedAtMs = Date.now();
   const response = await postSignedGatewayRequest<SwapBuildResponse>({
     body: {
       amount: input.amountBaseUnits.toString(),
@@ -245,10 +246,12 @@ export async function prepareStablecoinSwap(
     outputSymbol: input.outputSymbol,
     outputTokenAccount,
     persistentRentLamports: rent.persistent,
+    quoteRequestedAtMs,
     refundableRentLamports,
     rentLamports: rent.total,
     reviewedMessage: transaction.message.serialize(),
     requiredSolLamports,
+    slippageBps: response.slippageBps,
     solBalanceLamports,
     temporaryRentLamports: rent.temporary,
     transaction,

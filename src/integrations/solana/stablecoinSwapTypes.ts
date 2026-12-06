@@ -57,12 +57,14 @@ export type StablecoinSwapPlan = {
   readonly outputSymbol: SwapAssetSymbol;
   readonly outputTokenAccount: SwapTokenAccountSnapshot;
   readonly persistentRentLamports: bigint;
+  readonly quoteRequestedAtMs: number;
   readonly refundableRentLamports: bigint;
   /** Rent that must be available before execution, including temporary WSOL rent. */
   readonly rentLamports: bigint;
   readonly reviewedMessage: Uint8Array;
   /** Native SOL needed at signing time, including SOL sold when SOL is the input. */
   readonly requiredSolLamports: bigint;
+  readonly slippageBps: number;
   readonly solBalanceLamports: bigint;
   readonly temporaryRentLamports: bigint;
   readonly transaction: VersionedTransaction;

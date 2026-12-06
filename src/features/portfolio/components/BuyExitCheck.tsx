@@ -7,7 +7,7 @@ import { useGoalCheck } from '@/features/goal-check/public';
 import { DetailRows, type DetailRow } from '@/features/portfolio/components/cardForm/DetailRows';
 import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
 import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
-import { SWAP_EXIT_QUOTE_TTL_MS } from '@/integrations/solana/swapExitQuoteProtocol';
+import { WALLET_SWAP_PLAN_TTL_MS } from '@/integrations/solana/walletStablecoinSwap';
 import { showAppToast } from '@/storage/appToast';
 import { COINGECKO_ATTRIBUTION_URL } from '@/integrations/market-data/goalHistory';
 import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol';
@@ -87,7 +87,7 @@ export function BuyExitCheck({
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Trade check</Text>
         {refreshAtMs === null && !refreshing ? null : (
-          <QuoteTimer refreshAtMs={refreshAtMs} refreshing={refreshing} totalMs={SWAP_EXIT_QUOTE_TTL_MS} />
+          <QuoteTimer refreshAtMs={refreshAtMs} refreshing={refreshing} totalMs={WALLET_SWAP_PLAN_TTL_MS} />
         )}
       </View>
       {swapDetails.length > 0 ? <DetailRows rows={swapDetails} /> : null}
