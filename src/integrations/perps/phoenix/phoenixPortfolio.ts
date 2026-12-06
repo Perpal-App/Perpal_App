@@ -226,21 +226,6 @@ export async function fetchPhoenixPortfolio(
 
 export const fetchFreshPhoenixPortfolio = fetchPhoenixPortfolio;
 
-export async function phoenixFirstOrderPortfolio(apiOrigin: string, empty: PhoenixPortfolioSnapshot): Promise<PhoenixPortfolioSnapshot> {
-  if (empty.initialized) throw new Error('The Phoenix account already exists.');
-  const { configs } = await fetchPhoenixMarketCatalog(apiOrigin);
-  return {
-    ...empty,
-    riskContext: {
-      markets: configs,
-      makerFeeMultiplier: 1,
-      takerFeeMultiplier: 1,
-      subaccount: { subaccountIndex: 0, collateralBalanceQuoteLots: '0', markets: [] },
-      isolatedAccounts: [],
-    },
-  };
-}
-
 export function phoenixPositionFingerprint(snapshot: PhoenixPortfolioSnapshot): string {
   return snapshot.positions
     .map(({ symbol, side, subaccountIndex, amount, entryPrice }) => [symbol, side, subaccountIndex, amount, entryPrice].join(':'))

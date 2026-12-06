@@ -11,7 +11,7 @@ export type PendingTradeAction = {
   readonly amountBaseUnits: string;
   readonly expiresAtMs: number;
   readonly idempotencyKey: string;
-  /** Wallet swaps written with RPC rebroadcasts enabled until this block height. */
+  /** The RPC-provided expiry height for recoverable swaps and Phoenix activation. */
   readonly lastValidBlockHeight?: number;
   /**
    * `setup` is a migration reader and nothing writes it any more — it belonged to the removed Velocity
@@ -19,8 +19,7 @@ export type PendingTradeAction = {
    * that step still has such a record, and dropping the label would make `readPendingTradeAction` throw
    * "Stored trade preparation state is invalid." on a record that can otherwise be read and cleared.
    *
-   * `conversion` is live, despite reading like residue of the same era — `walletStablecoinSwap` writes
-   * it and `tradeActionRecovery` treats it as one of the two versioned kinds.
+   * `phoenix-flight-order` is also read for recovery only, so upgrades can still settle a signed order.
    */
   readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' |
     'withdraw' | 'withdraw-with-fee-payer' | 'phoenix-registration' | 'phoenix-order' | 'phoenix-flight-order';
@@ -106,7 +105,8 @@ function valid(
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
     (record.lastValidBlockHeight === undefined ||
-      (record.provider === 'wallet' && typeof record.lastValidBlockHeight === 'number' &&
+      ((record.provider === 'wallet' || record.kind === 'phoenix-registration') &&
+        typeof record.lastValidBlockHeight === 'number' &&
         Number.isSafeInteger(record.lastValidBlockHeight) && record.lastValidBlockHeight > 0)) &&
     typeof record.amountBaseUnits === 'string' &&
     /^\d+$/u.test(record.amountBaseUnits) &&

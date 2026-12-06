@@ -27,7 +27,6 @@ export type PrivySolanaLegacyTransactionProvider = {
  */
 export function createPrivyVersionedTransactionAuthority(input: {
   readonly address: string;
-  readonly coSignerAddress?: string;
   readonly provider: PrivySolanaTransactionProvider;
 }): VersionedTransactionAuthority {
   const publicKey = new PublicKey(input.address);
@@ -42,8 +41,7 @@ export function createPrivyVersionedTransactionAuthority(input: {
         transaction.message.header.numRequiredSignatures,
       );
       if (!requiredSigners[0]?.equals(publicKey) ||
-          requiredSigners.length !== (input.coSignerAddress === undefined ? 1 : 2) ||
-          (input.coSignerAddress !== undefined && requiredSigners[1]?.toBase58() !== input.coSignerAddress) ||
+          requiredSigners.length !== 1 ||
           transaction.signatures.some((signature) => signature.some((byte) => byte !== 0))) {
         throw new Error('The transaction requested unexpected signers.');
       }
@@ -57,7 +55,6 @@ export function createPrivyVersionedTransactionAuthority(input: {
       if (
         !equalBytes(signedTransaction.message.serialize(), message) ||
         signedTransaction.signatures.length !== requiredSigners.length ||
-        signedTransaction.signatures[1]?.some((byte) => byte !== 0) === true ||
         signature === undefined ||
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)
@@ -113,11 +110,10 @@ export function createPrivyLegacyTransactionAuthority(input: {
 }
 
 /**
- * Privy M signer for a two-authority transaction.
+ * Privy wallet signer for a two-authority transaction.
  *
  * Unlike the ordinary legacy adapter, this intentionally accepts exactly two required signer slots:
- * public M first as fee payer, then local T as the second authority. Privy may fill only M. Any message change,
- * extra signer, reordered slot, or attempt to fill T is rejected before the local signer sees it.
+ * the wallet first as fee payer and the designated co-signer second. Privy may fill only its own slot.
  */
 export function createPrivyMultiAuthorityLegacySigner(input: {
   readonly address: string;
@@ -131,13 +127,13 @@ export function createPrivyMultiAuthorityLegacySigner(input: {
   return {
     publicKey: publicKeyBytes,
     signTransaction: async (transaction) => {
-      const [publicSlot, localSlot] = transaction.signatures;
       const message = transaction.serializeMessage();
+      const [publicSlot, coSignerSlot] = transaction.signatures;
       if (
         transaction.signatures.length !== 2 ||
         !transaction.feePayer?.equals(publicKey) ||
         !publicSlot?.publicKey.equals(publicKey) ||
-        !localSlot?.publicKey.equals(coSigner) ||
+        !coSignerSlot?.publicKey.equals(coSigner) ||
         transaction.signatures.some((entry) => entry.signature !== null)
       ) {
         throw new Error('The transaction requested unexpected signers.');
@@ -147,15 +143,15 @@ export function createPrivyMultiAuthorityLegacySigner(input: {
         method: 'signTransaction',
         params: { transaction },
       });
-      const [signedPublic, signedLocal] = signedTransaction.signatures;
+      const [signedPublic, signedCoSigner] = signedTransaction.signatures;
       const signature = signedPublic?.signature;
       if (
         !equalBytes(signedTransaction.serializeMessage(), message) ||
         signedTransaction.signatures.length !== 2 ||
         !signedTransaction.feePayer?.equals(publicKey) ||
         !signedPublic?.publicKey.equals(publicKey) ||
-        !signedLocal?.publicKey.equals(coSigner) ||
-        signedLocal.signature !== null ||
+        !signedCoSigner?.publicKey.equals(coSigner) ||
+        signedCoSigner.signature !== null ||
         signature === null ||
         signature === undefined ||
         signature.length !== 64 ||

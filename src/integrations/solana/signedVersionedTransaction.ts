@@ -32,10 +32,6 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly signer: GatewayRequestSigner;
   readonly transactionAuthority: VersionedTransactionAuthority | Promise<VersionedTransactionAuthority>;
   readonly transaction: VersionedTransaction;
-  readonly coSign?: {
-    readonly address: string;
-    readonly sign: (transaction: VersionedTransaction) => Promise<VersionedTransaction>;
-  };
   readonly validateBeforeSigning?: () => Promise<void>;
   /** The gateway submission still performs preflight on the exact signed bytes. */
   readonly preflightInSend?: true;
@@ -55,7 +51,7 @@ export async function signAndSubmitVersionedTransaction(input: {
     isBlockhashValid(input.transaction.message.recentBlockhash, input.rpcUrl, input.signer),
     input.validateBeforeSigning?.(),
   ]);
-  assertTransactionAuthority(input.transaction, owner, authority.publicKey, true, input.coSign?.address);
+  assertTransactionAuthority(input.transaction, owner, authority.publicKey, true);
 
   if (!valid) {
     throw new TransactionSigningError(
@@ -66,18 +62,16 @@ export async function signAndSubmitVersionedTransaction(input: {
 
   const message = input.transaction.message.serialize();
   const unsigned = clone(input.transaction);
-  const partial = await authority.signTransaction(unsigned);
-  const signed = input.coSign === undefined ? partial : await input.coSign.sign(partial);
+  const signed = await authority.signTransaction(unsigned);
   const signedMessage = signed.message.serialize();
   const signature = signed.signatures[0];
 
   if (
     !equalBytes(signedMessage, message) ||
-    signed.signatures.length !== (input.coSign === undefined ? 1 : 2) ||
+    signed.signatures.length !== 1 ||
     signature === undefined ||
     signature.length !== 64 ||
-    !ed25519.verify(signature, message, owner.toBytes()) ||
-    (input.coSign !== undefined && !equalBytes(signature, partial.signatures[0]!))
+    !ed25519.verify(signature, message, owner.toBytes())
   ) {
     throw new TransactionSigningError(
       'The wallet returned an invalid transaction signature.',
@@ -106,10 +100,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   }
 
   await input.onSigned(expectedSignature, signedTransactionBase64);
-  const submission = { ...input, expectedSignature, signedTransactionBase64 };
-  return input.coSign === undefined
-    ? sendVerifiedVersionedTransaction(submission)
-    : submitSignedVersionedTransaction({ ...submission, coSignerAddress: input.coSign.address });
+  return sendVerifiedVersionedTransaction({ ...input, expectedSignature, signedTransactionBase64 });
 }
 
 export async function submitSignedVersionedTransaction(input: {

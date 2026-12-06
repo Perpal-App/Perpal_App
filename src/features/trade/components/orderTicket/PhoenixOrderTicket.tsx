@@ -1,13 +1,11 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react-native-reanimated';
 
 import { Collapsible } from '@/components/motion/Collapsible';
 import { MorphView } from '@/components/motion/MorphView';
-import { usePushTransition } from '@/components/motion/usePushTransition';
-import { useRetainedValue } from '@/components/motion/useRetainedValue';
-import { useSheetScroll } from '@/components/ui/DraggableSheet';
+import { useActionCardLock } from '@/components/ui/ActionCard';
 import { formatAmountWithCommas } from '@/domain/money/amount';
 import {
   positionSizeEstimate,
@@ -21,15 +19,10 @@ import { OptionCard } from '@/features/trade/components/orderTicket/OptionCard';
 import { OrderPlacedCard } from '@/features/trade/components/orderTicket/OrderPlacedCard';
 import { PercentPresets } from '@/features/trade/components/orderTicket/PercentPresets';
 import { TradingWalletTicketState } from '@/features/trade/components/orderTicket/TradingWalletTicketState';
-import { ReviewPage } from '@/features/trade/components/orderTicket/ReviewPage';
-import {
-  entryBaseUnits,
-  reviewBlock,
-} from '@/features/trade/components/orderTicket/reviewBlock';
-import { TicketActionButton } from '@/features/trade/components/orderTicket/TicketActionButton';
+import { entryBaseUnits, orderBlock } from '@/features/trade/components/orderTicket/orderBlock';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { TicketBalanceState } from '@/features/trade/components/orderTicket/TicketBalanceState';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
-import { TicketPage } from '@/features/trade/components/orderTicket/TicketPage';
 import { TicketPrimaryAction } from '@/features/trade/components/orderTicket/TicketPrimaryAction';
 import { ticketTone } from '@/features/trade/components/orderTicket/ticketTone';
 import {
@@ -49,12 +42,13 @@ import type {
 import { motion, spacing } from '@/theme/tokens';
 
 /**
- * The order ticket: how much, at what leverage, with what exits — for a side already chosen.
+ * The order ticket: how much and at what leverage, for a side already chosen, placed with one press.
  *
  * The side comes from the market's Buy / Sell pair and is fixed for the ticket's life; the order is always
- * an opening market order. What is left is laid out the way it is decided: the amount at the top in the
- * card the keypad writes into, the two options under it, the figures they come to, and the keypad and its
- * action at the bottom, under the thumb.
+ * an opening market order. It is laid out the way it is decided, with no gaps between groups that carry
+ * nothing: the amount at the top in the field the keypad writes into, leverage under it, the size they come
+ * to, then the presets, the keypad and the action at the bottom, under the thumb. The action names the side
+ * (`Long` or `Short`). A fresh wallet goes through activation before it can approve the order.
  *
  * The options open where they stand. Tapping one turns that card into its editor in place — its header
  * does not move — and everything below it springs aside: the leverage card grows into the room the keypad
@@ -64,8 +58,8 @@ import { motion, spacing } from '@/theme/tokens';
  *
  * This component wires rather than draws. The account is `usePhoenixTicketAccount`, the entry
  * `useOrderTicketDraft`, what is open and where the keypad writes `useTicketEditing`, and everything from
- * review to signature `usePhoenixOrderFlow`. The contract holding them together is `reset`: every edit
- * calls it beside the change, so a prepared plan never outlives the inputs it was priced for.
+ * pricing to signature `usePhoenixOrderFlow`. The contract holding them together is `reset`: every edit
+ * calls it beside the change, so an order being priced never outlives the inputs it was priced for.
  */
 export function PhoenixOrderTicket(props: {
   readonly apiOrigin: string;
@@ -92,7 +86,6 @@ export function PhoenixOrderTicket(props: {
     usdcMint: props.usdcMint,
   });
   const { session } = account;
-  const sheetScroll = useSheetScroll();
   const reduceMotion = useReducedMotion();
 
   const flow = usePhoenixOrderFlow({
@@ -110,7 +103,10 @@ export function PhoenixOrderTicket(props: {
       vault: props.vault,
     },
   });
-  const { phase, placed, plan, reset } = flow;
+  const { phase, placed, reset } = flow;
+  const busy = phase === 'preparing' || phase === 'submitting';
+  // The card cannot be dragged or tapped away while an order is being priced and signed.
+  useActionCardLock(busy);
   const editing = useTicketEditing({
     actions: ticket,
     disabled: false,
@@ -126,12 +122,6 @@ export function PhoenixOrderTicket(props: {
     return flow.abortPending;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- market or identity change only
   }, [props.market.maxLeverage, props.market.venueRef, session.mainWalletAddress, session.status]);
-
-  // The review opens with something to confirm, never with placeholders: usually at once, priced on the
-  // device, and otherwise when the full preparation lands, with the form's action showing the wait.
-  const shownReview = useRetainedValue(plan);
-  // Pushed over the form and popped back off it, rather than faded in on top of it.
-  const push = usePushTransition(plan !== null);
 
   if (session.status !== 'ready' || session.mainWalletAddress === null || session.signer === null) {
     return (
@@ -156,8 +146,9 @@ export function PhoenixOrderTicket(props: {
   const mark = props.snapshot.price;
   const markText = `$${formatAmountWithCommas(mark)}`;
   const collateral = entryAmount(draft.entry);
+  const size = positionSizeEstimate(collateral, draft.leverage);
   const committed = entryBaseUnits(draft.entry);
-  const block = reviewBlock({
+  const block = orderBlock({
     availableBaseUnits: available,
     entry: draft.entry,
     minimum: {
@@ -166,13 +157,13 @@ export function PhoenixOrderTicket(props: {
     },
   });
   // The condition the order builder checks before it accepts a leverage change, read from the cached
-  // portfolio so the editor can say it up front. Review re-reads it from a fresh one.
+  // portfolio so the editor can say it up front. Placing the order re-reads it from a fresh one.
   const hasExposure = portfolio.positions.some((open) => open.symbol === props.market.venueRef) ||
     portfolio.orders.some((order) => order.symbol === props.market.venueRef);
   const tone = ticketTone(props.side);
-  // Anything laid over the form takes it out of the accessibility tree. `accessibilityViewIsModal` on the
-  // covering layer does that for VoiceOver alone; TalkBack reads straight through an absolute view.
-  const covered = plan !== null || placed !== null;
+  // The placed confirmation over the form takes it out of the accessibility tree. `accessibilityViewIsModal`
+  // on the covering layer does that for VoiceOver alone; TalkBack reads straight through an absolute view.
+  const covered = placed !== null;
 
   const pickPreset = (percent: number) => {
     if (available === null) return;
@@ -180,9 +171,9 @@ export function PhoenixOrderTicket(props: {
     setPreset(percent, presetEntry(available, percent, 2));
   };
 
-  const startReview = () => {
-    sheetScroll?.scrollToTop();
-    void flow.prepare();
+  const place = () => {
+    editing.close();
+    void flow.place();
   };
 
   return (
@@ -191,20 +182,22 @@ export function PhoenixOrderTicket(props: {
     // is exactly the form's size.
     //
     // The form fades up as a whole when it arrives, so taking over from the balance placeholder, which can
-    // still be showing while the sheet rises, is a fade rather than a swap.
+    // still be showing while the card rises, is a fade rather than a swap.
     <Animated.View
       {...(reduceMotion ? null : { entering: FadeIn.duration(motion.rowSwap.fadeMs) })}
       style={styles.root}
     >
-      {/* Nothing plays on the first paint: the ticket arrives inside a sheet that is itself arriving, and
+      {/* Nothing plays on the first paint: the ticket arrives inside a card that is itself arriving, and
           sections fading in behind that would read as the form loading in pieces. */}
       <LayoutAnimationConfig skipEntering skipExiting>
-        {/* Takes no touches while covered, including the strip a page sliding in has not reached yet. */}
+        {/* Takes no touches while covered by the placed confirmation or while an order is in flight. */}
         <Animated.View
-          accessibilityElementsHidden={covered}
-          importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={covered ? 'none' : 'auto'}
-          style={[styles.form, push.behindStyle]}
+          accessibilityElementsHidden={covered || busy}
+          importantForAccessibility={covered || busy ? 'no-hide-descendants' : 'auto'}
+          // Locked while the order is priced and signed: an edit then would abort the request mid-signature.
+          // The action itself shows the wait.
+          pointerEvents={covered || busy ? 'none' : 'auto'}
+          style={styles.form}
         >
           <MorphView style={[styles.top, editor === 'leverage' && styles.grow]}>
             {cannotFund ? null : (
@@ -220,9 +213,8 @@ export function PhoenixOrderTicket(props: {
             <OptionCard
               accessibilityHint="Opens leverage"
               expanded={editor === 'leverage'}
-              icon={(glyph) => <Ionicons {...glyph} name="speedometer-outline" />}
+              icon={(glyph) => <Icon3D name="leverage" size={glyph.size} />}
               onToggle={editing.toggle}
-              subtitle={`${marginMode === 'cross' ? 'Cross' : 'Isolated'} margin · up to ${props.market.maxLeverage}×`}
               title="Leverage"
               value={`${draft.leverage}×`}
             >
@@ -243,15 +235,15 @@ export function PhoenixOrderTicket(props: {
               mounted or unmounted would hold still while the cards above sprang past it, and sit across them.
               Folded on the same spring, each is always exactly the room its neighbours are giving up. */}
           <MorphView style={[styles.bottom, editor === 'leverage' && styles.fit]}>
-            {/* The leverage editor carries its own position size. Review rounds the estimate down
-                to the market's lot.
-
-                The widest break in the column is under these rather than above them. The figures read with
-                the options they summarise, and the presets with the keypad they fill. */}
-            <Collapsible collapsed={editor !== null} spaceAfter={spacing.md}>
+            {/* One line: the size the amount and leverage come to, at the live mark. The order rounds it
+                down to the market's lot, so the size placed is never above this. */}
+            <Collapsible collapsed={editor !== null} spaceAfter={spacing.sm}>
               <View style={styles.figures}>
-                <TicketFigure label="Position size" value={positionSizeEstimate(collateral, draft.leverage)} />
-                <TicketFigure label="Mark price" screenReaderLabel="Live mark price" value={markText} />
+                <TicketFigure
+                  label="Position size"
+                  screenReaderLabel="Position size at the live mark"
+                  value={size === '--' ? '—' : `${size} at ${markText}`}
+                />
               </View>
             </Collapsible>
             <Collapsible collapsed={cannotFund || editor !== null} spaceAfter={spacing.sm}>
@@ -263,47 +255,28 @@ export function PhoenixOrderTicket(props: {
             </Collapsible>
             {/* Keyed by mode, so switching swaps one action for the other in the same place, the new one
                 fading up over where the old one was. */}
-            <MorphView fadeIn key={editor === null ? 'review' : 'done'}>
+            <MorphView fadeIn key={editor === null ? 'place' : 'done'}>
               {editor === null ? (
                 <TicketPrimaryAction
                   block={block}
                   cannotFund={cannotFund}
+                  onPlace={place}
                   onRequestFunding={props.onRequestFunding}
-                  onReview={startReview}
                   phase={phase}
                   recoveryPending={account.recovery.pending}
                   side={props.side}
-                  tone={tone}
+                  firstTradeAction={flow.awaitingFirstOrder ? 'review' : portfolio.initialized ? undefined : 'activate'}
                 />
               ) : (
-                <TicketActionButton
-                  accessibilityHint="Closes the open option"
-                  label="Done"
-                  onPress={editing.close}
-                  tone="neutral"
-                />
+                <ChunkyButton accessibilityHint="Closes the open option" label="Done" onPress={editing.close} variant="orange" />
               )}
             </MorphView>
           </MorphView>
         </Animated.View>
       </LayoutAnimationConfig>
 
-      <TicketPage transition={push}>
-        {shownReview === null ? null : (
-          <ReviewPage
-            baseAsset={props.market.baseAsset}
-            plan={shownReview}
-            onBack={reset}
-            onConfirmOrder={flow.confirm}
-            onRefresh={() => void flow.prepare()}
-            refreshing={phase === 'preparing'}
-            submitting={phase === 'submitting'}
-          />
-        )}
-      </TicketPage>
-
-      {/* Last, so it covers the review as well as the form. Dismissing it clears the entry and the exits:
-          they were for the order that just landed, and the next one starts from its own. */}
+      {/* Last, so it covers the form. Dismissing it clears the entry: it was for the order that just
+          landed, and the next one starts from its own. */}
       <OrderPlacedCard
         baseAsset={props.market.baseAsset}
         onDismissed={() => {
@@ -323,13 +296,13 @@ const styles = StyleSheet.create({
   // exactly as tall as its editor rather than stretching into that space.
   //
   // Spare height goes to whatever is typing or being edited, never to an empty band between groups. With
-  // the keypad at its floor the whole ticket still just fits the body a 6.1-inch iPhone gives the sheet; on
-  // anything shorter the sheet scrolls, and on anything taller the keys or the open card get the difference.
+  // the keypad at its floor the whole ticket still just fits the body a 6.1-inch iPhone gives the card; on
+  // anything shorter the card scrolls, and on anything taller the keys or the open card get the difference.
   //
   // That fit is a fixed budget. The room under the figures is paid for here and under the keypad, each of
   // which sits beside something that already holds its own space: the figures' rows and the keys' rows both
   // carry their own leading.
-  form: { flexGrow: 1, gap: spacing.sm },
+  form: { flexGrow: 1, gap: spacing.xs },
   top: { gap: spacing.xs },
   grow: { flexGrow: 1 },
   // No `gap`: every section above the action can fold, and a folded section would still claim its gap.
@@ -337,5 +310,5 @@ const styles = StyleSheet.create({
   // open, or a deposit that cannot be paid — so the action still sits at the bottom.
   bottom: { flexGrow: 1, justifyContent: 'flex-end' },
   fit: { flexGrow: 0 },
-  figures: { gap: spacing.xxs, paddingHorizontal: spacing.xxs },
+  figures: { paddingTop: spacing.xs, paddingHorizontal: spacing.xs },
 });

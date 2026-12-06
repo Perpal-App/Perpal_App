@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { createPrivyLegacyTransactionAuthority, createPrivyMultiAuthorityLegacySigner, createPrivyVersionedTransactionAuthority } from '@/integrations/privy/privySolanaTransactionAuthority';
+import { createPrivyLegacyTransactionAuthority, createPrivyMultiAuthorityLegacySigner } from '@/integrations/privy/privySolanaTransactionAuthority';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   readActivatedTradingWallet,
@@ -362,13 +362,6 @@ export function TradingSessionProvider({
     return phoenixSigner(address);
   }, [address, phoenixSigner]);
 
-  const phoenixFlightSigner = useCallback(async (coSignerAddress: string) => {
-    if (primaryWallet === undefined || status !== 'ready') throw new Error('Your main wallet is unavailable.');
-    const provider = await primaryWallet.getProvider();
-    if (walletAddressRef.current !== primaryWallet.address) throw new Error('The active wallet changed.');
-    return createPrivyVersionedTransactionAuthority({ address: primaryWallet.address, coSignerAddress, provider });
-  }, [primaryWallet, status]);
-
   const value = useMemo(
     () => ({
       activate,
@@ -377,7 +370,6 @@ export function TradingSessionProvider({
       generation,
       feePayerSigner,
       mainWalletAddress,
-      phoenixFlightSigner,
       phoenixSigner,
       recovery,
       recover,
@@ -386,7 +378,7 @@ export function TradingSessionProvider({
       status,
     }),
     [
-      activate, address, error, feePayerSigner, generation, mainWalletAddress, phoenixFlightSigner, phoenixSigner,
+      activate, address, error, feePayerSigner, generation, mainWalletAddress, phoenixSigner,
       recover, recovery, retryRestore, signer, status,
     ],
   );

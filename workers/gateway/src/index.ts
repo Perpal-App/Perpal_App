@@ -294,7 +294,7 @@ export default {
 
     if (actionOperation !== undefined) {
       const result = await handleSignedAction({
-        operation: actionOperation, env, config, payload: bodyResult.payload, traceId,
+        operation: actionOperation, config, payload: bodyResult.payload, traceId,
       });
       return complete(result.response, result.outcome, operation, {
         auth: authDuration,

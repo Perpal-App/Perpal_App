@@ -21,7 +21,6 @@ import {
   type PhoenixProjectedRisk,
 } from '@/integrations/perps/phoenix/phoenixOrderRisk';
 import { phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import {
   estimatePhoenixOrderFee,
   formatDecimal,
@@ -36,9 +35,8 @@ import {
   type PhoenixOrderType,
 } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { newTraceId } from '@/integrations/observability/clientTelemetry';
-import { verifiedPhoenixClient, type PhoenixRpc } from '@/integrations/perps/phoenix/phoenixTransactions';
+import type { PhoenixRpc } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { quotePhoenixDeposit } from './phoenixDeposit';
-import type { PhoenixFlightPlan } from './phoenixFlightOrder';
 
 export {
   PhoenixOrderValidationError,
@@ -89,7 +87,7 @@ export type PhoenixOrderPlan = {
   readonly takeProfit: PhoenixTriggerOrder | null;
   readonly traceId: string;
   readonly owner?: string;
-  readonly flight?: PhoenixFlightPlan;
+  readonly networkFeeLamports?: bigint;
   readonly walletFunding?: {
     readonly owner: string;
     readonly amountBaseUnits: bigint;
@@ -124,7 +122,6 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   readonly apiOrigin: string;
   readonly signal?: AbortSignal | undefined;
   readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string; readonly usdcMint?: string };
-  readonly flight?: PhoenixFlightPlan;
 }): Promise<PhoenixOrderPlan> {
   const [reviewedSetting, otherSnapshots] = await Promise.all([
     input.action === 'open'
@@ -142,22 +139,18 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   ]);
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   let plan = buildPhoenixOrderPlan({ ...input, owner: input.account, reviewedSetting, otherSnapshots });
-  if (input.flight !== undefined) plan = { ...plan, flight: input.flight };
   const quote = input.transactionQuote;
   const cancellation = input.signal === undefined ? {} : { signal: input.signal };
   if (plan.walletFunding !== undefined) {
     if (quote?.usdcMint === undefined || quote.feePayer !== input.account || plan.walletFunding.owner !== input.account) {
       throw new Error('Wallet funding is unavailable.');
     }
-    const terms = input.flight === undefined
-      ? await checkedDeposit({ ...quote, ...cancellation, owner: input.account,
-          apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits })
-      : await firstDepositTerms({ ...quote, ...cancellation, owner: input.account, apiOrigin: input.apiOrigin,
-          mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits });
+    const terms = await checkedDeposit({ ...quote, ...cancellation, owner: input.account,
+      apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits });
     plan = { ...plan, walletFunding: { ...plan.walletFunding,
       rentLamports: terms.rentLamports, walletUsdcBaseUnits: terms.tokenBalanceBaseUnits } };
   }
-  if (plan.isolated?.needsRegistration && input.flight === undefined) {
+  if (plan.isolated?.needsRegistration) {
     if (quote === undefined) throw new Error('Phoenix account rent is unavailable.');
     const rentLamports = await quotePhoenixIsolatedRent({
       ...quote, ...cancellation, account: input.account, apiOrigin: input.apiOrigin,
@@ -177,21 +170,6 @@ async function checkedDeposit(input: Parameters<typeof quotePhoenixDeposit>[0]) 
       ? 'Not enough wallet USDC.' : 'Add SOL for fees and rent.');
   }
   return deposit;
-}
-
-async function firstDepositTerms(input: PhoenixRpc & {
-  readonly owner: string; readonly apiOrigin: string; readonly mint: string; readonly amountBaseUnits: bigint;
-}) {
-  const { keys } = await verifiedPhoenixClient(input.apiOrigin);
-  const [wallet, destination] = await Promise.all([
-    readSwapTokenAccount({ ...input, decimals: 6 }),
-    readSwapTokenAccount({ ...input, decimals: 6, mint: keys.canonicalMint }),
-  ]);
-  if (wallet.amountBaseUnits < input.amountBaseUnits) throw new PhoenixOrderValidationError('Not enough wallet USDC.');
-  return {
-    tokenBalanceBaseUnits: wallet.amountBaseUnits,
-    rentLamports: destination.exists ? 0n : await readTokenAccountRent(input),
-  };
 }
 
 /**

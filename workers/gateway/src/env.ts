@@ -21,7 +21,6 @@ export type WorkerEnv = {
   readonly PYTH_API_KEY?: string;
   readonly JUPITER_API_KEY?: string;
   readonly COINGECKO_API_KEY?: string;
-  readonly PHOENIX_FLIGHT_ONBOARDER_KEYPAIR?: string;
 
   // Vars
   readonly PERPS_PROVIDERS?: string;
@@ -37,9 +36,6 @@ export type WorkerEnv = {
   readonly USD_ECONOMIC_CALENDAR_URL?: string;
   readonly JUPITER_API_ORIGIN?: string;
   readonly COINGECKO_API_ORIGIN?: string;
-  readonly PHOENIX_FLIGHT_API_ORIGIN?: string;
-  readonly PHOENIX_FLIGHT_BUILDER_AUTHORITY?: string;
-  readonly PHOENIX_FLIGHT_LOOKUP_TABLES?: string;
   readonly SWAP_ASSET_MINTS?: string;
   readonly STABLECOIN_MINTS?: string;
 

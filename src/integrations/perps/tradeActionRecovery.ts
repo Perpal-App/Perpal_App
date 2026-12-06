@@ -67,6 +67,7 @@ export async function reconcilePendingTradeAction(input: {
   if (record === null) return 'none';
   input.onRecord?.(record);
   const walletSwap = record.provider === 'wallet' && record.kind === 'conversion';
+  const registration = record.kind === 'phoenix-registration';
   let priceMoved = false;
 
   const statusInput = {
@@ -80,6 +81,7 @@ export async function reconcilePendingTradeAction(input: {
         priceMoved = isJupiterSlippage(failure, storedJupiterRouteIndex(record.signedTransactionBase64));
       },
     } : {}),
+    ...(registration ? { operation: 'phoenix_registration', requireConfirmedFailure: true } : {}),
     ...(record.kind === 'fast-collateral'
       ? {
           instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
@@ -108,8 +110,8 @@ export async function reconcilePendingTradeAction(input: {
   const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'withdraw-with-fee-payer' ||
     ((record.kind === 'collateral' || record.kind === 'phoenix-order') &&
       Transaction.from(base64.decode(record.signedTransactionBase64)).signatures.length > 1);
-  const expirySlot = walletSwap && record.lastValidBlockHeight !== undefined
-    ? await finalizedWalletSwapExpirySlot(input, record.lastValidBlockHeight)
+  const expirySlot = (walletSwap || registration) && record.lastValidBlockHeight !== undefined
+    ? await finalizedTransactionExpirySlot(input, record.lastValidBlockHeight)
     : undefined;
   const current = expirySlot !== undefined
     ? expirySlot === null
@@ -128,7 +130,7 @@ export async function reconcilePendingTradeAction(input: {
     // `processed` means a node has already observed execution. A dead recent blockhash prevents a new
     // landing, but it does not erase that observation; keep tracking until the cluster resolves it.
     if (status === 'processed') return 'pending';
-    if (walletSwap) {
+    if (walletSwap || registration) {
       // A transaction can land between the first status read and the expiry check.
       const latest = await readSubmittedTransactionStatus({
         ...statusInput,
@@ -142,7 +144,7 @@ export async function reconcilePendingTradeAction(input: {
     return 'expired';
   }
 
-  if (record.kind === 'phoenix-registration' || input.signal?.aborted) return 'pending';
+  if (registration || input.signal?.aborted) return 'pending';
 
   // The original submission already asks each provider for bounded rebroadcasts. This resend covers
   // app/network interruption and carries the record's idempotency key, so it is the same request and
@@ -229,7 +231,7 @@ function storedJupiterRouteIndex(signedTransactionBase64: string | null): number
   }
 }
 
-async function finalizedWalletSwapExpirySlot(
+async function finalizedTransactionExpirySlot(
   input: { readonly rpcUrl: string; readonly signer: GatewayRequestSigner; readonly signal?: AbortSignal },
   lastValidBlockHeight: number,
 ): Promise<number | null> {

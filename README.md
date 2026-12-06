@@ -161,7 +161,6 @@ The chart is native (`src/features/trade/components/chart/`): a static SVG line 
 | `POST /v1/swap/quote` | Signed | Jupiter quote for the selected mint pair |
 | `POST /v1/swap/build` | Signed | Jupiter swap route |
 | `POST /v1/swap/exit-quote` | Signed | Read-only Jupiter estimate for selling the reviewed SOL amount back to USDC |
-| `POST /v1/phoenix/flight` and `/v1/phoenix/flight/sign` | Signed | Flight configuration and onboarding-only co-signature |
 | `POST /v1/telemetry` | Signed | Client telemetry into Workers Analytics Engine |
 | `/v1/token-prices` | Public | Jupiter USD prices |
 | `/v1/sentiment/fear-greed` | Public | Fear and Greed index |
@@ -185,22 +184,11 @@ npm run deploy:mainnet
 npm run tail:mainnet                                   # live logs
 ```
 
-### Enable Phoenix Flight
+### First Phoenix trade
 
-1. Register the Perpal builder in [Phoenix Flight](https://flight.phoenix.trade/). Set its onboarding public key and verify that the dashboard shows remaining onboardings.
-2. Set `PHOENIX_FLIGHT_BUILDER_AUTHORITY` to the builder's public wallet address under `[env.mainnet.vars]` in `workers/gateway/wrangler.toml` so redeployments retain it. Upload the 64-byte Solana CLI JSON file for the dedicated signer whose public key is registered with the builder. Keep the builder's admin signing key offline.
+The trade ticket quotes the Solana network fee and rent for a 32-slot Phoenix trader account. The main wallet pays and signs after the user approves. Phoenix completes and submits activation through its public registration API. Once activation confirms, the user returns to the draft and can review and approve the order. Previously activated wallets go straight to the order.
 
-   ```sh
-   cd workers/gateway
-   npx wrangler secret put PHOENIX_FLIGHT_ONBOARDER_KEYPAIR --env mainnet < /secure/path/to/onboarder.json
-   npm run deploy:mainnet
-   ```
-
-3. Verify a first trade from a fresh wallet with SOL and USDC. For markets that need transaction compression, set `PHOENIX_FLIGHT_LOOKUP_TABLES` to a comma-separated list of up to four active mainnet lookup table addresses containing shared deposit and order accounts. A trade that exceeds Solana's limits stops before approval.
-
-If the app reports `phoenix_flight_unconfigured`, compare the active mainnet Worker's bindings with the names above and check the Worker logs for the same trace ID.
-
-The Worker uses the existing gateway URL. The mobile app needs no Flight secret or builder address in its build environment.
+Activation uses the configured Phoenix API origin and the existing gateway for Solana reads. Check both confirmations on a fresh mainnet wallet with SOL and USDC before releasing the mobile build.
 
 ## Configuration
 
