@@ -52,7 +52,28 @@ export function phoenixInstruction(ix: RiseInstruction): TransactionInstruction 
   });
 }
 
-export async function verifiedPhoenixClient(origin: string) {
+let verifiedExchange: {
+  readonly origin: string;
+  readonly request: ReturnType<typeof fetchVerifiedExchange>;
+  expiresAt: number;
+} | undefined;
+
+export function verifiedPhoenixClient(origin: string): ReturnType<typeof fetchVerifiedExchange> {
+  if (verifiedExchange?.origin === origin && Date.now() < verifiedExchange.expiresAt) {
+    return verifiedExchange.request;
+  }
+  const request = fetchVerifiedExchange(origin);
+  const entry = { origin, request, expiresAt: Number.POSITIVE_INFINITY };
+  verifiedExchange = entry;
+  void request.then(() => {
+    entry.expiresAt = Date.now() + 10_000;
+  }, () => {
+    if (verifiedExchange === entry) verifiedExchange = undefined;
+  });
+  return request;
+}
+
+async function fetchVerifiedExchange(origin: string) {
   const config = readAppConfig();
   if (!config.ok) throw new Error('Phoenix configuration is unavailable.');
   const { phoenixCentralState, phoenixProgramId, phoenixVault, usdcMint } = config.value.perps;
@@ -159,6 +180,9 @@ export async function quotePhoenixTransaction(
   ]);
   if (simulation.value.err !== null) {
     const error = simulation.value.err;
+    if (error === 'InsufficientFundsForFee' || (typeof error === 'object' && 'InsufficientFundsForRent' in error)) {
+      throw new Error('Add SOL for fees and rent.');
+    }
     const detail = typeof error === 'object' && 'InstructionError' in error ? error.InstructionError : null;
     throw new PhoenixTransactionSimulationError(Array.isArray(detail) && detail[1] === 'ComputationalBudgetExceeded');
   }

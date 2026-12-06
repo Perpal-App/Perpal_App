@@ -36,7 +36,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { newTraceId } from '@/integrations/observability/clientTelemetry';
 import type { PhoenixRpc } from '@/integrations/perps/phoenix/phoenixTransactions';
-import { quotePhoenixDeposit } from './phoenixDeposit';
+import { readPhoenixDepositTerms } from './phoenixDeposit';
 
 export {
   PhoenixOrderValidationError,
@@ -145,8 +145,11 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
     if (quote?.usdcMint === undefined || quote.feePayer !== input.account || plan.walletFunding.owner !== input.account) {
       throw new Error('Wallet funding is unavailable.');
     }
-    const terms = await checkedDeposit({ ...quote, ...cancellation, owner: input.account,
+    const terms = await readPhoenixDepositTerms({ ...quote, ...cancellation, owner: input.account,
       apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: plan.walletFunding.amountBaseUnits });
+    if (terms.tokenBalanceBaseUnits < plan.walletFunding.amountBaseUnits) {
+      throw new PhoenixOrderValidationError('Not enough wallet USDC.');
+    }
     plan = { ...plan, walletFunding: { ...plan.walletFunding,
       rentLamports: terms.rentLamports, walletUsdcBaseUnits: terms.tokenBalanceBaseUnits } };
   }
@@ -161,15 +164,6 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   if (!isPhoenixPriceCurrent(input.snapshot)) throw new Error('Phoenix price changed. Review the order again.');
   return plan;
-}
-
-async function checkedDeposit(input: Parameters<typeof quotePhoenixDeposit>[0]) {
-  const deposit = await quotePhoenixDeposit(input);
-  if (deposit.simulation !== 'passed') {
-    throw new PhoenixOrderValidationError(deposit.simulation === 'insufficient-token'
-      ? 'Not enough wallet USDC.' : 'Add SOL for fees and rent.');
-  }
-  return deposit;
 }
 
 /**

@@ -1,5 +1,8 @@
 import { formatPerpPrice } from '@/domain/money/amount';
-import { selectCurrentPhoenixSnapshot, toPhoenixSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
+import {
+  fetchPhoenixMarketConfig, selectCurrentPhoenixSnapshot, toPhoenixSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 
 jest.mock('@/integrations/perps/phoenix/phoenixClient', () => ({ phoenixClient: jest.fn() }));
 
@@ -36,5 +39,41 @@ describe('Shared Phoenix market price', () => {
     expect(selectCurrentPhoenixSnapshot('BTC', older, polled, now)).toBe(polled);
     expect(selectCurrentPhoenixSnapshot('BTC', wrongMarket, polled, now)).toBe(polled);
     expect(selectCurrentPhoenixSnapshot('BTC', wrongMarket, polled, now + 30_000)).toBeNull();
+  });
+});
+
+describe('Phoenix market config reads', () => {
+  function mockMarketReader(getMarket: jest.Mock) {
+    jest.mocked(phoenixClient).mockReturnValue({
+      api: { markets: () => ({ getMarket }) },
+    } as unknown as ReturnType<typeof phoenixClient>);
+  }
+
+  it('shares concurrent reads and refreshes after the short reuse window', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    const market = { symbol: 'BTC' };
+    const read = jest.fn().mockResolvedValue(market);
+    mockMarketReader(read);
+
+    const first = fetchPhoenixMarketConfig('https://phoenix.example', 'BTC');
+    const second = fetchPhoenixMarketConfig('https://phoenix.example', 'BTC');
+    expect(second).toBe(first);
+    await expect(first).resolves.toBe(market);
+    await fetchPhoenixMarketConfig('https://phoenix.example', 'BTC');
+    expect(read).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(4_000);
+    await fetchPhoenixMarketConfig('https://phoenix.example', 'BTC');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears a failed read so a later attempt can fetch again', async () => {
+    const market = { symbol: 'SOL' };
+    const read = jest.fn().mockRejectedValueOnce(new Error('Rate limited')).mockResolvedValueOnce(market);
+    mockMarketReader(read);
+
+    await expect(fetchPhoenixMarketConfig('https://phoenix.example', 'SOL')).rejects.toThrow('Rate limited');
+    await expect(fetchPhoenixMarketConfig('https://phoenix.example', 'SOL')).resolves.toBe(market);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

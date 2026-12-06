@@ -16,18 +16,18 @@ import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/sig
 import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
-import { phoenixClient } from './phoenixClient';
 import { getPhoenixDepositInstructions } from './phoenixCollateralInstructions';
 import { buildPhoenixIsolatedSetup, selectPhoenixIsolatedAccount } from './phoenixIsolatedMargin';
 import {
-  fetchPhoenixMarketSnapshots, fetchPhoenixPrice, phoenixFormatTicks, phoenixMarketAcceptsOrders,
+  fetchPhoenixMarketConfig, fetchPhoenixMarketSnapshots, fetchPhoenixPrice, isPhoenixPriceCurrent,
+  phoenixFormatTicks, phoenixMarketAcceptsOrders,
   selectCurrentPhoenixSnapshot, type PhoenixMarketSnapshot,
 } from './phoenixMarketData';
 import type { PhoenixOrderPlan } from './phoenixOrder';
 import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
 import { hasOtherPhoenixMarketExposure, projectPhoenixOpeningRisk } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
-import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees } from './phoenixPortfolio';
+import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
   assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, phoenixInstruction, quotePhoenixTransaction,
@@ -67,8 +67,10 @@ export class PhoenixCommandPendingError extends Error {
 type OrderDraft = Omit<OrderInput, 'publicSigner'> & { readonly plan: PhoenixOrderPlan };
 type MarketMarkReader = { readonly readMarketMark?: () => PhoenixMarketSnapshot };
 
-export async function previewFundedPhoenixOrder(input: OrderDraft & MarketMarkReader): Promise<PhoenixOrderPlan> {
-  const { instructions, reviewedRent } = await orderInstructions(input);
+export async function previewFundedPhoenixOrder(input: OrderDraft & MarketMarkReader & {
+  readonly portfolio: PhoenixPortfolioSnapshot;
+}): Promise<PhoenixOrderPlan> {
+  const { instructions, reviewedRent } = await orderInstructions(input, input.portfolio);
   const { feeLamports } = await quoteOrder(input, instructions, input.plan.expiresAtMs, reviewedRent, true);
   return { ...input.plan, networkFeeLamports: feeLamports };
 }
@@ -85,7 +87,7 @@ export async function submitPhoenixOrder(input: OrderInput & MarketMarkReader & 
   return { orderId: signature, orderStatus: 'accepted', traceId: plan.traceId };
 }
 
-async function orderInstructions(input: OrderDraft & MarketMarkReader) {
+async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPortfolio?: PhoenixPortfolioSnapshot) {
   const { plan } = input;
   const isolated = plan.isolated;
   if (plan.owner !== undefined && plan.owner !== input.account) throw new Error('Review the order for your active wallet.');
@@ -101,11 +103,17 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader) {
   }
   if (Date.now() >= plan.expiresAtMs) throw new Error('The order quote expired. Review it again.');
 
+  const mark = input.readMarketMark?.();
+  const now = Date.now();
+  const recentMark = mark?.venueRef === plan.symbol && isPhoenixPriceCurrent(mark, now) &&
+    now - mark.pricePublishedAtMs < 5_000;
   const [{ client, keys, usdcMint }, polled, portfolio, market] = await Promise.all([
     verifiedPhoenixClient(input.apiOrigin),
-    fetchPhoenixPrice(input.apiOrigin, plan.symbol, input.signal),
-    fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
-    phoenixClient(input.apiOrigin).api.markets().getMarket(plan.symbol),
+    recentMark ? mark : fetchPhoenixPrice(input.apiOrigin, plan.symbol, input.signal),
+    previewPortfolio !== undefined && now - previewPortfolio.fetchedAtMs < 5_000
+      ? previewPortfolio
+      : fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
+    fetchPhoenixMarketConfig(input.apiOrigin, plan.symbol),
   ]);
   const fresh = selectCurrentPhoenixSnapshot(plan.symbol, input.readMarketMark?.() ?? null, polled);
   const tier = market.leverageTiers[0];
@@ -145,9 +153,9 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader) {
   }
 
   const side = plan.signedSide === 'bid' ? Side.Bid : Side.Ask;
-  const mark = parseDecimal(plan.markPrice, PRICE_DECIMALS);
+  const reviewedMark = parseDecimal(plan.markPrice, PRICE_DECIMALS);
   const slippage = parseDecimal(plan.slippagePercent, 2);
-  const bound = mark * (side === Side.Bid ? 10_000n + slippage : 10_000n - slippage) / 10_000n;
+  const bound = reviewedMark * (side === Side.Bid ? 10_000n + slippage : 10_000n - slippage) / 10_000n;
   if (plan.orderType === 'market' &&
       (side === Side.Bid ? fresh.price.baseUnits > bound : fresh.price.baseUnits < bound)) {
     throw new Error('The mark price moved beyond the reviewed limit. Review the order again.');

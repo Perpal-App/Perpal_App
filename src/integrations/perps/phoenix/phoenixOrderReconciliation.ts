@@ -1,5 +1,4 @@
-import { phoenixClient } from './phoenixClient';
-import { fetchPhoenixMarketCatalog, phoenixMarketAcceptsOrders } from './phoenixMarketData';
+import { fetchPhoenixMarketCatalog, fetchPhoenixMarketConfig, phoenixMarketAcceptsOrders } from './phoenixMarketData';
 
 export type PhoenixOrderStatus = 'open' | 'partially_filled' | 'filled' | 'cancelled' | 'rejected';
 
@@ -21,7 +20,7 @@ export async function fetchPhoenixMarketSetting(input: {
   readonly signal?: AbortSignal | undefined;
   readonly symbol: string;
 }): Promise<PhoenixMarketSetting> {
-  const market = await phoenixClient(input.apiOrigin).api.markets().getMarket(input.symbol);
+  const market = await fetchPhoenixMarketConfig(input.apiOrigin, input.symbol);
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   const tier = market.leverageTiers[0];
   if (market.symbol !== input.symbol || !phoenixMarketAcceptsOrders(market) || tier === undefined ||

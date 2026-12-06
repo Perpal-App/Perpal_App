@@ -11,6 +11,7 @@ import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActi
 import { logTradeError } from '@/integrations/observability/tradeError';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { quotePhoenixActivation, submitPhoenixActivation } from '@/integrations/perps/phoenix/phoenixActivation';
+import { isPhoenixRateLimited } from '@/integrations/perps/phoenix/phoenixApi';
 import {
   preparePhoenixOrder,
   PhoenixCommandPendingError,
@@ -32,6 +33,8 @@ import {
 } from '@/storage/inAppNotifications';
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+
+const PHOENIX_BUSY = 'Phoenix busy. Try shortly.';
 
 export type PhoenixOrderPhase =
   | 'idle'
@@ -220,6 +223,9 @@ export function usePhoenixOrderFlow(input: {
     controller.current?.abort();
     controller.current = abort;
     setPhase('preparing');
+    const startedAt = performance.now();
+    const stopPreparing = showAppProgressToast('Preparing order…');
+    abort.signal.addEventListener('abort', stopPreparing, { once: true });
     try {
       const recoveryStatus = await input.recovery.reconcile(abort.signal);
       if (recoveryStatus === 'pending' || recoveryStatus === 'indexing') {
@@ -248,6 +254,7 @@ export function usePhoenixOrderFlow(input: {
         if (activationConfirmedOwner.current !== account) {
           const activationInput = { ...rpc, owner: account };
           const quote = await quotePhoenixActivation(activationInput);
+          stopPreparing();
           if (!await reviewPhoenixActivation(quote, abort.signal)) return null;
           // A loader toast for as long as the activation is signing and landing, then one line saying
           // how it went. A failure is reported by the catch below, once the loader is gone.
@@ -300,7 +307,9 @@ export function usePhoenixOrderFlow(input: {
         triggerPrice: draft.triggerPrice,
       });
       if (nextPlan.walletFunding !== undefined || reviewRequested) {
-        nextPlan = await previewFundedPhoenixOrder({ ...rpc, account, feePayer: account, plan: nextPlan, readMarketMark });
+        nextPlan = await previewFundedPhoenixOrder({
+          ...rpc, account, feePayer: account, plan: nextPlan, portfolio, readMarketMark,
+        });
       }
       if (abort.signal.aborted) return null;
       // The setting it has just read, kept so the next order can be priced without reading it again.
@@ -311,15 +320,18 @@ export function usePhoenixOrderFlow(input: {
         if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
           showAppToast({ outcome: 'error', message: toastReason(cause, 'Check the order.') });
         } else {
-          logTradeError('phoenix', 'preparation', cause);
+          logTradeError('phoenix', 'preparation', cause, performance.now() - startedAt);
           showAppToast({
             outcome: 'error',
-            message: toastReason(cause, 'Order failed. Try again.'),
+            message: isPhoenixRateLimited(cause) ? PHOENIX_BUSY : toastReason(cause, 'Order failed. Try again.'),
           });
         }
         setPhase('idle');
       }
       return null;
+    } finally {
+      abort.signal.removeEventListener('abort', stopPreparing);
+      stopPreparing();
     }
   };
 
@@ -328,14 +340,16 @@ export function usePhoenixOrderFlow(input: {
     const abort = new AbortController();
     controller.current = abort;
     const scopeToken = captureInAppNotificationScope();
+    const startedAt = performance.now();
     setPhase('submitting');
     // The loader toast covers signing and landing; the notification below replaces it with the result.
     const stopPlacing = showAppProgressToast(`Opening ${confirmed.side} ${input.market.baseAsset}…`);
+    abort.signal.addEventListener('abort', stopPlacing, { once: true });
     try {
       const result = await submitPhoenixOrder({
         account,
         apiOrigin: input.venue.apiOrigin,
-        intentStartedAtMs: performance.now(),
+        intentStartedAtMs: startedAt,
         feePayer: account,
         publicSigner: session.phoenixSigner,
         plan: confirmed,
@@ -366,23 +380,25 @@ export function usePhoenixOrderFlow(input: {
       stopPlacing();
       if (abort.signal.aborted) return;
       if (!(cause instanceof PhoenixCommandPendingError)) {
-        logTradeError('phoenix', 'submission', cause);
+        logTradeError('phoenix', 'submission', cause, performance.now() - startedAt);
       }
+      const pending = cause instanceof PhoenixCommandPendingError;
+      const rateLimited = isPhoenixRateLimited(cause);
       setPhase('idle');
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: confirmed.clientOrderId }],
         kind: 'trade',
-        outcome: cause instanceof PhoenixCommandPendingError ? 'info' : 'error',
-        status: cause instanceof PhoenixCommandPendingError ? 'submitted' : 'failed',
-        title: cause instanceof PhoenixCommandPendingError
-          ? 'Order status pending'
-          : 'Order failed',
-        toast: cause instanceof PhoenixCommandPendingError ? 'Order confirming…' : 'Order failed',
-        message: cause instanceof Error
+        outcome: pending ? 'info' : 'error',
+        status: pending ? 'submitted' : 'failed',
+        title: pending ? 'Order status pending' : 'Order failed',
+        toast: pending ? 'Order confirming…' : rateLimited ? PHOENIX_BUSY : 'Order failed',
+        message: rateLimited ? PHOENIX_BUSY : cause instanceof Error
           ? cause.message
           : `${input.market.baseAsset} order failed.`,
         scopeToken,
       });
+    } finally {
+      abort.signal.removeEventListener('abort', stopPlacing);
     }
   };
 

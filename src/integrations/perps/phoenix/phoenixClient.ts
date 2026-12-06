@@ -15,6 +15,10 @@ export function phoenixClient(origin: string): PhoenixClient {
     apiUrl: origin,
     rpcUrl: config.value.api.publicRpcUrl,
     ws: { url: `${config.value.perps.phoenixWsOrigin}/v1/ws` },
+    // Longer Retry-After windows are handled by polling callers, outside an order's review window.
+    timeout: 4_000,
+    rateLimitRetry: { maxRetries: 1, maxTotalWaitMs: 1_250, fallbackDelayMs: 750 },
+    rateLimitCooldown: { maxDelayMs: 1_250, fallbackDelayMs: 750 },
   });
   connection = { origin, client };
   return client;

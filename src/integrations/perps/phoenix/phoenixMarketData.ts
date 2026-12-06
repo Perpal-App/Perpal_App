@@ -49,6 +49,10 @@ type Catalog = {
 
 let catalog: { origin: string; receivedAt: number; data: Catalog } | undefined;
 let catalogRequest: { origin: string; promise: Promise<Catalog> } | undefined;
+const marketConfigReads = new Map<string, {
+  readonly request: Promise<ExchangeMarketConfig>;
+  expiresAt: number;
+}>();
 
 export function fetchPhoenixMarketCatalog(origin: string): Promise<Catalog> {
   if (catalog?.origin === origin && Date.now() - catalog.receivedAt < CATALOG_MAX_AGE_MS) {
@@ -75,11 +79,30 @@ export function fetchPhoenixMarketCatalog(origin: string): Promise<Catalog> {
 }
 
 export async function fetchPhoenixMarket(origin: string, symbol: string, signal?: AbortSignal) {
-  const row = await phoenixClient(origin).api.markets().getMarket(symbol);
+  const row = await fetchPhoenixMarketConfig(origin, symbol);
   if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
   const market = toPhoenixMarket(row);
   if (market === null || row.symbol !== symbol) throw new Error('Phoenix market parameters are unavailable.');
   return market;
+}
+
+export function fetchPhoenixMarketConfig(origin: string, symbol: string): Promise<ExchangeMarketConfig> {
+  const now = Date.now();
+  const key = `${origin}:\u0000${symbol}`;
+  const cached = marketConfigReads.get(key);
+  if (cached !== undefined && now < cached.expiresAt) return cached.request;
+  for (const [id, entry] of marketConfigReads) {
+    if (now >= entry.expiresAt) marketConfigReads.delete(id);
+  }
+  const request = phoenixClient(origin).api.markets().getMarket(symbol);
+  const entry = { request, expiresAt: Number.POSITIVE_INFINITY };
+  marketConfigReads.set(key, entry);
+  void request.then(() => {
+    entry.expiresAt = Date.now() + 3_000;
+  }, () => {
+    marketConfigReads.delete(key);
+  });
+  return request;
 }
 
 export function phoenixMarketAcceptsOrders(market: ExchangeMarketConfig): boolean {
