@@ -20,11 +20,13 @@ const KIND_WORDS: Readonly<Record<ActivityKind, string>> = {
  * (with or without grouping commas), a pasted address or transaction hash, and the day ("today", "sep 28"). Every word of the query must
  * match, so "sol failed" finds the failed SOL sends. A blank query matches everything.
  */
-export function matchesActivityQuery(item: ActivityItem, query: string): boolean {
+export function activityQueryMatcher(query: string): (item: ActivityItem) => boolean {
   const words = normalize(query).split(/\s+/u).filter((word) => word.length > 0);
-  if (words.length === 0) return true;
-  const haystack = searchText(item);
-  return words.every((word) => haystack.includes(word));
+  if (words.length === 0) return () => true;
+  return (item) => {
+    const haystack = searchText(item);
+    return words.every((word) => haystack.includes(word));
+  };
 }
 
 /** Built once per event, not per keystroke: date formatting is the costly part. */

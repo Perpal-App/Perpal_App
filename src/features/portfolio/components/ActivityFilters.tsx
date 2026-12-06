@@ -35,7 +35,7 @@ export function activityFilterLabel(filter: ActivityFilter): string {
   return FILTERS.find((option) => option.id === filter)?.label ?? 'All';
 }
 
-/** Names what the box searches (`matchesActivityQuery`): the token, the amount, and the day. */
+/** Names what the box searches: the token, the amount, and the day. */
 const SEARCH_PLACEHOLDER = 'Search token, amount or date';
 
 /**

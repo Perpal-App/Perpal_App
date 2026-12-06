@@ -132,20 +132,30 @@ export async function fetchPhoenixActivity(
 }
 
 export function mergePhoenixActivity(previous: PhoenixActivity, latest: PhoenixActivity): PhoenixActivity {
-  return {
-    incomplete: latest.incomplete,
-    truncated: previous.truncated || latest.truncated,
-    balances: merge(previous.balances, latest.balances, (entry) => `${entry.createdAtMs}:${entry.eventType}:${entry.amount}`),
-    orders: merge(previous.orders, latest.orders, phoenixOrderKey),
-    trades: merge(previous.trades, latest.trades, (entry) => entry.historyId),
-  };
+  const balances = merge(previous.balances, latest.balances, (entry) => `${entry.createdAtMs}:${entry.eventType}:${entry.amount}`);
+  const orders = merge(previous.orders, latest.orders, phoenixOrderKey);
+  const trades = merge(previous.trades, latest.trades, (entry) => entry.historyId);
+  const incomplete = latest.incomplete;
+  const truncated = previous.truncated || latest.truncated;
+  // An unchanged poll should not rebuild the screen's search and row models.
+  if (balances === previous.balances && orders === previous.orders && trades === previous.trades &&
+      incomplete === previous.incomplete && truncated === previous.truncated) return previous;
+  return { incomplete, truncated, balances, orders, trades };
 }
 
 function merge<T extends { readonly createdAtMs: number }>(
   previous: readonly T[], latest: readonly T[], key: (row: T) => string,
 ): readonly T[] {
-  return Array.from(new Map([...previous, ...latest].map((row) => [key(row), row])).values())
-    .sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, 1_000);
+  const rows = new Map(previous.map((row) => [key(row), row]));
+  let changed = rows.size !== previous.length;
+  for (const row of latest) {
+    const id = key(row);
+    const current = rows.get(id);
+    if (current !== undefined && Object.keys(row).every((field) => Object.is(current[field as keyof T], row[field as keyof T]))) continue;
+    rows.set(id, row);
+    changed = true;
+  }
+  return changed ? [...rows.values()].sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, 1_000) : previous;
 }
 
 function ms(timestamp: number): number {

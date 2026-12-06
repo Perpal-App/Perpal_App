@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
@@ -50,7 +51,7 @@ export function ActivityStatePill({ state }: { readonly state: ActivityState }) 
  * The amount has no sign: the title says which way it went ("Sent", "Received"), and the colour
  * repeats it, green for value arriving, red for value leaving, dark for a move that changed neither.
  */
-export function ActivityRow({
+export const ActivityRow = memo(function ActivityRow({
   item,
   onPress,
 }: {
@@ -107,7 +108,7 @@ export function ActivityRow({
       {content}
     </PressableScale>
   );
-}
+});
 
 /** The day over a group of events: "Today", "Yesterday", or the date. */
 export function ActivityDayHeader({ label }: { readonly label: string }) {

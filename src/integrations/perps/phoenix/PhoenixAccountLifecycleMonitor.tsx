@@ -119,7 +119,12 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
             apiOrigin,
             signal: request.signal,
           }),
-          fetchPhoenixActivity(apiOrigin, account, request.signal, mode),
+          fetchPhoenixActivity(apiOrigin, account, request.signal, mode).then((activity) => {
+            if (!disposed && !request.signal.aborted && controller === request) {
+              publishPhoenixActivitySnapshot({ account, activity, apiOrigin });
+            }
+            return activity;
+          }),
         ]);
         if (disposed || request.signal.aborted || controller !== request) return;
         if (portfolioResult.status === 'rejected') throw portfolioResult.reason;
@@ -170,13 +175,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
         // Account funding is safety-critical and is settled even when the independent history feed is
         // unavailable. The old ordering threw on activity first, so one history timeout could stop a
         // confirmed deposit from being reconciled and published to the market ticket.
-        if (activityResult.status === 'fulfilled') {
-          publishPhoenixActivitySnapshot({
-            account,
-            activity: activityResult.value,
-            apiOrigin,
-          });
-        } else {
+        if (activityResult.status === 'rejected') {
           activityFailed = true;
           throw activityResult.reason;
         }

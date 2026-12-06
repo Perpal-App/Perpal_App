@@ -27,15 +27,18 @@ function unsigned(value: string): string {
 
 /** When it happened, in full: "Sep 28, 2025, 4:12 PM" in the reader's locale. */
 export function activityDateTime(createdAtMs: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date(createdAtMs));
+  return dateTime.format(createdAtMs);
 }
 
+const dateTime = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+const monthDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const yearMonthDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** The day an event falls on, for grouping: Today, Yesterday, then "Dec 5" (with the year if not this year). */
 export function activityDayLabel(createdAtMs: number, nowMs: number = Date.now()): string {
@@ -45,9 +48,5 @@ export function activityDayLabel(createdAtMs: number, nowMs: number = Date.now()
   const days = Math.round((startOf(today) - startOf(day)) / 86_400_000);
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
-  return new Intl.DateTimeFormat(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(day.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
-  }).format(day);
+  return (day.getFullYear() === today.getFullYear() ? monthDay : yearMonthDay).format(day);
 }

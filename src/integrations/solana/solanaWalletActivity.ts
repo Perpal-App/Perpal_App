@@ -27,12 +27,24 @@ type SignatureEntry = {
   readonly signature: string;
 };
 
-type HistorySource = {
-  readonly entries: readonly SignatureEntry[];
-  readonly wallet: 'trading' | 'main';
+type WalletActivityScope = {
+  readonly phoenixProgramId: string;
+  readonly tradingAddress: string;
+  readonly mainAddress: string;
+  readonly rpcUrl: string;
+  readonly usdcMint: string;
+  readonly usdtMint: string;
+};
+
+type WalletActivitySnapshot = {
+  readonly data: readonly SolanaWalletActivity[];
+  readonly incomplete: boolean;
+  readonly updatedAtMs: number;
 };
 
 const HISTORY_LIMIT = 40;
+const RECENT_LIMIT = 8;
+const DECODE_BATCH_SIZE = 8;
 const TRANSACTION_BATCH_CONCURRENCY = 2;
 const TRANSACTION_CACHE_LIMIT = 256;
 const TRANSACTION_CACHE_MS = 6 * 60 * 60_000;
@@ -46,96 +58,154 @@ type CachedTransaction = {
 // Confirmed transaction details are immutable. Signature pages remain the authority for which entries
 // are current; this bounded cache only prevents re-downloading and JSON-decoding the same returned IDs.
 const transactionCache = new Map<string, CachedTransaction>();
+let historyCache: { readonly key: string; readonly snapshot: WalletActivitySnapshot } | null = null;
+let cacheGeneration = 0;
 
-export async function fetchSolanaWalletActivity(input: {
-  readonly phoenixProgramId: string;
-  readonly tradingAddress: string;
-  readonly mainAddress: string;
-  readonly rpcUrl: string;
-  readonly signal?: AbortSignal;
+export function clearSolanaWalletActivityCache(): void {
+  cacheGeneration += 1;
+  historyCache = null;
+  transactionCache.clear();
+}
+
+export function readSolanaWalletActivity(input: WalletActivityScope): WalletActivitySnapshot | null {
+  return historyCache?.key === historyKey(input) ? historyCache.snapshot : null;
+}
+
+function historyKey(input: WalletActivityScope): string {
+  return [input.rpcUrl, input.mainAddress, input.tradingAddress, input.phoenixProgramId, input.usdcMint, input.usdtMint].join('\u0000');
+}
+
+export async function fetchSolanaWalletActivity(input: WalletActivityScope & {
+  readonly onRecent: (data: readonly SolanaWalletActivity[]) => void;
+  readonly signal: AbortSignal;
   readonly signer: GatewayRequestSigner;
-  readonly usdcMint: string;
-  readonly usdtMint: string;
-}): Promise<readonly SolanaWalletActivity[]> {
+}): Promise<WalletActivitySnapshot> {
+  const startedAt = performance.now();
+  const generation = cacheGeneration;
   const addresses = uniqueAddresses(input.mainAddress, input.tradingAddress);
-  const results = await Promise.allSettled(addresses.map(({ address }) =>
+  const results = await Promise.allSettled(addresses.map((address) =>
     signedSolanaRpc<readonly SignatureEntry[]>({
       method: 'getSignaturesForAddress',
       params: [address, { commitment: 'confirmed', limit: HISTORY_LIMIT }],
       rpcUrl: input.rpcUrl,
       signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      signal: input.signal,
     }),
   ));
 
-  const fulfilled = results.flatMap((result, index): readonly HistorySource[] => (
-    result.status === 'fulfilled'
-      ? [{ entries: result.value, wallet: addresses[index]?.wallet ?? 'trading' }]
-      : []
-  ));
+  const fulfilled = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
   if (fulfilled.length === 0) {
     const failed = results.find((result) => result.status === 'rejected');
     throw failed?.status === 'rejected' ? failed.reason : new Error('Wallet history is unavailable.');
   }
 
   const bySignature = new Map<string, SignatureEntry>();
-  for (const source of fulfilled) {
-    for (const entry of source.entries) {
+  for (const entries of fulfilled) {
+    for (const entry of entries) {
       if (validEntry(entry) && entry.err === null) bySignature.set(entry.signature, entry);
     }
   }
 
-  const transactions = await fetchTransactions(
-    [...bySignature.keys()],
-    input.rpcUrl,
-    input.signer,
-    input.signal,
-  );
-  const items = [...bySignature.entries()].flatMap(([signature, entry]) => {
-    const transaction = transactions.values.get(signature);
-    if (transaction === undefined || transaction === null) return [];
-    const action = parseSolanaWalletAction({
-      phoenixProgramId: input.phoenixProgramId,
-      tradingAddress: input.tradingAddress,
-      mainAddress: input.mainAddress,
-      transaction,
-      usdcMint: input.usdcMint,
-      usdtMint: input.usdtMint,
-    });
+  const entries = [...bySignature.values()].sort((left, right) => (right.blockTime ?? 0) - (left.blockTime ?? 0));
+  const recent = await loadWalletActivity(entries.slice(0, RECENT_LIMIT), input, generation);
+  assertCurrent(input.signal, generation);
+  if (recent.items.length > 0) input.onRecent(recent.items);
+  const recentMs = performance.now() - startedAt;
+  const older = await loadWalletActivity(entries.slice(RECENT_LIMIT), input, generation);
+  assertCurrent(input.signal, generation);
 
-    if (action === null) return [];
+  const failureCount = recent.failureCount + older.failureCount;
+  const items = [...recent.items, ...older.items];
+  const incomplete = fulfilled.length !== addresses.length || failureCount > 0;
+  if (entries.length > 0 && failureCount === entries.length) {
+    throw new Error('Wallet transaction details are unavailable.');
+  }
 
-    return [{
-      action,
-      correlationKey: `solana-transaction:${privateIdentifier('solana-transaction', signature)}`,
-      createdAtMs: (entry.blockTime as number) * 1_000,
-      id: privateIdentifier('solana-wallet-activity', signature),
-      outcome: 'success' as const,
-      signature,
-    }];
-  }).sort((left, right) => right.createdAtMs - left.createdAtMs);
+  const previous = readSolanaWalletActivity(input);
+  const data = incomplete && previous !== null
+    ? mergeWalletActivity(previous.data, items)
+    : items;
+  const snapshot = { data, incomplete, updatedAtMs: Date.now() };
+  historyCache = { key: historyKey(input), snapshot };
 
   if (__DEV__) {
     console.info('[Perpal Solana activity]', JSON.stringify({
-      decodedCount: transactions.values.size,
-      detailCacheHitCount: transactions.cacheHitCount,
-      detailFetchCount: transactions.fetchCount,
-      detailFailureCount: transactions.failureCount,
+      detailCacheHitCount: recent.cacheHitCount + older.cacheHitCount,
+      detailFetchCount: recent.fetchCount + older.fetchCount,
+      detailFailureCount: failureCount,
+      durationMs: Math.round(performance.now() - startedAt),
       event: 'history_decoded',
       monetaryCount: items.length,
+      recentMs: Math.round(recentMs),
       signatureCount: bySignature.size,
-      skippedCount: bySignature.size - items.length,
     }));
   }
 
-  return items;
+  return snapshot;
+}
+
+export function mergeWalletActivity(
+  previous: readonly SolanaWalletActivity[],
+  latest: readonly SolanaWalletActivity[],
+): readonly SolanaWalletActivity[] {
+  return [...new Map([...previous, ...latest].map((item) => [item.id, item])).values()]
+    .sort((left, right) => right.createdAtMs - left.createdAtMs)
+    .slice(0, HISTORY_LIMIT * 2);
+}
+
+async function loadWalletActivity(
+  entries: readonly SignatureEntry[],
+  input: WalletActivityScope & { readonly signer: GatewayRequestSigner; readonly signal: AbortSignal },
+  generation: number,
+) {
+  const signatures = entries.map((entry) => entry.signature);
+  const transactions = await fetchTransactions(signatures, input.rpcUrl, input.signer, input.signal, generation);
+  const items: SolanaWalletActivity[] = [];
+  for (const group of chunks(entries, DECODE_BATCH_SIZE)) {
+    await waitForWalletActivityIdle(input.signal);
+    assertCurrent(input.signal, generation);
+    for (const { signature, blockTime } of group) {
+      const transaction = transactions.values.get(signature);
+      if (transaction == null || blockTime === null) continue;
+      const action = parseSolanaWalletAction({ ...input, transaction });
+      if (action === null) continue;
+      items.push({
+        action,
+        correlationKey: `solana-transaction:${privateIdentifier('solana-transaction', signature)}`,
+        createdAtMs: blockTime * 1_000,
+        id: privateIdentifier('solana-wallet-activity', signature),
+        outcome: 'success',
+        signature,
+      });
+    }
+  }
+  return { ...transactions, items };
+}
+
+export function waitForWalletActivityIdle(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    };
+    const idle = typeof requestIdleCallback === 'function';
+    const handle = idle ? requestIdleCallback(finish, { timeout: 150 }) : setTimeout(finish, 0);
+    const cancel = () => {
+      if (idle) cancelIdleCallback(handle as number);
+      else clearTimeout(handle);
+      finish();
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+  });
 }
 
 async function fetchTransactions(
   signatures: readonly string[],
   rpcUrl: string,
   signer: GatewayRequestSigner,
-  signal?: AbortSignal,
+  signal: AbortSignal,
+  generation: number,
 ): Promise<{
   readonly cacheHitCount: number;
   readonly failureCount: number;
@@ -145,21 +215,22 @@ async function fetchTransactions(
   const values = new Map<string, ParsedWalletTransaction | null>();
   const missing: string[] = [];
   let cacheHitCount = 0;
+  let failureCount = 0;
   for (const signature of signatures) {
     const cached = readCachedTransaction(signature);
     if (cached === undefined) missing.push(signature);
     else {
       cacheHitCount += 1;
       values.set(signature, cached);
+      if (cached === null) failureCount += 1;
     }
   }
   const batches = chunks(missing, MAX_GATEWAY_RPC_BATCH_ENTRIES);
-  let failureCount = 0;
   let nextBatch = 0;
 
   const worker = async () => {
     while (nextBatch < batches.length) {
-      if (isAborted(signal)) throw new Error('Wallet activity request cancelled.');
+      assertCurrent(signal, generation);
       const batch = batches[nextBatch];
       nextBatch += 1;
       if (batch === undefined) return;
@@ -176,18 +247,20 @@ async function fetchTransactions(
           })),
           rpcUrl,
           signer,
-          ...(signal === undefined ? {} : { signal }),
+          signal,
         });
+        assertCurrent(signal, generation);
         results.forEach((result, index) => {
           const signature = batch[index];
           if (signature === undefined) return;
           if (result.ok) {
             values.set(signature, result.value);
             writeCachedTransaction(signature, result.value);
+            if (result.value === null) failureCount += 1;
           } else failureCount += 1;
         });
       } catch {
-        if (isAborted(signal)) throw new Error('Wallet activity request cancelled.');
+        assertCurrent(signal, generation);
         failureCount += batch.length;
       }
     }
@@ -197,10 +270,6 @@ async function fetchTransactions(
     { length: Math.min(TRANSACTION_BATCH_CONCURRENCY, batches.length) },
     worker,
   ));
-
-  if (signatures.length > 0 && values.size === 0) {
-    throw new Error('Wallet transaction details are unavailable.');
-  }
 
   return {
     cacheHitCount,
@@ -249,13 +318,10 @@ function chunks<T>(values: readonly T[], size: number): readonly (readonly T[])[
 function uniqueAddresses(
   mainAddress: string,
   tradingAddress: string,
-): readonly { readonly address: string; readonly wallet: 'trading' | 'main' }[] {
-  return mainAddress === tradingAddress
-    ? [{ address: mainAddress, wallet: 'main' }]
-    : [
-        { address: mainAddress, wallet: 'main' },
-        { address: tradingAddress, wallet: 'trading' },
-      ];
+): readonly string[] {
+  return tradingAddress.length === 0 || mainAddress === tradingAddress
+    ? [mainAddress]
+    : [mainAddress, tradingAddress];
 }
 
 function validEntry(value: SignatureEntry): boolean {
@@ -266,6 +332,6 @@ function validEntry(value: SignatureEntry): boolean {
     && value.blockTime > 0;
 }
 
-function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal?.aborted ?? false;
+function assertCurrent(signal: AbortSignal, generation: number): void {
+  if (signal.aborted || generation !== cacheGeneration) throw new Error('Wallet activity request cancelled.');
 }
