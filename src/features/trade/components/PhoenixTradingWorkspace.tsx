@@ -1,28 +1,17 @@
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { FadeInView } from '@/components/motion/FadeInView';
-import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
 import type { AppConfig } from '@/config/appConfig';
 import { MarketStatsList } from '@/features/trade/components/MarketStatsList';
 import { PhoenixDepthPanel } from '@/features/trade/components/PhoenixDepthPanel';
-import { PhoenixTradesPanel } from '@/features/trade/components/PhoenixMarketTrades';
 import { PhoenixTradeAccountPanel } from '@/features/trade/components/PhoenixTradeAccountPanel';
 import { MarketChartSection } from '@/features/trade/components/chart/MarketChartSection';
 import { usePhoenixPositionClose } from '@/features/trade/hooks/usePhoenixPositionClose';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { spacing } from '@/theme/tokens';
 
-type MarketPanel = 'orderbook' | 'trades';
-
-const PANELS: readonly UnderlineTabOption<MarketPanel>[] = [
-  { id: 'orderbook', label: 'Order book' },
-  { id: 'trades', label: 'Trades' },
-];
-
 /**
- * One market's workspace: the chart, the way into an order, the account, and the market's own panels —
- * in that order, in one column.
+ * A market's chart, headline figures, account and order book in one column.
  *
  * It was two columns behind a `Trade | Chart` tab pair, and both of those are gone.
  *
@@ -39,7 +28,7 @@ const PANELS: readonly UnderlineTabOption<MarketPanel>[] = [
  * Order entry moved into a sheet raised by the Buy and Sell buttons, which the screen pins below this
  * workspace rather than placing in it — same card, grabber and drag as the deposit and withdraw flows.
  * That is what let both columns go: the ticket no longer needs page width, so the book gets all of it
- * and runs at its full twelve levels in the panel strip below, alongside trades.
+ * and runs at its full twelve levels below the account.
  *
  * The buttons deliberately are not mounted here. They belong to the screen, not to the scrolling
  * content, so they stay reachable at any scroll position — see `MarketDetailScreen`'s footer.
@@ -55,7 +44,6 @@ export function PhoenixTradingWorkspace(props: {
   readonly market: PhoenixMarket;
   readonly snapshot: PhoenixMarketSnapshot | null;
 }) {
-  const [panel, setPanel] = useState<MarketPanel>('orderbook');
   const apiOrigin = props.config.perps.phoenixApiOrigin;
   const assetOrigin = props.config.perps.phoenixAssetOrigin;
   const wsOrigin = props.config.perps.phoenixWsOrigin;
@@ -79,33 +67,15 @@ export function PhoenixTradingWorkspace(props: {
         wsOrigin={wsOrigin}
       />
 
-      <UnderlineTabs onSelect={setPanel} options={PANELS} selectedId={panel} />
-      <MarketPanelView
-        apiOrigin={apiOrigin}
-        market={props.market}
-        panel={panel}
-        wsOrigin={wsOrigin}
-      />
+      <FadeInView>
+        <PhoenixDepthPanel
+          apiOrigin={apiOrigin}
+          symbol={props.market.venueRef}
+          tickSize={props.market.tickSize}
+          wsOrigin={wsOrigin}
+        />
+      </FadeInView>
     </View>
-  );
-}
-
-function MarketPanelView(props: {
-  readonly apiOrigin: string;
-  readonly market: PhoenixMarket;
-  readonly panel: MarketPanel;
-  readonly wsOrigin: string;
-}) {
-  return (
-    <FadeInView>
-      {props.panel === 'orderbook' ? (
-        // No `variant`, so the default full density: twelve levels with the size column, against the
-        // nine and no size column the half-width split could carry.
-        <PhoenixDepthPanel apiOrigin={props.apiOrigin} symbol={props.market.venueRef} tickSize={props.market.tickSize} wsOrigin={props.wsOrigin} />
-      ) : (
-        <PhoenixTradesPanel apiOrigin={props.apiOrigin} baseAsset={props.market.baseAsset} symbol={props.market.venueRef} wsOrigin={props.wsOrigin} />
-      )}
-    </FadeInView>
   );
 }
 

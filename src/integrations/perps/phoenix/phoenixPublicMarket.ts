@@ -4,7 +4,6 @@ import {
   type Amount,
 } from '@/domain/money/amount';
 import { phoenixClient } from './phoenixClient';
-import { parseDecimal } from './phoenixOrderValidation';
 
 const DECIMALS = 10 as const;
 const SCALE = 10n ** BigInt(DECIMALS);
@@ -23,17 +22,6 @@ export type PhoenixOrderBook = {
   readonly symbol: string;
   readonly bids: readonly PhoenixOrderBookLevel[];
   readonly asks: readonly PhoenixOrderBookLevel[];
-  readonly publishedAtMs: number;
-  readonly lastOrderId: number | null;
-};
-
-export type PhoenixPublicTrade = {
-  readonly key: string;
-  readonly symbol: string;
-  readonly price: Amount;
-  readonly amount: Amount;
-  readonly side: string;
-  readonly cause: string;
   readonly publishedAtMs: number;
   readonly lastOrderId: number | null;
 };
@@ -94,39 +82,3 @@ export function decodePhoenixOrderBook(input: {
   };
 }
 
-export async function fetchPhoenixRecentTrades(
-  apiOrigin: string,
-  symbol: string,
-  signal?: AbortSignal,
-): Promise<readonly PhoenixPublicTrade[]> {
-  const response = await phoenixClient(apiOrigin).api.trades().getMarketFills(symbol, { limit: 80 });
-  if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  return response.data.filter((fill) => fill.marketSymbol === symbol).map((fill) =>
-    decodePhoenixFill({ ...fill, timestampMs: fill.timestamp }));
-}
-
-export function decodePhoenixFill(fill: {
-  readonly marketSymbol: string;
-  readonly baseQty: string;
-  readonly price: string;
-  readonly timestampMs: number;
-  readonly transactionSignature: string;
-  readonly instructionType: string;
-}): PhoenixPublicTrade {
-  const base = parseDecimal(fill.baseQty.replace(/^-/, ''), DECIMALS);
-  return {
-    key: `${fill.transactionSignature}:${milliseconds(fill.timestampMs)}:${fill.baseQty}`,
-    symbol: fill.marketSymbol,
-    price: parseAmount(Number(fill.price).toFixed(DECIMALS), DECIMALS),
-    amount: amountFromBaseUnits(base, DECIMALS),
-    side: fill.baseQty.startsWith('-') ? 'ask' : 'bid',
-    cause: fill.instructionType,
-    publishedAtMs: milliseconds(fill.timestampMs),
-    lastOrderId: null,
-  };
-}
-
-function milliseconds(time: number): number {
-  if (!Number.isSafeInteger(time) || time <= 0) throw new Error('Phoenix returned an invalid timestamp.');
-  return time < 10_000_000_000 ? time * 1_000 : time;
-}

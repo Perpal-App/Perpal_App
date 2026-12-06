@@ -45,7 +45,7 @@ const STEP_MENU_WIDTH = 148;
  *
  * Price, cumulative size, and where the depth sits between the two sides — that is what a
  * book is read for while an order is being sized, and beside the ticket that is all it
- * shows. The venue's name and the snapshot's clock belong to the dedicated tab: a time
+ * shows. The venue's name and the snapshot's clock belong to the full-width panel: a time
  * ticking once a second next to a field the reader is typing into is just movement. A feed
  * that is not live says so in words, in both places.
  */
