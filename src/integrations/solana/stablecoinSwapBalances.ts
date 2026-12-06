@@ -6,6 +6,7 @@ import {
   NATIVE_MINT,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
+  unpackAccount,
   unpackMint,
 } from '@solana/spl-token';
 import { PublicKey } from '@solana/web3.js';
@@ -184,6 +185,47 @@ export async function readTokenAccountRent(input: Omit<RpcInput, 'owner'>, accou
     );
   }
   return BigInt(value);
+}
+
+type SwapAccountMint = { readonly mint: string; readonly program: string };
+type EncodedSwapAccount = RpcAccountInfo & { readonly data: readonly [string, string] };
+
+/** Read both token accounts and the fee payer from the same confirmed RPC snapshot before signing. */
+export async function readSwapSubmissionAccounts(input: RpcInput & {
+  readonly from: SwapAccountMint;
+  readonly to: SwapAccountMint;
+}) {
+  const owner = new PublicKey(input.owner);
+  const accounts = [input.from, input.to].map((token) => {
+    const mint = new PublicKey(token.mint);
+    const program = new PublicKey(token.program);
+    return { mint, program, address: getAssociatedTokenAddressSync(mint, owner, false, program) };
+  });
+  const { value } = await signedSolanaRpc<{ readonly value: readonly (EncodedSwapAccount | null)[] }>({
+    method: 'getMultipleAccounts',
+    params: [[...accounts.map(({ address }) => address.toBase58()), input.owner], {
+      commitment: 'confirmed', encoding: 'base64',
+    }],
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  if (!Array.isArray(value) || value.length !== 3) throw invalidBalance();
+
+  const [from, to] = accounts.map(({ address, mint, program }, index): SwapTokenAccountSnapshot => {
+    const raw = value[index];
+    if (raw === null) return { address: address.toBase58(), amountBaseUnits: 0n, exists: false, lamports: 0n };
+    if (raw === undefined || raw.executable || raw.owner !== program.toBase58() ||
+      raw.data?.[1] !== 'base64' || !Number.isSafeInteger(raw.lamports) || raw.lamports < 0) throw invalidBalance();
+    const account = unpackAccount(address, { ...raw, data: Buffer.from(raw.data[0], 'base64'), owner: program }, program);
+    if (!account.isInitialized || !account.owner.equals(owner) || !account.mint.equals(mint)) throw invalidBalance();
+    return { address: address.toBase58(), amountBaseUnits: account.amount, exists: true, lamports: BigInt(raw.lamports) };
+  });
+  const feePayer = value[2];
+  const lamports = feePayer === null ? 0 : feePayer?.lamports;
+  if (from === undefined || to === undefined || lamports === undefined ||
+    !Number.isSafeInteger(lamports) || lamports < 0) throw invalidBalance();
+  return { from, to, solBalance: BigInt(lamports) };
 }
 
 function invalidBalance(): StablecoinSwapError {

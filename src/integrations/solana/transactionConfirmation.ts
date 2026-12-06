@@ -73,6 +73,9 @@ export async function readSubmittedTransactionStatus(input: {
   /** Safe labels for known top-level instruction positions; no account data is logged. */
   readonly instructionNames?: readonly string[];
   readonly operation?: string;
+  /** Keep tracking swap failures seen only on a processed fork. */
+  readonly requireConfirmedFailure?: boolean;
+  readonly minimumContextSlot?: number;
 }): Promise<SubmittedTransactionStatus> {
   const result = await signedSolanaRpc<{
     readonly context: { readonly slot: number };
@@ -88,9 +91,15 @@ export async function readSubmittedTransactionStatus(input: {
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   const status = result.value[0];
+  if (result.value.length !== 1 || (input.minimumContextSlot !== undefined &&
+    (!Number.isSafeInteger(result.context?.slot) || result.context.slot < input.minimumContextSlot))) {
+    throw new Error('Transaction status unavailable.');
+  }
 
   if (status === null || status === undefined) return 'not-found';
+  const confirmed = status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized';
   if (status.err !== null && status.err !== undefined) {
+    if (input.requireConfirmedFailure && !confirmed) return 'processed';
     console.error('[Perpal transaction failed]', JSON.stringify({
       event: 'transaction_failed',
       operation: input.operation ?? 'transaction',
@@ -98,13 +107,7 @@ export async function readSubmittedTransactionStatus(input: {
     }));
     return 'failed';
   }
-  if (
-    status.confirmationStatus === 'confirmed' ||
-    status.confirmationStatus === 'finalized'
-  ) {
-    return 'confirmed';
-  }
-  return 'processed';
+  return confirmed ? 'confirmed' : 'processed';
 }
 
 /**

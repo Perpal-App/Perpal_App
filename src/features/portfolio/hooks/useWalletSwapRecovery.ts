@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
-import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage';
+import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 import { showAppToast, toastReason } from '@/storage/appToast';
 import {
   captureInAppNotificationScope,
@@ -10,9 +10,12 @@ import {
 } from '@/storage/inAppNotifications';
 
 const POLL_INTERVAL_MS = 3_000;
+const FAST_POLL_INTERVAL_MS = 700;
+const FAST_POLL_WINDOW_MS = 8_000;
 const ERROR_RETRY_INTERVAL_MS = 5_000;
 
 type RecoveryState = 'checking' | 'idle' | 'pending';
+export type WalletSwapRecovery = ReturnType<typeof useWalletSwapRecovery>;
 
 export function useWalletSwapRecovery({
   onBalancesChanged,
@@ -47,24 +50,41 @@ export function useWalletSwapRecovery({
     const notificationScope = captureInAppNotificationScope();
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let correlationSignature: string | null = null;
-    void readPendingTradeAction(owner, 'wallet').then(async (record) => {
-      correlationSignature = record?.signature ?? null;
-      return reconcilePendingTradeAction({
-        owner,
-        provider: 'wallet',
-        rpcUrl,
-        signal: controller.signal,
-        signer,
-      });
+    let submittedAtMs: number | null = null;
+    void reconcilePendingTradeAction({
+      owner,
+      provider: 'wallet',
+      rpcUrl,
+      signal: controller.signal,
+      signer,
+      onRecord: (record) => {
+        correlationSignature = record.signature;
+        submittedAtMs = record.updatedAtMs;
+      },
     }).then((status) => {
       if (controller.signal.aborted) return;
       resolvedKeyRef.current = key;
       setResolvedKey(key);
       errorNoticeOwner.current = null;
       if (status === 'none' || status === 'expired') {
+        const wasPending = pendingRef.current;
         pendingRef.current = false;
         noticeOwner.current = null;
         setPending(false);
+        if (status === 'expired') {
+          if (correlationSignature === null) {
+            showAppToast({ outcome: 'error', message: 'Swap expired. Try again.' });
+          } else {
+            publishInAppNotification({
+              correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
+              kind: 'wallet', outcome: 'error', status: 'failed', scopeToken: notificationScope,
+              title: 'Swap expired', message: 'The swap expired before confirmation.',
+              toast: 'Swap expired. Try again.',
+            });
+          }
+        } else if (wasPending && correlationSignature === null) {
+          showAppToast({ outcome: 'error', message: 'Swap failed. Try again.' });
+        }
         return;
       }
       if (status === 'confirmed') {
@@ -108,11 +128,29 @@ export function useWalletSwapRecovery({
       }
       retryTimer = setTimeout(
         () => setRevision((value) => value + 1),
-        POLL_INTERVAL_MS,
+        submittedAtMs !== null && Date.now() - submittedAtMs < FAST_POLL_WINDOW_MS
+          ? FAST_POLL_INTERVAL_MS : POLL_INTERVAL_MS,
       );
     }).catch((cause) => {
       if (controller.signal.aborted) return;
       resolvedKeyRef.current = key;
+      if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') {
+        pendingRef.current = false;
+        noticeOwner.current = null;
+        setResolvedKey(key);
+        setPending(false);
+        if (correlationSignature !== null) {
+          publishInAppNotification({
+            correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
+            kind: 'wallet', outcome: 'error', status: 'failed',
+            scopeToken: notificationScope,
+            title: 'Swap failed', message: 'The swap failed on Solana.',
+            toast: 'Swap failed. Try again.',
+          });
+        }
+        onBalancesChanged();
+        return;
+      }
       pendingRef.current = true;
       setResolvedKey(key);
       setPending(true);
@@ -121,7 +159,7 @@ export function useWalletSwapRecovery({
         if (correlationSignature !== null) {
           publishInAppNotification({
             correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
-            kind: 'wallet', outcome: 'error', status: 'failed',
+            kind: 'wallet', outcome: 'info', status: 'submitted',
             scopeToken: notificationScope,
             title: 'Swap recovery paused',
             message: 'The submitted swap could not be reconciled yet.',

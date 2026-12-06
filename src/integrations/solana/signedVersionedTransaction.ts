@@ -30,12 +30,19 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly rpcUrl: string;
   /** Authenticates gateway build, simulation, submission, and status requests. */
   readonly signer: GatewayRequestSigner;
-  readonly transactionAuthority: VersionedTransactionAuthority;
+  readonly transactionAuthority: VersionedTransactionAuthority | Promise<VersionedTransactionAuthority>;
   readonly transaction: VersionedTransaction;
   readonly coSign?: {
     readonly address: string;
     readonly sign: (transaction: VersionedTransaction) => Promise<VersionedTransaction>;
   };
+  readonly validateBeforeSigning?: () => Promise<void>;
+  /** The gateway submission still performs preflight on the exact signed bytes. */
+  readonly preflightInSend?: true;
+  readonly waitForConfirmation?: boolean;
+  /** Null uses the RPC node's default rebroadcasts through blockhash expiry. */
+  readonly providerMaxRetries?: number | null;
+  readonly submissionTimeoutMs?: number;
   readonly onSigned: (
     signature: string,
     signedTransactionBase64: string,
@@ -43,13 +50,12 @@ export async function signAndSubmitVersionedTransaction(input: {
 }): Promise<SubmittedTransactionResult> {
   const operation = input.operationLabel ?? 'stablecoin conversion';
   const owner = new PublicKey(input.owner);
-  const authority = input.transactionAuthority;
+  const [authority, valid] = await Promise.all([
+    input.transactionAuthority,
+    isBlockhashValid(input.transaction.message.recentBlockhash, input.rpcUrl, input.signer),
+    input.validateBeforeSigning?.(),
+  ]);
   assertTransactionAuthority(input.transaction, owner, authority.publicKey, true, input.coSign?.address);
-  const valid = await isBlockhashValid(
-    input.transaction.message.recentBlockhash,
-    input.rpcUrl,
-    input.signer,
-  );
 
   if (!valid) {
     throw new TransactionSigningError(
@@ -79,40 +85,31 @@ export async function signAndSubmitVersionedTransaction(input: {
     );
   }
 
-  const simulation = await signedSolanaRpc<{
-    readonly value: { readonly err: unknown };
-  }>({
-    method: 'simulateTransaction',
-    params: [
-      base64.encode(signed.serialize()),
-      {
+  const expectedSignature = base58.encode(signature);
+  const signedTransactionBase64 = base64.encode(signed.serialize());
+  if (!input.preflightInSend) {
+    const simulation = await signedSolanaRpc<{ readonly value: { readonly err: unknown } }>({
+      method: 'simulateTransaction',
+      params: [signedTransactionBase64, {
         commitment: 'confirmed',
         encoding: 'base64',
         replaceRecentBlockhash: false,
         sigVerify: true,
-      },
-    ],
-    rpcUrl: input.rpcUrl,
-    signer: input.signer,
-    timeoutMs: 12_000,
-  });
-
-  if (simulation.value.err !== null) {
-    throw new TransactionSigningError(
-      `The ${operation} preview failed.`,
-      'simulation_failed',
-    );
+      }],
+      rpcUrl: input.rpcUrl,
+      signer: input.signer,
+      timeoutMs: 12_000,
+    });
+    if (simulation.value.err !== null) {
+      throw new TransactionSigningError(`The ${operation} preview failed.`, 'simulation_failed');
+    }
   }
 
-  const expectedSignature = base58.encode(signature);
-  const signedTransactionBase64 = base64.encode(signed.serialize());
   await input.onSigned(expectedSignature, signedTransactionBase64);
-  return submitSignedVersionedTransaction({
-    ...input,
-    expectedSignature,
-    ...(input.coSign === undefined ? {} : { coSignerAddress: input.coSign.address }),
-    signedTransactionBase64,
-  });
+  const submission = { ...input, expectedSignature, signedTransactionBase64 };
+  return input.coSign === undefined
+    ? sendVerifiedVersionedTransaction(submission)
+    : submitSignedVersionedTransaction({ ...submission, coSignerAddress: input.coSign.address });
 }
 
 export async function submitSignedVersionedTransaction(input: {
@@ -125,6 +122,8 @@ export async function submitSignedVersionedTransaction(input: {
   readonly signer: GatewayRequestSigner;
   readonly waitForConfirmation?: boolean;
   readonly coSignerAddress?: string;
+  readonly providerMaxRetries?: number | null;
+  readonly submissionTimeoutMs?: number;
 }): Promise<SubmittedTransactionResult> {
   const transaction = VersionedTransaction.deserialize(
     base64.decode(input.signedTransactionBase64),
@@ -150,13 +149,27 @@ export async function submitSignedVersionedTransaction(input: {
     );
   }
 
+  return sendVerifiedVersionedTransaction(input);
+}
+
+async function sendVerifiedVersionedTransaction(input: {
+  readonly expectedSignature: string;
+  readonly idempotencyKey: string;
+  readonly operationLabel?: string;
+  readonly rpcUrl: string;
+  readonly signedTransactionBase64: string;
+  readonly signer: GatewayRequestSigner;
+  readonly waitForConfirmation?: boolean;
+  readonly providerMaxRetries?: number | null;
+  readonly submissionTimeoutMs?: number;
+}): Promise<SubmittedTransactionResult> {
   const submitted = await signedSolanaRpc<string>({
     method: 'sendTransaction',
     params: [
       input.signedTransactionBase64,
       {
         encoding: 'base64',
-        maxRetries: SEND_TRANSACTION_MAX_RETRIES,
+        ...(input.providerMaxRetries === null ? {} : { maxRetries: input.providerMaxRetries ?? SEND_TRANSACTION_MAX_RETRIES }),
         preflightCommitment: 'confirmed',
         skipPreflight: false,
       },
@@ -164,7 +177,7 @@ export async function submitSignedVersionedTransaction(input: {
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     idempotencyKey: input.idempotencyKey,
-    timeoutMs: 12_000,
+    timeoutMs: input.submissionTimeoutMs ?? 12_000,
   });
 
   return {

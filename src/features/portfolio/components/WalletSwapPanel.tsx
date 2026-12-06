@@ -19,7 +19,7 @@ import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/compone
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
-import { useWalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
+import type { WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
   formatSol,
   formatSwapAmount,
@@ -44,10 +44,10 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function WalletSwapPanel({
   balances,
-  onBalancesChanged,
+  recovery,
 }: {
   readonly balances: WalletBalances | null;
-  readonly onBalancesChanged: () => void;
+  readonly recovery: WalletSwapRecovery;
 }) {
   const config = readAppConfig();
   const embeddedWallet = useEmbeddedSolanaWallet();
@@ -90,14 +90,6 @@ export function WalletSwapPanel({
   const sourceBalance = balanceOf(from);
   const enteredBaseUnits = parseSwapInput(amount, from);
   const amountExceedsBalance = sourceBalance !== null && enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
-  const recovery = useWalletSwapRecovery({ onBalancesChanged, owner, rpcUrl, signer: session.signer });
-  // Older builds could leave a signed swap pending under the trading address.
-  useWalletSwapRecovery({
-    onBalancesChanged,
-    owner: session.address === owner ? null : session.address,
-    rpcUrl,
-    signer: session.signer,
-  });
   const controlsLocked = submitting || recovery.blocked;
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
   const prepared = usePreparedWalletSwap({
@@ -195,18 +187,20 @@ export function WalletSwapPanel({
     setSubmitting(true);
     Keyboard.dismiss();
     try {
-      const transactionAuthority = await publicTransactionAuthority(plan.owner, embeddedWallet);
       const result = await submitWalletStablecoinSwap({
         plan,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
-        transactionAuthority,
+        transactionAuthority: () => publicTransactionAuthority(plan.owner, embeddedWallet),
       });
-      const confirmed = result.status === 'confirmed';
-      if (!confirmed) recovery.resume();
+      recovery.resume();
       setAmount('');
       setAmountMode('exact');
-      onBalancesChanged();
+      if (result.status === 'unknown') {
+        showAppToast({ outcome: 'info', message: 'Swap is still confirming.' });
+        return;
+      }
+      const confirmed = result.status === 'confirmed';
       publishInAppNotification({
         correlations: [{ namespace: 'solana-transaction', value: result.signature }],
         kind: 'wallet',
@@ -220,7 +214,6 @@ export function WalletSwapPanel({
     } catch (cause) {
       logSwapFailure(cause);
       showAppToast({ outcome: 'error', message: userMessage(cause) });
-      recovery.resume();
     } finally {
       submitInFlight.current = false;
       prepared.refresh();

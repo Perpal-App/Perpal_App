@@ -15,10 +15,22 @@ const CACHE_LIMIT = 4;
  * different wallet never sees another's figures.
  */
 const walletCache = new Map<string, { readonly wallet: WalletBalance; readonly atMs: number }>();
+const refreshListeners = new Set<(address: string) => void>();
 export const sharedWalletData: { pricing: TokenPriceBatch | null; metadata: TokenMetadataMap } = {
   pricing: null,
   metadata: new Map(),
 };
+
+export function requestWalletBalanceRefresh(address: string): void {
+  const cached = walletCache.get(address);
+  if (cached !== undefined) walletCache.set(address, { ...cached, atMs: 0 });
+  for (const listener of refreshListeners) listener(address);
+}
+
+export function subscribeWalletBalanceRefresh(listener: (address: string) => void): () => void {
+  refreshListeners.add(listener);
+  return () => { refreshListeners.delete(listener); };
+}
 
 export function rememberWallet(address: string | null, wallet: WalletBalance | null, atMs: number): void {
   if (address === null || wallet === null) return;

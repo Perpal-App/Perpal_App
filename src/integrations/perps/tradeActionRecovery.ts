@@ -1,10 +1,11 @@
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { base64 } from '@scure/base';
 import { Transaction } from '@solana/web3.js';
-import { SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
+import { signedSolanaRpc, SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
 import {
   readPendingTradeAction,
   removePendingTradeAction,
+  type PendingTradeAction,
   type TradeActionScope,
 } from '@/integrations/perps/tradeActionStorage';
 import {
@@ -13,6 +14,7 @@ import {
   submitSignedLegacyTransaction,
   TransactionSigningError,
 } from '@/integrations/solana/signedLegacyTransaction';
+import type { SubmittedTransactionStatus } from '@/integrations/solana/transactionConfirmation';
 import {
   FAST_DEPOSIT_INSTRUCTION_NAMES,
   submitSignedMultiAuthorityLegacyTransaction,
@@ -52,14 +54,18 @@ export async function reconcilePendingTradeAction(input: {
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly onRecord?: (record: PendingTradeAction) => void;
 }): Promise<TradeActionRecoveryStatus> {
   const record = await readPendingTradeAction(input.owner, input.provider);
   if (record === null) return 'none';
+  input.onRecord?.(record);
+  const walletSwap = record.provider === 'wallet' && record.kind === 'conversion';
 
-  const status = await readSubmittedTransactionStatus({
+  const statusInput = {
     rpcUrl: input.rpcUrl,
     signature: record.signature,
     signer: input.signer,
+    ...(walletSwap ? { requireConfirmedFailure: true } : {}),
     ...(record.kind === 'fast-collateral'
       ? {
           instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
@@ -67,22 +73,11 @@ export async function reconcilePendingTradeAction(input: {
         }
       : {}),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
-  if (status === 'confirmed') {
-    // A Phoenix collateral transaction is not finished when Solana confirms it. Keep its duplicate
-    // lock until the provider balance reflects the exact expected increase; the root settlement monitor
-    // owns that second boundary.
-    if (tracksPhoenixCredit(record)) return 'indexing';
-    await removePendingTradeAction(input.owner, input.provider);
-    return 'confirmed';
-  }
-  if (status === 'failed') {
-    await removePendingTradeAction(input.owner, input.provider);
-    throw new TransactionSigningError(
-      'The previous trade preparation transaction failed on-chain.',
-      'transaction_failed',
-    );
-  }
+  };
+  const status = await readSubmittedTransactionStatus(statusInput);
+  const settled = await settleObservedStatus(record, status);
+  if (settled !== null) return settled;
+  if (walletSwap && status === 'processed') return 'pending';
 
   // Nothing stored to inspect or resend, so the clock is the only bound there is — and here it is only
   // that: a limit on how long an untrackable record may linger, not a verdict on the transfer.
@@ -98,7 +93,12 @@ export async function reconcilePendingTradeAction(input: {
   const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'withdraw-with-fee-payer' ||
     ((record.kind === 'collateral' || record.kind === 'phoenix-order') &&
       Transaction.from(base64.decode(record.signedTransactionBase64)).signatures.length > 1);
-  const current = versioned
+  const expirySlot = walletSwap && record.lastValidBlockHeight !== undefined
+    ? await finalizedWalletSwapExpirySlot(input, record.lastValidBlockHeight)
+    : undefined;
+  const current = expirySlot !== undefined
+    ? expirySlot === null
+    : versioned
     ? await storedVersionedTransactionIsCurrent({
         rpcUrl: input.rpcUrl,
         signedTransactionBase64: record.signedTransactionBase64,
@@ -113,11 +113,21 @@ export async function reconcilePendingTradeAction(input: {
     // `processed` means a node has already observed execution. A dead recent blockhash prevents a new
     // landing, but it does not erase that observation; keep tracking until the cluster resolves it.
     if (status === 'processed') return 'pending';
+    if (walletSwap) {
+      // A transaction can land between the first status read and the expiry check.
+      const latest = await readSubmittedTransactionStatus({
+        ...statusInput,
+        ...(expirySlot === undefined || expirySlot === null ? {} : { minimumContextSlot: expirySlot }),
+      });
+      const settledAfterExpiry = await settleObservedStatus(record, latest);
+      if (settledAfterExpiry !== null) return settledAfterExpiry;
+      if (latest === 'processed') return 'pending';
+    }
     await removePendingTradeAction(input.owner, input.provider);
     return 'expired';
   }
 
-  if (record.kind === 'phoenix-registration') return 'pending';
+  if (record.kind === 'phoenix-registration' || input.signal?.aborted) return 'pending';
 
   // The original submission already asks each provider for bounded rebroadcasts. This resend covers
   // app/network interruption and carries the record's idempotency key, so it is the same request and
@@ -133,6 +143,10 @@ export async function reconcilePendingTradeAction(input: {
           signedTransactionBase64: record.signedTransactionBase64,
           signer: input.signer,
           waitForConfirmation: false,
+          // Preserve the request body for older checkpoints. Their idempotency keys include
+          // the original retry options, so they must still use the old bounded retry count.
+          ...(walletSwap && record.lastValidBlockHeight !== undefined
+            ? { providerMaxRetries: null, submissionTimeoutMs: 5_000 } : {}),
         })
       : multipleAuthorities
         ? await submitSignedMultiAuthorityLegacyTransaction({
@@ -160,6 +174,7 @@ export async function reconcilePendingTradeAction(input: {
     }
     return 'pending';
   } catch (cause) {
+    if (walletSwap && cause instanceof SolanaRpcError) return 'pending';
     if (cause instanceof SolanaRpcError && cause.code.startsWith('rpc_-')) {
       await removePendingTradeAction(input.owner, input.provider);
       throw new TransactionSigningError(
@@ -169,6 +184,37 @@ export async function reconcilePendingTradeAction(input: {
     }
     throw cause;
   }
+}
+
+async function settleObservedStatus(
+  record: PendingTradeAction, status: SubmittedTransactionStatus,
+): Promise<'confirmed' | 'indexing' | null> {
+  if (status === 'confirmed') {
+    if (tracksPhoenixCredit(record)) return 'indexing';
+    await removePendingTradeAction(record.owner, record.provider);
+    return 'confirmed';
+  }
+  if (status === 'failed') {
+    await removePendingTradeAction(record.owner, record.provider);
+    throw new TransactionSigningError(
+      'The previous trade preparation transaction failed on-chain.',
+      'transaction_failed',
+    );
+  }
+  return null;
+}
+
+async function finalizedWalletSwapExpirySlot(
+  input: { readonly rpcUrl: string; readonly signer: GatewayRequestSigner; readonly signal?: AbortSignal },
+  lastValidBlockHeight: number,
+): Promise<number | null> {
+  const epoch = await signedSolanaRpc<{ readonly blockHeight: number; readonly absoluteSlot: number }>({
+    ...input, method: 'getEpochInfo', params: [{ commitment: 'finalized' }],
+  });
+  // An unavailable or lagging read cannot establish that it is safe to replace a signature.
+  if (!Number.isSafeInteger(epoch.blockHeight) || epoch.blockHeight < 0 ||
+    !Number.isSafeInteger(epoch.absoluteSlot) || epoch.absoluteSlot < 0) throw new Error('Block height unavailable.');
+  return epoch.blockHeight > lastValidBlockHeight ? epoch.absoluteSlot : null;
 }
 
 function tracksPhoenixCredit(record: {

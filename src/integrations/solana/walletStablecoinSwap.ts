@@ -5,7 +5,6 @@ import { PublicKey } from '@solana/web3.js';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import {
-  removePendingTradeAction,
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
 import {
@@ -16,7 +15,7 @@ import {
 import {
   readNativeSolBalance,
   readSwapAssetBalance,
-  readSwapTokenAccount,
+  readSwapSubmissionAccounts,
   readTokenAccountRent,
 } from '@/integrations/solana/stablecoinSwapBalances';
 import {
@@ -128,99 +127,115 @@ export async function submitWalletStablecoinSwap(input: {
   readonly plan: WalletStablecoinSwapPlan;
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
-  readonly transactionAuthority: VersionedTransactionAuthority;
+  readonly transactionAuthority: () => Promise<VersionedTransactionAuthority>;
 }): Promise<SubmittedTransactionResult> {
   const { plan } = input;
-  if (Date.now() >= plan.expiresAtMs) {
-    throw stalePlan('The swap quote expired. Review a fresh quote.');
-  }
-
+  if (Date.now() >= plan.expiresAtMs) throw expiredQuote();
   assertStablecoinSwapTransactionUnchanged(plan.swap);
-  assertAuthority(plan, input.requestSigner, input.transactionAuthority);
-  const [inputAccount, outputAccount, solBalance, blockHeight] = await Promise.all([
-    readSwapTokenAccount({
-      decimals: plan.swap.inputDecimals,
-      mint: plan.swap.inputMint,
-      tokenProgram: new PublicKey(plan.swap.inputTokenProgram),
+
+  const authority = beforeQuoteExpires(plan.expiresAtMs, input.transactionAuthority).then((resolved) => {
+    assertAuthority(plan, input.requestSigner, resolved);
+    return {
+      publicKey: resolved.publicKey,
+      signTransaction: (transaction: Parameters<VersionedTransactionAuthority['signTransaction']>[0]) =>
+        beforeQuoteExpires(plan.expiresAtMs, () => resolved.signTransaction(transaction)),
+    };
+  });
+
+  let signedSignature: string | null = null;
+  try {
+    return await signAndSubmitVersionedTransaction({
+      idempotencyKey: plan.idempotencyKey,
+      onSigned: (signature, signedTransactionBase64) => {
+        signedSignature = signature;
+        return writePendingTradeAction({
+          amountBaseUnits: plan.amountBaseUnits.toString(),
+          expiresAtMs: plan.expiresAtMs,
+          idempotencyKey: plan.idempotencyKey,
+          kind: 'conversion',
+          lastValidBlockHeight: plan.swap.lastValidBlockHeight,
+          owner: plan.owner,
+          provider: 'wallet',
+          signature,
+          signedTransactionBase64,
+          updatedAtMs: Date.now(),
+          version: 1,
+        });
+      },
+      operationLabel: 'wallet token swap',
       owner: plan.owner,
+      preflightInSend: true,
+      providerMaxRetries: null,
       rpcUrl: input.rpcUrl,
       signer: input.requestSigner,
-    }),
-    readSwapTokenAccount({
-      decimals: plan.swap.outputDecimals,
-      mint: plan.swap.outputMint,
-      tokenProgram: new PublicKey(plan.swap.outputTokenProgram),
-      owner: plan.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.requestSigner,
-    }),
-    readNativeSolBalance({
-      owner: plan.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.requestSigner,
+      submissionTimeoutMs: 5_000,
+      transaction: plan.swap.transaction,
+      transactionAuthority: authority,
+      validateBeforeSigning: () => beforeQuoteExpires(plan.expiresAtMs, () => verifySwapForSigning(input)),
+      waitForConfirmation: false,
+    });
+  } catch (cause) {
+    // A lost relay or storage reply cannot tell us what happened to the signed transaction.
+    // Recovery consults the durable checkpoint and never asks for another signature.
+    if (signedSignature === null) throw cause;
+    return { signature: signedSignature, status: 'unknown' };
+  }
+}
+
+async function verifySwapForSigning(input: {
+  readonly plan: WalletStablecoinSwapPlan;
+  readonly requestSigner: GatewayRequestSigner;
+  readonly rpcUrl: string;
+}): Promise<void> {
+  const { plan } = input;
+  const rpc = { rpcUrl: input.rpcUrl, signer: input.requestSigner };
+  const [accounts, blockHeight] = await Promise.all([
+    readSwapSubmissionAccounts({
+      ...rpc, owner: plan.owner,
+      from: { mint: plan.swap.inputMint, program: plan.swap.inputTokenProgram },
+      to: { mint: plan.swap.outputMint, program: plan.swap.outputTokenProgram },
     }),
     signedSolanaRpc<number>({
-      method: 'getBlockHeight',
-      params: [{ commitment: 'confirmed' }],
-      rpcUrl: input.rpcUrl,
-      signer: input.requestSigner,
+      ...rpc, method: 'getBlockHeight', params: [{ commitment: 'confirmed' }],
     }),
   ]);
-
+  const { from, to, solBalance } = accounts;
+  const usesMaxSol = plan.amountMode === 'max' && plan.from.mint === NATIVE_MINT.toBase58();
   if (
-    !sameSnapshot(inputAccount, plan.swap.inputTokenAccount) ||
-    !sameSnapshot(outputAccount, plan.swap.outputTokenAccount) ||
-    solBalance !== plan.swap.solBalanceLamports ||
-    !Number.isSafeInteger(blockHeight) ||
-    blockHeight < 0 ||
+    !sameSnapshot(from, plan.swap.inputTokenAccount) ||
+    !sameSnapshot(to, plan.swap.outputTokenAccount) ||
+    (usesMaxSol && solBalance !== plan.swap.solBalanceLamports) ||
+    !Number.isSafeInteger(blockHeight) || blockHeight < 0 ||
     blockHeight > plan.swap.lastValidBlockHeight
   ) {
     throw stalePlan('Wallet state changed. Review a fresh swap.');
   }
-  const currentSource = plan.from.mint === NATIVE_MINT.toBase58()
-    ? solBalance
-    : inputAccount.amountBaseUnits;
-  if (
-    currentSource < plan.amountBaseUnits ||
-    solBalance < plan.swap.requiredSolLamports
-  ) {
+  const currentSource = plan.from.mint === NATIVE_MINT.toBase58() ? solBalance : from.amountBaseUnits;
+  if (currentSource < plan.amountBaseUnits || solBalance < plan.swap.requiredSolLamports) {
     throw insufficientSource(plan.from.symbol);
   }
+}
 
-  const result = await signAndSubmitVersionedTransaction({
-    idempotencyKey: plan.idempotencyKey,
-    onSigned: (signature, signedTransactionBase64) => writePendingTradeAction({
-      amountBaseUnits: plan.amountBaseUnits.toString(),
-      expiresAtMs: plan.expiresAtMs,
-      idempotencyKey: plan.idempotencyKey,
-      kind: 'conversion',
-      owner: plan.owner,
-      provider: 'wallet',
-      signature,
-      signedTransactionBase64,
-      updatedAtMs: Date.now(),
-      version: 1,
-    }),
-    operationLabel: 'wallet token swap',
-    owner: plan.owner,
-    rpcUrl: input.rpcUrl,
-    signer: input.requestSigner,
-    transaction: plan.swap.transaction,
-    transactionAuthority: {
-      publicKey: input.transactionAuthority.publicKey,
-      signTransaction: (transaction) => {
-        if (Date.now() >= plan.expiresAtMs) {
-          throw stalePlan('The swap quote expired. Review a fresh quote.');
-        }
-        return input.transactionAuthority.signTransaction(transaction);
-      },
-    },
-  });
-
-  if (result.status === 'confirmed') {
-    await removePendingTradeAction(plan.owner, 'wallet');
+async function beforeQuoteExpires<T>(expiresAtMs: number, operation: () => Promise<T>): Promise<T> {
+  const remaining = expiresAtMs - Date.now();
+  if (remaining <= 0) throw expiredQuote();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      operation(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(expiredQuote()), remaining);
+      }),
+    ]);
+    if (Date.now() >= expiresAtMs) throw expiredQuote();
+    return result;
+  } finally {
+    clearTimeout(timer);
   }
-  return result;
+}
+
+function expiredQuote(): StablecoinSwapError {
+  return stalePlan('The swap quote expired. Review a fresh quote.');
 }
 
 async function prepareAmount(

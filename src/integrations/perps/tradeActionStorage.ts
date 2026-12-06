@@ -11,6 +11,8 @@ export type PendingTradeAction = {
   readonly amountBaseUnits: string;
   readonly expiresAtMs: number;
   readonly idempotencyKey: string;
+  /** Wallet swaps written with RPC rebroadcasts enabled until this block height. */
+  readonly lastValidBlockHeight?: number;
   /**
    * `setup` is a migration reader and nothing writes it any more — it belonged to the removed Velocity
    * provider-setup step. It stays in the union and in `valid` below on purpose: a device that abandoned
@@ -103,6 +105,9 @@ function valid(
       : record.coSignerAddress === undefined) &&
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
+    (record.lastValidBlockHeight === undefined ||
+      (record.provider === 'wallet' && typeof record.lastValidBlockHeight === 'number' &&
+        Number.isSafeInteger(record.lastValidBlockHeight) && record.lastValidBlockHeight > 0)) &&
     typeof record.amountBaseUnits === 'string' &&
     /^\d+$/u.test(record.amountBaseUnits) &&
     typeof record.signature === 'string' && record.signature.length > 0 &&

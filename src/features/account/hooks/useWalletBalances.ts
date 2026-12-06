@@ -25,6 +25,7 @@ import {
   cachedBalances,
   rememberWallet,
   sharedWalletData as shared,
+  subscribeWalletBalanceRefresh,
 } from '@/features/account/hooks/walletBalanceCache';
 import {
   associatedTokenAmount,
@@ -88,6 +89,10 @@ export function useWalletBalances(input: {
     forceRefresh.current = true;
     setRefreshRevision((value) => value + 1);
   }, []);
+
+  useEffect(() => subscribeWalletBalanceRefresh((address) => {
+    if (address === input.mainAddress || address === input.tradingAddress) refresh();
+  }), [input.mainAddress, input.tradingAddress, refresh]);
 
   useEffect(() => {
     // On a wallet change, start from that wallet's last read if there is one rather than from nothing.
