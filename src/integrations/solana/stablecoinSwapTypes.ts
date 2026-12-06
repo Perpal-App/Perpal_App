@@ -1,6 +1,8 @@
 import type { VersionedTransaction } from '@solana/web3.js';
 import type { TokenDecimals } from '../../domain/money/amount';
 
+export const MAX_V0_SWAP_ACCOUNT_LOCKS = 64;
+
 export type SwapAsset = 'SOL' | 'USDC';
 export type SwapAssetSymbol = string;
 export type SwapToken = {

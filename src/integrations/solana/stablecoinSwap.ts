@@ -27,6 +27,7 @@ import {
 } from '@/integrations/solana/stablecoinSwapBuildResponse';
 import { readVerifiedStablecoinSwapLookupTables } from '@/integrations/solana/stablecoinSwapLookupTables';
 import {
+  MAX_V0_SWAP_ACCOUNT_LOCKS,
   StablecoinSwapError,
   swapAssetDecimals,
   type StablecoinSwapPlan,
@@ -354,6 +355,9 @@ function buildTransaction(
     payerKey: owner,
     recentBlockhash: build.blockhash,
   }).compileToV0Message([...lookupTables]);
+  if (message.staticAccountKeys.length + message.numAccountKeysFromLookups > MAX_V0_SWAP_ACCOUNT_LOCKS) {
+    throw new StablecoinSwapError('No swap route fits.', 'swap_route_unavailable');
+  }
   return new VersionedTransaction(message);
 }
 
