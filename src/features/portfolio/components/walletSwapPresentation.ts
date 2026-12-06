@@ -29,11 +29,3 @@ export function maxConfirmationNotice(plan: WalletStablecoinSwapPlan): string | 
     ? 'Maximum spendable SOL was calculated from the current network fee and account rent.'
     : `This spends your full ${plan.from.symbol} balance.`;
 }
-
-export function formatSwapExpiry(expiresAtMs: number): string {
-  return new Date(expiresAtMs).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}

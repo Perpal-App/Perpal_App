@@ -134,6 +134,58 @@ const ICONS = {
       <Path d="M14.3 7.6h5.2v5.2" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
     ),
   },
+  // A falling market: the trend line mirrored, in red, its head pointing down and right. Down data
+  // never uses the green rising trend.
+  trendDown: {
+    shape: 'M3.8 6.8 9.2 12.2l3.4-3.4 6.6 6.6',
+    strokeWidth: 3.4,
+    tone: light.object3dRed,
+    extruded: (paint: string) => (
+      <Path d="M14.3 16.4h5.2v-5.2" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
+  // The swap check. A quoted rate is a price tag (sky); the market's spot reference a dial with its
+  // needle (violet); Goal Check a target (red rings, white bands); swapping back a U-turn (orange).
+  tag: {
+    shape:
+      'M9.6 6h9A2.4 2.4 0 0 1 21 8.4v7.2A2.4 2.4 0 0 1 18.6 18h-9a2.4 2.4 0 0 1-1.8-.8L3.6 13.2a1.8 1.8 0 0 1 0-2.4L7.8 6.8A2.4 2.4 0 0 1 9.6 6Z',
+    tone: light.object3dSky,
+    details: () => (
+      <G>
+        <Circle cx={9.3} cy={12} fill={WHITE} r={1.6} />
+        <Path d="M13.4 10.2h4.2M13.4 13.8h2.8" fill="none" stroke={WHITE} strokeWidth={1.8} {...round} />
+      </G>
+    ),
+  },
+  gauge: {
+    shape: 'M3 15.6a9 9 0 0 1 18 0v.5a1.9 1.9 0 0 1-1.9 1.9H4.9A1.9 1.9 0 0 1 3 16.1Z',
+    tone: light.object3dViolet,
+    details: () => (
+      <G>
+        <Path d="M6.4 13.4h.1M8.3 10.2h.1M12 8.9h.1M15.7 10.2h.1M17.6 13.4h.1" fill="none" stroke={WHITE} strokeWidth={1.8} {...round} />
+        <Path d="M12 15.6 15.2 11" fill="none" stroke={WHITE} strokeWidth={2} {...round} />
+        <Circle cx={12} cy={15.6} fill={WHITE} r={1.7} />
+      </G>
+    ),
+  },
+  target: {
+    shape: 'M12 2.8a9.2 9.2 0 1 1 0 18.4 9.2 9.2 0 0 1 0-18.4Z',
+    tone: light.object3dRed,
+    details: () => (
+      <G>
+        <Circle cx={12} cy={12} fill="none" r={5.6} stroke={WHITE} strokeWidth={1.9} />
+        <Circle cx={12} cy={12} fill={WHITE} r={2.1} />
+      </G>
+    ),
+  },
+  roundTrip: {
+    shape: 'M15 17.2H9.6a4.8 4.8 0 0 1 0-9.6h8.4',
+    strokeWidth: 3.4,
+    tone: light.object3dOrange,
+    extruded: (paint: string) => (
+      <Path d="M15.4 4.4l3 3.2-3 3.2" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
   // Market filters: every market (a grid), up and down movers (arrows), and favourites (a star).
   grid: {
     shape: 'M5.4 3.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2ZM15.4 3.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2ZM5.4 13.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2ZM15.4 13.2h3.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1 -2.2 2.2h-3.2a2.2 2.2 0 0 1 -2.2 -2.2v-3.2a2.2 2.2 0 0 1 2.2 -2.2Z',

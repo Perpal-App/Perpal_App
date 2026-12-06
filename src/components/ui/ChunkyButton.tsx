@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -103,7 +103,14 @@ export function ChunkyButton({
     transform: [{ translateY: pressed.get() * LIP }],
   }));
   // The whole button gives a little as the face goes down: transform only, on the UI thread.
+  // Held (busy or disabled) dims the whole button on a short fade instead of snapping, so a held
+  // action reads as waiting rather than flickering. Opacity only, on the UI thread.
+  const dim = useSharedValue(unavailable ? BUSY_OPACITY : 1);
+  useEffect(() => {
+    dim.set(withTiming(unavailable ? BUSY_OPACITY : 1, { duration: motion.buttonDimMs }));
+  }, [dim, unavailable]);
   const squashStyle = useAnimatedStyle(() => ({
+    opacity: dim.get(),
     transform: [{ scale: reduceMotion ? 1 : 1 - pressed.get() * motion.buttonSquash }],
   }));
   const faceHeight = size === 'compact' ? COMPACT_FACE_HEIGHT : FACE_HEIGHT;
@@ -123,7 +130,7 @@ export function ChunkyButton({
         pressed.set(withTiming(1, PRESS_IN));
       }}
       onPressOut={release}
-      style={[styles.hit, unavailable && styles.busy, style, squashStyle]}
+      style={[styles.hit, style, squashStyle]}
     >
       <View
         style={[
@@ -178,7 +185,6 @@ export function ChunkyButton({
 
 const styles = StyleSheet.create({
   hit: { paddingBottom: LIP },
-  busy: { opacity: BUSY_OPACITY },
   lip: {
     position: 'absolute',
     top: LIP,

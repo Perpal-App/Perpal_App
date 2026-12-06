@@ -32,7 +32,7 @@ import {
   type VersionedTransactionAuthority,
 } from '@/integrations/solana/signedVersionedTransaction';
 
-const PLAN_LIFETIME_MS = 45_000;
+export const WALLET_SWAP_PLAN_TTL_MS = 45_000;
 const MAX_PREPARATION_ATTEMPTS = 4;
 
 export type { SwapAsset } from '@/integrations/solana/stablecoinSwapTypes';
@@ -197,7 +197,15 @@ export async function submitWalletStablecoinSwap(input: {
     rpcUrl: input.rpcUrl,
     signer: input.requestSigner,
     transaction: plan.swap.transaction,
-    transactionAuthority: input.transactionAuthority,
+    transactionAuthority: {
+      publicKey: input.transactionAuthority.publicKey,
+      signTransaction: (transaction) => {
+        if (Date.now() >= plan.expiresAtMs) {
+          throw stalePlan('The swap quote expired. Review a fresh quote.');
+        }
+        return input.transactionAuthority.signTransaction(transaction);
+      },
+    },
   });
 
   if (result.status === 'confirmed') {
@@ -234,7 +242,7 @@ async function prepareAmount(
   return {
     amountBaseUnits,
     amountMode,
-    expiresAtMs: Date.now() + PLAN_LIFETIME_MS,
+    expiresAtMs: Date.now() + WALLET_SWAP_PLAN_TTL_MS,
     from: input.from,
     idempotencyKey: Crypto.randomUUID(),
     owner: input.owner,

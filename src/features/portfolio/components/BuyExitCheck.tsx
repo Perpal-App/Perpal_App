@@ -1,17 +1,23 @@
-import { StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, FadeOut, LinearTransition, useReducedMotion, withTiming } from 'react-native-reanimated';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { Easing, FadeIn, FadeOut, LinearTransition, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { CoinGeckoBadge } from '@/components/brand/CoinGeckoBadge';
+import { SkeletonText } from '@/components/feedback/Skeleton';
 import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
 import { useGoalCheck } from '@/features/goal-check/public';
+import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
 import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
+import { SWAP_EXIT_QUOTE_TTL_MS } from '@/integrations/solana/swapExitQuoteProtocol';
+import { showAppToast } from '@/storage/appToast';
 import { COINGECKO_ATTRIBUTION_URL } from '@/integrations/market-data/goalHistory';
 import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
-import { colors, motion, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, spacing, typography } from '@/theme/tokens';
 
 const ICON = 24;
+const VALUE_PLACEHOLDER = 96;
+const DETAIL_PLACEHOLDER = 150;
+const FADE_VALUE = FadeIn.duration(motion.valueFadeMs);
 const { swapCheck } = motion;
 const EASE = Easing.out(Easing.cubic);
 
@@ -31,9 +37,16 @@ export const SWAP_CHECK_LAYOUT = LinearTransition.duration(swapCheck.layoutMs).e
 const ROW_EXIT = FadeOut.duration(swapCheck.exitMs);
 
 export function BuyExitCheck({
-  amount, exit, from, fromMarket, history, historySymbol, receive, sourceBalance, to, toMarket, usdcMint, usdtMint,
+  amount, exit, from, fromMarket, history, historySymbol, exitPending, quotePending, receive, refreshAtMs, refreshing, sourceBalance, to, toMarket, usdcMint, usdtMint,
 }: {
   readonly amount: bigint | null;
+  /** When the swap quote next refreshes, for the countdown; null while there is no quote. */
+  readonly refreshAtMs: number | null;
+  /** A new quote is being fetched. */
+  readonly refreshing: boolean;
+  /** A quote for a newly entered amount, and the swap-back quote, are on their way. */
+  readonly quotePending: boolean;
+  readonly exitPending: boolean;
   readonly exit: bigint | null;
   readonly from: SwapToken;
   readonly fromMarket: SwapTokenMarketContext | null;
@@ -51,6 +64,8 @@ export function BuyExitCheck({
   const { rows, hasSpotReference } = buildSwapCheck({
     amount,
     exit,
+    exitPending,
+    quotePending,
     from,
     fromMarket,
     goal: plan === null ? null : { plan, sourceBalance },
@@ -69,14 +84,42 @@ export function BuyExitCheck({
     <Animated.View {...(reduceMotion ? {} : { entering: rowEnter, layout: SWAP_CHECK_LAYOUT })} style={styles.panel}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Trade check</Text>
-        {hasSpotReference || history !== null ? <CoinGeckoBadge url={COINGECKO_ATTRIBUTION_URL} /> : null}
+        {refreshAtMs === null && !quotePending ? null : (
+          <QuoteTimer expiresAtMs={refreshAtMs} refreshing={refreshing || quotePending} totalMs={SWAP_EXIT_QUOTE_TTL_MS} />
+        )}
       </View>
-      {rows.map((row) => <CheckRow key={row.label} motionProps={motionProps} row={row} />)}
+      <View style={styles.rows}>
+        {rows.map((row) => <CheckRow key={row.label} motionProps={motionProps} row={row} reduceMotion={reduceMotion} />)}
+      </View>
+      {hasSpotReference || history !== null ? <PoweredByCoinGecko /> : null}
     </Animated.View>
   );
 }
 
-function CheckRow({ motionProps, row }: { readonly motionProps: object; readonly row: SwapCheckRow }) {
+function PoweredByCoinGecko() {
+  return (
+    <Pressable
+      accessibilityHint="Opens CoinGecko"
+      accessibilityLabel="Market data by CoinGecko"
+      accessibilityRole="link"
+      hitSlop={spacing.sm}
+      onPress={() => {
+        void Linking.openURL(COINGECKO_ATTRIBUTION_URL).catch(() => showAppToast({ outcome: 'error', message: 'Couldn’t open CoinGecko.' }));
+      }}
+      style={styles.credit}
+    >
+      <Text style={styles.creditText}>
+        Market data by <Text style={styles.creditBrand}>CoinGecko</Text>
+      </Text>
+    </Pressable>
+  );
+}
+
+function CheckRow({ motionProps, row, reduceMotion }: {
+  readonly motionProps: object;
+  readonly row: SwapCheckRow;
+  readonly reduceMotion: boolean;
+}) {
   return (
     <Animated.View
       {...motionProps}
@@ -90,11 +133,21 @@ function CheckRow({ motionProps, row }: { readonly motionProps: object; readonly
       <View style={styles.rowText}>
         <View style={styles.rowLine}>
           <Text style={styles.label}>{row.label}</Text>
-          <Text style={[styles.value, row.tone === 'down' && styles.down]}>
-            {row.value}
-          </Text>
+          {row.value === null ? (
+            <View key="pending" style={styles.valueSlot}>
+              <SkeletonText align="right" role="label" width={VALUE_PLACEHOLDER} />
+            </View>
+          ) : (
+            <Animated.Text {...(reduceMotion ? {} : { entering: FADE_VALUE })} key="value" style={[styles.value, row.tone === 'down' && styles.down]}>
+              {row.value}
+            </Animated.Text>
+          )}
         </View>
-        {row.detail === undefined ? null : <Text style={styles.detail}>{row.detail}</Text>}
+        {row.detail === undefined ? null : row.detail === null ? (
+          <SkeletonText role="caption" width={DETAIL_PLACEHOLDER} />
+        ) : (
+          <Animated.Text {...(reduceMotion ? {} : { entering: FADE_VALUE })} style={styles.detail}>{row.detail}</Animated.Text>
+        )}
       </View>
     </Animated.View>
   );
@@ -111,20 +164,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
     overflow: 'hidden',
   },
-  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  // Tall enough for the timer pill, so the header does not grow when the first quote lands.
+  header: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
   // 13.51:1 on the panel.
   title: { ...typography.label, flexShrink: 1, color: colors.textPrimary },
+  // The panel's own rhythm, so wrapping the rows changes no spacing.
+  rows: { gap: spacing.sm + 2 },
   // The icon centres on the row's first line; a detail line runs under the label, not under the icon.
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   rowText: { flex: 1, minWidth: 0, gap: 1 },
-  rowLine: {
-    minHeight: ICON, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
-    justifyContent: 'space-between', columnGap: spacing.xs, rowGap: spacing.xxs,
-  },
+  rowLine: { minHeight: ICON, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  valueSlot: { flexShrink: 1 },
   // 6.27:1 on the panel.
   label: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
   value: { ...typography.label, flexShrink: 1, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   // 4.63:1 on the panel.
   down: { color: colors.negative },
   detail: { ...typography.caption, color: colors.textSecondary },
+  credit: { alignSelf: 'flex-start', paddingTop: spacing.xxs },
+  creditText: { ...typography.caption, color: colors.textSecondary },
+  creditBrand: { fontFamily: typography.buttonCompact.fontFamily, color: light.filterTone.green.ink },
 });

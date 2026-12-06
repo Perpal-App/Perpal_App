@@ -5,12 +5,16 @@ import type { GoalHistory, GoalHistoryWindow } from '@/integrations/market-data/
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
 
+/**
+ * One row of the check. `value: null` (and `detail: null`) is a placeholder: the row is waiting on a
+ * quote, and it holds its place and height with a shimmer instead of vanishing and coming back.
+ */
 export type SwapCheckRow = {
   readonly label: string;
-  readonly value: string;
+  readonly value: string | null;
   readonly icon: Icon3DName;
   readonly tone?: 'down';
-  readonly detail?: string;
+  readonly detail?: string | null;
 };
 
 const REFERENCE_MAX_AGE_MS = 180_000;
@@ -23,6 +27,10 @@ export function buildSwapCheck(input: {
   readonly amount: bigint | null;
   readonly receive: bigint | null;
   readonly exit: bigint | null;
+  /** A quote for the entered amount is on its way (a new amount was typed). */
+  readonly quotePending: boolean;
+  /** The swap-back quote is on its way. */
+  readonly exitPending: boolean;
   readonly from: SwapToken;
   readonly to: SwapToken;
   readonly fromMarket: SwapTokenMarketContext | null;
@@ -40,11 +48,15 @@ export function buildSwapCheck(input: {
   const base = inputIsStable ? to : from;
   const counter = inputIsStable ? from : to;
 
-  if (entered && receive !== null && receive > 0n) {
+  const quoted = entered && receive !== null && receive > 0n;
+  const rateIndex = rows.length;
+  const pending = entered && !quoted && input.quotePending;
+  if (pending) rows.push({ icon: 'tag', label: 'Quoted rate', value: null });
+  if (quoted) {
     const baseUnits = inputIsStable ? receive : amount;
     const counterUnits = inputIsStable ? amount : receive;
     rows.push({
-      icon: 'swap',
+      icon: 'tag',
       label: 'Quoted rate',
       value: rateText(counterUnits * unit(base), baseUnits * unit(counter), base, counter),
     });
@@ -63,12 +75,19 @@ export function buildSwapCheck(input: {
           amount * fromPrice.units * unit(to) * toPrice.scale,
         )
       : null;
-    rows.push({
-      icon: 'info',
-      label: 'Spot reference',
-      value: rateText(basePrice.units * counterPrice.scale, counterPrice.units * basePrice.scale, base, counter),
-      ...(comparison === null ? {} : { detail: comparison }),
-    });
+    const rate = rows[rateIndex];
+    if (pending && rate !== undefined) {
+      rows[rateIndex] = { ...rate, detail: null };
+    } else if (quoted && rate !== undefined && comparison !== null) {
+      // One row, not two: the quote, and how it sits against the market price under it.
+      rows[rateIndex] = { ...rate, detail: comparison };
+    } else if (!quoted) {
+      rows.push({
+        icon: 'gauge',
+        label: 'Market rate',
+        value: rateText(basePrice.units * counterPrice.scale, counterPrice.units * basePrice.scale, base, counter),
+      });
+    }
   }
 
   if (history !== null) {
@@ -81,15 +100,17 @@ export function buildSwapCheck(input: {
   if (goal !== null && from.mint === input.usdcMint && goal.sourceBalance !== null && entered && goal.sourceBalance >= amount) {
     const after = summarizeGoal(goal.plan, goal.sourceBalance, amount);
     rows.push(after.shortfallBaseUnits > 0n
-      ? { icon: 'bolt', label: 'Goal Check', value: `${formatGoalUsdc(after.shortfallBaseUnits)} short`, tone: 'down' }
-      : { icon: 'bolt', label: 'Goal Check', value: `${formatGoalUsdc(after.flexibleBaseUnits)} free` });
+      ? { icon: 'target', label: 'Goal Check', value: `${formatGoalUsdc(after.shortfallBaseUnits)} short`, tone: 'down' }
+      : { icon: 'target', label: 'Goal Check', value: `${formatGoalUsdc(after.flexibleBaseUnits)} free` });
   }
 
-  if (entered && receive !== null && receive > 0n && exit !== null && exit > 0n) {
+  if (entered && (pending || (quoted && input.exitPending)) && !(exit !== null && exit > 0n && quoted)) {
+    rows.push({ icon: 'roundTrip', label: 'Swap back estimate', value: null, detail: null });
+  } else if (entered && receive !== null && receive > 0n && exit !== null && exit > 0n) {
     const difference = exit - amount;
     const delta = formatAmountWithCommas(amountFromBaseUnits(difference < 0n ? -difference : difference, from.decimals));
     rows.push({
-      icon: 'swap',
+      icon: 'roundTrip',
       label: 'Swap back estimate',
       value: `${formatAmountWithCommas(amountFromBaseUnits(exit, from.decimals))} ${from.symbol}`,
       detail: difference === 0n
@@ -101,20 +122,33 @@ export function buildSwapCheck(input: {
   return { rows, hasSpotReference };
 }
 
+/**
+ * The quoted rate between a swap's two sides, priced in the stablecoin when one side is one
+ * (`58.40 USDC / SOL`), for the review. Exact integer maths, cut, never rounded up.
+ */
+export function quotedRateText(amount: bigint, receive: bigint, from: SwapToken, to: SwapToken, usdcMint: string, usdtMint: string): string {
+  const inputIsStable = (from.mint === usdcMint || from.mint === usdtMint) && from.mint !== '';
+  const base = inputIsStable ? to : from;
+  const counter = inputIsStable ? from : to;
+  const baseUnits = inputIsStable ? receive : amount;
+  const counterUnits = inputIsStable ? amount : receive;
+  return rateText(counterUnits * unit(base), baseUnits * unit(counter), base, counter);
+}
+
 function historyRow(label: string, window: GoalHistoryWindow, symbol: string): SwapCheckRow {
   const start = BigInt(window.start.priceUsd.replace('.', ''));
   const delta = BigInt(window.end.priceUsd.replace('.', '')) - start;
   const magnitude = delta < 0n ? -delta : delta;
   const bps = (magnitude * 10_000n + start / 2n) / start;
   const percent = formatFixedWithCommas(amountFromBaseUnits(bps, 2), 2);
-  const dates = `${HISTORY_DATE.format(window.start.atMs)} – ${HISTORY_DATE.format(window.end.atMs)} UTC`;
   return {
-    icon: delta < 0n ? 'down' : delta > 0n ? 'up' : 'calendar',
+    // A falling move is the red falling trend, a rising one the green rising trend.
+    icon: delta < 0n ? 'trendDown' : delta > 0n ? 'trend' : 'calendar',
     label,
     value: bps === 0n && magnitude > 0n
       ? `${delta < 0n ? 'Down' : 'Up'} <0.01%`
       : `${delta < 0n ? '−' : delta > 0n ? '+' : ''}${percent}%`,
-    detail: `${symbol} · ${dates}`,
+    detail: `${symbol} · ${HISTORY_DATE.format(window.start.atMs)} – ${HISTORY_DATE.format(window.end.atMs)} UTC`,
     ...(delta < 0n ? { tone: 'down' } : {}),
   };
 }
@@ -135,9 +169,15 @@ function spotPrice(context: SwapTokenMarketContext | null, token: SwapToken, now
 
 function rateText(numerator: bigint, denominator: bigint, base: SwapToken, counter: SwapToken): string {
   const units = numerator * RATE_SCALE / denominator;
-  const places = Math.min(RATE_DECIMALS, Math.max(0, RATE_DECIMALS - units.toString().length) + 4);
+  // Two places from one unit up (58.40 USDC / SOL); four significant figures below it.
+  const places = units >= RATE_SCALE ? 2 : Math.min(RATE_DECIMALS, Math.max(0, RATE_DECIMALS - units.toString().length) + 4);
   const amount = amountFromBaseUnits(units, RATE_DECIMALS);
-  const value = units === 0n ? '<0.000000000000000001' : formatAmountWithCommas(truncateAmount(amount, places));
+  const value = units === 0n
+    ? '<0.000000000000000001'
+    : units >= RATE_SCALE
+      // Always two places from one unit up, so a refresh never shortens 58.40 to 58.4.
+      ? formatFixedWithCommas(truncateAmount(amount, 2), 2)
+      : formatAmountWithCommas(truncateAmount(amount, places));
   return `${value} ${counter.symbol} / ${base.symbol}`;
 }
 

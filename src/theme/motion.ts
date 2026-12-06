@@ -28,6 +28,8 @@ export const motion = {
    * still runs the full press before the rebound, so it never looks as if nothing happened.
    */
   buttonSquash: 0.04,
+  /** A raised button dimming to its held state (busy, or waiting on a fresh quote) and back. */
+  buttonDimMs: 180,
   pressGooey: {
     damping: 11,
     stiffness: 280,
@@ -408,6 +410,13 @@ export const motion = {
    * under it ease to their new place over `layoutMs`, so nothing jumps when a row appears.
    */
   swapCheck: { enterMs: 240, travel: 6, exitMs: 140, layoutMs: 260 },
+  /**
+   * The quote countdown: a pop when a fresh quote lands (up to `popScale` quickly, then a soft settle),
+   * and while one is fetched, the ring cross-fades over `fadeMs` into an arc spinning once per `spinMs`.
+   */
+  quoteTimer: { popScale: 1.08, popInMs: 90, settle: { duration: 260, dampingRatio: 0.6 }, fadeMs: 160, spinMs: 800 },
+  /** A changed figure in the swap check: the old value fades out as the new one fades in. */
+  valueFadeMs: 180,
   /**
    * The market chart. A new range or chart type draws itself in from left to right over `revealMs`
    * (a clip that travels with the data, on an ease-out curve) while it fades in over `fadeInMs`, and
