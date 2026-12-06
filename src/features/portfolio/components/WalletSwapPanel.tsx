@@ -1,5 +1,5 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -10,19 +10,19 @@ import { RollingText } from '@/components/motion/RollingText';
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { BuyExitCheck, SWAP_CHECK_LAYOUT } from '@/features/portfolio/components/BuyExitCheck';
-import { quotedRateText } from '@/features/portfolio/components/swapCheckRows';
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
+import { DetailRows } from '@/features/portfolio/components/cardForm/DetailRows';
+import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
-import { WalletSwapReviewStep } from '@/features/portfolio/components/WalletSwapConfirmationDialog';
+import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
 import { useWalletSwapQuote, useWalletSwapQuoteState } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import { useWalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
   formatSol,
   formatSwapAmount,
-  maxConfirmationNotice,
   optionalSol,
   parseSwapInput,
 } from '@/features/portfolio/components/walletSwapPresentation';
@@ -31,11 +31,8 @@ import {
   isPrivyWalletAddress,
 } from '@/integrations/privy/privySolanaTransactionAuthority';
 import {
-  prepareMaximumWalletStablecoinSwap,
-  prepareWalletStablecoinSwap,
   submitWalletStablecoinSwap,
   WALLET_SWAP_PLAN_TTL_MS,
-  type WalletStablecoinSwapPlan,
 } from '@/integrations/solana/walletStablecoinSwap';
 import {
   captureInAppNotificationScope,
@@ -65,19 +62,17 @@ export function WalletSwapPanel({
   const origin = config.ok ? config.value.api.origin : null;
   const solMint = NATIVE_MINT.toBase58();
   const metadata = balances?.tokenMetadata;
-  const sol: SwapToken = { mint: solMint, symbol: 'SOL', decimals: 9, imageUrl: metadata?.get(solMint)?.imageUrl ?? null };
-  const usdc: SwapToken = { mint: usdcMint, symbol: 'USDC', decimals: 6, imageUrl: metadata?.get(usdcMint)?.imageUrl ?? null };
+  const solLogo = metadata?.get(solMint)?.imageUrl ?? null;
+  const usdcLogo = metadata?.get(usdcMint)?.imageUrl ?? null;
+  const sol = useMemo<SwapToken>(() => ({ mint: solMint, symbol: 'SOL', decimals: 9, imageUrl: solLogo }), [solMint, solLogo]);
+  const usdc = useMemo<SwapToken>(() => ({ mint: usdcMint, symbol: 'USDC', decimals: 6, imageUrl: usdcLogo }), [usdcMint, usdcLogo]);
   const { from, to } = pair ?? { from: usdc, to: sol };
   const [amount, setAmount] = useState('');
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
-  const [plan, setPlan] = useState<WalletStablecoinSwapPlan | null>(null);
-  const [confirmationVisible, setConfirmationVisible] = useState(false);
   const [swapError, setSwapError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<'idle' | 'preparing' | 'submitting'>('idle');
-  const prepareAbort = useRef<AbortController | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const owner = session.mainWalletAddress;
-  const lastReviewOwner = useRef(owner);
   const rpcUrl = config.ok ? config.value.api.rpcUrl : null;
   const mainWallet = balances?.mainWallet;
   const walletBalance = mainWallet?.ownerAddress === owner ? mainWallet : null;
@@ -96,47 +91,8 @@ export function WalletSwapPanel({
       : token.mint === usdcMint ? walletBalance.usdcBaseUnits : holdings.get(token.mint)?.baseUnits ?? 0n;
   const sourceBalance = balanceOf(from);
   const enteredBaseUnits = parseSwapInput(amount, from);
-  const forward = useWalletSwapQuoteState(origin, from.mint, to.mint, enteredBaseUnits, session.signer);
-  const estimate = forward.value;
-  const quoteHeld = estimate === 'loading' || forward.refreshing;
-  const receiveAmount = typeof estimate === 'bigint' ? estimate : null;
-  const reviewedPlan = plan?.owner === owner ? plan : null;
-  const quoteExpired = reviewedPlan !== null && reviewedPlan.expiresAtMs <= Date.now();
-  const fromMarket = useSwapTokenContext(origin, from.mint);
-  const toMarket = useSwapTokenContext(origin, to.mint);
-  const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
-  const history = useSwapTokenHistory(origin, historyToken.mint, solMint);
-  const expectedReceive = reviewedPlan?.swap.expectedOutputBaseUnits ?? receiveAmount;
-  const currentReceive = quoteExpired ? null : expectedReceive;
-  const exit = useWalletSwapQuote(origin, to.mint, from.mint, currentReceive, session.signer);
-  const advisory = (
-    <BuyExitCheck
-      amount={reviewedPlan?.amountBaseUnits ?? (enteredBaseUnits !== null && enteredBaseUnits > 0n ? enteredBaseUnits : null)}
-      exit={typeof exit === 'bigint' ? exit : null}
-      from={from}
-      fromMarket={fromMarket}
-      history={history}
-      historySymbol={historyToken.symbol}
-      receive={currentReceive}
-      refreshAtMs={reviewedPlan === null ? forward.expiresAtMs : null}
-      refreshing={reviewedPlan === null && forward.refreshing}
-      quotePending={reviewedPlan === null && estimate === 'loading'}
-      exitPending={exit === 'loading'}
-      sourceBalance={reviewedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
-      to={to}
-      toMarket={toMarket}
-      usdcMint={usdcMint}
-      usdtMint={usdtMint}
-    />
-  );
-  const amountExceedsBalance = sourceBalance !== null &&
-    enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
-  const recovery = useWalletSwapRecovery({
-    onBalancesChanged,
-    owner,
-    rpcUrl,
-    signer: session.signer,
-  });
+  const amountExceedsBalance = sourceBalance !== null && enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
+  const recovery = useWalletSwapRecovery({ onBalancesChanged, owner, rpcUrl, signer: session.signer });
   // Older builds could leave a signed swap pending under the trading address.
   useWalletSwapRecovery({
     onBalancesChanged,
@@ -144,46 +100,67 @@ export function WalletSwapPanel({
     rpcUrl,
     signer: session.signer,
   });
-  const controlsLocked = confirmationVisible || phase !== 'idle' || recovery.blocked;
-  const swapBlocker = swapError ?? (phase === 'preparing' ? (reviewedPlan === null ? 'Checking fees…' : 'Updating quote…')
-    : recovery.blocked ? 'Swap still confirming' : plan === null ? 'Swap unavailable'
-      : plan.owner !== owner ? 'Wallet changed' : quoteExpired ? 'Updating quote…' : null);
-  // Signing cannot be walked away from: the card stays put until the submission settles.
-  useActionCardLock(phase === 'submitting');
-
-  const invalidate = useCallback((resetAmountMode = true) => {
-    prepareAbort.current?.abort();
-    setConfirmationVisible(false);
-    setPlan(null);
-    setSwapError(null);
-    if (resetAmountMode) setAmountMode('exact');
-    setPhase('idle');
-  }, []);
-
-  useEffect(() => () => prepareAbort.current?.abort(), []);
-  useEffect(() => {
-    if (lastReviewOwner.current === owner) return;
-    lastReviewOwner.current = owner;
-    if (!submitInFlight.current) invalidate(false);
-  }, [invalidate, owner]);
-
-  const refreshReview = useEffectEvent((expiring: WalletStablecoinSwapPlan) => {
-    if (!confirmationVisible || phase !== 'idle' || reviewedPlan !== expiring || swapError !== null ||
-      submitInFlight.current || recovery.isBlocked()) return;
-    void preparePlan(expiring);
+  const controlsLocked = submitting || recovery.blocked;
+  const walletReady = config.ok && owner !== null && session.signer !== null;
+  const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
+  const prepared = usePreparedWalletSwap({
+    amount: enteredBaseUnits,
+    enabled: !controlsLocked && !insufficientSource,
+    from,
+    mode: amountMode,
+    owner,
+    rpcUrl,
+    signer: session.signer,
+    solBalance: walletBalance?.solLamports ?? null,
+    sourceBalance,
+    swapBuildUrl: config.ok ? config.value.api.swapBuildUrl : null,
+    to,
   });
+  const { displayedPlan, plan } = prepared;
+  const forward = useWalletSwapQuoteState(origin, from.mint, to.mint, displayedPlan === null ? enteredBaseUnits : null, session.signer);
+  const estimate = forward.value;
+  const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
+  const fromMarket = useSwapTokenContext(origin, from.mint);
+  const toMarket = useSwapTokenContext(origin, to.mint);
+  const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
+  const history = useSwapTokenHistory(origin, historyToken.mint, solMint);
+  const exit = useWalletSwapQuote(origin, to.mint, from.mint, receiveAmount, session.signer);
+  const advisory = (
+    <BuyExitCheck
+      amount={displayedPlan?.amountBaseUnits ?? enteredBaseUnits}
+      exit={typeof exit === 'bigint' ? exit : null}
+      from={from}
+      fromMarket={fromMarket}
+      history={history}
+      historySymbol={historyToken.symbol}
+      receive={receiveAmount}
+      refreshAtMs={displayedPlan === null ? forward.expiresAtMs : null}
+      refreshing={displayedPlan === null && forward.refreshing}
+      quotePending={displayedPlan === null && estimate === 'loading'}
+      exitPending={exit === 'loading'}
+      sourceBalance={displayedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
+      to={to}
+      toMarket={toMarket}
+      usdcMint={usdcMint}
+      usdtMint={usdtMint}
+    />
+  );
+  const preparationError = enteredBaseUnits !== null && enteredBaseUnits > 0n
+    ? !walletReady ? 'Wallet unavailable'
+      : insufficientSource ? `Not enough ${from.symbol}`
+        : prepared.error === null ? null : userMessage(prepared.error)
+    : null;
+  const canRetryQuote = prepared.error !== null && walletReady && !insufficientSource;
+  useActionCardLock(submitting);
 
-  useEffect(() => {
-    if (!confirmationVisible || reviewedPlan === null || phase !== 'idle' || swapError !== null || recovery.blocked) return;
-    const timer = setTimeout(
-      () => refreshReview(reviewedPlan),
-      Math.max(0, reviewedPlan.expiresAtMs - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [confirmationVisible, phase, recovery.blocked, reviewedPlan, swapError]);
+  const invalidate = () => {
+    setSwapError(null);
+    setAmountMode('exact');
+    prepared.refresh();
+  };
 
   const selectToken = (side: 'from' | 'to', token: SwapToken) => {
-    if (token.mint === (side === 'from' ? from : to).mint) return;
+    if (submitInFlight.current || token.mint === (side === 'from' ? from : to).mint) return;
     invalidate();
     setPair(side === 'from'
       ? { from: token, to: token.mint === to.mint ? from : to }
@@ -192,90 +169,38 @@ export function WalletSwapPanel({
   };
 
   const fillMaximum = () => {
-    if (controlsLocked || sourceBalance === null || sourceBalance <= 0n) return;
+    if (submitInFlight.current || controlsLocked || sourceBalance === null || sourceBalance <= 0n) return;
     invalidate();
     setAmount(formatSwapAmount(sourceBalance, from));
     setAmountMode('max');
   };
 
-  const openReview = async () => {
-    // Re-checked here as well as on the button: a tap can land in the frame the quote expires.
-    if (controlsLocked || quoteHeld || enteredBaseUnits === null || enteredBaseUnits <= 0n ||
-      (forward.expiresAtMs !== null && forward.expiresAtMs <= Date.now())) return;
-    Keyboard.dismiss();
-    setConfirmationVisible(true);
-    setSwapError(null);
-    if (!config.ok || owner === null || session.signer === null) {
-      setSwapError('Wallet unavailable');
+  const submit = async () => {
+    if (submitInFlight.current || controlsLocked || plan === null || plan.owner !== owner ||
+      !config.ok || session.signer === null || insufficientSource) return;
+    if (plan.expiresAtMs <= Date.now()) {
+      prepared.refresh();
       return;
     }
-    if (amountMode === 'exact' && amountExceedsBalance) {
-      setSwapError(`Not enough ${from.symbol}`);
-      return;
-    }
-    await preparePlan(null);
-  };
-
-  /** Prepares the plan the review signs; again on its own whenever the reviewed quote expires. */
-  const preparePlan = async (previous: WalletStablecoinSwapPlan | null) => {
-    if (!config.ok || owner === null || session.signer === null || enteredBaseUnits === null || enteredBaseUnits <= 0n) return;
-    prepareAbort.current?.abort();
-    const controller = new AbortController();
-    prepareAbort.current = controller;
-    setPhase('preparing');
-    if (previous === null) setPlan(null);
-    try {
-      const preparation = {
-        from,
-        to,
-        owner,
-        requestSigner: session.signer,
-        rpcUrl: config.value.api.rpcUrl,
-        signal: controller.signal,
-        swapBuildUrl: config.value.api.swapBuildUrl,
-      } as const;
-      const next = (previous?.amountMode ?? amountMode) === 'max'
-        ? await prepareMaximumWalletStablecoinSwap(preparation)
-        : await prepareWalletStablecoinSwap({ ...preparation, amountBaseUnits: previous?.amountBaseUnits ?? enteredBaseUnits });
-      if (!controller.signal.aborted) setPlan(next);
-    } catch (cause) {
-      if (!controller.signal.aborted) {
-        logSwapFailure('preparation', cause);
-        setPlan(null);
-        setSwapError(userMessage(cause));
-      }
-    } finally {
-      if (!controller.signal.aborted) setPhase('idle');
-    }
-  };
-
-  const submit = async (confirmedPlan: WalletStablecoinSwapPlan) => {
-    if (submitInFlight.current || swapBlocker !== null || confirmedPlan !== reviewedPlan ||
-      confirmedPlan.expiresAtMs <= Date.now()) return;
     if (recovery.isBlocked()) {
       setSwapError('Swap still confirming');
       return;
     }
     const notificationScope = captureInAppNotificationScope();
-    if (!config.ok || session.signer === null) {
-      setSwapError('Wallet unavailable');
-      return;
-    }
     submitInFlight.current = true;
-    setPhase('submitting');
+    setSubmitting(true);
+    setSwapError(null);
+    Keyboard.dismiss();
     try {
-      const transactionAuthority = await publicTransactionAuthority(confirmedPlan.owner, embeddedWallet);
+      const transactionAuthority = await publicTransactionAuthority(plan.owner, embeddedWallet);
       const result = await submitWalletStablecoinSwap({
-        plan: confirmedPlan,
+        plan,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
         transactionAuthority,
       });
       const confirmed = result.status === 'confirmed';
-      setPhase('idle');
       if (!confirmed) recovery.resume();
-      setConfirmationVisible(false);
-      setPlan(null);
       setAmount('');
       setAmountMode('exact');
       onBalancesChanged();
@@ -286,16 +211,17 @@ export function WalletSwapPanel({
         scopeToken: notificationScope,
         status: confirmed ? 'settled' : 'submitted',
         title: confirmed ? 'Swap complete' : 'Swap submitted',
-        toast: `${confirmed ? 'Swapped to' : 'Swapping to'} ${confirmedPlan.to.symbol}`,
-        message: `${formatSwapAmount(confirmedPlan.amountBaseUnits, confirmedPlan.from)} ${confirmedPlan.from.symbol} → ${confirmedPlan.to.symbol}.`,
+        toast: `${confirmed ? 'Swapped to' : 'Swapping to'} ${plan.to.symbol}`,
+        message: `${formatSwapAmount(plan.amountBaseUnits, plan.from)} ${plan.from.symbol} → ${plan.to.symbol}.`,
       });
     } catch (cause) {
-      logSwapFailure('submission', cause);
-      setPhase('idle');
+      logSwapFailure(cause);
       setSwapError(userMessage(cause));
       recovery.resume();
     } finally {
       submitInFlight.current = false;
+      prepared.refresh();
+      setSubmitting(false);
     }
   };
 
@@ -311,38 +237,42 @@ export function WalletSwapPanel({
       />
     );
   };
-  // The review takes the form's place in the same card (no pop-up); Back returns to the form with
-  // everything entered intact.
-  if (confirmationVisible && enteredBaseUnits !== null && enteredBaseUnits > 0n) {
-    return (
-      <View style={styles.container}>
-        <WalletSwapReviewStep
-          blocker={swapBlocker}
-          estimatedEndingSol={reviewedPlan === null ? null : formatSol(reviewedPlan.swap.estimatedEndingSolLamports)}
-          expiresAtMs={reviewedPlan === null || phase === 'preparing' ? null : reviewedPlan.expiresAtMs}
-          fee={reviewedPlan === null ? null : formatSol(reviewedPlan.swap.feeLamports)}
-          from={from}
-          loading={phase === 'submitting'}
-          maxNotice={reviewedPlan === null ? null : maxConfirmationNotice(reviewedPlan)}
-          minimumReceive={reviewedPlan === null ? null : `${formatSwapAmount(reviewedPlan.swap.minimumOutputBaseUnits, to)} ${to.symbol}`}
-          onCancel={() => invalidate(false)}
-          onConfirm={() => { if (reviewedPlan !== null) void submit(reviewedPlan); }}
-          persistentRent={reviewedPlan === null ? null : optionalSol(reviewedPlan.swap.persistentRentLamports)}
-          quoteTtlMs={WALLET_SWAP_PLAN_TTL_MS}
-          rate={reviewedPlan === null ? null : quotedRateText(
-            reviewedPlan.amountBaseUnits, reviewedPlan.swap.expectedOutputBaseUnits, from, to, usdcMint, usdtMint,
-          )}
-          receive={expectedReceive === null ? (estimate === 'loading' ? 'Getting quote…' : 'Quote unavailable') : `${formatSwapAmount(expectedReceive, to)} ${to.symbol}`}
-          refreshing={phase === 'preparing'}
-          requiredSol={reviewedPlan === null ? null : formatSol(reviewedPlan.swap.requiredSolLamports)}
-          slippage="0.5%"
-          spend={`${formatSwapAmount(reviewedPlan?.amountBaseUnits ?? enteredBaseUnits, from)} ${from.symbol}`}
-          temporaryRent={reviewedPlan === null ? null : optionalSol(reviewedPlan.swap.temporaryRentLamports)}
-          to={to}
-        />
+
+  const persistentRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.persistentRentLamports);
+  const temporaryRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.temporaryRentLamports);
+  const quoteStatus = swapError ?? preparationError ?? (prepared.pending
+    ? displayedPlan === null ? 'Checking quote and fees…' : 'Updating quote…'
+    : null);
+  const receiveField = (
+    <CardField
+      label="Estimated receive"
+      accessory={displayedPlan === null || submitting ? null : (
+        <QuoteTimer expiresAtMs={displayedPlan.expiresAtMs} refreshing={prepared.pending} totalMs={WALLET_SWAP_PLAN_TTL_MS} />
+      )}
+    >
+      <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
+        <View style={styles.receiveAmount}>
+          <RollingText
+            style={[styles.receive, receiveAmount === null && styles.receivePending]}
+            text={receiveAmount === null
+              ? enteredBaseUnits === null || enteredBaseUnits === 0n ? '0' : '—'
+              : formatSwapAmount(receiveAmount, to)}
+          />
+        </View>
+        {tokenSelector('to', to)}
       </View>
-    );
-  }
+      {displayedPlan === null ? null : (
+        <DetailRows rows={[
+          { label: 'Minimum received', value: `${formatSwapAmount(displayedPlan.swap.minimumOutputBaseUnits, to)} ${to.symbol}` },
+          { label: 'Network fee', value: formatSol(displayedPlan.swap.feeLamports) },
+          ...(persistentRent === null ? [] : [{ label: 'Account rent', value: persistentRent }]),
+          ...(temporaryRent === null ? [] : [{ label: 'Refundable rent', value: temporaryRent }]),
+        ]} />
+      )}
+      {quoteStatus === null ? null : <Text accessibilityLiveRegion="polite" style={styles.quoteStatus}>{quoteStatus}</Text>}
+    </CardField>
+  );
+
   return (
     <View style={styles.container}>
       <SwapTokenPicker
@@ -362,49 +292,38 @@ export function WalletSwapPanel({
         accessibilityLabel={`Amount of ${from.symbol} to swap`}
         available={sourceBalance === null ? null : `Available ${shortBalance(sourceBalance, from.decimals)} ${from.symbol}`}
         decimals={from.decimals}
-        availableWarning={amountExceedsBalance}
+        availableWarning={insufficientSource}
         editable={!controlsLocked}
         label="You pay"
         maxDisabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
         onChange={(value) => {
+          if (submitInFlight.current) return;
           invalidate();
           setAmount(value);
         }}
         onMax={fillMaximum}
         token={tokenSelector('from', from)}
-        value={amount}
+        value={amountMode === 'max' && displayedPlan !== null ? formatSwapAmount(displayedPlan.amountBaseUnits, from) : amount}
       />
-      <CardField label="You receive">
-        <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
-          <View style={styles.receiveAmount}>
-            <RollingText
-              style={[styles.receive, receiveAmount === null && styles.receivePending]}
-              text={receiveAmount === null ? (estimate === null ? '0' : '—') : formatSwapAmount(receiveAmount, to)}
-            />
-          </View>
-          {tokenSelector('to', to)}
-        </View>
-        {typeof estimate === 'string' ? (
-          <Text accessibilityLiveRegion="polite" style={styles.quoteStatus}>
-            {estimate === 'loading' ? 'Getting quote…' : 'Quote unavailable'}
-          </Text>
-        ) : null}
-      </CardField>
-      {advisory}
-      {/* Eases down as the check above grows, instead of jumping when a row lands. */}
+      {receiveField}
       <Animated.View layout={SWAP_CHECK_LAYOUT} style={styles.action}>
         <ChunkyButton
-          // Held, and dimmed, while the quote on screen is being replaced: review only a current quote.
-          disabled={controlsLocked || enteredBaseUnits === null || enteredBaseUnits <= 0n || quoteHeld}
-          label={recovery.state === 'checking'
+          disabled={controlsLocked || (plan === null && !canRetryQuote)}
+          label={submitting ? 'Swapping' : recovery.state === 'checking'
             ? 'Checking swap'
             : recovery.state === 'pending'
               ? 'Swap confirming'
-              : 'Review'}
-          loading={recovery.state === 'checking'}
-          onPress={() => void openReview()}
+              : canRetryQuote ? 'Refresh quote' : 'Swap'}
+          loading={submitting || recovery.state === 'checking'}
+          onPress={() => {
+            if (canRetryQuote) {
+              setSwapError(null);
+              prepared.refresh();
+            } else void submit();
+          }}
         />
       </Animated.View>
+      {advisory}
     </View>
   );
 }
@@ -425,7 +344,7 @@ async function publicTransactionAuthority(
     publicWallet === undefined ||
     !isPrivyWalletAddress(owner, publicWallet.address)
   ) {
-    throw new Error('The active main wallet changed. Review a fresh swap.');
+    throw new Error('The active wallet changed. Refresh the quote.');
   }
 
   return createPrivyVersionedTransactionAuthority({
@@ -436,17 +355,17 @@ async function publicTransactionAuthority(
 
 function userMessage(cause: unknown): string {
   if (cause instanceof Error && 'code' in cause) {
-    if (cause.code === 'quote_stale') return 'Review a fresh quote';
+    if (cause.code === 'quote_stale') return 'Quote changed. Try again.';
     if (cause.code === 'swap_route_unavailable') return 'No swap route';
   }
   return toastReason(cause, 'Swap failed. Try again.');
 }
 
-function logSwapFailure(phase: 'preparation' | 'submission', cause: unknown): void {
+function logSwapFailure(cause: unknown): void {
   if (!__DEV__) return;
   const error = cause as { readonly code?: unknown; readonly status?: unknown };
   console.info('[Perpal wallet swap failed]', {
-    phase,
+    phase: 'submission',
     errorName: cause instanceof Error ? cause.name : typeof cause,
     errorCode: typeof error?.code === 'string' ? error.code : 'unknown',
     status: typeof error?.status === 'number' ? error.status : 0,

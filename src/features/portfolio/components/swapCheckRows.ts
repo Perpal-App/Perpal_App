@@ -122,19 +122,6 @@ export function buildSwapCheck(input: {
   return { rows, hasSpotReference };
 }
 
-/**
- * The quoted rate between a swap's two sides, priced in the stablecoin when one side is one
- * (`58.40 USDC / SOL`), for the review. Exact integer maths, cut, never rounded up.
- */
-export function quotedRateText(amount: bigint, receive: bigint, from: SwapToken, to: SwapToken, usdcMint: string, usdtMint: string): string {
-  const inputIsStable = (from.mint === usdcMint || from.mint === usdtMint) && from.mint !== '';
-  const base = inputIsStable ? to : from;
-  const counter = inputIsStable ? from : to;
-  const baseUnits = inputIsStable ? receive : amount;
-  const counterUnits = inputIsStable ? amount : receive;
-  return rateText(counterUnits * unit(base), baseUnits * unit(counter), base, counter);
-}
-
 function historyRow(label: string, window: GoalHistoryWindow, symbol: string): SwapCheckRow {
   const start = BigInt(window.start.priceUsd.replace('.', ''));
   const delta = BigInt(window.end.priceUsd.replace('.', '')) - start;
