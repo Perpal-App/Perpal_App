@@ -8,7 +8,7 @@ import {
   type WalletSwapPairQuote,
 } from '@/integrations/solana/swapExitQuoteProtocol';
 
-const QUOTE_DEBOUNCE_MS = 350;
+const QUOTE_DEBOUNCE_MS = 175;
 /**
  * How long past its expiry a quote stays on screen while its refresh is in flight. The refresh starts
  * at expiry, so without this every refresh blanked the figure for the length of a request, and the rows

@@ -25,6 +25,7 @@ const METHODS: Readonly<Record<string, MethodClass>> = {
   getTokenAccountBalance: 'read',
   getTokenAccountsByOwner: 'read',
   getLatestBlockhash: 'read',
+  getBlockHeight: 'read',
   isBlockhashValid: 'read',
   getSlot: 'read',
   getMinimumBalanceForRentExemption: 'read',

@@ -8,7 +8,10 @@ import {
   type WalletStablecoinSwapPlan,
 } from '@/integrations/solana/walletStablecoinSwap';
 
-const PREPARE_DEBOUNCE_MS = 450;
+const PREPARE_DEBOUNCE_MS = 200;
+const MIN_REFRESH_LEAD_MS = 2_000;
+const MAX_REFRESH_LEAD_MS = 10_000;
+const REFRESH_BUFFER_MS = 750;
 const RETRY_BASE_MS = 2_000;
 const RETRY_MAX_MS = 15_000;
 
@@ -52,25 +55,59 @@ export function usePreparedWalletSwap({
     const preparation = { from, to, owner, requestSigner: signer, rpcUrl, swapBuildUrl, signal: controller.signal };
     let timer = setTimeout(() => void prepare(), PREPARE_DEBOUNCE_MS);
     let retryDelay = RETRY_BASE_MS;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    let activePlan: WalletStablecoinSwapPlan | null = null;
 
-    async function prepare() {
-      if (controller.signal.aborted) return;
+    function showRefresh() {
       setResolved((current) => {
         if (current?.key !== key) return null;
         if (current.result.kind !== 'ready') return current;
         return { ...current, result: { kind: 'refreshing', plan: current.result.plan } };
       });
+    }
+
+    async function prepare() {
+      if (controller.signal.aborted) return;
+      const previous = activePlan;
+      const expiresAtMs = previous?.expiresAtMs ?? 0;
+      const remainingMs = expiresAtMs - Date.now();
+      clearTimeout(expiryTimer);
+      if (remainingMs > 0) expiryTimer = setTimeout(showRefresh, remainingMs);
+      else showRefresh();
+
+      const started = performance.now();
       try {
         const plan = mode === 'max'
-          ? await prepareMaximumWalletStablecoinSwap(preparation)
+          ? await prepareMaximumWalletStablecoinSwap({
+              ...preparation,
+              ...(previous === null ? {} : { preferredAmountBaseUnits: previous.amountBaseUnits }),
+            })
           : await prepareWalletStablecoinSwap({ ...preparation, amountBaseUnits });
         if (controller.signal.aborted) return;
+
+        const leadMs = Math.min(MAX_REFRESH_LEAD_MS,
+          Math.max(MIN_REFRESH_LEAD_MS, Math.ceil(performance.now() - started) + REFRESH_BUFFER_MS));
         retryDelay = RETRY_BASE_MS;
-        setResolved({ key, result: { kind: 'ready', plan } });
-        timer = setTimeout(() => void prepare(), Math.max(0, plan.expiresAtMs - Date.now()));
+        clearTimeout(expiryTimer);
+
+        function activate() {
+          if (controller.signal.aborted) return;
+          if (plan.expiresAtMs <= Date.now()) {
+            void prepare();
+            return;
+          }
+          activePlan = plan;
+          setResolved({ key, result: { kind: 'ready', plan } });
+          timer = setTimeout(() => void prepare(),
+            Math.max(PREPARE_DEBOUNCE_MS, plan.expiresAtMs - Date.now() - leadMs));
+        }
+        // Keep the current quote executable until its deadline, then switch to the verified replacement.
+        const waitMs = expiresAtMs - Date.now();
+        if (waitMs > 0) timer = setTimeout(activate, waitMs);
+        else activate();
       } catch (error) {
         if (controller.signal.aborted) return;
-        setResolved({ key, result: { kind: 'error', error } });
+        if (expiresAtMs <= Date.now()) setResolved({ key, result: { kind: 'error', error } });
         timer = setTimeout(() => void prepare(), retryDelay * (0.8 + Math.random() * 0.2));
         retryDelay = Math.min(RETRY_MAX_MS, retryDelay * 2);
       }
@@ -78,6 +115,7 @@ export function usePreparedWalletSwap({
 
     return () => {
       clearTimeout(timer);
+      clearTimeout(expiryTimer);
       controller.abort();
     };
   }, [amount, canPrepare, from, key, mode, owner, rpcUrl, signer, swapBuildUrl, to]);

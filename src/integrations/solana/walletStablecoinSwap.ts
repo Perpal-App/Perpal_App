@@ -73,33 +73,42 @@ export async function prepareWalletStablecoinSwap(
 }
 
 export async function prepareMaximumWalletStablecoinSwap(
-  input: PreparationInput,
+  input: PreparationInput & { readonly preferredAmountBaseUnits?: bigint },
 ): Promise<WalletStablecoinSwapPlan> {
-  const sourceBalance = await readSwapAssetBalance({
-    owner: input.owner,
-    rpcUrl: input.rpcUrl,
-    signer: input.requestSigner,
-    token: input.from,
-    signal: input.signal,
-  });
-  if (sourceBalance <= 0n) throw insufficientSource(input.from.symbol);
-
+  const rpc = { owner: input.owner, rpcUrl: input.rpcUrl, signer: input.requestSigner, signal: input.signal };
   if (input.from.mint !== NATIVE_MINT.toBase58()) {
+    const sourceBalance = await readSwapAssetBalance({ ...rpc, token: input.from });
+    if (sourceBalance <= 0n) throw insufficientSource(input.from.symbol);
     return prepareAmount(input, sourceBalance, 'max');
   }
 
-  const tokenAccountRent = await readTokenAccountRent({
-    rpcUrl: input.rpcUrl,
-    signer: input.requestSigner,
-    signal: input.signal,
-  });
-  const initialReserve =
-    MAX_SWAP_NETWORK_FEE_LAMPORTS + tokenAccountRent * 2n;
-  if (sourceBalance <= initialReserve) throw insufficientSource('SOL');
+  async function conservativeAmount(): Promise<bigint> {
+    const [sourceBalance, tokenAccountRent] = await Promise.all([
+      readNativeSolBalance(rpc),
+      readTokenAccountRent(rpc),
+    ]);
+    const initialReserve = MAX_SWAP_NETWORK_FEE_LAMPORTS + tokenAccountRent * 2n;
+    if (sourceBalance <= initialReserve) throw insufficientSource('SOL');
+    return sourceBalance - initialReserve;
+  }
 
-  let amount = sourceBalance - initialReserve;
+  const preferred = input.preferredAmountBaseUnits;
+  let usingPreferred = preferred !== undefined && preferred > 0n;
+  let amount = usingPreferred && preferred !== undefined ? preferred : await conservativeAmount();
   for (let attempt = 0; attempt < MAX_PREPARATION_ATTEMPTS; attempt += 1) {
-    const plan = await prepareAmount(input, amount, 'max');
+    let plan: WalletStablecoinSwapPlan;
+    try {
+      plan = await prepareAmount(input, amount, 'max');
+    } catch (error) {
+      // A refreshed route can cost more. Recalculate the reserve from live data in that case.
+      if (!usingPreferred || !(error instanceof StablecoinSwapError) ||
+        (error.code !== 'insufficient_sol' && error.code !== 'insufficient_balance')) throw error;
+      usingPreferred = false;
+      amount = await conservativeAmount();
+      attempt -= 1;
+      continue;
+    }
+    usingPreferred = false;
     const nextAmount =
       plan.swap.solBalanceLamports -
       plan.swap.feeLamports -

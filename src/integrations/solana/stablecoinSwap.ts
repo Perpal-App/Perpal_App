@@ -75,47 +75,19 @@ export async function prepareStablecoinSwap(
   const outputMint = publicKey(input.outputMint);
   const inputDecimals = input.inputDecimals ?? swapAssetDecimals(input.inputSymbol as SwapAsset);
   const outputDecimals = input.outputDecimals ?? swapAssetDecimals(input.outputSymbol as SwapAsset);
-  const [inputTerms, outputTerms] = await Promise.all([
-    verifySwapMint({ ...input, mint: input.inputMint, decimals: inputDecimals }),
-    verifySwapMint({ ...input, mint: input.outputMint, decimals: outputDecimals }),
-  ]);
-  const [inputTokenAccount, outputTokenAccount] = await Promise.all([
-    readSwapTokenAccount({
-      decimals: inputDecimals,
-      mint: input.inputMint,
-      tokenProgram: inputTerms.program,
-      owner: input.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    }),
-    readSwapTokenAccount({
-      decimals: outputDecimals,
-      mint: input.outputMint,
-      tokenProgram: outputTerms.program,
-      owner: input.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    }),
+  const [
+    { terms: inputTerms, account: inputTokenAccount },
+    { terms: outputTerms, account: outputTokenAccount },
+    { response, lookupTables, quoteRequestedAtMs },
+    solBalanceLamports,
+  ] = await Promise.all([
+    readSwapLeg(input, input.inputMint, inputDecimals),
+    readSwapLeg(input, input.outputMint, outputDecimals),
+    requestSwapBuild(input),
+    readNativeSolBalance(input),
   ]);
   assertWrappedSolAccountEmpty(input, inputTokenAccount, outputTokenAccount);
 
-  const quoteRequestedAtMs = Date.now();
-  const response = await postSignedGatewayRequest<SwapBuildResponse>({
-    body: {
-      amount: input.amountBaseUnits.toString(),
-      inputMint: input.inputMint,
-      outputMint: input.outputMint,
-      taker: input.owner,
-    },
-    cluster: 'mainnet',
-    operation: 'swap.build',
-    signer: input.signer,
-    timeoutMs: 10_000,
-    url: input.swapBuildUrl,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
   const decoded = decodeStablecoinSwapBuildResponse({
     amountBaseUnits: input.amountBaseUnits,
     inputMint,
@@ -131,34 +103,17 @@ export async function prepareStablecoinSwap(
     owner,
     response,
   });
-  const lookupTables = await readVerifiedStablecoinSwapLookupTables({
-    mappings: response.addressesByLookupTableAddress,
-    rpcUrl: input.rpcUrl,
-    signer: input.signer,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
-  const rent = await resolveSwapRent({
-    decoded,
-    input,
-    inputTokenAccount,
-    outputTokenAccount,
-    inputAccountBytes: inputTerms.accountBytes,
-    outputAccountBytes: outputTerms.accountBytes,
-  });
-  const previewTransaction = buildTransaction(
-    decoded,
-    lookupTables,
-    owner,
-    MAX_COMPUTE_UNITS,
-  );
-  const [previewFee, solBalanceLamports] = await Promise.all([
-    feeForMessage(previewTransaction, input),
-    readNativeSolBalance({
-      owner: input.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
+  const previewTransaction = buildTransaction(decoded, lookupTables, owner, MAX_COMPUTE_UNITS);
+  const [rent, previewFee] = await Promise.all([
+    resolveSwapRent({
+      decoded,
+      input,
+      inputTokenAccount,
+      outputTokenAccount,
+      inputAccountBytes: inputTerms.accountBytes,
+      outputAccountBytes: outputTerms.accountBytes,
     }),
+    feeForMessage(previewTransaction, input),
   ]);
   const nativeInputLamports = inputMint.equals(NATIVE_MINT)
     ? input.amountBaseUnits
@@ -257,6 +212,38 @@ export async function prepareStablecoinSwap(
     temporaryRentLamports: rent.temporary,
     transaction,
   };
+}
+
+async function readSwapLeg(input: PrepareSwapInput, mint: string, decimals: number) {
+  const leg = { ...input, mint, decimals };
+  const terms = await verifySwapMint(leg);
+  const account = await readSwapTokenAccount({ ...leg, tokenProgram: terms.program });
+  return { terms, account };
+}
+
+async function requestSwapBuild(input: PrepareSwapInput) {
+  const quoteRequestedAtMs = Date.now();
+  const response = await postSignedGatewayRequest<SwapBuildResponse>({
+    body: {
+      amount: input.amountBaseUnits.toString(),
+      inputMint: input.inputMint,
+      outputMint: input.outputMint,
+      taker: input.owner,
+    },
+    cluster: 'mainnet',
+    operation: 'swap.build',
+    signer: input.signer,
+    timeoutMs: 10_000,
+    url: input.swapBuildUrl,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  if (response.inputMint !== input.inputMint || response.outputMint !== input.outputMint ||
+    response.inAmount !== input.amountBaseUnits.toString()) throw invalidPlan();
+
+  const lookupTables = await readVerifiedStablecoinSwapLookupTables({
+    ...input, mappings: response.addressesByLookupTableAddress,
+  });
+  return { response, lookupTables, quoteRequestedAtMs };
 }
 
 export function assertStablecoinSwapTransactionUnchanged(
