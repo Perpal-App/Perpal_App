@@ -238,6 +238,19 @@ export const light = {
    */
   object3dBookPage: '#CFE5FF',
   /**
+   * The leverage slider, as a risk meter: the fill reads green while leverage is low, warms through
+   * amber in the middle, and runs green to amber to red at the top, the way a gauge says how hot it is
+   * (the 3D object greens, golds and reds). Cross-faded by opacity on the UI thread. The track is one
+   * step deeper than the field it sits on, and the step dots are a faint ink that shows on both.
+   */
+  leverage: {
+    cool: ['#2BC56B', '#18B25A'] as const,
+    boost: ['#18B25A', '#FFB21F'] as const,
+    hot: ['#18B25A', '#FFB21F', '#E5383B'] as const,
+    track: '#D3D2DA',
+    dot: 'rgba(29, 28, 33, 0.22)',
+  },
+  /**
    * Receive QR: a grey panel (the tinted neutral4, 1.13:1 against the card) holding a white rounded
    * plate, so violet stays on the code and the Copy action. Modules in violet12 (14.1:1 on white) and
    * the three eyes in violet10 (6.6:1), dark enough on white for any scanner. Text on the panel in
@@ -279,7 +292,7 @@ export const light = {
     // A fresher emerald than the forest green it was, at the same lightness: white 4.7:1 on the face.
     green: { face: '#0D8446', deep: '#0B7840', lip: '#085A30', shadow: 'rgba(8, 90, 48, 0.32)', label: '#FFFFFF' },
     /**
-     * A secondary action beside the primary violet one (the review's Back): the brand's pale violet
+     * A secondary action beside a primary one: the brand's pale violet
      * face (violet5) on a violet7 lip, labelled in violet11 (5.05:1). Same raised shape, quieter colour.
      */
     soft: { face: '#E2DDFF', deep: '#D7CFFF', lip: '#C8BBFE', shadow: 'rgba(0, 0, 0, 0)', label: '#6D3DCA' },
@@ -287,6 +300,8 @@ export const light = {
     red: { face: '#CF3337', deep: '#B82A2E', lip: '#8E1F22', shadow: 'rgba(142, 31, 34, 0.30)', label: '#FFFFFF' },
     blue: { face: '#1F6FD1', deep: '#1C64BC', lip: '#154B8E', shadow: 'rgba(21, 75, 142, 0.30)', label: '#FFFFFF' },
     neutral: { face: '#FFFFFF', deep: '#F5F5F5', lip: '#D1D1D1', shadow: 'rgba(29, 29, 29, 0.10)', label: '#1D1D1D' },
+    /** Solid page grey (#E6E5EA) on a deeper grey lip, for Back or Cancel on a white card: 14.8:1. */
+    grey: { face: '#E6E5EA', deep: '#E6E5EA', lip: '#C4C3C9', shadow: 'rgba(0, 0, 0, 0)', label: '#1D1C21' },
     onSolid: { face: '#FFFFFF', deep: '#F2F2F2', lip: '#D1D1D1', shadow: 'rgba(0, 0, 0, 0)', label: neutral[12] },
   },
   /**

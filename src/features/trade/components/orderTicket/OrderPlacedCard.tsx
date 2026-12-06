@@ -24,7 +24,7 @@ const ENTER_TRAVEL = 10;
 /**
  * The confirmation a placed order gets, over the ticket that placed it.
  *
- * On the sheet's own surface and over the whole ticket, so it reads as the sheet turning over rather than
+ * On the card's own surface and over the whole ticket, so it reads as the card turning over rather than
  * a card stacked on the form. Two ways out — the timer and `Done` — run the same exit, and neither clears
  * the receipt: `onDismissed` does, once the card has actually gone, so its text cannot blank out halfway
  * through its own departure.

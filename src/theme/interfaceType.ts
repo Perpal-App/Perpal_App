@@ -15,7 +15,7 @@ export const interfaceType = {
    * the large figures are.
    */
   largeTitle: { fontFamily: FACE, fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6 },
-  /** The sheet's title and a page header: `SOL-USD`, `Review order`. */
+  /** The sheet's title and a page header: `SOL-USD`. */
   headline: { fontFamily: FACE, fontSize: 17, lineHeight: 22, fontWeight: '600' },
   /** A heading inside the sheet: the receipt's outcome, the deposit form's title. */
   title: { fontFamily: FACE, fontSize: 20, lineHeight: 25, fontWeight: '600' },

@@ -6,9 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { useDialogMorph, type DialogOrigin } from '@/components/motion/useDialogMorph';
-import { ActionButton, type ActionButtonTone } from '@/components/ui/ActionButton';
+import type { ActionButtonTone } from '@/components/ui/ActionButton';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 export type { DialogOrigin } from '@/components/motion/useDialogMorph';
 
@@ -151,24 +152,24 @@ export function ConfirmDialog({
                 the press every raised action in the app gives. The answer still lands on release;
                 nothing waits for the wobble. */}
             <View style={[styles.actions, inline && styles.actionsRow]}>
-              <ActionButton
+              {/* The app's raised, solid buttons: a plain face on its lip, squashed under the finger. Back in
+                  solid grey, the answer in the brand's violet or, when it destroys something, red. */}
+              <ChunkyButton
                 disabled={confirmLoading}
-                gooey
                 label={cancelLabel}
                 onPress={requestCancel}
-                {...(inline ? { radius: radii.pill } : {})}
+                size={inline ? 'compact' : 'regular'}
                 style={inline ? styles.actionInline : styles.action}
-                tone={inline ? 'secondary' : 'neutral'}
+                variant="grey"
               />
-              <ActionButton
+              <ChunkyButton
                 disabled={confirmDisabled}
-                gooey
                 label={confirmLabel}
                 loading={confirmLoading}
                 onPress={requestConfirm}
-                {...(inline ? { radius: radii.pill } : {})}
-                style={[inline ? styles.actionInline : styles.action, confirmDisabled && styles.confirmStatus]}
-                tone={confirmDisabled ? 'secondary' : tone}
+                size={inline ? 'compact' : 'regular'}
+                style={inline ? styles.actionInline : styles.action}
+                variant={confirmDisabled ? 'grey' : tone === 'negative' ? 'red' : 'primary'}
               />
             </View>
           </Animated.View>
@@ -196,18 +197,18 @@ const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: layout.screenPadding },
   // Its own layer, so the fade never touches the card's opacity: dimming the card as it grew would make
   // it read as a projection rather than as a surface.
-  scrim: { backgroundColor: 'rgba(5, 5, 9, 0.72)' },
+  // The app's scrim colour; the morph fades it in.
+  scrim: { backgroundColor: light.scrim },
   card: {
     width: '100%',
     maxWidth: 360,
     maxHeight: '100%',
     flexShrink: 1,
     padding: spacing.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
     borderRadius: CARD_RADIUS,
     borderCurve: 'continuous',
-    backgroundColor: colors.surfaceElevated,
+    // Solid white, never a grey that sinks into the dimmed screen behind it.
+    backgroundColor: light.sheet,
   },
   body: { flexShrink: 1, gap: spacing.sm },
   titleRow: {
@@ -216,25 +217,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  title: { ...typography.heading, flex: 1, color: colors.textPrimary },
+  // Poppins Bold, 16.9:1 on white.
+  title: { ...typography.navTitle, flex: 1, color: colors.textPrimary },
   close: {
     width: 36,
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
-    backgroundColor: colors.surface,
+    // Solid page grey on the white card, so the control reads as one.
+    backgroundColor: colors.surfaceElevated,
   },
   content: { flexShrink: 1 },
   message: { ...typography.bodyCompact, color: colors.textSecondary },
   // Full-width actions survive small screens and large text without shortening a consequential label.
   actions: { gap: spacing.sm, marginTop: spacing.xs },
   action: { width: '100%' },
-  // A disabled action can carry the reason it is blocked, so its text stays at full contrast.
-  confirmStatus: { opacity: 1 },
   // Backing out on the left and going ahead on the right, in equal halves, so neither answer is the
   // bigger target.
   actionsRow: { flexDirection: 'row' },
   // Equal halves at one fixed height, whatever either label measures.
-  actionInline: { flex: 1, minWidth: 0, height: layout.minTouchTarget },
+  actionInline: { flex: 1, minWidth: 0 },
 });

@@ -1,9 +1,12 @@
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { PressableScale } from '@/components/ui/PressableScale';
+import { sharedWalletData } from '@/features/account/hooks/walletBalanceCache';
+import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { shortActivityValue } from '@/features/portfolio/components/activityFormat';
 import type { ActivityItem, ActivityKind } from '@/features/portfolio/components/activityItems';
 import {
@@ -21,6 +24,9 @@ const CARD_PADDING = spacing.sm; // 12
 const CARD_RADIUS = 32;
 const AMOUNT_MAX_WIDTH = '50%';
 const MAX_TEXT_SCALE = 1.3;
+/** A token's logo beside its ticker in a swap's title, sized to the title's cap height. */
+const PAIR_LOGO = 18;
+const ARROW = 14;
 
 /** Each kind's 3D mark, the same marks the filters show. */
 export const ACTIVITY_MARKS: Readonly<Record<ActivityKind, Icon3DName>> = {
@@ -51,6 +57,33 @@ export function ActivityStatePill({ state }: { readonly state: ActivityState }) 
  * The amount has no sign: the title says which way it went ("Sent", "Received"), and the colour
  * repeats it, green for value arriving, red for value leaving, dark for a move that changed neither.
  */
+/**
+ * A swap's title: each side's ticker with its logo from the wallet metadata the API returned (already in
+ * memory from the balances, no request), `SOL → USDC`. A token whose logo is not known shows its ticker.
+ */
+function PairTitle({ item, title }: { readonly item: ActivityItem; readonly title: string }) {
+  const pair = item.pair;
+  const [from, to] = title.split(' → ');
+  if (pair === undefined || from === undefined || to === undefined) {
+    return <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.title}>{title}</Text>;
+  }
+  const metadata = sharedWalletData.metadata;
+  return (
+    <View style={styles.pairLine}>
+      <TokenLogo size={PAIR_LOGO} url={metadata.get(pair.from)?.imageUrl ?? null} />
+      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.title}>{from}</Text>
+      {/* Drawn, not typed: a text arrow sits on the baseline, low against the logos; this one is centred. */}
+      <View style={styles.arrow}>
+        <Svg height={ARROW} viewBox="0 0 24 24" width={ARROW}>
+          <Path d="M4 12h15M14 6.5l5.5 5.5-5.5 5.5" fill="none" stroke={colors.textSecondary} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} />
+        </Svg>
+      </View>
+      <TokenLogo size={PAIR_LOGO} url={metadata.get(pair.to)?.imageUrl ?? null} />
+      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.title}>{to}</Text>
+    </View>
+  );
+}
+
 export const ActivityRow = memo(function ActivityRow({
   item,
   onPress,
@@ -76,9 +109,7 @@ export const ActivityRow = memo(function ActivityRow({
       </View>
       <View style={styles.body}>
         <View style={styles.titleLine}>
-          <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.title}>
-            {state.title}
-          </Text>
+          <PairTitle item={item} title={state.title} />
           <ActivityStatePill state={state} />
         </View>
       </View>
@@ -108,7 +139,16 @@ export const ActivityRow = memo(function ActivityRow({
       {content}
     </PressableScale>
   );
-});
+}, (before, after) => before.onPress === after.onPress && sameActivity(before.item, after.item));
+
+/**
+ * A refresh rebuilds every item object, so identity alone would redraw every row on every poll; these
+ * are the fields a row draws, compared by value, so only a row that actually changed re-renders.
+ */
+function sameActivity(a: ActivityItem, b: ActivityItem): boolean {
+  return a.id === b.id && a.title === b.title && a.value === b.value && a.outcome === b.outcome &&
+    a.kind === b.kind && a.pair?.from === b.pair?.from && a.pair?.to === b.pair?.to;
+}
 
 /** The day over a group of events: "Today", "Yesterday", or the date. */
 export function ActivityDayHeader({ label }: { readonly label: string }) {
@@ -119,15 +159,31 @@ export function ActivityDayHeader({ label }: { readonly label: string }) {
   );
 }
 
-/** The row's own shape while loading, so the card that lands is the card that was held. */
-export function ActivityRowSkeleton() {
+/**
+ * The row's own shape while loading, so the card that lands is the card that was held: the 36 mark as a
+ * disc, the title as one label line, the amount as one figure line at the amount's own metrics. Widths
+ * vary by row, as real titles and amounts do, so the column reads as a list rather than a stripe.
+ */
+export function ActivityRowSkeleton({ amountWidth = 84, titleWidth = '48%' }: {
+  readonly amountWidth?: number;
+  readonly titleWidth?: `${number}%`;
+}) {
   return (
     <View style={styles.card}>
       <Skeleton height={MARK} radius={radii.pill} width={MARK} />
       <View style={styles.body}>
-        <SkeletonText role="label" width="48%" />
+        <SkeletonText metrics={typography.activityTitle} width={titleWidth} />
       </View>
-      <SkeletonText align="right" metrics={typography.activityAmount} width={84} />
+      <SkeletonText align="right" metrics={typography.activityAmount} width={amountWidth} />
+    </View>
+  );
+}
+
+/** A day header's placeholder: the header's own line, inset and leading, about a word wide. */
+export function ActivityDayHeaderSkeleton() {
+  return (
+    <View style={styles.daySkeleton}>
+      <SkeletonText metrics={typography.fieldLabel} width={56} />
     </View>
   );
 }
@@ -149,10 +205,13 @@ const styles = StyleSheet.create({
   // back; the Failed pill says why, so the state never rests on the dimming alone.
   mark: { width: MARK, height: MARK, alignItems: 'center', justifyContent: 'center' },
   markFailed: { opacity: 0.45 },
+  // Logo hugs its ticker; the arrow sits a little further out on each side, all on one centre line.
+  pairLine: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  arrow: { width: ARROW, height: ARROW, marginHorizontal: 2 },
   body: { flex: 1, minWidth: 0, gap: 2 },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
   // 16.86:1 on the card.
-  title: { ...typography.label, flexShrink: 1, color: colors.textPrimary },
+  title: { ...typography.activityTitle, flexShrink: 1, color: colors.textPrimary },
   // The loss tint over white with the loss ink, 4.93:1.
   failed: {
     flexShrink: 0,
@@ -179,4 +238,5 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     color: colors.textSecondary,
   },
+  daySkeleton: { paddingHorizontal: CARD_PADDING, paddingTop: spacing.sm },
 });

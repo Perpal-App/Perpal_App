@@ -37,8 +37,8 @@ type CachedSetting = {
 };
 
 /**
- * Prices an order on the device, at once, from reads the ticket already holds — so review opens with the
- * real figures the moment it is asked for instead of after a round of network calls.
+ * Prices an order on the device, at once, from reads the ticket already holds — so the order goes the
+ * moment it is placed instead of after a round of network calls.
  *
  * Every figure still comes from the order builder, `buildPhoenixOrderPlan`, and it is the same plan that
  * would be signed: nothing is estimated for display. What changes is where the inputs come from — the
@@ -63,7 +63,7 @@ export function useInstantOrderPlan(input: {
   const { account, apiOrigin, market } = input;
   const cached = useRef<CachedSetting | null>(null);
 
-  /** Keeps a setting the full path has just read, so the next review can use it. */
+  /** Keeps a setting the full path has just read, so the next order can use it. */
   const remember = useCallback((setting: PhoenixMarketSetting | null) => {
     if (account === null || setting === null) return;
     cached.current = { account, readAtMs: Date.now(), setting, symbol: market.venueRef };
@@ -79,7 +79,7 @@ export function useInstantOrderPlan(input: {
       symbol: market.venueRef,
     }).then((setting) => {
       if (signal?.aborted !== true) remember(setting);
-    // A failed read costs only speed: the next review reads the setting itself.
+    // A failed read costs only speed: the next order reads the setting itself.
     }).catch(() => undefined);
   }, [account, apiOrigin, market.maxLeverage, market.venueRef, remember]);
 

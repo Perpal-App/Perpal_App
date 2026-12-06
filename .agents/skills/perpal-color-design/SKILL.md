@@ -44,6 +44,12 @@ Settled for the balance card (Portfolio; Home no longer has one): a raised dark 
 - Boundaries that identify a control (input outlines, toggle tracks, focus indicators, meaningful icons): 3:1 against what is next to them (WCAG 1.4.11). A separator that only divides content needs no ratio.
 - Inactive controls and pure decoration have no requirement, which is exactly why a primary action must not look inactive when it is available.
 
+## Solid by default, never blended (required)
+- The app's default look is solid and gamified. Controls, cards, chips, badges and dialogs are each one plain, solid fill: no gradient faces, no sheen, no translucent washes. Depth is a raised lip in a deeper step of the same hue (`ChunkyButton`, the filter chips, the leverage badge), never a gradient.
+- Buttons are `ChunkyButton`: a solid face on its lip. Primary answers take the brand violet (`primary`), destructive ones `red`, trade sides `green`/`red`, and a secondary answer (Back, Cancel) the solid `grey` variant. Do not use gradient or ghost buttons in new work.
+- Every surface must stand clearly off what is behind it. White (`light.sheet`) cards, sheets and dialogs over the page or a scrim; the page grey (`colors.surfaceElevated`) for fields and pills on white; white pills on a grey field. Never a grey surface on a grey or dimmed background, and never a pale tint whose edge disappears into the page. A chosen state takes a solid, saturated key (the side's or the brand's button colour), not a pale wash.
+- Review step: look at each changed surface on its real background, dimmed or not, and confirm its edge is visible without a border doing the work.
+
 ## Buttons and states
 - Do not disable a primary action to signal invalid input. Keep it enabled, validate on press, and say what is missing next to the field. A greyed-out button explains nothing and looks broken.
 - Use the dimmed state only for "busy" (a request is in flight). Dim the whole control so it keeps its identity; do not repaint it grey.

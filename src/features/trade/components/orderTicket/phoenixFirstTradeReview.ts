@@ -1,60 +1,38 @@
-import { Alert } from 'react-native';
-
 import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
+import { askTicketConfirm } from '@/features/trade/components/orderTicket/TicketConfirm';
 import type { PhoenixActivationQuote } from '@/integrations/perps/phoenix/phoenixActivation';
 import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
 
 const sol = (lamports: bigint) => `${formatAmount(amountFromBaseUnits(lamports, 9))} SOL`;
 const usdc = (units: bigint) => `${formatAmount(amountFromBaseUnits(units, 6))} USDC`;
 
+/**
+ * One-time Phoenix setup: what it costs in SOL, in one figure (account rent and the network fee
+ * together), and the action. When the wallet cannot pay, the action says so instead.
+ */
 export function reviewPhoenixActivation(quote: PhoenixActivationQuote, signal: AbortSignal): Promise<boolean> {
-  const total = quote.rentLamports + quote.feeLamports;
-  return review({
+  return askTicketConfirm({
     title: 'Activate Phoenix',
-    message: [
-      `Account rent  ${sol(quote.rentLamports)}`,
-      `Network fee  ${sol(quote.feeLamports)}`,
-      `Total  ${sol(total)}`,
-      ...(quote.canPay ? [] : ['Add SOL to your wallet to activate.']),
-    ].join('\n'),
-    confirm: quote.canPay ? 'Activate' : null,
+    rows: [{ label: 'One-time cost', value: sol(quote.rentLamports + quote.feeLamports) }],
+    confirm: quote.canPay ? { label: 'Activate', enabled: true } : { label: 'Not enough SOL', enabled: false },
   }, signal);
 }
 
+/**
+ * A first order, which also opens accounts: the risk and the costs it carries, then the side. Only what
+ * the decision needs: the liquidation estimate, the trading fee, and the SOL it takes (network fee plus
+ * any account rent).
+ */
 export function reviewFirstPhoenixOrder(plan: PhoenixOrderPlan, asset: string, signal: AbortSignal): Promise<boolean> {
   if (plan.networkFeeLamports === undefined) return Promise.resolve(false);
   const rent = (plan.isolated?.rentLamports ?? 0n) + (plan.walletFunding?.rentLamports ?? 0n);
-  return review({
-    title: `Review ${asset} ${plan.side}`,
-    message: [
-      `${plan.amount} ${asset} · ${plan.leverage}× ${plan.marginMode}`,
-      `Collateral  ${usdc(plan.collateralBaseUnits)}`,
-      `Mark price  $${plan.markPrice} · ${plan.slippagePercent}% max slippage`,
-      `Est. liquidation  ${plan.risk?.liquidationPrice == null ? 'Unavailable' : `$${plan.risk.liquidationPrice}`}`,
-      `Est. trading fee  ${usdc(plan.estimatedFeeBaseUnits)}`,
-      `Network fee  ${sol(plan.networkFeeLamports)}`,
-      ...(rent > 0n ? [`Account rent  ${sol(rent)}`] : []),
-      `Quote expires  ${new Date(plan.expiresAtMs).toLocaleTimeString()}`,
-    ].join('\n'),
-    confirm: plan.side === 'long' ? 'Confirm long' : 'Confirm short',
+  return askTicketConfirm({
+    title: `${plan.side === 'long' ? 'Long' : 'Short'} ${asset} ${plan.leverage}×`,
+    rows: [
+      { label: 'Liquidation', value: plan.risk?.liquidationPrice == null ? '—' : `$${plan.risk.liquidationPrice}` },
+      { label: 'Trading fee', value: usdc(plan.estimatedFeeBaseUnits) },
+      { label: 'Network cost', value: sol(plan.networkFeeLamports + rent) },
+    ],
+    confirm: { label: plan.side === 'long' ? 'Long' : 'Short', enabled: true },
   }, signal);
-}
-
-function review(
-  input: { readonly title: string; readonly message: string; readonly confirm: string | null },
-  signal: AbortSignal,
-): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const cancel = () => finish(false);
-    const finish = (approved: boolean) => {
-      signal.removeEventListener('abort', cancel);
-      resolve(approved && !signal.aborted);
-    };
-    signal.addEventListener('abort', cancel, { once: true });
-    Alert.alert(input.title, input.message, [
-      { text: 'Back', style: 'cancel', onPress: cancel },
-      ...(input.confirm === null ? [] : [{ text: input.confirm, onPress: () => finish(true) }]),
-    ], { cancelable: true, onDismiss: cancel });
-  });
 }

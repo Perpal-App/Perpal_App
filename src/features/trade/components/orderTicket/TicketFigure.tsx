@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
-import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
+import { colors, motion, spacing, typography } from '@/theme/tokens';
 
 /**
  * A figure the reader should check before acting: a quiet label and the value a weight above it.
@@ -58,8 +58,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  label: { ...interfaceType.body, flexShrink: 0, color: colors.textSecondary },
+  label: { ...typography.label, flexShrink: 0, color: colors.textSecondary },
   // The side that gives way on a narrow screen: the label names the row and must survive whole. Tabular,
   // so a column of these ends every value on the same edge.
-  value: { ...interfaceType.figure, flexShrink: 1, color: colors.textPrimary, textAlign: 'right' },
+  value: { ...typography.optionTitle, flexShrink: 1, color: colors.textPrimary, textAlign: 'right', fontVariant: ['tabular-nums'] },
 });

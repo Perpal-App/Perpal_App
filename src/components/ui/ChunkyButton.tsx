@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
@@ -22,7 +21,7 @@ const FACE_HEIGHT = 52;
 const COMPACT_FACE_HEIGHT = 44;
 const PRESS_IN = { duration: 70, easing: Easing.out(Easing.quad) } as const;
 
-export type ChunkyButtonVariant = 'primary' | 'soft' | 'orange' | 'green' | 'red' | 'blue' | 'neutral' | 'onSolid';
+export type ChunkyButtonVariant = 'primary' | 'soft' | 'grey' | 'orange' | 'green' | 'red' | 'blue' | 'neutral' | 'onSolid';
 
 const { button } = light;
 const TONES = {
@@ -30,6 +29,8 @@ const TONES = {
   orange: button.orange,
   green: button.green,
   soft: button.soft,
+  /** A secondary answer on a white card (Back, Cancel): solid page grey on a deeper grey lip. */
+  grey: button.grey,
   red: button.red,
   blue: button.blue,
   neutral: button.neutral,
@@ -70,8 +71,7 @@ type ChunkyButtonProps = Naming & {
  * The raised action (Duolingo-style depth): a pill face over a lip of the same shape in a deeper
  * step of its colour, read as one solid object rather than a flat chip.
  *
- * - The face shades from its colour to a slightly deeper step at its foot, with a faint sheen across
- *   the top that has cleared before the label starts, so the label keeps its full contrast.
+ * - The face is one solid, plain colour (no gradient, no sheen): the gamified depth comes from the lip.
  * - A hairline edge in the lip's colour runs round the face, joining face and lip into one form.
  * - A soft shadow in the lip's hue sits under the lip, so the button rests on the surface instead
  *   of hovering over it. It never changes, so it costs nothing while the face moves.
@@ -169,26 +169,11 @@ export function ChunkyButton({
       <Animated.View
         style={[
           styles.face,
-          { minHeight: faceHeight, borderColor: tone.lip },
+          // One solid, plain fill: the depth is the lip under it, never a gradient or a sheen on it.
+          { minHeight: faceHeight, borderColor: tone.lip, backgroundColor: tone.face },
           faceStyle,
         ]}
       >
-        <LinearGradient
-          colors={[tone.face, tone.deep]}
-          end={{ x: 0.5, y: 1 }}
-          pointerEvents="none"
-          start={{ x: 0.5, y: 0 }}
-          style={styles.fill}
-        />
-        {raised ? (
-          <LinearGradient
-            colors={light.buttonSheen}
-            end={{ x: 0.5, y: 0.4 }}
-            pointerEvents="none"
-            start={{ x: 0.5, y: 0 }}
-            style={styles.fill}
-          />
-        ) : null}
         {loading ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Loader color={tone.label} />
@@ -232,7 +217,6 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     borderCurve: 'continuous',
   },
-  fill: { ...StyleSheet.absoluteFill },
   label: {
     flexShrink: 1,
     textAlign: 'center',

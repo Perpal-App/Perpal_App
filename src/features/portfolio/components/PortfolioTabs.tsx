@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 const HEIGHT = 52;
 const INSET = 4;
@@ -19,10 +19,10 @@ const LIP = 3;
 
 /**
  * Two or more views switched in place (Assets | Positions), in the app's raised, gamified style: a
- * pale violet track (violet9 at 12% over the page) and a solid violet thumb sitting on a darker lip,
+ * raised grey track and a graphite thumb in the balance card's own material, sitting on its darker lip
  * like the raised buttons, that glides to the chosen segment on the segment spring and squashes a
- * little as it lands. Labels in the brand face: white on the thumb (5.30:1), violet11 on the track
- * (4.88:1). A count rides beside its label. Transform only, on the UI thread; the track is measured once, not every frame.
+ * little as it lands. Labels in the brand face: white on the thumb (10.4:1), dark grey on the track
+ * (6.3:1). A count rides beside its label. Transform only, on the UI thread; the track is measured once, not every frame.
  */
 export function PortfolioTabs<T extends string>({
   accessibilityLabel,
@@ -105,9 +105,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: INSET,
     borderRadius: radii.pill,
-    backgroundColor: light.marketRowPressed,
+    // The page's raised grey, the same family as the balance card above, no violet.
+    backgroundColor: colors.surfaceElevated,
   },
-  // A raised face: the solid violet on its lip (a bottom edge in the lip colour), as `ChunkyButton`.
+  // A raised graphite key, the balance card's own material: its face on its darker lip.
   thumb: {
     position: 'absolute',
     top: INSET,
@@ -115,8 +116,8 @@ const styles = StyleSheet.create({
     left: INSET,
     borderRadius: radii.pill,
     borderBottomWidth: LIP,
-    borderBottomColor: light.solidLip,
-    backgroundColor: light.solid,
+    borderBottomColor: light.balanceCardLip,
+    backgroundColor: light.balanceCard,
   },
   segment: {
     flex: 1,
@@ -126,7 +127,8 @@ const styles = StyleSheet.create({
     gap: spacing.xs - 2,
     paddingBottom: LIP / 2,
   },
-  label: { ...typography.buttonCompact, color: light.link },
+  // 6.3:1 on the track; white on the graphite key 10.4:1.
+  label: { ...typography.buttonCompact, color: colors.textSecondary },
   labelOn: { ...typography.button, fontSize: typography.buttonCompact.fontSize, color: light.textOnSolid },
   count: {
     minWidth: 20,
@@ -135,7 +137,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: light.sheet,
   },
-  countOn: { backgroundColor: 'rgba(255, 255, 255, 0.22)' },
-  countText: { ...typography.caption, color: light.link, fontVariant: ['tabular-nums'] },
+  countOn: { backgroundColor: light.balanceCardRim },
+  countText: { ...typography.caption, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   countTextOn: { color: light.textOnSolid },
 });

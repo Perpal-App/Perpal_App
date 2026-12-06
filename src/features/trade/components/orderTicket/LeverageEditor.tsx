@@ -58,17 +58,17 @@ export function LeverageEditor({
   return (
     <View style={styles.editor}>
       <LeverageStepper max={max} onChange={commit} value={shown} />
-      <LeverageSlider max={max} min={1} onChange={commit} onScrub={setScrub} tone={tone} value={shown} />
-      <TicketChips onSelect={commit} options={picks} selected={shown} tone={tone} />
+      <LeverageSlider max={max} min={1} onChange={commit} onScrub={setScrub} value={shown} />
+      <TicketChips onSelect={commit} options={picks} selected={shown} surface="field" tone={tone} />
       <View style={styles.figures}>
         <TicketFigure label="Position size" value={positionSizeEstimate(collateral, shown)} />
         <TicketFigure label="Margin mode" value={marginMode === 'cross' ? 'Cross' : 'Isolated'} />
       </View>
-      {/* Said here, before it can fail, rather than only as the error review would raise. The venue keeps a
-          market's leverage fixed while there is exposure on it. */}
+      {/* Said here, before it can fail, rather than only as the error placing would raise. The venue keeps
+          a market's leverage fixed while there is exposure on it. */}
       {hasExposure ? (
         <Text style={styles.note}>
-          {`Open ${baseAsset} positions or orders fix leverage until they close. Review rejects a value that doesn't match them.`}
+          {`Open ${baseAsset} positions or orders fix leverage until they close.`}
         </Text>
       ) : null}
     </View>

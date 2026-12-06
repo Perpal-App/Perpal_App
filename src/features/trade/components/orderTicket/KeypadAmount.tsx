@@ -22,7 +22,8 @@ import { colors, interfaceType, motion } from '@/theme/tokens';
  * row is one line tall whatever it holds — an empty figure and a long one occupy the same height.
  */
 const FACES = {
-  hero: interfaceType.amount,
+  // Bold, as the swap card's figure: the one number the ticket is about.
+  hero: interfaceType.amountLarge,
   field: interfaceType.amountField,
 } as const;
 

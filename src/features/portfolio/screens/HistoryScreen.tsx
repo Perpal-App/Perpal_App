@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useNavigation, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -16,6 +16,8 @@ import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 const BACK_SIZE = 40;
+/** Rows draw by now even if the navigator never reports the push landing (reduced motion, Android). */
+const ROWS_FALLBACK_MS = 360;
 
 /**
  * Everything that has happened to the account, on its own screen: sends, receives, swaps, deposits,
@@ -24,6 +26,19 @@ const BACK_SIZE = 40;
  */
 export function HistoryScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
+  // The list's rows are drawn once the push has landed, not during it: building a screenful of rows
+  // while the screen is zooming in is what cost frames. The header and placeholders draw at once.
+  const [rowsReady, setRowsReady] = useState(false);
+  useEffect(() => {
+    const fallback = setTimeout(() => setRowsReady(true), ROWS_FALLBACK_MS);
+    // The native stack's push-landed event; the generic navigation type does not list it.
+    const unsubscribe = navigation.addListener('transitionEnd' as 'focus', () => setRowsReady(true));
+    return () => {
+      clearTimeout(fallback);
+      unsubscribe();
+    };
+  }, [navigation]);
   const config = readAppConfig();
   const session = useTradingSession();
   const [account, setAccount] = useState<'current' | 'previous'>('current');
@@ -86,6 +101,7 @@ export function HistoryScreen() {
             mainAccount={session.mainWalletAddress}
             phoenixProgramId={config.value.perps.phoenixProgramId}
             previousWallet={session.address ?? ''}
+            rowsReady={rowsReady}
             rpcUrl={config.value.api.rpcUrl}
             signer={session.signer}
             usdcMint={config.value.perps.usdcMint}

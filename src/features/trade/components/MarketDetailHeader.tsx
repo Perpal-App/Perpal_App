@@ -12,7 +12,9 @@ import { colors, layout, light, radii, spacing, typography } from '@/theme/token
 
 const SIDE = layout.minTouchTarget;
 const CHEVRON = 24;
-const LOGO_SIZE = 24;
+const LOGO_SIZE = 28;
+/** The badge's raised edge, the chips' and buttons' depth language. */
+const BADGE_LIP = 3;
 const BOOK_ICON = 32;
 
 /**
@@ -107,15 +109,22 @@ const styles = StyleSheet.create({
   trailing: { alignItems: 'flex-end' },
   trailingButton: { width: SIDE, height: SIDE, alignItems: 'flex-end', justifyContent: 'center' },
   title: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
-  // The pair as the screen's title: brand semibold, 14.62:1 on the page.
-  pair: { ...typography.stepTitle, flexShrink: 1, color: colors.textPrimary },
-  // The leverage as the violet chip tone: violet ink on its pale fill, 7.02:1.
+  // The pair as the screen's title: Poppins Bold 20, 16.8:1 on the page.
+  pair: { ...typography.navTitle, flexShrink: 1, color: colors.textPrimary },
+  // The leverage as a raised violet key, the chosen filter chip's material: the pale violet fill on a
+  // deeper violet lip along its foot, a squircle pill, its figure in violet ink at 7.02:1. It sits on
+  // the title's centre line, the figure a step under the title so the pair still leads.
   leverage: {
     flexShrink: 0,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
+    minHeight: 28 + BADGE_LIP,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    paddingTop: 1,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    borderBottomWidth: BADGE_LIP,
+    borderBottomColor: light.filterTone.violet.lip,
     backgroundColor: light.filterTone.violet.fill,
   },
-  leverageText: { ...typography.eyebrow, letterSpacing: 0, color: light.filterTone.violet.ink },
+  leverageText: { ...typography.badgeFigure, color: light.filterTone.violet.ink, fontVariant: ['tabular-nums'] },
 });

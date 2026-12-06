@@ -15,7 +15,7 @@ import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoen
 import { ensurePhoenixCollateralInWallet } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import { closeActionCard } from '@/storage/actionCard';
-import { showAppToast, toastReason } from '@/storage/appToast';
+import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import { spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -81,6 +81,7 @@ export function PhoenixReturnPanel({ snapshot, onBalancesChanged, onPhoenixRefre
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
+    const stopReturning = showAppProgressToast('Returning USDC…');
     try {
       await ensurePhoenixCollateralInWallet(null, {
         account: owner, feePayer: owner, apiOrigin, mint, rpcUrl, signer, signal: controller.signal,
@@ -88,10 +89,12 @@ export function PhoenixReturnPanel({ snapshot, onBalancesChanged, onPhoenixRefre
         reviewedFeeBaseUnits: confirmed.fee, destinationRentLamports: confirmed.rent,
         reviewedUntilMs: confirmed.expiresAtMs,
       });
+      stopReturning();
       if (controller.signal.aborted) return;
-      showAppToast({ outcome: 'success', message: 'USDC returned to wallet.' });
+      showAppToast({ outcome: 'success', message: 'USDC returned to wallet' });
       closeActionCard();
     } catch (cause) {
+      stopReturning();
       if (controller.signal.aborted) return;
       setPlan(null);
       showAppToast({ outcome: 'error', message: toastReason(cause, 'Couldn’t confirm the release.') });

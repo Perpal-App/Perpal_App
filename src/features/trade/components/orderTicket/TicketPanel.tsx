@@ -1,19 +1,11 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-
-import { colors, gradients, radii } from '@/theme/tokens';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
+import { colors } from '@/theme/tokens';
 
 /**
- * The ticket's one surface material: `surfaceRaise` under a hairline rim.
- *
- * The same object the portfolio's position cards and the notification rows are cut from — a lit top
- * edge running down to a deeper base — so the ticket's cards read as the app's own chrome rather than
- * as a new kind of card.
- *
- * The ramp never changes at runtime. That matters on Android, where `expo-linear-gradient` can be left
- * drawing nothing when a live gradient's stops are swapped; state such as focus or an error is shown on
- * the rim instead.
+ * A field on the ticket: the swap card's flat raised grey with the inner 24 squircle, no rim and no
+ * gradient, so the ticket and the swap read as one family of forms.
  */
 export function TicketPanel({
   children,
@@ -22,25 +14,14 @@ export function TicketPanel({
   readonly children: ReactNode;
   readonly style?: StyleProp<ViewStyle>;
 }) {
-  return (
-    <LinearGradient
-      colors={gradients.surfaceRaise.colors}
-      end={{ x: 0.5, y: 1 }}
-      locations={gradients.surfaceRaise.locations}
-      start={{ x: 0.5, y: 0 }}
-      style={[styles.panel, style]}
-    >
-      {children}
-    </LinearGradient>
-  );
+  return <View style={[styles.panel, style]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
   panel: {
     overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    borderRadius: radii.md,
+    borderRadius: ACTION_CARD_INNER_RADIUS,
     borderCurve: 'continuous',
+    backgroundColor: colors.surfaceElevated,
   },
 });

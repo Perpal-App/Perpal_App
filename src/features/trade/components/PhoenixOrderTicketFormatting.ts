@@ -108,9 +108,15 @@ export function orderSubmissionNotification(
   plan: PhoenixOrderPlan,
   baseAsset: string,
   status: PhoenixOrderSubmission['orderStatus'],
-): Pick<InAppNotificationInput, 'kind' | 'message' | 'outcome' | 'status' | 'title'> {
+): Pick<InAppNotificationInput, 'kind' | 'message' | 'outcome' | 'status' | 'title' | 'toast'> {
   const accepted = status === 'accepted';
+  const side = plan.side === 'long' ? 'Long' : 'Short';
   return {
+    // One short line for the bar, under its 30-character limit: what happened, to which market.
+    toast: status === 'rejected' ? `${baseAsset} order rejected`
+      : status === 'cancelled' ? `${baseAsset} order cancelled`
+        : accepted ? `${baseAsset} order sent`
+          : plan.action === 'open' ? `${side} ${baseAsset} opened` : `${baseAsset} position closed`,
     kind: 'trade',
     outcome: status === 'rejected' ? 'error' : accepted || status === 'cancelled' ? 'info' : 'success',
     status: status === 'rejected'

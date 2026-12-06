@@ -98,10 +98,21 @@ export const typography = {
   /** A micro card's label and value on the Profile stat card. */
   /** An amount being typed into a card (Send, Swap): large, bold, tabular, a step under the balance. */
   amountEntry: { ...interfaceType.amountLarge, fontSize: 32, lineHeight: 40, letterSpacing: -0.5 },
-  /** A step's title inside a card ("Review swap"): the brand face, semibold, a step over the labels. */
-  stepTitle: { fontFamily: fonts.semiBold, fontSize: 16, lineHeight: 24 },
-  /** An amount on a review side (You pay, You receive): the entry figure's face two steps down, tabular. */
-  reviewAmount: { ...interfaceType.amountLarge, fontSize: 24, lineHeight: 32, letterSpacing: -0.3 },
+  /** A pushed screen's centred title: the market's pair in the top bar. Poppins Bold, a step under a card heading. */
+  navTitle: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 28, letterSpacing: -0.2 },
+  /**
+   * The order ticket's heavier set, in the bundled Poppins weights so they render at their true weight on
+   * every device (the system face's 600 drew as regular on Android, which made the ticket look thin):
+   * an option's name, the figure beside it, a keypad digit, and a preset chip's label.
+   */
+  optionTitle: { fontFamily: fonts.semiBold, fontSize: 16, lineHeight: 24 },
+  optionValue: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24 },
+  keypadDigit: { fontFamily: fonts.semiBold, fontSize: 26, lineHeight: 34 },
+  chipLabel: { fontFamily: fonts.semiBold, fontSize: 14, lineHeight: 20 },
+  /** An activity row's title ("Sent", a swap's pair): Poppins SemiBold, so it holds its weight on every device. */
+  activityTitle: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 22 },
+  /** A raised badge's figure beside a `navTitle`: the leverage. Poppins Bold, sized to sit with it. */
+  badgeFigure: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20 },
   /** An amount in a history row: the brand's round face, semibold, a step up so the figure leads. */
   activityAmount: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 24 },
   /** The exact amount heading a history event's details card: the row's face, two steps up. */
@@ -126,7 +137,7 @@ export const typography = {
     letterSpacing: -1.2,
   },
   /** A card's title, such as `Receive`. Poppins Bold. */
-  /** A floating card's title (Send, Receive, Review): Poppins Bold, one step under a screen title. */
+  /** A floating card's title (Send, Receive): Poppins Bold, one step under a screen title. */
   cardHeading: {
     fontFamily: fonts.bold,
     fontSize: 24,

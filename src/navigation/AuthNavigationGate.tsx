@@ -96,6 +96,10 @@ export function AuthNavigationGate() {
       {destination === 'error' ? <SessionError onRetry={retry} /> : null}
       {destination === 'auth' || showApp ? (
         <AuthHandoffProvider value={handoff}>
+          {/* The page colour behind the signed-in stack. A push cross-fades two screens, and halfway
+              through neither is opaque, so whatever is behind them shows: that was the root's lavender
+              launch backdrop, the purple tint on every push and pop. The signed-out screens keep it. */}
+          <View style={[styles.stack, showApp && styles.stackApp]}>
           <Stack
             key={showApp ? 'authenticated' : 'unauthenticated'}
             initialRouteName={showApp ? '(tabs)' : '(auth)'}
@@ -117,6 +121,7 @@ export function AuthNavigationGate() {
               <Stack.Screen name="news/article" />
             </Stack.Protected>
           </Stack>
+          </View>
         </AuthHandoffProvider>
       ) : null}
     </LaunchTransition>
@@ -137,6 +142,8 @@ function SessionError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  stack: { flex: 1 },
+  stackApp: { backgroundColor: colors.background },
   state: {
     flexGrow: 1,
     width: '100%',

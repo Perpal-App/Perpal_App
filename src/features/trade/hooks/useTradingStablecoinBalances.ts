@@ -14,7 +14,7 @@ const REFRESH_INTERVAL_MS = 5_000;
 /**
  * The last balance read, so a remount does not start from nothing.
  *
- * The order ticket lives in a sheet that unmounts on close, so every open used to restart this hook at
+ * The order ticket lives in a card that unmounts on close, so every open used to restart this hook at
  * `null` and wait on a round trip before it could tell whether the wallet had anything in it. That wait
  * is what made the ticket render its input controls and then replace them with "Insufficient funds" a
  * moment later.

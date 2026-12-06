@@ -43,8 +43,10 @@ type WalletActivitySnapshot = {
 };
 
 const HISTORY_LIMIT = 40;
-const DETAIL_BATCH_SIZE = 4;
-const DETAIL_BATCH_INTERVAL_MS = 500;
+// Ten transactions per batched request, a quarter second apart: forty signatures come back in four
+// requests over about a second (it was ten over five), and a rate limit still backs the queue off.
+const DETAIL_BATCH_SIZE = 10;
+const DETAIL_BATCH_INTERVAL_MS = 250;
 const DETAIL_RATE_LIMIT_COOLDOWN_MS = 2_000;
 const DETAIL_BATCH_FAILURE_LIMIT = 2;
 const DECODE_BATCH_SIZE = 8;
@@ -110,15 +112,25 @@ export async function fetchSolanaWalletActivity(input: WalletActivityScope & {
   const entries = [...bySignature.values()].sort((left, right) => (right.blockTime ?? 0) - (left.blockTime ?? 0));
   // Recent and older reads share one queue so a cold history cannot burst across both RPC providers.
   const readDetails = createHistoryDetailReader(input, generation);
-  const recent = await loadWalletActivity(entries.slice(0, DETAIL_BATCH_SIZE), input, generation, readDetails);
-  assertCurrent(input.signal, generation);
-  if (recent.items.length > 0) input.onRecent(recent.items);
-  const recentMs = performance.now() - startedAt;
-  const older = await loadWalletActivity(entries.slice(DETAIL_BATCH_SIZE), input, generation, readDetails);
-  assertCurrent(input.signal, generation);
-
-  const failureCount = recent.failureCount + older.failureCount;
-  const items = [...recent.items, ...older.items];
+  // Page by page, newest first, each page shown as soon as it is decoded, so the list fills in as the
+  // reads land rather than all at the end. A page already in the transaction cache costs no request.
+  const items: SolanaWalletActivity[] = [];
+  const totals = { cacheHitCount: 0, deferredCount: 0, failureCount: 0, fetchCount: 0, missingCount: 0, rateLimitCount: 0 };
+  let recentMs = 0;
+  for (const page of chunks(entries, DETAIL_BATCH_SIZE)) {
+    const result = await loadWalletActivity(page, input, generation, readDetails);
+    assertCurrent(input.signal, generation);
+    totals.cacheHitCount += result.cacheHitCount;
+    totals.deferredCount += result.deferredCount;
+    totals.failureCount += result.failureCount;
+    totals.fetchCount += result.fetchCount;
+    totals.missingCount += result.missingCount;
+    totals.rateLimitCount += result.rateLimitCount;
+    items.push(...result.items);
+    if (recentMs === 0) recentMs = performance.now() - startedAt;
+    if (result.items.length > 0) input.onRecent([...items]);
+  }
+  const failureCount = totals.failureCount;
   const incomplete = fulfilled.length !== addresses.length || failureCount > 0;
   if (entries.length > 0 && failureCount === entries.length) {
     throw new Error('Wallet transaction details are unavailable.');
@@ -133,12 +145,12 @@ export async function fetchSolanaWalletActivity(input: WalletActivityScope & {
 
   if (__DEV__) {
     console.info('[Perpal Solana activity]', JSON.stringify({
-      detailCacheHitCount: recent.cacheHitCount + older.cacheHitCount,
-      detailFetchCount: recent.fetchCount + older.fetchCount,
-      detailDeferredCount: recent.deferredCount + older.deferredCount,
-      detailFailureCount: failureCount - recent.deferredCount - older.deferredCount,
-      detailMissingCount: recent.missingCount + older.missingCount,
-      detailRateLimitCount: recent.rateLimitCount + older.rateLimitCount,
+      detailCacheHitCount: totals.cacheHitCount,
+      detailFetchCount: totals.fetchCount,
+      detailDeferredCount: totals.deferredCount,
+      detailFailureCount: failureCount - totals.deferredCount,
+      detailMissingCount: totals.missingCount,
+      detailRateLimitCount: totals.rateLimitCount,
       durationMs: Math.round(performance.now() - startedAt),
       event: 'history_decoded',
       monetaryCount: items.length,
@@ -168,7 +180,6 @@ async function loadWalletActivity(
   const { values, ...metrics } = await readDetails(entries.map((entry) => entry.signature));
   const items: SolanaWalletActivity[] = [];
   for (const group of chunks(entries, DECODE_BATCH_SIZE)) {
-    await waitForWalletActivityIdle(input.signal);
     assertCurrent(input.signal, generation);
     for (const { signature, blockTime } of group) {
       const transaction = values.get(signature);

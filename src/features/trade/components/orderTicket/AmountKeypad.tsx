@@ -21,7 +21,7 @@ const ROW_MAX_HEIGHT = 76;
  *
  * It takes all the height its owner gives it. The rows share that height equally, from a 48pt floor to a
  * ceiling, so on a tall phone the space that would otherwise sit empty between the options and the keys
- * becomes room between the keys — and on a short one they hold at the floor and the sheet scrolls. The
+ * becomes room between the keys — and on a short one they hold at the floor and the card scrolls. The
  * height comes from flex alone; nothing here reads the screen.
  *
  * It reports keys and nothing else. Whether a key can apply is the owner's call, because only the owner
@@ -66,7 +66,7 @@ export function AmountKeypad({
 }
 
 const styles = StyleSheet.create({
-  // Grows into whatever its column leaves over. The inset keeps the outer keys' discs off the sheet's
+  // Grows into whatever its column leaves over. The inset keeps the outer keys' discs off the card's
   // edges, so the three columns sit inside the content rather than touching its margins.
   pad: {
     alignSelf: 'stretch',

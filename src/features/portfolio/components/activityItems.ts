@@ -39,6 +39,8 @@ export type ActivityItem = {
   readonly outcome: 'error' | 'info' | 'success';
   readonly title: string;
   readonly value: string | null;
+  /** A swap's two sides, by mint, so the row can show their logos beside the pair. */
+  readonly pair?: { readonly from: string; readonly to: string };
 };
 
 export type ActivityFact = {
@@ -113,6 +115,10 @@ export function mergeActivity(
       .filter((item) => !item.correlationKeys.some((key) => (
         authoritative.has(key) || walletKeys.has(key)
       )))
+      // While the chain read is still paging in, a local event older than what it has reached yet is
+      // about to be replaced by its chain row; showing it in between is a row that changes under the
+      // reader. Held back until the read has finished or reached it.
+      .filter((item) => !(isChainBacked(item) && coverage !== null && !coverage.walletReady && !walletReaches(item.createdAtMs)))
       .map((item) => localItem(item, didNotLand(item))),
   ];
 
@@ -243,13 +249,20 @@ function localItem(item: InAppNotification, failed: boolean): ActivityItem {
     detail: failed ? 'Did not confirm on Solana. Nothing moved.' : item.message,
     facts: [{ label: 'Details', value: failed ? 'Did not confirm on Solana. Nothing moved.' : item.message }],
     id: `local:${item.id}`,
-    kind: item.kind === 'trade'
-      ? 'trade'
-      : item.kind === 'withdrawal' ? 'withdrawal' : 'funding',
+    // A wallet notification on the history is a swap (the only wallet event tied to a Solana
+    // transaction); filing it under funding is what showed every swap as "Deposited" until the chain
+    // read replaced it.
+    kind: item.kind === 'trade' ? 'trade'
+      : item.kind === 'withdrawal' ? 'withdrawal'
+        : item.kind === 'wallet' ? 'swap' : 'funding',
     outcome: failed ? 'error' : item.outcome,
     title: item.title,
     value: null,
   };
+}
+
+function isChainBacked(item: InAppNotification): boolean {
+  return item.correlationKeys.some((key) => key.startsWith('solana-transaction:'));
 }
 
 function isPortfolioActivity(item: InAppNotification): boolean {
@@ -268,8 +281,6 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
   if (action.type === 'swap') {
     return {
       ...shared,
-      // The pair in words, each asset once: the title names the exchange, the amount the leg that went,
-      // this line the leg that came back. The row carries no marks, so nothing else can say it.
       detail: `Received ${assetAmount(action.received)}`,
       facts: [
         { label: 'Paid', value: assetAmount(action.spent) },
@@ -277,7 +288,9 @@ function walletItem(item: SolanaWalletActivity): ActivityItem {
         hashFact(item.signature),
       ],
       kind: 'swap',
-      title: `Swapped ${action.spent.symbol} for ${action.received.symbol}`,
+      // The pair alone, with the two tokens' logos beside it on the row: no verb, the arrow says it.
+      pair: { from: action.spent.mint, to: action.received.mint },
+      title: `${action.spent.symbol} → ${action.received.symbol}`,
       // Unsigned: an exchange is neither a gain nor a loss, and the row's neutral tone says so.
       value: assetAmount(action.spent),
     };

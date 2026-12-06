@@ -111,7 +111,8 @@ function StepButton({
 }
 
 const styles = StyleSheet.create({
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.xs },
+  // Flush with the card's 16 edge, the header's mark and chevron above the two buttons.
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   step: {
     width: STEP_SIZE,
     height: STEP_SIZE,

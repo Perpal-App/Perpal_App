@@ -148,7 +148,7 @@ export function AppToastHost() {
                   ? <Loader color={light.textOnSolid} size={MARK} />
                   : <ToastMark outcome={shown.outcome} />}
               </View>
-              <Text style={styles.message}>{shown.message}</Text>
+              <Text ellipsizeMode="tail" numberOfLines={1} style={styles.message}>{shown.message}</Text>
             </Pressable>
           </View>
         </Animated.View>

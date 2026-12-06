@@ -14,7 +14,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
-import { showAppToast, toastReason } from '@/storage/appToast';
+import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -57,6 +57,8 @@ export function usePhoenixPositionClose(input: {
     controller.current = abort;
     const scopeToken = captureInAppNotificationScope();
     let plan: PhoenixOrderPlan | null = null;
+    // The loader toast while the close signs and lands; a no-op until it is shown.
+    let stopClosing: () => void = () => {};
     let baseAsset = shown.symbol;
 
     try {
@@ -84,6 +86,7 @@ export function usePhoenixPositionClose(input: {
         if (Date.now() >= expiresAtMs) throw new Error('The chart quote expired. Review the close again.');
         plan = { ...prepared.plan, markPrice: chartQuote.markPrice, expiresAtMs };
       }
+      stopClosing = showAppProgressToast(`Closing ${baseAsset}…`);
       const result = await submitPhoenixOrder({
         account,
         apiOrigin,
@@ -94,12 +97,14 @@ export function usePhoenixPositionClose(input: {
         plan,
         signer,
       });
+      stopClosing();
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: plan.clientOrderId }],
         ...orderSubmissionNotification(plan, baseAsset, result.orderStatus),
         scopeToken,
       });
     } catch (cause) {
+      stopClosing();
       if (abort.signal.aborted) return;
       if (plan === null) {
         // Nothing was sent: the close could not be priced.
@@ -120,6 +125,7 @@ export function usePhoenixPositionClose(input: {
         scopeToken,
         status: pending ? 'submitted' : 'failed',
         title: pending ? 'Close status pending' : 'Position not closed',
+        toast: pending ? 'Close confirming…' : `${baseAsset} not closed`,
       });
     } finally {
       inFlight.current = false;

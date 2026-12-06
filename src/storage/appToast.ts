@@ -37,8 +37,8 @@ export function subscribeAppToast(listener: () => void): () => void {
  * On the narrowest supported window (320pt) the message gets 230pt: 320 less the host's 16 a side,
  * the bar's 16 a side, and the 18pt mark with its 8pt gap. Poppins SemiBold at 14pt averages 7.4pt a
  * character over running sentence text (measured from the bundled font's advance widths), so about 30
- * characters fit. Every toast is written to fit in one line on that window; at larger system text
- * sizes it wraps rather than being cut.
+ * characters fit. Every toast is written to fit in one line on that window, and the bar never breaks
+ * a line: at larger system text sizes an overlong one ends in an ellipsis instead.
  */
 export const TOAST_ONE_LINE_CHARACTERS = 30;
 /** A toast is one line. Anything longer belongs in the panel that raised it. */

@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
-import { startTransition, useCallback, useDeferredValue, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { startTransition, useCallback, useDeferredValue, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
+import Animated, { Easing, useReducedMotion, withDelay, withTiming } from 'react-native-reanimated';
 
 import { EmptyHistoryMark } from '@/assets/svg/EmptyHistoryMark';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
@@ -14,6 +15,7 @@ import { activityDayLabel } from '@/features/portfolio/components/activityFormat
 import {
   ActivityDayHeader,
   ActivityRow,
+  ActivityDayHeaderSkeleton,
   ActivityRowSkeleton,
 } from '@/features/portfolio/components/ActivityRow';
 import {
@@ -24,12 +26,11 @@ import { activityQueryMatcher } from '@/features/portfolio/components/activitySe
 import { usePhoenixActivity } from '@/features/portfolio/hooks/usePhoenixActivity';
 import { useSolanaWalletActivity } from '@/features/portfolio/hooks/useSolanaWalletActivity';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
-import { waitForWalletActivityIdle } from '@/integrations/solana/solanaWalletActivity';
 import {
   readInAppNotifications,
   subscribeInAppNotifications,
 } from '@/storage/inAppNotifications';
-import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
+import { colors, interfaceType, layout, motion, spacing } from '@/theme/tokens';
 
 const NO_ACTIVITY: readonly ActivityItem[] = [];
 const KEEP_VISIBLE = { minIndexForVisible: 1, autoscrollToTopThreshold: 24 };
@@ -47,6 +48,7 @@ export function GlobalActivityTracker({
   phoenixProgramId,
   mainAccount,
   previousWallet,
+  rowsReady,
   rpcUrl,
   signer,
   usdcMint,
@@ -59,6 +61,8 @@ export function GlobalActivityTracker({
   readonly phoenixProgramId: string;
   readonly mainAccount: string | null;
   readonly previousWallet: string;
+  /** False while the screen is still being pushed: placeholders hold the rows' place until it lands. */
+  readonly rowsReady: boolean;
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner | null;
   readonly usdcMint: string;
@@ -86,10 +90,15 @@ export function GlobalActivityTracker({
   const [prepared, setPrepared] = useState<{ readonly account: string; readonly items: readonly ActivityItem[] } | null>(null);
   const remoteReady = remote.status === 'ready';
   const walletReady = wallet.status === 'ready';
+  // Merged at once, as a transition: what is cached shows on the first frames instead of waiting for an
+  // idle slot (which a busy history load kept pushing back), and typing or scrolling still wins over it.
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
-    void waitForWalletActivityIdle(controller.signal).then(() => {
-      if (controller.signal.aborted) return;
+    // Nothing is shown until the chain read has answered once (cached, a first page, or a final
+    // status): before that the only wallet rows are local notes about to be replaced by their chain
+    // rows, and showing them meant every row changing under the reader. The skeleton holds until then.
+    const walletAnswered = wallet.data.length > 0 || wallet.status !== 'loading';
+    if (walletAnswered) {
       const startedAt = performance.now();
       const items = mergeActivity(remote.data, local, wallet.data, {
         nowMs: Date.now(),
@@ -101,9 +110,9 @@ export function GlobalActivityTracker({
         console.info('[Perpal History]', { durationMs: Math.round(durationMs), event: 'prepare_rows', rowCount: items.length });
       }
       startTransition(() => setPrepared((current) => controller.signal.aborted ? current : { account, items }));
-    });
+    }
     return () => controller.abort();
-  }, [account, local, remote.data, remoteReady, wallet.data, walletReady]));
+  }, [account, local, remote.data, remoteReady, wallet.data, wallet.status, walletReady]));
   const current = prepared?.account === account ? prepared : null;
   const items = current?.items ?? NO_ACTIVITY;
   const visible = useMemo(() => {
@@ -111,22 +120,44 @@ export function GlobalActivityTracker({
     const matches = activityQueryMatcher(deferredQuery);
     return items.filter((item) => (filter === 'all' || item.kind === filter) && matches(item));
   }, [deferredQuery, filter, items]);
-
-  const renderItem = useCallback<ListRenderItem<ActivityItem>>(({ index, item }) => {
-    const day = activityDayLabel(item.createdAtMs);
-    const previous = visible[index - 1];
-    return (
-      <View style={styles.entry}>
-        {previous === undefined || activityDayLabel(previous.createdAtMs) !== day ? <ActivityDayHeader label={day} /> : null}
-        <ActivityRow item={item} onPress={onOpenItem} />
-      </View>
+  // Each row's day header worked out once per list, not per render: the row renderer no longer depends on
+  // the list, so a refresh that changes one row does not hand every row a new renderer and redraw it.
+  const rows = useMemo(() => {
+    let lastDay: string | null = null;
+    return visible.map((item): ActivityListRow => {
+      const day = activityDayLabel(item.createdAtMs);
+      const header = day === lastDay ? null : day;
+      lastDay = day;
+      return { header, item };
+    });
+  }, [visible]);
+  // The first screenful rises in one row after another, as the profile's sections do, once: a row that
+  // has risen never rises again (on a refresh, a filter, or scrolling back to it), so the list only
+  // animates the first time it lands. No lead-in: the rows take over from the skeleton at once, the first
+  // with no delay, so nothing blanks between them. A ref, so the renderer stays the same function.
+  const risen = useRef(new Set<string>());
+  const reduceMotion = useReducedMotion();
+  const renderItem = useCallback<ListRenderItem<ActivityListRow>>(({ index, item: row }) => {
+    const entry = (
+      <>
+        {row.header === null ? null : <ActivityDayHeader label={row.header} />}
+        <ActivityRow item={row.item} onPress={onOpenItem} />
+      </>
     );
-  }, [onOpenItem, visible]);
+    const rises = !reduceMotion && index < RISE_ROWS && !risen.current.has(row.item.id);
+    risen.current.add(row.item.id);
+    return rises ? (
+      <Animated.View entering={rowRise(index * ROW_STAGGER_MS)} style={styles.entry}>{entry}</Animated.View>
+    ) : <View style={styles.entry}>{entry}</View>;
+  }, [onOpenItem, reduceMotion]);
 
   const unavailable = remote.status === 'error' || wallet.status === 'error'
     || remote.status === 'stale' || wallet.status === 'stale';
-  const loading = current === null || (!unavailable && (remote.status === 'loading' || wallet.status === 'loading'));
+  const loading = !rowsReady || current === null || (!unavailable && (remote.status === 'loading' || wallet.status === 'loading'));
   const narrowed = filter !== 'all' || deferredQuery.trim().length > 0;
+  // The header, search and filters arrive with the screen itself: the push's zoom carries them in on the
+  // UI thread from the first frame. A rise of their own started from a React effect, which waited on the
+  // screen's first render and held them hidden for a beat before moving: the stall at the top.
   const listHeader = (
     <View style={styles.listHeader}>
       {header}
@@ -146,9 +177,11 @@ export function GlobalActivityTracker({
 
   const empty = loading ? (
     <View accessibilityLabel="Loading activity" accessibilityRole="progressbar" style={styles.loading}>
-      <ActivityRowSkeleton />
-      <ActivityRowSkeleton />
-      <ActivityRowSkeleton />
+      {/* The list's own shape: a day header, then rows whose title and amount widths vary as real ones do. */}
+      <ActivityDayHeaderSkeleton />
+      {SKELETON_ROWS.map((row, index) => (
+        <ActivityRowSkeleton amountWidth={row.amount} key={index} titleWidth={row.title} />
+      ))}
     </View>
   ) : items.length === 0 ? <EmptyHistory unavailable={unavailable} /> : (
     <NoMatches
@@ -167,7 +200,7 @@ export function GlobalActivityTracker({
       bounces={false}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="never"
-      data={visible}
+      data={rowsReady ? rows : NO_ROWS}
       initialNumToRender={8}
       keyboardShouldPersistTaps="handled"
       keyExtractor={activityKey}
@@ -190,8 +223,42 @@ export function GlobalActivityTracker({
   );
 }
 
-function activityKey(item: ActivityItem): string {
-  return item.id;
+/** How many rows of the first screenful rise in, and how far apart. */
+const RISE_ROWS = 8;
+const ROW_STAGGER_MS = 45;
+
+/**
+ * A row rising into place: a layout entering animation, so it starts natively on the frame the row
+ * mounts, with no React effect to wait for (an effect-started rise held each row hidden for a beat
+ * while the list's first render finished). Transform and opacity only, `motion.rise`'s travel and length.
+ */
+function rowRise(delayMs: number) {
+  return () => {
+    'worklet';
+    const timing = { duration: motion.rise.duration, easing: Easing.out(Easing.cubic) };
+    return {
+      initialValues: { opacity: 0, transform: [{ translateY: motion.rise.offsetY }] },
+      animations: {
+        opacity: withDelay(delayMs, withTiming(1, timing)),
+        transform: [{ translateY: withDelay(delayMs, withTiming(0, timing)) }],
+      },
+    };
+  };
+}
+const SKELETON_ROWS = [
+  { title: '42%', amount: 92 },
+  { title: '56%', amount: 76 },
+  { title: '38%', amount: 88 },
+  { title: '50%', amount: 70 },
+  { title: '44%', amount: 84 },
+  { title: '34%', amount: 96 },
+] as const;
+
+type ActivityListRow = { readonly header: string | null; readonly item: ActivityItem };
+const NO_ROWS: readonly ActivityListRow[] = [];
+
+function activityKey(row: ActivityListRow): string {
+  return row.item.id;
 }
 
 /** What a filter says when it holds nothing yet, in words that read as a sentence. */

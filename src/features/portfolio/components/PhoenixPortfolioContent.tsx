@@ -34,6 +34,7 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
+import { showAppProgressToast } from '@/storage/appToast';
 import { colors, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -89,6 +90,7 @@ export function PhoenixPortfolioContent({
           const account = legacy ? session.address : session.mainWalletAddress;
           if (!config.ok || account === null || session.mainWalletAddress === null || session.signer === null) return;
           const scopeToken = captureInAppNotificationScope();
+          const stopCancelling = showAppProgressToast(`Cancelling ${order.symbol} order…`);
           void cancelPhoenixOrder({
             account,
             apiOrigin: config.value.perps.phoenixApiOrigin,
@@ -99,6 +101,7 @@ export function PhoenixPortfolioContent({
             signer: session.signer,
             symbol: order.symbol,
           }).then((result) => {
+            stopCancelling();
             (legacy ? onLegacyRefresh : onPhoenixRefresh)();
             publishInAppNotification({
               correlations: [{
@@ -121,6 +124,9 @@ export function PhoenixPortfolioContent({
                     : result.orderStatus === 'filled'
                       ? 'filled'
                       : 'failed',
+              toast: result.status === 'cancelled' ? `${order.symbol} order cancelled`
+                : result.status === 'pending' ? 'Cancel confirming…'
+                  : result.status === 'not_cancelled' ? 'Order still open' : 'Order already closed',
               title: result.status === 'cancelled'
                 ? 'Order cancelled'
                 : result.status === 'pending'
@@ -137,6 +143,7 @@ export function PhoenixPortfolioContent({
                     : `${order.symbol} order is already ${result.orderStatus?.replace('_', ' ')}.`,
             });
           }).catch((cause) => {
+            stopCancelling();
             publishInAppNotification({
               correlations: [{
                 namespace: 'phoenix-order',
@@ -149,6 +156,7 @@ export function PhoenixPortfolioContent({
               title: cause instanceof PhoenixCommandPendingError
                 ? 'Command still reconciling'
                 : 'Cancellation not accepted',
+              toast: cause instanceof PhoenixCommandPendingError ? 'Cancel confirming…' : 'Cancel failed',
               message: cause instanceof Error ? cause.message : 'Refresh the order before retrying.',
             });
           });

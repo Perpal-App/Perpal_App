@@ -218,33 +218,7 @@ export const motion = {
     duration: 460,
     dampingRatio: 0.9,
   },
-  /**
-   * The order ticket's sheet sliding up into place and back down off the screen.
-   *
-   * A plain slide on the curve iOS gives its own sheets: quick off the mark, then a long, soft deceleration,
-   * with no overshoot, so the frame it lands on is the frame it stops. Timed rather than sprung, so it ends
-   * exactly when it says and nothing waits on a spring's tail, either before the sheet can be used or, on
-   * the way out, before it is gone. Leaving is quicker than arriving.
-   */
-  sheetSlide: {
-    arriveMs: 340,
-    leaveMs: 260,
-    curve: [0.32, 0.72, 0, 1],
-  },
-  /**
-   * A page pushed over another inside a sheet, and popped back off it: the order review over the ticket.
-   *
-   * A navigation push rather than a fade. The incoming page is opaque and slides in from the trailing edge
-   * while the page it covers is carried `parallax` of the way the other way and dims out, so two pages'
-   * contents are never drawn over each other — which is what a cross-fade between them did.
-   *
-   * A spring, so Back taken mid-push turns the page around from where it is, with its velocity, instead of
-   * waiting for it to land. Critically damped: it lands once and does not bounce.
-   */
-  push: {
-    spring: { duration: 360, dampingRatio: 1 },
-    parallax: 0.3,
-  },
+
   /**
    * How a row arrives when a filter swaps the set under it.
    *
@@ -440,6 +414,11 @@ export const motion = {
     glide: { duration: 520, dampingRatio: 1 },
   },
   /**
+   * The leverage slider's thumb landing on its step (a tap, a stepper, a drag let go) and growing under
+   * the finger: short and critically damped, so it feels light and lands at once with no wobble.
+   */
+  leverageSlider: { settle: { duration: 220, dampingRatio: 1 } },
+  /**
    * A dropdown menu (`AnchoredMenu`): it grows out of its control's corner on a duration-based spring
    * with a breath of settle (the quick-action menu's, `tabBar.menu.open`), while the scrim fades in; its
    * rows settle in one after another, `rowLag` of the open apart. It leaves quicker, on an ease-in,
@@ -454,12 +433,6 @@ export const motion = {
    * `turn`, a quick spring with a breath of overshoot.
    */
   swapFlip: { outMs: 120, inMs: 220, travel: 8, turn: { duration: 380, dampingRatio: 0.8 } },
-  /**
-   * The review's one button changing what it does (Swap to Back when the quote expires or the swap
-   * cannot go): the new face cross-fades in over `fadeMs` while it settles from `fromScale`. Quick,
-   * so it reads as the same button changing, not as a new one arriving.
-   */
-  reviewAction: { fadeMs: 140, fromScale: 0.96 },
   /**
    * The market chart. A new range or chart type draws itself in from left to right over `revealMs`
    * (a clip that travels with the data, on an ease-out curve) while it fades in over `fadeInMs`, and

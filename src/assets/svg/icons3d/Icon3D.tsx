@@ -263,6 +263,37 @@ const ICONS = {
       </G>
     ),
   },
+  // Leverage: a multiplier dial, after the speedometer-with-×2 mark. A round orange dial with five white
+  // ticks across its upper arc, a white needle swung to the right (more boost), and a white hub carrying
+  // a chunky × in the dial's deep orange. The "×" stands for the multiple, legible at row size where a
+  // written "×2" is not.
+  leverage: {
+    shape: 'M12 3.2a9.4 9.4 0 1 1 0 18.8 9.4 9.4 0 0 1 0-18.8Z',
+    tone: light.object3dOrange,
+    details: () => (
+      <G>
+        <Path d="M5.4 10.2L6.7 10.7M8.0 6.9L8.8 8.0M12.0 5.6L12.0 7.0M16.0 6.9L15.2 8.0M18.6 10.2L17.3 10.7" fill="none" opacity={0.9} stroke={WHITE} strokeWidth={1.6} {...round} />
+        <Path d="M14.6 11.5 19 12.6l-4.4 1.1Z" fill={WHITE} stroke={WHITE} strokeWidth={0.8} {...round} />
+        <Circle cx={12} cy={12.6} fill={WHITE} r={3.3} />
+        <Path d="M10.75 11.35 13.25 13.85M13.25 11.35 10.75 13.85" fill="none" stroke={light.object3dOrange.deep} strokeWidth={1.4} {...round} />
+      </G>
+    ),
+  },
+  // Collateral: a squat stack of three coins, each a rounded slab, the top one with a white rim mark.
+  coins: {
+    shape:
+      'M6 15.4h12a2.6 2.6 0 0 1 0 5.2H6a2.6 2.6 0 0 1 0-5.2Z' +
+      'M6 9.7h12a2.6 2.6 0 0 1 0 5.2H6a2.6 2.6 0 0 1 0-5.2Z' +
+      'M6 4h12a2.6 2.6 0 0 1 0 5.2H6A2.6 2.6 0 0 1 6 4Z',
+    tone: light.object3dGold,
+    details: () => (
+      <G fill="none" stroke={WHITE} strokeWidth={1.4} {...round}>
+        <Path d="M7.4 6.6h9.2" opacity={0.9} />
+        <Path d="M7.4 12.3h9.2" opacity={0.55} />
+        <Path d="M7.4 18h9.2" opacity={0.55} />
+      </G>
+    ),
+  },
   calendar: {
     shape: 'M6.4 5h11.2A3.4 3.4 0 0 1 21 8.4v9.2a3.4 3.4 0 0 1-3.4 3.4H6.4A3.4 3.4 0 0 1 3 17.6V8.4A3.4 3.4 0 0 1 6.4 5Z',
     tone: light.object3dSky,
