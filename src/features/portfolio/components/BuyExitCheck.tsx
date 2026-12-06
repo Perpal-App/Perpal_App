@@ -4,6 +4,7 @@ import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
 import { useGoalCheck } from '@/features/goal-check/public';
+import { DetailRows, type DetailRow } from '@/features/portfolio/components/cardForm/DetailRows';
 import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
 import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
 import { SWAP_EXIT_QUOTE_TTL_MS } from '@/integrations/solana/swapExitQuoteProtocol';
@@ -37,9 +38,10 @@ export const SWAP_CHECK_LAYOUT = LinearTransition.duration(swapCheck.layoutMs).e
 const ROW_EXIT = FadeOut.duration(swapCheck.exitMs);
 
 export function BuyExitCheck({
-  amount, exit, from, fromMarket, history, historySymbol, exitPending, quotePending, receive, refreshAtMs, refreshing, sourceBalance, to, toMarket, usdcMint, usdtMint,
+  amount, exit, from, fromMarket, history, historySymbol, exitPending, quotePending, receive, refreshAtMs, refreshing, sourceBalance, swapDetails, to, toMarket, usdcMint, usdtMint,
 }: {
   readonly amount: bigint | null;
+  readonly swapDetails: readonly DetailRow[];
   /** When the swap quote next refreshes, for the countdown; null while there is no quote. */
   readonly refreshAtMs: number | null;
   /** A new quote is being fetched. */
@@ -77,7 +79,7 @@ export function BuyExitCheck({
     usdcMint,
     usdtMint,
   });
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && swapDetails.length === 0) return null;
   const motionProps = reduceMotion ? {} : { entering: rowEnter, exiting: ROW_EXIT, layout: SWAP_CHECK_LAYOUT };
 
   return (
@@ -88,6 +90,7 @@ export function BuyExitCheck({
           <QuoteTimer refreshAtMs={refreshAtMs} refreshing={refreshing} totalMs={SWAP_EXIT_QUOTE_TTL_MS} />
         )}
       </View>
+      {swapDetails.length > 0 ? <DetailRows rows={swapDetails} /> : null}
       <View style={styles.rows}>
         {rows.map((row) => <CheckRow key={row.label} motionProps={motionProps} row={row} reduceMotion={reduceMotion} />)}
       </View>

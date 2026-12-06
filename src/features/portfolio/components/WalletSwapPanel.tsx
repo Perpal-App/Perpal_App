@@ -13,7 +13,7 @@ import { BuyExitCheck, SWAP_CHECK_LAYOUT } from '@/features/portfolio/components
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
-import { DetailRows } from '@/features/portfolio/components/cardForm/DetailRows';
+import type { DetailRow } from '@/features/portfolio/components/cardForm/DetailRows';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
@@ -126,8 +126,17 @@ export function WalletSwapPanel({
     origin, to.mint, from.mint, receiveAmount, session.signer,
     displayedPlan?.expiresAtMs ?? forward.refreshAtMs ?? 0,
   );
+  const persistentRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.persistentRentLamports);
+  const temporaryRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.temporaryRentLamports);
+  const swapDetails: readonly DetailRow[] = displayedPlan === null ? [] : [
+    { label: 'Minimum received', value: `${formatSwapAmount(displayedPlan.swap.minimumOutputBaseUnits, to)} ${to.symbol}` },
+    { label: 'Network fee', value: formatSol(displayedPlan.swap.feeLamports) },
+    ...(persistentRent === null ? [] : [{ label: 'Account rent', value: persistentRent }]),
+    ...(temporaryRent === null ? [] : [{ label: 'Refundable rent', value: temporaryRent }]),
+  ];
   const advisory = (
     <BuyExitCheck
+      swapDetails={swapDetails}
       amount={displayedPlan?.amountBaseUnits ?? enteredBaseUnits}
       exit={typeof exit === 'bigint' ? exit : null}
       from={from}
@@ -234,10 +243,8 @@ export function WalletSwapPanel({
     );
   };
 
-  const persistentRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.persistentRentLamports);
-  const temporaryRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.temporaryRentLamports);
   const receiveField = (
-    <CardField label="Estimated receive">
+    <CardField label="Received">
       <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
         <View style={styles.receiveAmount}>
           <RollingText
@@ -249,14 +256,6 @@ export function WalletSwapPanel({
         </View>
         {tokenSelector('to', to)}
       </View>
-      {displayedPlan === null ? null : (
-        <DetailRows rows={[
-          { label: 'Minimum received', value: `${formatSwapAmount(displayedPlan.swap.minimumOutputBaseUnits, to)} ${to.symbol}` },
-          { label: 'Network fee', value: formatSol(displayedPlan.swap.feeLamports) },
-          ...(persistentRent === null ? [] : [{ label: 'Account rent', value: persistentRent }]),
-          ...(temporaryRent === null ? [] : [{ label: 'Refundable rent', value: temporaryRent }]),
-        ]} />
-      )}
     </CardField>
   );
 
