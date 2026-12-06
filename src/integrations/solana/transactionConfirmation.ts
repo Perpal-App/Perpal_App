@@ -16,6 +16,8 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
  */
 const CONFIRMATION_WINDOW_MS = 20_000;
 const CONFIRMATION_INTERVAL_MS = 1_200;
+const FAST_CONFIRMATION_WINDOW_MS = 4_000;
+const FAST_CONFIRMATION_INTERVAL_MS = 500;
 
 /**
  * Consecutive unreadable status polls tolerated before the caller is told it is still in flight.
@@ -77,6 +79,7 @@ export async function readSubmittedTransactionStatus(input: {
   readonly requireConfirmedFailure?: boolean;
   readonly minimumContextSlot?: number;
   readonly onFailure?: (diagnostic: TransactionFailureDiagnostic) => void;
+  readonly recentOnly?: boolean;
 }): Promise<SubmittedTransactionStatus> {
   const result = await signedSolanaRpc<{
     readonly context: { readonly slot: number };
@@ -86,7 +89,7 @@ export async function readSubmittedTransactionStatus(input: {
     )[];
   }>({
     method: 'getSignatureStatuses',
-    params: [[input.signature], { searchTransactionHistory: true }],
+    params: [[input.signature], { searchTransactionHistory: input.recentOnly !== true }],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
@@ -125,6 +128,7 @@ export async function readSubmittedTransactionStatus(input: {
  * left in that state is watched until the signature status or its blockhash settles it.
  */
 export async function confirmSignature(input: {
+  readonly fastConfirmation?: boolean;
   readonly failureMessage: string;
   readonly instructionNames?: readonly string[];
   readonly operation?: string;
@@ -133,14 +137,18 @@ export async function confirmSignature(input: {
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
 }): Promise<'confirmed' | 'submitted'> {
-  const deadline = Date.now() + CONFIRMATION_WINDOW_MS;
+  const startedAt = performance.now();
   let readFailures = 0;
 
-  while (Date.now() < deadline) {
+  while (performance.now() - startedAt < CONFIRMATION_WINDOW_MS) {
     if (input.signal?.aborted) return 'submitted';
+    // A newly submitted send can use the node's recent status cache for the first few polls.
+    const fast = input.fastConfirmation === true && performance.now() - startedAt < FAST_CONFIRMATION_WINDOW_MS;
 
     try {
       const status = await readSubmittedTransactionStatus({
+        recentOnly: fast,
+        requireConfirmedFailure: input.fastConfirmation === true,
         rpcUrl: input.rpcUrl,
         signature: input.signature,
         signer: input.signer,
@@ -164,7 +172,7 @@ export async function confirmSignature(input: {
       if (readFailures >= CONFIRMATION_READ_FAILURES) return 'submitted';
     }
 
-    await waitForNextStatus(input.signal);
+    await waitForNextStatus(fast ? FAST_CONFIRMATION_INTERVAL_MS : CONFIRMATION_INTERVAL_MS, input.signal);
   }
 
   return 'submitted';
@@ -212,7 +220,7 @@ function safeErrorType(value: unknown): string {
   return 'unknown';
 }
 
-function waitForNextStatus(signal?: AbortSignal): Promise<void> {
+function waitForNextStatus(intervalMs: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = () => {
@@ -221,7 +229,7 @@ function waitForNextStatus(signal?: AbortSignal): Promise<void> {
       resolve();
     };
 
-    timer = setTimeout(finish, CONFIRMATION_INTERVAL_MS);
+    timer = setTimeout(finish, intervalMs);
     signal?.addEventListener('abort', finish, { once: true });
   });
 }

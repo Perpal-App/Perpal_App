@@ -1,7 +1,12 @@
 import { base64 } from '@scure/base';
 import {
+  ExtensionType,
+  getAccountLenForMint,
+  getAssociatedTokenAddressSync,
+  getExtensionTypes,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
+  unpackMint,
 } from '@solana/spl-token';
 import { Buffer } from 'buffer';
 import { PublicKey, Transaction, type AccountInfo } from '@solana/web3.js';
@@ -10,7 +15,14 @@ import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawalError';
 
-export type WithdrawalRpcAccount = {
+const UNSUPPORTED_TOKEN_2022_EXTENSIONS = new Set([
+  ExtensionType.ConfidentialTransferMint,
+  ExtensionType.NonTransferable,
+  ExtensionType.TransferFeeConfig,
+  ExtensionType.TransferHook,
+]);
+
+type WithdrawalRpcAccount = {
   readonly data: readonly [string, 'base64'];
   readonly executable: boolean;
   readonly lamports: number;
@@ -24,7 +36,7 @@ export type WithdrawalRpcInput = {
   readonly signer: GatewayRequestSigner;
 };
 
-export type OwnedTokenAccount = {
+type OwnedTokenAccount = {
   readonly address: string;
   readonly amount: bigint;
   readonly decimals: number;
@@ -77,7 +89,49 @@ export async function readTokenBalance(
   return { amount: BigInt(response.value.amount), decimals: response.value.decimals };
 }
 
-export async function readOwnedTokenAccounts(
+export async function readWithdrawalTokenDetails(input: WithdrawalRpcInput & {
+  readonly mint: PublicKey;
+  readonly owner: PublicKey;
+  readonly destination: PublicKey;
+  readonly decimals: number;
+}) {
+  const mintAddress = input.mint.toBase58();
+  const [ownedAccounts, destination] = await Promise.all([
+    readOwnedTokenAccounts(input.owner.toBase58(), mintAddress, input),
+    readWithdrawalTokenDestination(input, mintAddress),
+  ]);
+  return { ...destination, ownedAccounts };
+}
+
+async function readWithdrawalTokenDestination(input: WithdrawalRpcInput & {
+  readonly mint: PublicKey;
+  readonly destination: PublicKey;
+  readonly decimals: number;
+}, mintAddress: string) {
+  const mintAccount = await readAccount(mintAddress, input);
+  if (mintAccount === null) {
+    throw new DirectWithdrawalError('Token not found.', 'mint_invalid');
+  }
+  const programId = tokenProgram(mintAccount.owner);
+  const mintState = unpackMint(input.mint, accountInfo(mintAccount), programId);
+  if (mintState.decimals !== input.decimals || !mintState.isInitialized) {
+    throw new DirectWithdrawalError('Token details changed.', 'mint_invalid');
+  }
+  if (getExtensionTypes(mintState.tlvData).some(
+    (extension) => UNSUPPORTED_TOKEN_2022_EXTENSIONS.has(extension),
+  )) {
+    throw new DirectWithdrawalError('Token can’t be sent in-app.', 'token_rules_unsupported');
+  }
+
+  const destinationAccount = getAssociatedTokenAddressSync(input.mint, input.destination, false, programId);
+  const [targetAccount, accountRent] = await Promise.all([
+    readAccount(destinationAccount.toBase58(), input),
+    minimumRent(getAccountLenForMint(mintState), input),
+  ]);
+  return { accountRent, destinationAccount, programId, targetAccount };
+}
+
+async function readOwnedTokenAccounts(
   owner: string,
   mint: string,
   input: WithdrawalRpcInput,
@@ -159,13 +213,13 @@ export async function simulate(
   }
 }
 
-export function tokenProgram(owner: string): PublicKey {
+function tokenProgram(owner: string): PublicKey {
   if (owner === TOKEN_PROGRAM_ID.toBase58()) return TOKEN_PROGRAM_ID;
   if (owner === TOKEN_2022_PROGRAM_ID.toBase58()) return TOKEN_2022_PROGRAM_ID;
   throw new DirectWithdrawalError('Not an SPL token.', 'mint_invalid');
 }
 
-export function accountInfo(value: WithdrawalRpcAccount): AccountInfo<Buffer> {
+function accountInfo(value: WithdrawalRpcAccount): AccountInfo<Buffer> {
   return {
     data: Buffer.from(base64.decode(value.data[0])),
     executable: value.executable,

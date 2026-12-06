@@ -36,6 +36,7 @@ export type LegacyTransactionAuthority = {
 };
 
 export async function signAndSubmitLegacyTransaction(input: {
+  readonly fastConfirmation?: true;
   readonly idempotencyKey: string;
   readonly owner: string;
   readonly rpcUrl: string;
@@ -57,6 +58,7 @@ export async function signAndSubmitLegacyTransaction(input: {
   readonly refreshBlockhashBeforeSigning?: boolean;
   readonly signal?: AbortSignal;
   readonly tradeTiming?: TradeTimingContext;
+  readonly validateBeforeSigning?: () => Promise<void>;
   /** Independently verifies the final message, including after a blockhash refresh. */
   readonly verifyTransaction?: (transaction: Transaction) => void;
 }): Promise<SubmittedTransactionResult> {
@@ -86,39 +88,27 @@ export async function signAndSubmitLegacyTransaction(input: {
     );
   }
 
-  if (input.refreshBlockhashBeforeSigning === true) {
-    // Fetch, install, re-verify, then sign. The previous order only asked whether the review-time
-    // blockhash was alive and then handed that aging message to Privy; a slow approval could consume its
-    // remaining lifetime after the check had passed. The fresh hash starts its life beside the signature.
-    const latest = await signedSolanaRpc<{
-      readonly value: { readonly blockhash: string };
-    }>({
-      method: 'getLatestBlockhash',
-      params: [{ commitment: 'confirmed' }],
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    });
-    transaction.recentBlockhash = latest.value.blockhash;
-  } else {
-    const blockhash = await signedSolanaRpc<{
-      readonly context: { readonly slot: number };
-      readonly value: boolean;
-    }>({
-      method: 'isBlockhashValid',
-      params: [transaction.recentBlockhash, { commitment: 'confirmed' }],
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    });
-
-    if (!blockhash.value) {
-      throw new TransactionSigningError(
-        'The transaction expired. Prepare it again.',
-        'blockhash_expired',
-      );
-    }
+  const rpc = {
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  };
+  const blockhash = transaction.recentBlockhash;
+  const blockhashCheck = input.refreshBlockhashBeforeSigning === true
+    ? signedSolanaRpc<{ readonly value: { readonly blockhash: string } }>({
+        ...rpc, method: 'getLatestBlockhash', params: [{ commitment: 'confirmed' }],
+      }).then((latest) => latest.value.blockhash)
+    : signedSolanaRpc<{ readonly value: boolean }>({
+        ...rpc, method: 'isBlockhashValid', params: [blockhash, { commitment: 'confirmed' }],
+      }).then(({ value }) => value === true ? blockhash : null);
+  const [checkedBlockhash] = await Promise.all([blockhashCheck, input.validateBeforeSigning?.()]);
+  if (checkedBlockhash === null) {
+    throw new TransactionSigningError(
+      'The transaction expired. Prepare it again.',
+      'blockhash_expired',
+    );
   }
+  transaction.recentBlockhash = checkedBlockhash;
 
   // The operation owner knows the intent; this signer boundary knows only bytes. Run its decoder on the
   // exact transaction about to be signed, after the only mutation this boundary is allowed to make.
@@ -237,6 +227,7 @@ export async function signAndSubmitLegacyTransaction(input: {
   return {
     signature: expectedSignature,
     status: await confirmSignature({
+      fastConfirmation: input.fastConfirmation === true,
       failureMessage: 'The transaction failed on-chain.',
       rpcUrl: input.rpcUrl,
       signature: expectedSignature,

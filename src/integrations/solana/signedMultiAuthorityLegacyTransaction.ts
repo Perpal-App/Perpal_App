@@ -44,6 +44,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly signal?: AbortSignal;
   readonly tradingOwnerAddress: string;
   readonly unsignedTransaction: Uint8Array;
+  readonly validateBeforeSigning?: () => Promise<void>;
   readonly verifyTransaction: (transaction: Transaction) => void;
 }): Promise<SubmittedTransactionResult> {
   const operation = input.operation ?? 'phoenix_fast_deposit';
@@ -62,15 +63,16 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
 
   // The review does not have to race a blockhash. Install a fresh one beside the signatures, then let
   // the operation owner reconstruct the reviewed instructions before either authority signs.
-  const latest = await signedSolanaRpc<{
-    readonly value: { readonly blockhash: string };
-  }>({
-    method: 'getLatestBlockhash',
-    params: [{ commitment: 'confirmed' }],
-    rpcUrl: input.rpcUrl,
-    signer: input.requestSigner,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
+  const [latest] = await Promise.all([
+    signedSolanaRpc<{ readonly value: { readonly blockhash: string } }>({
+      method: 'getLatestBlockhash',
+      params: [{ commitment: 'confirmed' }],
+      rpcUrl: input.rpcUrl,
+      signer: input.requestSigner,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    }),
+    input.validateBeforeSigning?.(),
+  ]);
   transaction.recentBlockhash = latest.value.blockhash;
   input.verifyTransaction(transaction);
 
@@ -172,6 +174,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   return {
     signature: expectedSignature,
     status: await confirmSignature({
+      fastConfirmation: operation === 'withdrawal',
       failureMessage: `${label} failed on-chain.`,
       operation: operation === 'withdrawal' ? 'wallet_withdrawal' : operation,
       ...(operation === 'phoenix_fast_deposit' ? { instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES } : {}),
