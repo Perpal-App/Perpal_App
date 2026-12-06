@@ -31,6 +31,7 @@ export function PortfolioScreen() {
     tradingAddress: session.status === 'ready' ? session.address : null,
     mainAddress: mainWallet.embeddedWalletAddress,
     signer: session.status === 'ready' ? session.signer : null,
+    watchMainWallet: true,
   });
 
   if (!config.ok) {

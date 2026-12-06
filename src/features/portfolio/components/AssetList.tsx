@@ -10,7 +10,6 @@ import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatDetailedUsd, parseAmount } from '@/domain/money/amount';
 import { valueTokenHoldingsUsd } from '@/domain/money/tokenValuation';
 import type { WalletBalance, WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { sharedWalletData } from '@/features/account/hooks/walletBalanceCache';
 import { toastAmount } from '@/features/portfolio/components/cardForm/amountEntry';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { listWalletTokens } from '@/features/portfolio/components/withdrawalAssets';
@@ -132,13 +131,13 @@ function buildAssets(
     ? listTradingCollateralOptions(config.value.perps.usdcMint, config.value.perps.usdtMint)
     : [];
   const metadata = balances.tokenMetadata;
-  const prices = sharedWalletData.pricing?.prices ?? null;
   const usdcMint = config.ok ? config.value.perps.usdcMint : null;
 
   const fromWallet = (wallet: WalletBalance | null, source: string, prefix: string): Asset[] =>
     listWalletTokens(wallet, configured).flatMap((token) => {
       if (token.baseUnits === null || token.baseUnits <= 0n) return [];
       const mint = token.asset.kind === 'native' ? NATIVE_MINT.toBase58() : token.asset.mint;
+      const prices = wallet?.valuation?.prices ?? null;
       const value = prices === null
         ? null
         : valueTokenHoldingsUsd([{ mint, baseUnits: token.baseUnits, decimals: token.asset.decimals }], prices);

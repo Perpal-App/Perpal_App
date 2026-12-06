@@ -40,7 +40,11 @@ export function PortfolioSummaryCard({
   readonly portfolio: PhoenixPortfolioSnapshot | null;
 }) {
   const [hidden, setHidden] = useState(false);
-  const total = money(totalFunds(balances, portfolio, legacyPortfolio));
+  const amount = totalFunds(balances, portfolio, legacyPortfolio);
+  const hasUnpricedAssets = (balances?.mainWallet?.valuation?.unpricedAssetCount ?? 0) > 0 ||
+    (balances?.tradingWallet?.valuation?.unpricedAssetCount ?? 0) > 0;
+  const total = hasUnpricedAssets && amount?.baseUnits === 0n ? '—' : money(amount);
+  const balanceLabel = hasUnpricedAssets ? 'Priced balance' : 'Total balance';
   return (
     <View style={styles.card}>
       {/* The dropped side. No shadow: the card sits on the page. */}
@@ -65,9 +69,9 @@ export function PortfolioSummaryCard({
         <View pointerEvents="none" style={styles.rim} />
         <View style={styles.figure}>
           <View style={styles.labelRow}>
-            <Text style={styles.label}>Total balance</Text>
+            <Text style={styles.label}>{balanceLabel}</Text>
             <PressableScale
-              accessibilityLabel={hidden ? 'Show total balance' : 'Hide total balance'}
+              accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}
               accessibilityRole="button"
               hitSlop={EYE_HIT_SLOP}
               onPress={() => setHidden((value) => !value)}

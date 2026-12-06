@@ -1,5 +1,6 @@
 export type TokenPriceBatch = {
   readonly prices: ReadonlyMap<string, string>;
+  readonly requestedMints: ReadonlySet<string>;
   readonly timestampMs: number;
 };
 
@@ -26,7 +27,7 @@ export async function fetchTokenPrices(
   signal: AbortSignal,
 ): Promise<TokenPriceBatch> {
   if (mints.length === 0) {
-    return { prices: new Map(), timestampMs: Date.now() };
+    return { prices: new Map(), requestedMints: new Set(), timestampMs: Date.now() };
   }
 
   const chunks = Array.from(
@@ -39,6 +40,7 @@ export async function fetchTokenPrices(
 
   return {
     prices: new Map(batches.flatMap((batch) => [...batch.prices.entries()])),
+    requestedMints: new Set(mints),
     timestampMs: Math.min(...batches.map((batch) => batch.timestampMs)),
   };
 }
@@ -156,7 +158,7 @@ function parsePriceBatch(
     prices.set(mint, price);
   }
 
-  return { prices, timestampMs: body.timestampMs as number };
+  return { prices, requestedMints: allowed, timestampMs: body.timestampMs as number };
 }
 
 function readGatewayError(value: unknown): { readonly code?: string; readonly message?: string } {
