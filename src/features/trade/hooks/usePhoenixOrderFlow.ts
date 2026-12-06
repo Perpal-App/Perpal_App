@@ -129,7 +129,8 @@ export function usePhoenixOrderFlow(input: {
   const readMarketMark = () => latestMark.current;
   const account = session.mainWalletAddress;
   const awaitingFirstOrder = account !== null && account === firstOrderOwner;
-  const reviewRequested = awaitingFirstOrder || input.portfolioState.portfolio?.initialized === false;
+  const activationRequested = !awaitingFirstOrder && input.portfolioState.portfolio?.initialized === false;
+  const reviewRequested = awaitingFirstOrder || activationRequested;
   const instantPlan = useInstantOrderPlan({
     account,
     apiOrigin: input.venue.apiOrigin,
@@ -236,8 +237,12 @@ export function usePhoenixOrderFlow(input: {
         abort.signal,
       );
       if (abort.signal.aborted) return null;
+      if (activationRequested && portfolio.initialized) {
+        input.portfolioState.update(portfolio);
+        setFirstOrderOwner(account);
+        return null;
+      }
       const rpc = { apiOrigin: venue.apiOrigin, rpcUrl: venue.rpcUrl, signal: abort.signal, signer: session.signer };
-      let reviewFirstOrder = reviewRequested;
       if (!portfolio.initialized) {
         if (draft.action !== 'open') throw new Error('Phoenix account unavailable.');
         if (activationConfirmedOwner.current !== account) {
@@ -259,7 +264,6 @@ export function usePhoenixOrderFlow(input: {
           showAppToast(status === 'submitted'
             ? { outcome: 'info', message: 'Activation confirming…' }
             : { outcome: 'success', message: 'Phoenix activated' });
-          reviewFirstOrder = true;
           setFirstOrderOwner(account);
           if (status === 'submitted') {
             input.recovery.setPending(true);
@@ -267,11 +271,13 @@ export function usePhoenixOrderFlow(input: {
             return null;
           }
           activationConfirmedOwner.current = account;
+          refreshPortfolio();
+          return null;
         }
         portfolio = await waitForActivatedPortfolio(venue.apiOrigin, account, abort.signal);
       }
       input.portfolioState.update(portfolio);
-      if (reviewFirstOrder) snapshot = readMarketMark();
+      if (reviewRequested) snapshot = readMarketMark();
       let nextPlan = await preparePhoenixOrder({
         account,
         action: draft.action,
@@ -293,13 +299,13 @@ export function usePhoenixOrderFlow(input: {
           : {}),
         triggerPrice: draft.triggerPrice,
       });
-      if (nextPlan.walletFunding !== undefined || reviewFirstOrder) {
+      if (nextPlan.walletFunding !== undefined || reviewRequested) {
         nextPlan = await previewFundedPhoenixOrder({ ...rpc, account, feePayer: account, plan: nextPlan, readMarketMark });
       }
       if (abort.signal.aborted) return null;
       // The setting it has just read, kept so the next order can be priced without reading it again.
       instantPlan.remember(nextPlan.reviewedSetting);
-      return { plan: nextPlan, ...(reviewFirstOrder ? { firstOrderSignal: abort.signal } : {}) };
+      return { plan: nextPlan, ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
     } catch (cause) {
       if (!abort.signal.aborted) {
         if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {

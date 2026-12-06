@@ -1,4 +1,4 @@
-import { USDC_MINT_ADDRESS, type Authority } from '@ellipsis-labs/rise';
+import { EMBER_PROGRAM_ADDRESS, USDC_MINT_ADDRESS, type Authority } from '@ellipsis-labs/rise';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { PublicKey, type TransactionInstruction } from '@solana/web3.js';
 
@@ -33,11 +33,16 @@ export async function getPhoenixDepositInstructions(
   });
   const instructions = result.instructions.map(phoenixInstruction);
   verifyPhoenixInstructions(instructions, [input.owner, input.payer]);
-  const source = getAssociatedTokenAddressSync(new PublicKey(input.mint), new PublicKey(input.owner));
-  const deposit = phoenixInstruction(result.named.depositFunds);
-  if (!deposit.keys.some(({ pubkey }) => pubkey.toBase58() === keys.globalVault) ||
-      !deposit.keys.some(({ pubkey }) => pubkey.toBase58() === keys.canonicalMint) ||
-      !instructions.some((instruction) => instruction.keys.some(({ pubkey }) => pubkey.equals(source)))) {
+  const owner = new PublicKey(input.owner);
+  const usdc = walletTokenAccount(owner, input.mint);
+  const collateral = walletTokenAccount(owner, keys.canonicalMint);
+  const [, wrap, deposit] = instructions;
+  // Ember verifies the two mints. Phoenix transfers the resulting collateral from its ATA to the vault.
+  if (instructions.length !== 3 ||
+      deposit?.programId.toBase58() !== client.pda.getProgramAddress() ||
+      !matchesEmberAccounts(wrap, owner, usdc, collateral) ||
+      !matchesWritableAccount(deposit, 4, collateral.address) ||
+      !matchesWritableAccount(deposit, 6, new PublicKey(keys.globalVault))) {
     throw new Error('The Phoenix deposit has unexpected token accounts.');
   }
   return instructions;
@@ -59,12 +64,44 @@ export async function getPhoenixWithdrawalInstructions(
   });
   const instructions = result.instructions.map(phoenixInstruction);
   verifyPhoenixInstructions(instructions, [input.owner, input.payer]);
-  const withdraw = phoenixInstruction(result.named.withdrawFunds);
-  const destination = getAssociatedTokenAddressSync(new PublicKey(input.mint), new PublicKey(input.owner));
-  if (!withdraw.keys.some(({ pubkey }) => pubkey.toBase58() === keys.globalVault) ||
-      !withdraw.keys.some(({ pubkey }) => pubkey.toBase58() === keys.canonicalMint) ||
-      !instructions.some((instruction) => instruction.keys.some(({ pubkey }) => pubkey.equals(destination)))) {
+  const owner = new PublicKey(input.owner);
+  const usdc = walletTokenAccount(owner, input.mint);
+  const collateral = walletTokenAccount(owner, keys.canonicalMint);
+  const [, , , withdraw, unwrap] = instructions;
+  if (instructions.length !== 5 ||
+      withdraw?.programId.toBase58() !== client.pda.getProgramAddress() ||
+      !matchesWritableAccount(withdraw, 6, new PublicKey(keys.globalVault)) ||
+      !matchesWritableAccount(withdraw, 7, collateral.address) ||
+      !matchesEmberAccounts(unwrap, owner, collateral, usdc)) {
     throw new Error('The Phoenix withdrawal has unexpected token accounts.');
   }
   return instructions;
+}
+
+function walletTokenAccount(owner: PublicKey, mintAddress: string) {
+  const mint = new PublicKey(mintAddress);
+  return { mint, address: getAssociatedTokenAddressSync(mint, owner) };
+}
+
+function matchesEmberAccounts(
+  instruction: TransactionInstruction | undefined,
+  owner: PublicKey,
+  input: ReturnType<typeof walletTokenAccount>,
+  output: ReturnType<typeof walletTokenAccount>,
+): boolean {
+  return instruction?.programId.toBase58() === EMBER_PROGRAM_ADDRESS &&
+    instruction.keys[0]?.isSigner === true && instruction.keys[0].pubkey.equals(owner) &&
+    instruction.keys[2]?.pubkey.equals(input.mint) === true &&
+    matchesWritableAccount(instruction, 3, output.mint) &&
+    matchesWritableAccount(instruction, 4, input.address) &&
+    matchesWritableAccount(instruction, 5, output.address);
+}
+
+function matchesWritableAccount(
+  instruction: TransactionInstruction | undefined,
+  index: number,
+  expected: PublicKey,
+): boolean {
+  const account = instruction?.keys[index];
+  return account?.isWritable === true && account.pubkey.equals(expected);
 }

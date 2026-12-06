@@ -113,7 +113,7 @@ Open **+ → Receive** to copy or scan the Solana mainnet address. Receive USDC 
 
 ### Funding a trade
 
-The order review shows any USDC shortfall drawn from the main wallet. With Flight configured, a first trade creates the Phoenix account, funds collateral, and places the order in one transaction. The user reviews the costs and signs once with their main wallet. The gateway co-signs the Flight instruction with Perpal's onboarding key. The main wallet pays the SOL network fee and account rent. Perpal simulates the combined transaction before review and again before submission.
+The order review shows any USDC shortfall drawn from the main wallet. Perpal can fund collateral and place the order together after Phoenix activation. The main wallet pays the SOL network fee and any account rent. Perpal simulates the combined transaction before review and again before submission.
 
 ### Withdrawals
 
@@ -186,7 +186,7 @@ npm run tail:mainnet                                   # live logs
 
 ### First Phoenix trade
 
-The trade ticket quotes the Solana network fee and rent for a 32-slot Phoenix trader account. The main wallet pays and signs after the user approves. Phoenix completes and submits activation through its public registration API. Once activation confirms, the user returns to the draft and can review and approve the order. Previously activated wallets go straight to the order.
+The trade ticket quotes the Solana network fee and rent for a 32-slot Phoenix trader account. The main wallet pays and signs after the user approves. Phoenix completes and submits activation through its public registration API. After activation, the ticket keeps the draft until the user taps Review order. Previously activated wallets go straight to the order.
 
 Activation uses the configured Phoenix API origin and the existing gateway for Solana reads. Check both confirmations on a fresh mainnet wallet with SOL and USDC before releasing the mobile build.
 
