@@ -392,7 +392,7 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
   readonly account: string;
 }): Promise<string | null> {
   const pending = await readPendingTradeAction(input.account, 'phoenix');
-  if (pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-flight-order' && pending?.kind !== 'phoenix-registration') return null;
+  if (pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-registration') return null;
   const status = await reconcilePendingTradeAction({ ...input, owner: input.account, provider: 'phoenix' });
   return status === 'confirmed' && pending.kind !== 'phoenix-registration' ? pending.signature : null;
 }

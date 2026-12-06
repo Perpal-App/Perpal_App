@@ -112,7 +112,6 @@ export async function submitSignedVersionedTransaction(input: {
   readonly signedTransactionBase64: string;
   readonly signer: GatewayRequestSigner;
   readonly waitForConfirmation?: boolean;
-  readonly coSignerAddress?: string;
   readonly providerMaxRetries?: number | null;
   readonly submissionTimeoutMs?: number;
 }): Promise<SubmittedTransactionResult> {
@@ -120,7 +119,7 @@ export async function submitSignedVersionedTransaction(input: {
     base64.decode(input.signedTransactionBase64),
   );
   const owner = new PublicKey(input.owner);
-  assertTransactionAuthority(transaction, owner, owner.toBytes(), false, input.coSignerAddress);
+  assertTransactionAuthority(transaction, owner, owner.toBytes(), false);
   const signature = transaction.signatures[0];
 
   if (
@@ -130,9 +129,7 @@ export async function submitSignedVersionedTransaction(input: {
       signature,
       transaction.message.serialize(),
       owner.toBytes(),
-    ) || (input.coSignerAddress !== undefined && !ed25519.verify(
-      transaction.signatures[1]!, transaction.message.serialize(), new PublicKey(input.coSignerAddress).toBytes(),
-    ))
+    )
   ) {
     throw new TransactionSigningError(
       `The stored ${input.operationLabel ?? 'stablecoin conversion'} is invalid.`,
@@ -202,21 +199,16 @@ function assertTransactionAuthority(
   owner: PublicKey,
   authorityPublicKey: Uint8Array,
   requireUnsigned: boolean,
-  coSignerAddress?: string,
 ): void {
   const requiredSigners = transaction.message.header.numRequiredSignatures;
   const feePayer = transaction.message.staticAccountKeys[0];
 
   if (
-    requiredSigners !== (coSignerAddress === undefined ? 1 : 2) ||
+    requiredSigners !== 1 ||
     feePayer === undefined ||
     !feePayer.equals(owner) ||
     !new PublicKey(authorityPublicKey).equals(owner) ||
     transaction.signatures.length !== requiredSigners ||
-    (coSignerAddress !== undefined && (
-      transaction.message.staticAccountKeys[1]?.toBase58() !== coSignerAddress ||
-      transaction.message.header.numReadonlySignedAccounts !== 1
-    )) ||
     (requireUnsigned &&
       transaction.signatures.some((entry) =>
         entry.some((byte) => byte !== 0),

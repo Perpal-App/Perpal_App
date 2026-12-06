@@ -18,12 +18,9 @@ export type PendingTradeAction = {
    * provider-setup step. It stays in the union and in `valid` below on purpose: a device that abandoned
    * that step still has such a record, and dropping the label would make `readPendingTradeAction` throw
    * "Stored trade preparation state is invalid." on a record that can otherwise be read and cleared.
-   *
-   * `phoenix-flight-order` is also read for recovery only, so upgrades can still settle a signed order.
    */
   readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' |
-    'withdraw' | 'withdraw-with-fee-payer' | 'phoenix-registration' | 'phoenix-order' | 'phoenix-flight-order';
-  readonly coSignerAddress?: string;
+    'withdraw' | 'withdraw-with-fee-payer' | 'phoenix-registration' | 'phoenix-order';
   /**
    * Phoenix balance immediately before a collateral deposit and the expected exact increase.
    * Present only for collateral records that remain locked through Phoenix's indexing phase.
@@ -95,13 +92,10 @@ function valid(
   const record = value as Record<string, unknown>;
   return record.version === 1 && record.owner === owner &&
     record.provider === provider &&
-    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw', 'withdraw-with-fee-payer', 'phoenix-registration', 'phoenix-order', 'phoenix-flight-order']
+    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw', 'withdraw-with-fee-payer', 'phoenix-registration', 'phoenix-order']
       .includes(String(record.kind)) &&
     (record.kind !== 'withdraw-with-fee-payer' || provider === 'wallet-withdrawal') &&
-    (!['phoenix-registration', 'phoenix-order', 'phoenix-flight-order'].includes(String(record.kind)) || provider === 'phoenix') &&
-    (record.kind === 'phoenix-flight-order'
-      ? typeof record.coSignerAddress === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/u.test(record.coSignerAddress)
-      : record.coSignerAddress === undefined) &&
+    (!['phoenix-registration', 'phoenix-order'].includes(String(record.kind)) || provider === 'phoenix') &&
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
     (record.lastValidBlockHeight === undefined ||
