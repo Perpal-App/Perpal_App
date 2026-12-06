@@ -13,11 +13,11 @@ export type WalletSwapConfirmationDialogProps = {
   readonly fee: string | null;
   readonly loading?: boolean;
   readonly maxNotice?: string | null;
+  readonly minimumReceive: string | null;
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
   readonly persistentRent?: string | null;
   readonly receive: string;
-  readonly receiveIsMinimum: boolean;
   readonly requiredSol: string | null;
   readonly slippage: string;
   readonly spend: string;
@@ -36,11 +36,11 @@ export function WalletSwapConfirmationDialog({
   fee,
   loading = false,
   maxNotice,
+  minimumReceive,
   onCancel,
   onConfirm,
   persistentRent,
   receive,
-  receiveIsMinimum,
   requiredSol,
   slippage,
   spend,
@@ -49,7 +49,6 @@ export function WalletSwapConfirmationDialog({
   title,
   visible,
 }: WalletSwapConfirmationDialogProps) {
-  const receiveLabel = receiveIsMinimum ? 'Minimum received' : 'Estimated receive';
   return (
     <ConfirmDialog
       cancelLabel="Back"
@@ -69,15 +68,16 @@ export function WalletSwapConfirmationDialog({
       >
         <View
           accessible
-          accessibilityLabel={`Spend ${spend}. ${receiveLabel} ${receive}.`}
+          accessibilityLabel={`Spend ${spend}. Estimated receive ${receive}.`}
           style={styles.exchange}
         >
           <Amount label="You pay" value={spend} />
           <View accessibilityElementsHidden style={styles.divider} />
-          <Amount label={receiveLabel} value={receive} />
+          <Amount label="Estimated receive" value={receive} />
         </View>
 
         <View style={styles.details}>
+          {minimumReceive === null ? null : <StatusRow label="Minimum received" selectable value={minimumReceive} />}
           {fee === null ? null : <StatusRow label="Network fee" selectable singleLine value={fee} />}
           {requiredSol === null ? null : <StatusRow label="SOL required" selectable singleLine value={requiredSol} />}
           {persistentRent === null || persistentRent === undefined ? null : (

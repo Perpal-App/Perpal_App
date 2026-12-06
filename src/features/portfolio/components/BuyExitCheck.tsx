@@ -1,96 +1,116 @@
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-
-import { compareGoalWithHistory, formatGoalUsdc, summarizeGoal } from '@/domain/goals/goalPlan';
-import { amountFromBaseUnits, formatDetailedUsd, formatSignedBpsPercent } from '@/domain/money/amount';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { CoinGeckoBadge } from '@/components/brand/CoinGeckoBadge';
+import { layoutMorph } from '@/components/motion/layoutMorph';
+import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
 import { useGoalCheck } from '@/features/goal-check/public';
-import type { useSwapTokenContext } from '@/features/portfolio/hooks/useSwapTokenContext';
-import type { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
+import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
 import { COINGECKO_ATTRIBUTION_URL } from '@/integrations/market-data/goalHistory';
+import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
-import { formatSwapAmount } from './walletSwapPresentation';
-import { showAppToast } from '@/storage/appToast';
-import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
+import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
+import { colors, motion, spacing, typography } from '@/theme/tokens';
 
-export function BuyExitCheck({ amount, history, exit, compact = false, from, receiveIsMinimum, sourceBalance, to, usdcMint }: {
+const ICON = 24;
+const ROW_ENTER = FadeIn.duration(motion.rowSwap.fadeMs);
+const ROW_EXIT = FadeOut.duration(motion.rowSwap.fadeMs);
+
+export function BuyExitCheck({
+  amount, exit, from, fromMarket, history, historySymbol, receive, sourceBalance, to, toMarket, usdcMint, usdtMint,
+}: {
   readonly amount: bigint | null;
-  readonly history: ReturnType<typeof useSwapTokenContext>['history'];
-  readonly exit: ReturnType<typeof useWalletSwapQuote>;
-  readonly compact?: boolean;
+  readonly exit: bigint | null;
   readonly from: SwapToken;
-  readonly receiveIsMinimum: boolean;
+  readonly fromMarket: SwapTokenMarketContext | null;
+  readonly history: GoalHistory | null;
+  readonly historySymbol: string;
+  readonly receive: bigint | null;
   readonly sourceBalance: bigint | null;
   readonly to: SwapToken;
+  readonly toMarket: SwapTokenMarketContext | null;
   readonly usdcMint: string;
+  readonly usdtMint: string;
 }) {
+  const reduceMotion = useReducedMotion();
   const { plan } = useGoalCheck();
-  const paysWithUsdc = from.mint === usdcMint;
-  const after = plan !== null && paysWithUsdc && sourceBalance !== null && amount !== null && sourceBalance >= amount
-    ? summarizeGoal(plan, sourceBalance, amount) : null;
-  const goalText = after === null ? null
-    : after.shortfallBaseUnits > 0n ? `Goal Check · ${formatGoalUsdc(after.shortfallBaseUnits)} short after swap`
-    : `Goal Check · ${formatGoalUsdc(after.flexibleBaseUnits)} flexible after swap`;
-
-  const exitText = amount === null ? 'Enter an amount for an exit estimate.' : typeof exit === 'bigint'
-    ? `Jupiter exit estimate · ${formatSwapAmount(exit, from)} ${from.symbol} for the ${receiveIsMinimum ? 'minimum' : 'estimated'} ${to.symbol} received, before network fees.`
-    : exit === 'loading' ? 'Getting Jupiter exit estimate…'
-    : exit === null ? 'Waiting for a swap quote…' : 'Jupiter exit estimate unavailable.';
+  const { rows, hasSpotReference } = buildSwapCheck({
+    amount,
+    exit,
+    from,
+    fromMarket,
+    goal: plan === null ? null : { plan, sourceBalance },
+    history: history === null ? null : { data: history, symbol: historySymbol },
+    nowMs: Date.now(),
+    receive,
+    to,
+    toMarket,
+    usdcMint,
+    usdtMint,
+  });
+  if (rows.length === 0) return null;
+  const motionProps = reduceMotion ? {} : { entering: ROW_ENTER, exiting: ROW_EXIT, layout: layoutMorph() };
 
   return (
-    <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.heading}>Buy &amp; exit check</Text>
-      {goalText === null ? null : <Text style={styles.detail}>{goalText}</Text>}
-      <Text accessibilityLiveRegion="polite" style={styles.detail}>{exitText}</Text>
-      <PastMove compact={compact} history={history} spendBaseUnits={paysWithUsdc ? amount : null} symbol={to.symbol} />
-      <Pressable
-        accessibilityRole="link"
-        onPress={() => {
-          void Linking.openURL(COINGECKO_ATTRIBUTION_URL).catch(() =>
-            showAppToast({ outcome: 'error', message: 'Could not open CoinGecko.' }));
-        }}
-        style={styles.attributionControl}
-      >
-        <Text style={styles.attribution}>Data provided by CoinGecko</Text>
-      </Pressable>
-    </View>
+    <Animated.View {...(reduceMotion ? {} : { entering: ROW_ENTER, layout: layoutMorph() })} style={styles.panel}>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>Trade check</Text>
+        {hasSpotReference || history !== null ? <CoinGeckoBadge url={COINGECKO_ATTRIBUTION_URL} /> : null}
+      </View>
+      {rows.map((row) => <CheckRow key={row.label} motionProps={motionProps} row={row} />)}
+    </Animated.View>
   );
 }
 
-function PastMove({ compact, history, spendBaseUnits, symbol }: {
-  readonly compact: boolean;
-  readonly history: ReturnType<typeof useSwapTokenContext>['history'];
-  readonly spendBaseUnits: bigint | null;
-  readonly symbol: string;
-}) {
-  if (typeof history === 'string' || history.worstWeek === null) {
-    return (
-      <Text accessibilityLiveRegion="polite" style={styles.detail}>
-        {history === 'loading' ? 'Loading CoinGecko history…' : 'No 7-day example available.'}
-      </Text>
-    );
-  }
-  const { start, end } = history.worstWeek;
-  const from = BigInt(start.priceUsd.replace('.', ''));
-  const to = BigInt(end.priceUsd.replace('.', ''));
-  const move = formatSignedBpsPercent(Number((to - from) * 10_000n / from));
-  if (compact) return <Text style={styles.detail}>Worst 7-day {symbol} move in 30 days · {move}</Text>;
-  const estimate = spendBaseUnits === null ? null : formatDetailedUsd(amountFromBaseUnits(
-    compareGoalWithHistory(spendBaseUnits, start.priceUsd, end.priceUsd), 6,
-  ));
-  const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+function CheckRow({ motionProps, row }: { readonly motionProps: object; readonly row: SwapCheckRow }) {
   return (
-    <>
-      <Text accessibilityLiveRegion="polite" style={styles.detail}>
-        Worst 7-day {symbol} move in 30 days was {move} ({date.format(start.atMs)}–{date.format(end.atMs)} UTC).
-        {estimate === null ? '' : ` This buy would have been worth about ${estimate}, assuming 1 USDC = $1.`}
-      </Text>
-    </>
+    <Animated.View
+      {...motionProps}
+      accessibilityLabel={[row.label, row.value, row.detail].filter(Boolean).join(', ')}
+      accessible
+      style={styles.row}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={row.icon} size={ICON} />
+      </View>
+      <View style={styles.rowText}>
+        <View style={styles.rowLine}>
+          <Text style={styles.label}>{row.label}</Text>
+          <Text style={[styles.value, row.tone === 'down' && styles.down]}>
+            {row.value}
+          </Text>
+        </View>
+        {row.detail === undefined ? null : <Text style={styles.detail}>{row.detail}</Text>}
+      </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { gap: spacing.xs, paddingVertical: spacing.sm },
-  heading: { ...interfaceType.control, color: colors.textPrimary },
-  detail: { ...interfaceType.figureCaption, color: colors.textSecondary },
-  attributionControl: { minHeight: layout.minTouchTarget, justifyContent: 'center' },
-  attribution: { ...interfaceType.caption, color: colors.accentSoft },
+  // A pale grey panel in the card, 16 in, the inner 24 corner (concentric with the card).
+  panel: {
+    gap: spacing.sm + 2,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: ACTION_CARD_INNER_RADIUS,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceElevated,
+    overflow: 'hidden',
+  },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  // 13.51:1 on the panel.
+  title: { ...typography.label, flexShrink: 1, color: colors.textPrimary },
+  // The icon centres on the row's first line; a detail line runs under the label, not under the icon.
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  rowText: { flex: 1, minWidth: 0, gap: 1 },
+  rowLine: {
+    minHeight: ICON, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+    justifyContent: 'space-between', columnGap: spacing.xs, rowGap: spacing.xxs,
+  },
+  // 6.27:1 on the panel.
+  label: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
+  value: { ...typography.label, flexShrink: 1, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  // 4.63:1 on the panel.
+  down: { color: colors.negative },
+  detail: { ...typography.caption, color: colors.textSecondary },
 });

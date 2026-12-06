@@ -1,4 +1,3 @@
-import { NATIVE_MINT } from '@solana/spl-token';
 import { useEffect, useState } from 'react';
 
 import { fetchGoalHistory } from '@/integrations/market-data/goalHistory';
@@ -6,29 +5,48 @@ import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol
 import { fetchSwapTokenContext } from '@/integrations/solana/swapTokenCatalog';
 import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
 
-type Data<T> = { readonly key: string; readonly value: T | 'unavailable' };
+const REFRESH_MS = 60_000;
 
 export function useSwapTokenContext(origin: string | null, mint: string) {
   const key = `${origin}:${mint}`;
-  const [market, setMarket] = useState<Data<SwapTokenMarketContext> | null>(null);
-  const [history, setHistory] = useState<Data<GoalHistory> | null>(null);
+  const [market, setMarket] = useState<{ readonly key: string; readonly value: SwapTokenMarketContext } | null>(null);
   useEffect(() => {
     if (origin === null || mint === '') return;
     const controller = new AbortController();
-    const signal = controller.signal;
-    void fetchSwapTokenContext(origin, mint, signal).then(
-      (value) => { if (!signal.aborted) setMarket({ key, value }); },
-      () => { if (!signal.aborted) setMarket({ key, value: 'unavailable' }); },
-    );
-    void fetchGoalHistory(origin, signal, mint === NATIVE_MINT.toBase58() ? undefined : mint).then(
-      (value) => { if (!signal.aborted) setHistory({ key, value }); },
-      () => { if (!signal.aborted) setHistory({ key, value: 'unavailable' }); },
-    );
-    return () => controller.abort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      try {
+        const value = await fetchSwapTokenContext(origin, mint, controller.signal);
+        if (!controller.signal.aborted) setMarket({ key, value });
+      } catch {
+        if (!controller.signal.aborted) setMarket((last) => last?.key === key ? null : last);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void refresh(), REFRESH_MS);
+      }
+    };
+    void refresh();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [key, mint, origin]);
 
-  return {
-    market: market?.key === key ? market.value : origin === null ? 'unavailable' : 'loading',
-    history: history?.key === key ? history.value : origin === null ? 'unavailable' : 'loading',
-  } as const;
+  return market?.key === key ? market.value : null;
+}
+
+export function useSwapTokenHistory(origin: string | null, mint: string, solMint: string) {
+  const key = `${origin}:${mint}`;
+  const [history, setHistory] = useState<{ readonly key: string; readonly value: GoalHistory } | null>(null);
+
+  useEffect(() => {
+    if (origin === null || mint === '') return;
+    const controller = new AbortController();
+    void fetchGoalHistory(origin, controller.signal, mint === solMint ? undefined : mint).then(
+      (value) => { if (!controller.signal.aborted) setHistory({ key, value }); },
+      () => { if (!controller.signal.aborted) setHistory((last) => last?.key === key ? null : last); },
+    );
+    return () => controller.abort();
+  }, [key, mint, origin, solMint]);
+
+  return history?.key === key ? history.value : null;
 }
