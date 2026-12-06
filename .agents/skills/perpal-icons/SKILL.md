@@ -21,7 +21,7 @@ Settings rows, the Profile stat card, and other places where an icon labels an i
 - Objects fill the 24 grid edge to edge, and the slot is the icon's size (28 in a row, 32 on the stat card), so nothing pads the icon smaller than it is given.
 - Line-built objects (arrows, rings) use a 3.4 stroke with round caps and joins, extruded the same way, with a thin white highlight along the top.
 - Details are white marks on the face (the envelope flap, the info dot and stem, calendar rings and dates).
-- Colours are the `light.object3d*` roles (`light`, `base`, `deep`), by meaning: blue mail and portfolio (pie), ink X, red sign out, violet info, swap, and profile (person), gold progress, green trades (money bag), receive (QR code, the wallet convention), and deposit (a chunky plus), sky dates, orange home (house), retry, and withdraw (paper plane, the wallet send mark).
+- Colours are the `light.object3d*` roles (`light`, `base`, `deep`), by meaning: blue mail and portfolio (pie), ink X, red sign out, violet info, swap, and profile (person), gold progress, green trades (money bag), receive (QR code, the wallet convention), and deposit (a chunky plus), sky dates, orange home (house), retry, withdraw (paper plane, the wallet send mark), and trending (`fire`: a round base, one S-curved main tongue leaning right, a smaller tongue each side, every tip rounded, a gold core nested low in the middle in `object3dGold` base and light).
 - Shading uses gradients that fade to zero opacity, never blur filters; gradient ids come from `useId`.
 - Add an icon by adding an entry to `Icon3D`; never draw a one-off.
 

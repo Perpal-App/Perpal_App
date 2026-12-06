@@ -5,7 +5,7 @@ import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
 import { formatDecimal } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 
 const PRICE_DECIMALS = 10;
-const STALE_AFTER_MS = 30_000;
+export const PHOENIX_PRICE_MAX_AGE_MS = 30_000;
 const CATALOG_MAX_AGE_MS = 60_000;
 
 export type PhoenixMarket = {
@@ -145,11 +145,12 @@ export async function fetchPhoenixPrice(
 }
 
 export function isPhoenixPriceCurrent(snapshot: PhoenixMarketSnapshot, now = Date.now()): boolean {
-  return !snapshot.priceStale && isPublishedAtCurrent(snapshot.pricePublishedAtMs, now);
+  return !snapshot.priceStale && isPhoenixPriceTimestampCurrent(snapshot.pricePublishedAtMs, now);
 }
 
-function isPublishedAtCurrent(published: number, now: number): boolean {
-  return published <= now + 5_000 && now - published <= STALE_AFTER_MS;
+export function isPhoenixPriceTimestampCurrent(published: number, now = Date.now()): boolean {
+  return Number.isSafeInteger(published) && published > 0 && published <= now + 5_000 &&
+    now - published < PHOENIX_PRICE_MAX_AGE_MS;
 }
 
 function toPhoenixSnapshot(stats: LatestMarketStatsResponse): PhoenixMarketSnapshot {
@@ -168,7 +169,7 @@ function toPhoenixSnapshot(stats: LatestMarketStatsResponse): PhoenixMarketSnaps
     venueRef: stats.symbol,
     price,
     oraclePrice,
-    priceStale: !isPublishedAtCurrent(published, now),
+    priceStale: !isPhoenixPriceTimestampCurrent(published, now),
     pricePublishedAtMs: published,
     change24hBps: lastDay <= 0n ? 0 : Number((price.baseUnits - lastDay) * 10_000n / lastDay),
     volume24h: usd(stats.day_volume_usd),

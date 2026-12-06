@@ -1,8 +1,12 @@
 import { Linking, StyleSheet, Text } from 'react-native';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { showAppToast } from '@/storage/appToast';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 
+/**
+ * The data credit for prices and history from CoinGecko: a small pill in CoinGecko's green, light
+ * enough to sit inside a pale panel (their gecko green at 18% over white). Tapping opens CoinGecko's API page.
+ */
 export function CoinGeckoBadge({ url }: { readonly url: string }) {
   return (
     <PressableScale
@@ -30,9 +34,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm - 2,
     borderRadius: radii.pill,
     borderCurve: 'continuous',
-    backgroundColor: colors.surface,
+    backgroundColor: light.coingecko.fill,
   },
   text: { ...typography.caption },
+  // 6.95:1 on the badge.
   label: { color: colors.textSecondary },
-  brand: { fontFamily: typography.buttonCompact.fontFamily, color: colors.positive },
+  // 4.60:1 on the badge, semibold.
+  brand: { fontFamily: typography.buttonCompact.fontFamily, color: light.coingecko.ink },
 });

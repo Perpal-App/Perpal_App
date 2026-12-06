@@ -40,6 +40,9 @@ Perpal uses Material's motion patterns, which is what gamified apps such as Duol
 - Opacity animations over complex content can cost an offscreen pass on Android; keep the animated view small, or animate the content's own transform instead.
 - Avoid shadows and blurs that change every frame. Animate the view that carries a static shadow, not the shadow.
 - Keep one owner per animated value. Two effects writing the same shared value produce visible jumps.
+- Content that swaps with an entrance (a chart range, a list page) owns its animation state: mount the new layer keyed by its data, with its shared values starting hidden, and start the entrance from its own mount effect. A parent's shared value is still at "shown" on the new layer's first frame, so resetting it from an effect draws the layer fully for a frame and then snaps it away: that flash reads as jitter.
+- Start such an entrance one frame late (`withDelay(16, …)`) so the new content's first draw finishes while it is still hidden, cache a moving static drawing as a texture (`renderToHardwareTextureAndroid`, `shouldRasterizeIOS`), and hold live data updates to that layer until its entrance lands.
+- Keep the state a control changes next to what it changes. A chart range held in a screen-level component re-rendered every sibling panel on each tap; owning it in the chart's own subtree keeps the tap's render small. Never read a shared value during render (`useSharedValue(x.get())` included); seed from props.
 
 ## Accessibility
 - Respect reduced motion (`useReducedMotion`): replace travel, scale, and bounce with a short fade or an instant change. The state the animation shows must still be visible and announced.

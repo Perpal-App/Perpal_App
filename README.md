@@ -22,8 +22,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | `(auth)/access` | Sign in | Email code, Google, X |
 | Home tab | `HomeScreen` | Account overview, Goal Check, notifications, Fear and Greed, movers, news and events |
 | Markets tab | `TradeScreen` | Search and the live market table |
-| `market/[venueRef]` | `MarketDetailScreen` | Price header, chart, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
-| `market-chart/[venueRef]` | `MarketChartScreen` | Full-screen chart with a landscape toggle |
+| `market/[venueRef]` | `MarketDetailScreen` | Instrument header, stat tiles, chart with range switch and scrub, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
 | Portfolio tab | `PortfolioScreen` | Total balance, Receive, Return to wallet, Swap, Withdraw, assets, activity, positions and open orders |
 | Profile tab | `AccountScreen` | Profile, support, sign out, version, and account recovery when needed |
 | `/receive` | `ReceiveScreen` | Solana mainnet address, QR code and Copy address |
@@ -147,7 +146,7 @@ The ticket submits bounded market orders. Take-profit and stop-loss controls are
 | Candles | Phoenix mark candles | Refreshed while the chart is open |
 | Account, activity | Phoenix REST, through `PhoenixAccountLifecycleMonitor` | Every 5 s in the foreground, 30 s after errors |
 
-The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `scripts/chart/` into `src/features/trade/generated/` by `npm run generate:chart`.
+The chart is native (`src/features/trade/components/chart/`): a static SVG line per range from Phoenix mark candles, animated with Reanimated (transform and opacity only), with the scrub readout set on the UI thread.
 
 ## Gateway
 
@@ -221,7 +220,6 @@ npm start                        # Metro, once the dev client is installed
 | `npm run lint` | ESLint |
 | `npm test` | Jest (`tests/unit`, `tests/integrations`) |
 | `npm run validate` | Typecheck, lint, Expo dependency check and the 500-line file limit |
-| `npm run generate:chart` | Rebuild the chart HTML |
 | `npm run smoke:gateway -- <url>` | Smoke-test a deployed gateway |
 | `npm run clean` (`:deep`, `:native`, `:modules`) | Clear caches and build output |
 | `npm run doctor` | Run `expo-doctor` |

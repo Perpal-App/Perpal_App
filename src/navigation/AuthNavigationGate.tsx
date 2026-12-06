@@ -111,7 +111,6 @@ export function AuthNavigationGate() {
             <Stack.Protected guard={showApp}>
               <Stack.Screen name="(tabs)" />
               <Stack.Screen name="market/[venueRef]" />
-              <Stack.Screen name="market-chart/[venueRef]" />
               <Stack.Screen name="history" />
               <Stack.Screen name="news/index" />
               <Stack.Screen name="news/article" />

@@ -1,8 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
+import Animated, { Easing, FadeOut, LinearTransition, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { CoinGeckoBadge } from '@/components/brand/CoinGeckoBadge';
-import { layoutMorph } from '@/components/motion/layoutMorph';
 import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
 import { useGoalCheck } from '@/features/goal-check/public';
 import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
@@ -13,8 +12,23 @@ import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCata
 import { colors, motion, spacing, typography } from '@/theme/tokens';
 
 const ICON = 24;
-const ROW_ENTER = FadeIn.duration(motion.rowSwap.fadeMs);
-const ROW_EXIT = FadeOut.duration(motion.rowSwap.fadeMs);
+const { swapCheck } = motion;
+const EASE = Easing.out(Easing.cubic);
+
+/** A row arriving: a fade while it rises a few points. On the UI thread, transform and opacity only. */
+function rowEnter() {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: swapCheck.travel }] },
+    animations: {
+      opacity: withTiming(1, { duration: swapCheck.enterMs, easing: EASE }),
+      transform: [{ translateY: withTiming(0, { duration: swapCheck.enterMs, easing: EASE }) }],
+    },
+  };
+}
+/** The panel and its neighbours easing to a new place when a row comes or goes. */
+export const SWAP_CHECK_LAYOUT = LinearTransition.duration(swapCheck.layoutMs).easing(EASE);
+const ROW_EXIT = FadeOut.duration(swapCheck.exitMs);
 
 export function BuyExitCheck({
   amount, exit, from, fromMarket, history, historySymbol, receive, sourceBalance, to, toMarket, usdcMint, usdtMint,
@@ -49,10 +63,10 @@ export function BuyExitCheck({
     usdtMint,
   });
   if (rows.length === 0) return null;
-  const motionProps = reduceMotion ? {} : { entering: ROW_ENTER, exiting: ROW_EXIT, layout: layoutMorph() };
+  const motionProps = reduceMotion ? {} : { entering: rowEnter, exiting: ROW_EXIT, layout: SWAP_CHECK_LAYOUT };
 
   return (
-    <Animated.View {...(reduceMotion ? {} : { entering: ROW_ENTER, layout: layoutMorph() })} style={styles.panel}>
+    <Animated.View {...(reduceMotion ? {} : { entering: rowEnter, layout: SWAP_CHECK_LAYOUT })} style={styles.panel}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Trade check</Text>
         {hasSpotReference || history !== null ? <CoinGeckoBadge url={COINGECKO_ATTRIBUTION_URL} /> : null}

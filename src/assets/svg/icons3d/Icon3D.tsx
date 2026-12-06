@@ -159,6 +159,28 @@ const ICONS = {
     shape: 'M11.41 4.14Q12.00 2.80 12.59 4.14L14.38 8.15Q14.70 8.88 15.50 8.96L19.86 9.42Q21.32 9.57 20.23 10.55L16.97 13.49Q16.37 14.02 16.54 14.80L17.46 19.10Q17.76 20.53 16.49 19.80L12.69 17.60Q12.00 17.20 11.31 17.60L7.51 19.80Q6.24 20.53 6.54 19.10L7.46 14.80Q7.63 14.02 7.03 13.49L3.77 10.55Q2.68 9.57 4.14 9.42L8.50 8.96Q9.30 8.88 9.62 8.15Z',
     tone: light.object3dGold,
   },
+  // Trending: a lit flame, built the way stylised fire is drawn (and as Fluent's 3D fire emoji reads):
+  // a round base, one S-curved main tongue leaning a little right, a smaller tongue each side, and a
+  // hot gold core nested low in the middle. Every tip is rounded in the path, so no part is a spike.
+  fire: {
+    shape:
+      'M12 21.4C7.6 21.4 4.6 18.4 4.6 14.4C4.6 11.6 5.7 9.6 7 8.1Q7.8 7.3 8.1 8.3C8.4 9.6 9.1 10.4 10 10.7' +
+      'C9.7 7.6 10.8 4.8 12.7 3Q13.6 2.3 13.9 3.3C14.5 5.6 15.7 7.4 16.3 9.5C16.8 8.9 17.3 8.5 17.9 8.2' +
+      'Q18.8 7.9 18.9 8.9C19.2 10.6 19.4 12.4 19.4 14.4C19.4 18.4 16.4 21.4 12 21.4Z',
+    tone: light.object3dOrange,
+    details: () => (
+      <G>
+        <Path
+          d="M12 20.2C9.6 20.2 8.2 18.6 8.2 16.6C8.2 14.7 9.5 13.3 10.7 11.9Q11.4 11.2 11.7 12C12.1 13.2 12.7 13.7 13.4 13.2Q14 12.8 14.4 13.5C15.3 14.5 15.8 15.5 15.8 16.6C15.8 18.6 14.4 20.2 12 20.2Z"
+          fill={light.object3dGold.base}
+        />
+        <Path
+          d="M12 19.2C10.6 19.2 9.8 18.3 9.8 17.1C9.8 16 10.6 15.2 11.3 14.4Q11.8 14 12 14.5C12.3 15.3 12.8 15.6 13.3 15.4Q13.7 15.3 13.9 15.7C14.1 16.2 14.2 16.6 14.2 17.1C14.2 18.3 13.4 19.2 12 19.2Z"
+          fill={light.object3dGold.light}
+        />
+      </G>
+    ),
+  },
   // History: a clock, in the sky tone used for dates and time.
   clock: {
     shape: 'M12 2.6a9.4 9.4 0 1 1 0 18.8 9.4 9.4 0 0 1 0-18.8Z',

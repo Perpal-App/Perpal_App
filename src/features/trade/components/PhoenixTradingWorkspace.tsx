@@ -5,18 +5,15 @@ import { FadeInView } from '@/components/motion/FadeInView';
 import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
 import type { AppConfig } from '@/config/appConfig';
 import { MarketInfoList } from '@/features/trade/components/MarketInfoList';
+import { MarketStatsList } from '@/features/trade/components/MarketStatsList';
 import { PhoenixDepthPanel } from '@/features/trade/components/PhoenixDepthPanel';
 import { PhoenixTradesPanel } from '@/features/trade/components/PhoenixMarketTrades';
 import { PhoenixFundingPanel } from '@/features/trade/components/PhoenixFundingPanel';
 import { PhoenixLiquidationsPanel } from '@/features/trade/components/PhoenixLiquidationsPanel';
 import { PhoenixTradeAccountPanel } from '@/features/trade/components/PhoenixTradeAccountPanel';
-import { PositionCloseDialog } from '@/features/trade/components/PositionCloseDialog';
-import { TradingViewMarketChart } from '@/features/trade/components/TradingViewMarketChart';
-import { useChartPositions } from '@/features/trade/hooks/useChartPositions';
-import { usePhoenixMarketHistory } from '@/features/trade/hooks/usePhoenixMarketHistory';
+import { MarketChartSection } from '@/features/trade/components/chart/MarketChartSection';
 import { usePhoenixPositionClose } from '@/features/trade/hooks/usePhoenixPositionClose';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
-import type { MarketTimeframe } from '@/integrations/perps/phoenix/phoenixHistory';
 import { spacing } from '@/theme/tokens';
 
 type MarketPanel = 'orderbook' | 'trades' | 'liquidations' | 'funding' | 'info';
@@ -63,40 +60,24 @@ const PANELS: readonly UnderlineTabOption<MarketPanel>[] = [
 export function PhoenixTradingWorkspace(props: {
   readonly config: AppConfig;
   readonly market: PhoenixMarket;
-  readonly onExpandChart: () => void;
   readonly snapshot: PhoenixMarketSnapshot | null;
 }) {
   const [panel, setPanel] = useState<MarketPanel>('orderbook');
-  const [timeframe, setTimeframe] = useState<MarketTimeframe>('15m');
   const apiOrigin = props.config.perps.phoenixApiOrigin;
   const assetOrigin = props.config.perps.phoenixAssetOrigin;
   const wsOrigin = props.config.perps.phoenixWsOrigin;
-  // Enabled unconditionally, where this used to wait for the chart's tab to be opened. The chart is the
-  // first thing on the screen now, so its candles are first-screen data rather than a prefetch.
-  const history = usePhoenixMarketHistory(apiOrigin, props.market.venueRef, timeframe, true);
-  // One closer for the screen: the chart's × and the cards below close through the same guard.
+  // One closer for the account panel's position cards.
   const closer = usePhoenixPositionClose({ apiOrigin, assetOrigin });
-  const chartPositions = useChartPositions({
-    apiOrigin,
-    closer,
-    market: props.market,
-    snapshot: props.snapshot,
-  });
 
   return (
     <View style={styles.workspace}>
-      <TradingViewMarketChart
-        candles={history.candles}
-        onClosePosition={chartPositions.requestClose}
-        onExpand={props.onExpandChart}
-        onTimeframeChange={setTimeframe}
-        positions={chartPositions.lines}
-        status={history.status}
-        symbol={`${props.market.baseAsset}/USD`}
-        tickSize={props.market.tickSize}
-        timeframe={timeframe}
+      <MarketChartSection
+        apiOrigin={apiOrigin}
+        key={props.market.venueRef}
+        market={props.market}
+        snapshot={props.snapshot}
       />
-      <PositionCloseDialog {...chartPositions.dialog} />
+      <MarketStatsList snapshot={props.snapshot} />
 
       <PhoenixTradeAccountPanel
         apiOrigin={apiOrigin}

@@ -1,15 +1,15 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { useActionCardLock } from '@/components/ui/ActionCard';
 import { NATIVE_MINT } from '@solana/spl-token';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { MorphView } from '@/components/motion/MorphView';
 import { RollingText } from '@/components/motion/RollingText';
 import { readAppConfig } from '@/config/appConfig';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { BuyExitCheck } from '@/features/portfolio/components/BuyExitCheck';
+import { BuyExitCheck, SWAP_CHECK_LAYOUT } from '@/features/portfolio/components/BuyExitCheck';
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
@@ -330,7 +330,7 @@ export function WalletSwapPanel({
       </CardField>
       {advisory}
       {/* Eases down as the check above grows, instead of jumping when a row lands. */}
-      <MorphView style={styles.action}>
+      <Animated.View layout={SWAP_CHECK_LAYOUT} style={styles.action}>
         <ChunkyButton
           disabled={controlsLocked || enteredBaseUnits === null || enteredBaseUnits <= 0n}
           label={recovery.state === 'checking'
@@ -341,7 +341,7 @@ export function WalletSwapPanel({
           loading={recovery.state === 'checking'}
           onPress={() => void openReview()}
         />
-      </MorphView>
+      </Animated.View>
       {enteredBaseUnits === null || enteredBaseUnits <= 0n ? null : (
         <WalletSwapConfirmationDialog
           advisory={confirmationVisible ? advisory : null}

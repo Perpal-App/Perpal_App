@@ -143,6 +143,38 @@ export const light = {
    */
   marketRowPressed: '#E1DAEE',
   /**
+   * The CoinGecko data credit (`CoinGeckoBadge`), in CoinGecko's green: their gecko green (#8DC63F)
+   * at 18% over white for the pill, and a deep shade of it for the name (4.60:1 on the pill). For
+   * attribution only; never used for Perpal's own UI.
+   */
+  coingecko: {
+    fill: '#EAF5DC',
+    ink: '#557726',
+  },
+
+  /**
+   * The market chart (`MarketPriceChart`), drawn straight on the page: the line in the 3D objects'
+   * green or red at a step that holds 3:1 on the page (green 3.60:1, red 3.66:1), the area under it
+   * the same hue (20%) fading to zero (never to white), faint level rules (neutral6). The live price
+   * sits on a pill in the price ink, white on it (green 5.64:1, red 5.80:1). The range switch's
+   * thumb is a raised white key on a light grey lip, straight on the page.
+   */
+  chart: {
+    up: '#118F46',
+    down: '#E5383B',
+    /** The area's top stop, in the line's own hue; it fades to the same hue at zero. */
+    fillOpacity: 0.2,
+    grid: neutral[6],
+    rule: '#C4C3C9',
+    pillUp: '#137738',
+    pillDown: '#C2272D',
+    pillInk: '#FFFFFF',
+    dotRing: '#FFFFFF',
+    thumb: '#FFFFFF',
+    thumbLip: '#D1D1D1',
+  },
+
+  /**
    * A chosen filter chip takes its own icon's hue, so a green mark sits on green and a violet one on
    * violet, and violet is not spent on every choice. `fill` is the object's base at 16% over white,
    * `lip` at 40% (the raised edge under it): soft enough to stay a selection, not a block of colour.

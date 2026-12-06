@@ -1,0 +1,183 @@
+import { memo, useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import Svg, { Line } from 'react-native-svg';
+import { ChartLayer, LIVE_DOT, LiveDot } from '@/features/trade/components/chart/ChartLayer';
+import type { ChartInsets, ChartSeries } from '@/features/trade/components/chart/chartSeries';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+
+const { chart } = motion;
+const REVEAL = { duration: chart.revealMs, easing: Easing.out(Easing.cubic) } as const;
+const FADE_IN = { duration: chart.fadeInMs, easing: Easing.out(Easing.quad) } as const;
+const FADE_OUT = { duration: chart.fadeOutMs, easing: Easing.in(Easing.quad) } as const;
+export const PILL_HEIGHT = 22;
+
+/**
+ * One range's drawing and its axis labels, with its own animation state.
+ *
+ * Mounted per series key, so every value starts hidden on the layer's first frame. Shared values held
+ * by the parent were still at "shown" from the last transition when a new layer mounted, so it drew
+ * fully for a frame before the reset reached the UI thread and the reveal began: that flash was the
+ * jitter. The drawing is uncovered left to right by a clip that travels while the drawing inside it
+ * counter-travels (transforms only), starting one frame late so its first draw is done before it
+ * moves, and cached as a texture while it moves. When `leaving`, the whole layer fades out, quicker,
+ * and reports when it has gone.
+ */
+export const RevealLayer = memo(function RevealLayer({
+  dim,
+  insets,
+  leaving,
+  onLeft,
+  onRevealed,
+  reduceMotion,
+  series,
+}: {
+  readonly dim: SharedValue<number>;
+  readonly insets: ChartInsets;
+  readonly leaving: boolean;
+  readonly onLeft: (key: string) => void;
+  readonly onRevealed: (key: string) => void;
+  readonly reduceMotion: boolean;
+  readonly series: ChartSeries;
+}) {
+  const reveal = useSharedValue(reduceMotion ? 1 : 0);
+  const shown = useSharedValue(reduceMotion ? 1 : 0);
+  const out = useSharedValue(1);
+  useEffect(() => {
+    const key = series.key;
+    if (reduceMotion) {
+      onRevealed(key);
+      return;
+    }
+    reveal.set(withDelay(chart.revealDelayMs, withTiming(1, REVEAL, (done) => {
+      if (done === true) runOnJS(onRevealed)(key);
+    })));
+    shown.set(withDelay(chart.revealDelayMs, withTiming(1, FADE_IN)));
+    // Mount only: the layer reveals once, when it first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!leaving) return;
+    const key = series.key;
+    if (reduceMotion) {
+      out.set(0);
+      onLeft(key);
+      return;
+    }
+    out.set(withTiming(0, FADE_OUT, (done) => {
+      if (done === true) runOnJS(onLeft)(key);
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving]);
+
+  const width = series.width;
+  const layerStyle = useAnimatedStyle(() => ({ opacity: out.get() * dim.get() }));
+  const clipStyle = useAnimatedStyle(() => ({
+    opacity: shown.get(),
+    transform: [{ translateX: -(1 - reveal.get()) * width }],
+  }));
+  const drawingStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (1 - reveal.get()) * width }] }));
+  const axesStyle = useAnimatedStyle(() => ({ opacity: shown.get() }));
+
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, layerStyle]}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.clip, clipStyle]}>
+        <Animated.View renderToHardwareTextureAndroid shouldRasterizeIOS style={[StyleSheet.absoluteFill, drawingStyle]}>
+          <ChartLayer id={series.key} insets={insets} series={series} />
+        </Animated.View>
+      </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill, axesStyle]}>
+        {series.levels.map((level) => (
+          <Text key={level.label} numberOfLines={1} style={[styles.level, { width: insets.right - spacing.xs, top: level.y - 8 }]}>
+            {level.label}
+          </Text>
+        ))}
+        {series.marks.map((mark) => (
+          <Text key={`${mark.x}`} numberOfLines={1} style={[styles.mark, { left: mark.x - 32 }]}>{mark.label}</Text>
+        ))}
+      </Animated.View>
+    </Animated.View>
+  );
+});
+
+/**
+ * The live end of the current range: the dashed price line, its pill, and the breathing dot.
+ * Mounted per series key, hidden on its first frame, it fades in as the reveal reaches the right
+ * edge; after that it glides with `liveX`/`liveY` as the price moves, and steps back while scrubbing.
+ */
+export function LiveEnd({
+  dim,
+  insets,
+  liveX,
+  liveY,
+  reduceMotion,
+  scrubbing,
+  series,
+}: {
+  readonly dim: SharedValue<number>;
+  readonly insets: ChartInsets;
+  readonly liveX: SharedValue<number>;
+  readonly liveY: SharedValue<number>;
+  readonly reduceMotion: boolean;
+  readonly scrubbing: SharedValue<number>;
+  readonly series: ChartSeries;
+}) {
+  const shown = useSharedValue(reduceMotion ? 1 : 0);
+  useEffect(() => {
+    if (reduceMotion) return;
+    shown.set(withDelay(chart.revealDelayMs + chart.revealMs * 0.7, withTiming(1, FADE_IN)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const lineStyle = useAnimatedStyle(() => ({
+    opacity: shown.get() * dim.get(),
+    transform: [{ translateY: liveY.get() - PILL_HEIGHT / 2 }],
+  }));
+  const dotStyle = useAnimatedStyle(() => ({
+    opacity: shown.get() * (1 - scrubbing.get()),
+    transform: [{ translateX: liveX.get() - LIVE_DOT / 2 }, { translateY: liveY.get() - LIVE_DOT / 2 }],
+  }));
+  const tone = series.up ? light.chart.up : light.chart.down;
+  return (
+    <>
+      <Animated.View pointerEvents="none" style={[styles.liveLine, lineStyle]}>
+        <Svg height={PILL_HEIGHT} style={styles.liveRule} width={Math.max(series.width - insets.right, 0)}>
+          <Line stroke={tone} strokeDasharray="3 5" strokeLinecap="round" strokeWidth={1.5} x1={0} x2={series.width} y1={PILL_HEIGHT / 2} y2={PILL_HEIGHT / 2} />
+        </Svg>
+        <View style={[styles.pill, { minWidth: insets.right - spacing.xxs, backgroundColor: series.up ? light.chart.pillUp : light.chart.pillDown }]}>
+          <Text numberOfLines={1} style={styles.pillText}>{series.lastLabel}</Text>
+        </View>
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.liveAnchor, dotStyle]}>
+        <LiveDot color={tone} reduceMotion={reduceMotion} />
+      </Animated.View>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  clip: { overflow: 'hidden' },
+  // Price labels down the right edge, time labels along the foot: 6.78:1 on the page.
+  level: { ...typography.caption, position: 'absolute', right: 0, textAlign: 'right', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  mark: { ...typography.caption, position: 'absolute', bottom: 0, width: 64, textAlign: 'center', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  liveLine: { position: 'absolute', top: 0, left: 0, right: 0, height: PILL_HEIGHT, flexDirection: 'row', alignItems: 'center' },
+  liveRule: { position: 'absolute', left: 0, top: 0 },
+  // The live price on a pill in the price ink at the right edge: white 5.64:1 / 5.80:1 on it.
+  pill: {
+    position: 'absolute',
+    right: 0,
+    height: PILL_HEIGHT,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+    borderRadius: radii.pill,
+  },
+  pillText: { ...typography.eyebrow, letterSpacing: 0, color: light.chart.pillInk, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  liveAnchor: { position: 'absolute', top: 0, left: 0, width: LIVE_DOT, height: LIVE_DOT },
+});

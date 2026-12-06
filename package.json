@@ -35,8 +35,7 @@
     "check:file-size": "node scripts/check-file-size.mjs",
     "validate": "npm run typecheck && npm run lint && npm run deps:check && npm run check:file-size",
     "deps:check": "expo install --check",
-    "doctor": "expo-doctor",
-    "generate:chart": "node scripts/generate-tradingview-chart.mjs"
+    "doctor": "expo-doctor"
   },
   "dependencies": {
     "@ellipsis-labs/rise": "0.12.1",
@@ -78,7 +77,6 @@
     "expo-updates": "~57.0.23",
     "expo-web-browser": "~57.0.3",
     "fast-text-encoding": "^1.0.6",
-    "lightweight-charts": "5.2.0",
     "lottie-react-native": "~7.3.8",
     "react": "19.2.3",
     "react-dom": "19.2.3",

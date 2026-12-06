@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -49,13 +49,6 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
     () => venue.markets.find((candidate) => candidate.venueRef === venueRef),
     [venue.markets, venueRef],
   );
-  const expandChart = useCallback(() => {
-    if (market === undefined) return;
-    router.push({
-      pathname: '/market-chart/[venueRef]',
-      params: { venueRef: market.venueRef },
-    });
-  }, [market, router]);
   // An empty catalog is not a missing market. Until the venue has answered we do
   // not know whether this instrument exists, so the screen waits instead of
   // claiming it is unavailable — that claim flashing up on every tap was the whole
@@ -90,13 +83,12 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
          behind it and would bury these buttons and take on their colour. */
       overlay={<OrderActionBar market={market} snapshot={snapshot} />}
     >
-      <MarketDetailHeader market={market} snapshot={snapshot} />
+      <MarketDetailHeader market={market} />
 
       <RiseInView delay={motion.rise.stagger * 2}>
         <PhoenixTradingWorkspace
           config={config.value}
           market={market}
-          onExpandChart={expandChart}
           snapshot={snapshot}
         />
       </RiseInView>
@@ -104,8 +96,8 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
   );
 }
 
-/** Matches `TradingViewMarketChart`'s workspace, so the fold lands in the same place. */
-const CHART_SKELETON_HEIGHT = 420;
+/** The chart block's height (name, price, move, canvas, range switch), so the fold lands in place. */
+const CHART_SKELETON_HEIGHT = 430;
 
 /**
  * The screen before the venue has told us which instrument this is.
@@ -124,7 +116,7 @@ function MarketDetailSkeleton({ compact }: { readonly compact: boolean }) {
   return (
     <AppScreen contentContainerStyle={[styles.content, compact && styles.compactGutter]}>
       <MarketDetailHeaderSkeleton />
-      <Skeleton height={CHART_SKELETON_HEIGHT} radius={radii.sm} />
+      <Skeleton height={CHART_SKELETON_HEIGHT} radius={radii.panel} />
     </AppScreen>
   );
 }

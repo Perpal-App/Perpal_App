@@ -403,6 +403,33 @@ export const motion = {
    */
   scrim: { inMs: 220, outMs: 180 },
   /**
+   * The swap check's rows arriving as quotes and history land: each new row fades in while it rises
+   * `travel` points over `enterMs`; a row that goes fades out over `exitMs`; the panel and the button
+   * under it ease to their new place over `layoutMs`, so nothing jumps when a row appears.
+   */
+  swapCheck: { enterMs: 240, travel: 6, exitMs: 140, layoutMs: 260 },
+  /**
+   * The market chart. A new range or chart type draws itself in from left to right over `revealMs`
+   * (a clip that travels with the data, on an ease-out curve) while it fades in over `fadeInMs`, and
+   * the one it replaces fades out quicker (`fadeOutMs`). The scrub dot pops in on `dotPop` and leaves on `dotOutMs`. The live end
+   * glides to each new price over `glideMs`, and its halo breathes once every `pulseMs`. The range
+   * thumb glides on `thumb`. Transform and opacity only.
+   */
+  chart: {
+    revealMs: 340,
+    /** One frame before the reveal moves, so the new drawing's first draw is done while it is hidden. */
+    revealDelayMs: 16,
+    fadeInMs: 220,
+    fadeOutMs: 150,
+    dotPop: { duration: 220, dampingRatio: 0.7 },
+    /** The live dot, the dashed price line and its pill moving to a new price. */
+    glideMs: 240,
+    dotOutMs: 140,
+    pulseMs: 1600,
+    pulseScale: 2.6,
+    thumb: { duration: 300, dampingRatio: 0.8 },
+  },
+  /**
    * A filter chip being chosen: its tonal layer pops in from `fromScale` on a springy, duration-based
    * curve while it fades in; the chip it leaves fades out quicker and shrinks back a little. On the
    * UI thread from the tap, before the list it filters re-renders.

@@ -4,22 +4,26 @@ import { isSwapTokenDecimals, type SwapToken } from './stablecoinSwapTypes';
 import { isSwapMint } from './swapExitQuoteProtocol';
 import {
   SWAP_TOKEN_CONTEXT_PATH, SWAP_TRENDING_PATH,
-  type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource,
+  type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
 } from './swapTokenCatalogProtocol';
 
 const CACHE_AGE_MS = 60_000;
 const cache = new Map<string, { readonly value: unknown; readonly expiresAtMs: number }>();
 
-export async function fetchTrendingSwapPage(origin: string, source: TrendingSwapSource, page: number, signal: AbortSignal): Promise<TrendingSwapPage> {
+/** One screened list (see `TrendingSwapSource`); tokens that fail validation are dropped, not shown. */
+export async function fetchTrendingSwapPage(origin: string, source: TrendingSwapSource, signal: AbortSignal): Promise<TrendingSwapPage> {
   const url = new URL(SWAP_TRENDING_PATH, origin);
   url.searchParams.set('source', source);
-  if (source === 'solana') url.searchParams.set('page', String(page));
   const result = await read(url, signal) as Partial<TrendingSwapPage> | null;
-  if (result?.source !== source || !Array.isArray(result.tokens) ||
-      (result.nextPage !== null && (source !== 'solana' || result.nextPage !== page + 1))) {
-    throw new Error('Invalid swap trends.');
-  }
-  return { source, tokens: result.tokens.filter(validSwapCatalogToken), nextPage: result.nextPage };
+  if (result?.source !== source || !Array.isArray(result.tokens)) throw new Error('Invalid swap trends.');
+  return { source, tokens: result.tokens.filter(validTrendingToken), nextPage: null };
+}
+
+function validTrendingToken(value: unknown): value is TrendingSwapToken {
+  if (!validSwapCatalogToken(value)) return false;
+  const token = value as Partial<TrendingSwapToken>;
+  const figure = (field: unknown) => field === null || (typeof field === 'number' && Number.isFinite(field));
+  return figure(token.priceUsd) && figure(token.change24hPct) && figure(token.mcapUsd);
 }
 
 export async function fetchSwapTokenContext(origin: string, mint: string, signal: AbortSignal): Promise<SwapTokenMarketContext> {
