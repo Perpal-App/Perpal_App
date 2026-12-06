@@ -3,9 +3,11 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
+  ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withSequence,
   withSpring,
   withTiming,
@@ -47,6 +49,8 @@ type Naming =
 type ChunkyButtonProps = Naming & {
   onPress: () => void;
   disabled?: boolean;
+  /** Absolute deadline for an action backed by an expiring quote. */
+  disabledAtMs?: number | null;
   icon?: ReactNode;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -73,6 +77,7 @@ export function ChunkyButton({
   onPress,
   accessibilityLabel = label,
   disabled = false,
+  disabledAtMs = null,
   icon,
   loading = false,
   style,
@@ -107,8 +112,24 @@ export function ChunkyButton({
   // action reads as waiting rather than flickering. Opacity only, on the UI thread.
   const dim = useSharedValue(unavailable ? BUSY_OPACITY : 1);
   useEffect(() => {
-    dim.set(withTiming(unavailable ? BUSY_OPACITY : 1, { duration: motion.buttonDimMs }));
-  }, [dim, unavailable]);
+    const timeLeft = disabledAtMs === null ? null : disabledAtMs - Date.now();
+    if (timeLeft !== null && timeLeft <= 0) {
+      dim.set(BUSY_OPACITY);
+      return;
+    }
+    if (unavailable || timeLeft === null) {
+      dim.set(withTiming(unavailable ? BUSY_OPACITY : 1, { duration: motion.buttonDimMs }));
+      return;
+    }
+
+    // Match the countdown on the UI thread, even if JS has not started fetching the next quote.
+    const fadeMs = reduceMotion ? 0 : Math.min(timeLeft, motion.buttonDimMs);
+    dim.set(withSequence(
+      ReduceMotion.Never,
+      withTiming(1, { duration: fadeMs }),
+      withDelay(timeLeft - fadeMs, withTiming(BUSY_OPACITY, { duration: 0 }), ReduceMotion.Never),
+    ));
+  }, [dim, disabledAtMs, reduceMotion, unavailable]);
   const squashStyle = useAnimatedStyle(() => ({
     opacity: dim.get(),
     transform: [{ scale: reduceMotion ? 1 : 1 - pressed.get() * motion.buttonSquash }],
@@ -123,6 +144,7 @@ export function ChunkyButton({
       disabled={unavailable}
       onPress={() => {
         release();
+        if (unavailable || (disabledAtMs !== null && disabledAtMs <= Date.now())) return;
         onPress();
       }}
       onPressIn={() => {

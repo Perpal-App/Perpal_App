@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   isPositiveU64String,
@@ -49,11 +49,8 @@ export function useWalletSwapQuoteState(
   readonly refreshAtMs: number | null;
   readonly refreshing: boolean;
   readonly cycle: number;
-  readonly refresh: () => void;
 } {
   const [quote, setQuote] = useState<Held | null>(null);
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision((current) => current + 1), []);
   const inputBaseUnits = amount?.toString() ?? '';
   const key = `${origin}:${signer?.publicKey ?? ''}:${inputMint}:${outputMint}:${inputBaseUnits}`;
 
@@ -120,10 +117,10 @@ export function useWalletSwapQuoteState(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [inputMint, outputMint, inputBaseUnits, key, linkedRefreshKey, origin, revision, signer]);
+  }, [inputMint, outputMint, inputBaseUnits, key, linkedRefreshKey, origin, signer]);
 
   const cycle = quote?.key === key ? quote.cycle : 0;
-  const waiting = { cycle, refresh, refreshAtMs: null, refreshing: false };
+  const waiting = { cycle, refreshAtMs: null, refreshing: false };
   if (amount === null || amount <= 0n) return { ...waiting, value: null };
   if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) {
     return { ...waiting, value: 'unavailable' };
@@ -132,7 +129,7 @@ export function useWalletSwapQuoteState(
   if (typeof quote.state === 'string') return { ...waiting, value: quote.state, refreshing: quote.refreshing };
   if (quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return { ...waiting, value: 'loading' };
   return {
-    cycle, refresh, value: BigInt(quote.state.outputBaseUnits),
+    cycle, value: BigInt(quote.state.outputBaseUnits),
     refreshAtMs: quote.state.expiresAtMs - EXPIRY_MARGIN_MS,
     refreshing: quote.refreshing,
   };

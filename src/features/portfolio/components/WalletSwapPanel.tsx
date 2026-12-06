@@ -98,7 +98,6 @@ export function WalletSwapPanel({
     signer: session.signer,
   });
   const controlsLocked = submitting || recovery.blocked;
-  const walletReady = config.ok && owner !== null && session.signer !== null;
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
   const forward = useWalletSwapQuoteState(origin, from.mint, to.mint, enteredBaseUnits, session.signer);
   const prepared = usePreparedWalletSwap({
@@ -155,7 +154,10 @@ export function WalletSwapPanel({
       usdtMint={usdtMint}
     />
   );
-  const canRetryQuote = prepared.error !== null && walletReady && !insufficientSource;
+  const swapDeadline = forward.refreshAtMs === null || displayedPlan === null
+    ? null : Math.min(forward.refreshAtMs, displayedPlan.expiresAtMs);
+  const canSwap = !controlsLocked && !insufficientSource && !forward.refreshing &&
+    plan !== null && swapDeadline !== null && swapDeadline > Date.now();
   useActionCardLock(submitting);
 
   const invalidate = () => {
@@ -180,14 +182,8 @@ export function WalletSwapPanel({
   };
 
   const submit = async () => {
-    if (submitInFlight.current || controlsLocked || plan === null || plan.owner !== owner ||
-      !config.ok || session.signer === null || insufficientSource) return;
-    if (plan.expiresAtMs <= Date.now()) {
-      showAppToast({ outcome: 'error', message: 'Quote changed. Try again.' });
-      forward.refresh();
-      prepared.refresh();
-      return;
-    }
+    if (!canSwap || submitInFlight.current || plan === null || plan.owner !== owner ||
+      !config.ok || session.signer === null || swapDeadline === null || swapDeadline <= Date.now()) return;
     if (recovery.isBlocked()) {
       showAppToast({ outcome: 'info', message: 'Swap still confirming.' });
       return;
@@ -294,20 +290,16 @@ export function WalletSwapPanel({
       {receiveField}
       <Animated.View layout={SWAP_CHECK_LAYOUT} style={styles.action}>
         <ChunkyButton
-          disabled={controlsLocked || (plan === null && !canRetryQuote)}
+          disabled={!canSwap}
+          disabledAtMs={swapDeadline}
           label={submitting ? 'Swapping' : recovery.state === 'checking'
             ? 'Checking swap'
             : recovery.state === 'pending'
               ? 'Swap confirming'
-              : canRetryQuote ? 'Refresh quote' : 'Swap'}
+              : insufficientSource ? `Not enough ${from.symbol}`
+                : prepared.error === null ? 'Swap' : userMessage(prepared.error, 'Swap unavailable')}
           loading={submitting || recovery.state === 'checking'}
-          onPress={() => {
-            if (canRetryQuote) {
-              showAppToast({ outcome: 'error', message: userMessage(prepared.error, 'Couldn’t prepare a swap.') });
-              forward.refresh();
-              prepared.refresh();
-            } else void submit();
-          }}
+          onPress={() => void submit()}
         />
       </Animated.View>
       {advisory}
