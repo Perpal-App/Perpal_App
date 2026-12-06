@@ -143,6 +143,11 @@ export const light = {
    */
   marketRowPressed: '#E1DAEE',
   /**
+   * The CoinGecko data credit ("Powered by CoinGecko" in the swap check): their parrot green for the
+   * name, as the user asked. For attribution only; never used for Perpal's own UI.
+   */
+  coingecko: { parrot: '#8DC63F' },
+  /**
    * The market chart (`MarketPriceChart`), drawn straight on the page: the line in the 3D objects'
    * green or red at a step that holds 3:1 on the page (green 3.60:1, red 3.66:1), the area under it
    * the same hue (20%) fading to zero (never to white), faint level rules (neutral6). The live price
@@ -176,6 +181,8 @@ export const light = {
     orange: { fill: '#FDEADB', lip: '#FBCBA5', ink: '#A84C07' },
     red: { fill: '#FBDFE0', lip: '#F5AFB1', ink: '#A61E22' },
     gold: { fill: '#FFF3DB', lip: '#FFE0A5', ink: '#985B00' },
+    // object3dSky at 16% and 40% over white; ink 5.9:1 on the fill.
+    sky: { fill: '#DEF0FD', lip: '#ADDAF9', ink: '#165C9E' },
   },
   /**
    * The disc under a market logo drawn only in light colours (NEAR's white glyph, HYPE's mint), so
@@ -226,6 +233,11 @@ export const light = {
   object3dSky: { light: '#8ED8FF', base: '#33A3F0', deep: '#1F74C2' },
   object3dOrange: { light: '#FFB36B', base: '#F57C1F', deep: '#BF5608' },
   /**
+   * The order book's pages: a pale step of `object3dBlue`, so the blue frame round them reads as the
+   * book's edge in the same hue rather than a dark outline over it.
+   */
+  object3dBookPage: '#CFE5FF',
+  /**
    * Receive QR: a grey panel (the tinted neutral4, 1.13:1 against the card) holding a white rounded
    * plate, so violet stays on the code and the Copy action. Modules in violet12 (14.1:1 on white) and
    * the three eyes in violet10 (6.6:1), dark enough on white for any scanner. Text on the panel in
@@ -258,13 +270,21 @@ export const light = {
   /**
    * Raised buttons (`ChunkyButton`). Each colour is a face, a deeper step the face shades to at its
    * foot, the lip it sits on, and a soft shadow in the lip's hue. White labels on every face are at
-   * least 4.5:1 (violet 5.30, orange 4.73, green 4.82, blue 4.94). Every card and flow action uses
+   * least 4.5:1 (violet 5.30, orange 4.73, green 4.70, blue 4.94). Every card and flow action uses
    * violet, the brand; the other tones are for moments outside those flows, never one per task.
    */
   button: {
     violet: { face: '#7F45EC', deep: '#723ED4', lip: '#562FA0', shadow: 'rgba(86, 47, 160, 0.30)', label: '#FFFFFF' },
     orange: { face: '#C84A0C', deep: '#B4430B', lip: '#883208', shadow: 'rgba(136, 50, 8, 0.30)', label: '#FFFFFF' },
-    green: { face: '#16833F', deep: '#147639', lip: '#0F592B', shadow: 'rgba(15, 89, 43, 0.30)', label: '#FFFFFF' },
+    // A fresher emerald than the forest green it was, at the same lightness: white 4.7:1 on the face.
+    green: { face: '#0D8446', deep: '#0B7840', lip: '#085A30', shadow: 'rgba(8, 90, 48, 0.32)', label: '#FFFFFF' },
+    /**
+     * A secondary action beside the primary violet one (the review's Back): the brand's pale violet
+     * face (violet5) on a violet7 lip, labelled in violet11 (5.05:1). Same raised shape, quieter colour.
+     */
+    soft: { face: '#E2DDFF', deep: '#D7CFFF', lip: '#C8BBFE', shadow: 'rgba(0, 0, 0, 0)', label: '#6D3DCA' },
+    /** A swap that cannot go as entered (not enough balance): white label 5.02:1 on the face, 6.16:1 at its foot. */
+    red: { face: '#CF3337', deep: '#B82A2E', lip: '#8E1F22', shadow: 'rgba(142, 31, 34, 0.30)', label: '#FFFFFF' },
     blue: { face: '#1F6FD1', deep: '#1C64BC', lip: '#154B8E', shadow: 'rgba(21, 75, 142, 0.30)', label: '#FFFFFF' },
     neutral: { face: '#FFFFFF', deep: '#F5F5F5', lip: '#D1D1D1', shadow: 'rgba(29, 29, 29, 0.10)', label: '#1D1D1D' },
     onSolid: { face: '#FFFFFF', deep: '#F2F2F2', lip: '#D1D1D1', shadow: 'rgba(0, 0, 0, 0)', label: neutral[12] },

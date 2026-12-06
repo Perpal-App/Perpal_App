@@ -38,6 +38,7 @@ export function usePreparedWalletSwap({
   const [revision, setRevision] = useState(0);
   const [resolved, setResolved] = useState<{
     readonly key: string;
+    readonly intent: string;
     readonly result: PreparationResult;
   } | null>(null);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
@@ -45,6 +46,11 @@ export function usePreparedWalletSwap({
     owner, signer?.publicKey, from.mint, from.decimals, to.mint, to.decimals,
     mode, amount, sourceBalance, solBalance, revision,
   ].join(':');
+  // What the reader asked for: the same pair and amount. A rebuild for anything else (a balance that
+  // moved, a manual refresh) keeps showing the last plan for this intent until the new one lands, so the
+  // figures built on it update in place instead of dropping to placeholders and back. Display only:
+  // `plan`, the one that can be signed, is always the plan for the current key.
+  const intent = [owner, from.mint, to.mint, mode, amount, mode === 'max' ? sourceBalance : ''].join(':');
   const canPrepare = enabled && amount !== null && amount > 0n &&
     owner !== null && signer !== null && rpcUrl !== null && swapBuildUrl !== null;
 
@@ -60,9 +66,9 @@ export function usePreparedWalletSwap({
 
     function showRefresh() {
       setResolved((current) => {
-        if (current?.key !== key) return null;
-        if (current.result.kind !== 'ready') return current;
-        return { ...current, result: { kind: 'refreshing', plan: current.result.plan } };
+        if (current === null || current.result.kind === 'error') return current?.key === key ? current : null;
+        if (current.key !== key && current.intent !== intent) return null;
+        return { key, intent, result: { kind: 'refreshing', plan: current.result.plan } };
       });
     }
 
@@ -95,12 +101,12 @@ export function usePreparedWalletSwap({
         clearTimeout(expiryTimer);
 
         activePlan = plan;
-        setResolved({ key, result: { kind: 'ready', plan } });
+        setResolved({ key, intent, result: { kind: 'ready', plan } });
         timer = setTimeout(() => void prepare(),
           Math.max(PREPARE_DEBOUNCE_MS, plan.expiresAtMs - Date.now() - leadMs));
       } catch (error) {
         if (controller.signal.aborted) return;
-        if (expiresAtMs <= Date.now()) setResolved({ key, result: { kind: 'error', error } });
+        if (expiresAtMs <= Date.now()) setResolved({ key, intent, result: { kind: 'error', error } });
         timer = setTimeout(() => void prepare(), retryDelay * (0.8 + Math.random() * 0.2));
         retryDelay = Math.min(RETRY_MAX_MS, retryDelay * 2);
       }
@@ -111,9 +117,12 @@ export function usePreparedWalletSwap({
       clearTimeout(expiryTimer);
       controller.abort();
     };
-  }, [amount, canPrepare, from, key, mode, owner, rpcUrl, signer, swapBuildUrl, to]);
+  }, [amount, canPrepare, from, intent, key, mode, owner, rpcUrl, signer, swapBuildUrl, to]);
 
-  const result = resolved?.key === key ? resolved.result : null;
+  const result = resolved?.key === key ? resolved.result
+    : canPrepare && resolved?.intent === intent && resolved.result.kind !== 'error'
+      ? { kind: 'refreshing' as const, plan: resolved.result.plan }
+      : null;
   const displayedPlan = result === null || result.kind === 'error' ? null : result.plan;
   const plan = canPrepare && result?.kind === 'ready' && result.plan.expiresAtMs > Date.now() ? result.plan : null;
   return {

@@ -1,12 +1,15 @@
 import * as Clipboard from 'expo-clipboard';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { SkeletonText } from '@/components/feedback/Skeleton';
 import { showAppToast } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
 const COPY_GLYPH = 14;
+const VALUE_PLACEHOLDER = 64;
 export type DetailRow = {
   readonly label: string;
-  readonly value: string;
+  /** Null while the figure is on its way: a shimmer at the value's own height holds the row. */
+  readonly value: string | null;
   /** The row the reader checks last (a total): set a step heavier. */
   readonly emphasis?: boolean;
   /** The full value behind a shortened one (an address, a hash): the row copies it on tap. */
@@ -26,9 +29,13 @@ export function DetailRows({ rows }: { readonly rows: readonly DetailRow[] }) {
           <>
             <Text style={[styles.label, row.emphasis && styles.emphasisLabel]}>{row.label}</Text>
             <View style={styles.valueLine}>
-              <Text selectable={row.copy === undefined} style={[styles.value, row.emphasis && styles.emphasis]}>
-                {row.value}
-              </Text>
+              {row.value === null ? (
+                <SkeletonText align="right" role="label" width={VALUE_PLACEHOLDER} />
+              ) : (
+                <Text selectable={row.copy === undefined} style={[styles.value, row.emphasis && styles.emphasis]}>
+                  {row.value}
+                </Text>
+              )}
               {row.copy === undefined ? null : <CopyGlyph />}
             </View>
           </>

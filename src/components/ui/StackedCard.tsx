@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 const { stack: STACK, dismiss } = motion.actionCard;
-const CLOSE = { duration: STACK.closeMs, easing: Easing.in(Easing.cubic) } as const;
+const CLOSE = { duration: STACK.closeMs, easing: Easing.out(Easing.quad) } as const;
 const REDUCED = { duration: 120 } as const;
 const CARD_PADDING = spacing.md; // 16
 /** The card's corner: its rows sit 16 in and take 32 − 16 = 16, so the corners are concentric. */
@@ -42,6 +42,7 @@ export function StackedCard({
   label,
   onClose,
   scroll = true,
+  showLabel = true,
   stack,
   visible,
 }: {
@@ -52,6 +53,8 @@ export function StackedCard({
   readonly onClose: () => void;
   /** A virtualized picker supplies its own scroll view. */
   readonly scroll?: boolean;
+  /** Hide the visible label when the content names itself (a search field); it stays the card's spoken name. */
+  readonly showLabel?: boolean;
   /** The card beneath's recede value (`useActionCardStack`). */
   readonly stack: SharedValue<number> | null;
   readonly visible: boolean;
@@ -103,7 +106,8 @@ export function StackedCard({
     // Leaving shrinks only a little: it should read as stepping back, not collapsing.
     const from = leaving.get() === 1 ? STACK.leaveScale : STACK.fromScale;
     return {
-      opacity: Math.min(Math.max(p * 1.6, 0), 1),
+      // A gentle fade that lands as the scale settles, rather than snapping fully opaque early.
+      opacity: Math.min(Math.max(p * 1.25, 0), 1),
       transform: [{ scale: from + (1 - from) * p }],
     };
   });
@@ -132,7 +136,7 @@ export function StackedCard({
             onAccessibilityEscape={onClose}
             style={[styles.card, cardStyle]}
           >
-            <Text accessibilityRole="header" style={styles.label}>{label}</Text>
+            {showLabel ? <Text accessibilityRole="header" style={styles.label}>{label}</Text> : null}
             {scroll ? <ScrollView
               bounces={false}
               contentContainerStyle={styles.body}

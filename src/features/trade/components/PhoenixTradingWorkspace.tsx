@@ -1,9 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
-import { FadeInView } from '@/components/motion/FadeInView';
 import type { AppConfig } from '@/config/appConfig';
 import { PhoenixMarketOverview } from '@/features/trade/components/PhoenixMarketOverview';
-import { PhoenixDepthPanel } from '@/features/trade/components/PhoenixDepthPanel';
 import { PhoenixTradeAccountPanel } from '@/features/trade/components/PhoenixTradeAccountPanel';
 import { MarketChartSection } from '@/features/trade/components/chart/MarketChartSection';
 import { usePhoenixPositionClose } from '@/features/trade/hooks/usePhoenixPositionClose';
@@ -72,15 +70,7 @@ export function PhoenixTradingWorkspace(props: {
         closer={closer}
         wsOrigin={wsOrigin}
       />
-
-      <FadeInView>
-        <PhoenixDepthPanel
-          apiOrigin={apiOrigin}
-          symbol={props.market.venueRef}
-          tickSize={props.market.tickSize}
-          wsOrigin={wsOrigin}
-        />
-      </FadeInView>
+      {/* The order book has its own screen now, opened from the book in the header. */}
     </View>
   );
 }

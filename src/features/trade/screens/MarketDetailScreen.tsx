@@ -10,6 +10,7 @@ import { readAppConfig } from '@/config/appConfig';
 import {
   MarketDetailHeader,
   MarketDetailHeaderSkeleton,
+  OrderBookButton,
 } from '@/features/trade/components/MarketDetailHeader';
 import {
   ORDER_BAR_CLEARANCE,
@@ -83,7 +84,7 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
          behind it and would bury these buttons and take on their colour. */
       overlay={<OrderActionBar market={market} snapshot={snapshot} />}
     >
-      <MarketDetailHeader market={market} />
+      <MarketDetailHeader market={market} trailing={<OrderBookButton venueRef={market.venueRef} />} />
 
       <RiseInView delay={motion.rise.stagger * 2}>
         <PhoenixTradingWorkspace

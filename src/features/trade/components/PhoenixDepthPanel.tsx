@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Skeleton } from '@/components/feedback/Skeleton';
 import {
   AnchoredMenu,
   anchorBelow,
@@ -12,9 +12,9 @@ import { ChevronDown } from '@/components/ui/ChevronDown';
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import {
   OrderBookTable,
-  orderBookTableHeight,
   type OrderBookWidth,
 } from '@/features/trade/components/OrderBookTable';
+import { marketCardStyle } from '@/features/trade/components/MarketStatsList';
 import {
   usePhoenixPublicMarket,
   type PhoenixPublicMarketStatus,
@@ -25,7 +25,7 @@ import {
   type PhoenixBookAggregation,
 } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import { isPhoenixPriceTimestampCurrent } from '@/integrations/perps/phoenix/phoenixMarketData';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { colors, motion, radii, spacing, typography } from '@/theme/tokens';
 
 type AggregationId = `${PhoenixBookAggregation}`;
 
@@ -40,25 +40,31 @@ type AggregationId = `${PhoenixBookAggregation}`;
 const DEPTH: Record<OrderBookWidth, number> = { full: 12, split: 9 };
 
 /** Width of the price-step menu, enough for the largest aggregated step. */
-const STEP_MENU_WIDTH = 148;
+const STEP_MENU_WIDTH = 176;
 
 /**
- * Phoenix's order book.
- *
- * Price, cumulative size, and where the depth sits between the two sides — that is what a
- * book is read for while an order is being sized, and beside the ticket that is all it
- * shows. The venue's name and the snapshot's clock belong to the full-width panel: a time
- * ticking once a second next to a field the reader is typing into is just movement. A feed
- * that is not live says so in words, in both places.
+ * Phoenix's order book: a toolbar (the title, the price step to group by, the unit) over the live
+ * ladder. On its own screen (`layout="page"`) it runs the full width with the title in the toolbar; as
+ * a panel it sits in the market's subtle card. No footer line: a feed that is not live dims the ladder
+ * and says why to screen readers, so nothing appears, disappears or moves.
  */
 export function PhoenixDepthPanel({
   apiOrigin,
+  layout = 'card',
+  showTitle = true,
   symbol,
   tickSize,
   variant = 'full',
   wsOrigin,
 }: {
   readonly apiOrigin: string;
+  /**
+   * `page` is the order book's own screen: no card, the ladder runs the full width of the screen, and
+   * the screen's title sits in the toolbar beside the price step.
+   */
+  readonly layout?: 'card' | 'page';
+  /** Off where something above already names it. */
+  readonly showTitle?: boolean;
   readonly symbol: string;
   readonly tickSize: string;
   readonly variant?: OrderBookWidth;
@@ -94,17 +100,26 @@ export function PhoenixDepthPanel({
     });
   };
 
+  const page = layout === 'page';
+  // A feed that is not live dims the ladder (a fade, on the UI thread) rather than adding a line.
+  const stale = book === null || market.status !== 'live';
+  const status = stale ? statusLabel(market.status, book !== null) : null;
+  const dim = useSharedValue(stale ? 0.5 : 1);
+  useEffect(() => {
+    dim.set(withTiming(stale ? 0.5 : 1, { duration: motion.chart.fadeInMs }));
+  }, [dim, stale]);
+  const dimStyle = useAnimatedStyle(() => ({ opacity: dim.get() }));
   return (
-    <View style={styles.panel}>
-      {/* Two rows in the split column, one at full width, and neither of them wraps.
-          `flexWrap` decided this before, which meant the step control sat beside the title
-          on a large phone and dropped under it on a small one — or on the same phone the
-          moment the venue's step went from `1` to `0.0001`. A header that rearranges itself
-          around the value it is showing never looks aligned, because it is only aligned by
-          accident. Stacked is also what the reference does with it. */}
-      <View style={variant === 'split' ? styles.headerStack : styles.headerRow}>
-        <Text numberOfLines={1} style={styles.title}>Order book</Text>
-        <View style={[styles.headerControls, variant === 'split' && styles.headerControlsSpread]}>
+    <View style={page ? styles.page : [marketCardStyle, styles.card]}>
+      {/* The toolbar: the price step to group by, and the unit, stated once for every column. One row
+          at every width, so the controls never rearrange around the value they show. */}
+      <View style={[styles.toolbar, page && styles.pageToolbar]}>
+        {showTitle ? (
+          <Text accessibilityRole="header" numberOfLines={1} style={page ? styles.pageTitle : styles.title}>Order book</Text>
+        ) : (
+          <Text numberOfLines={1} style={styles.toolbarLabel}>Group by</Text>
+        )}
+        <View style={styles.headerControls}>
           <View ref={anchorRef}>
             <Pressable
               accessibilityHint="Groups the book by a larger price step"
@@ -119,35 +134,14 @@ export function PhoenixDepthPanel({
               <ChevronDown size={12} />
             </Pressable>
           </View>
-          {/* Where the unit lives now. `Total (USD)` does not fit a 65pt column header at
-              any text size worth reading, so the columns say `Price` and `Total` and the
-              currency is stated once instead — at the trailing edge, where it lands directly
-              over `Total` and the figures under it, because the header rows and the book
-              rows share one gutter. It is what the numbers are in, so it sits above the
-              numbers. Plain text and no chevron: unlike the step this is not something to
-              pick, since every market in the app quotes in USD. */}
           <Text style={styles.unit}>USD</Text>
         </View>
       </View>
-
-      {market.status === 'loading' || (market.status === 'live' && book !== null) ? null : (
-        <Text accessibilityLiveRegion="polite" style={styles.status}>
-          {statusLabel(market.status)}
-        </Text>
-      )}
-
-      {book === null ? (
-        <View style={styles.placeholder}>
-          <Skeleton height={orderBookTableHeight(depth)} radius={radii.xs} />
-        </View>
-      ) : (
+      {/* Always the full ladder: before the first book, or while it is stale, the same rows hold
+          dashes, so the card has one height from the first frame. */}
+      <Animated.View accessibilityHint={status ?? undefined} style={dimStyle}>
         <OrderBookTable book={book} depth={depth} width={variant} />
-      )}
-
-      {variant === 'full' && book !== null ? (
-        <Text style={styles.source}>{`Phoenix book · ${formatTime(book.publishedAtMs)}`}</Text>
-      ) : null}
-
+      </Animated.View>
       <AnchoredMenu
         anchor={anchor}
         onClose={() => setMenuOpen(false)}
@@ -169,56 +163,51 @@ function formatPriceStep(tickSize: string, aggregation: PhoenixBookAggregation):
   return formatAmount(amountFromBaseUnits(tick.baseUnits * BigInt(aggregation), tick.decimals));
 }
 
-function statusLabel(status: PhoenixPublicMarketStatus): string {
-  if (status === 'live' || status === 'reconnecting') return 'Updating Phoenix depth';
+function statusLabel(status: PhoenixPublicMarketStatus, hasBook: boolean): string {
+  if (status === 'reconnecting') return hasBook ? 'Reconnecting · showing the last book' : 'Reconnecting to Phoenix';
   if (status === 'error') return 'Retrying Phoenix depth';
   return 'Loading Phoenix depth';
 }
 
-function formatTime(value: number): string {
-  return new Date(value).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
 
 const styles = StyleSheet.create({
-  // The panel owns its own gutter rather than taking one from the container, so the
-  // toolbar, the rows and the footnote all sit on the same two edges.
-  panel: { paddingVertical: spacing.xs },
-  headerRow: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs, paddingHorizontal: spacing.xs, paddingBottom: spacing.xs },
-  headerStack: { gap: spacing.xxs, paddingHorizontal: spacing.xs, paddingBottom: spacing.xs },
-  // At full width the pair sits at the right end of the title's row, which the header's own
-  // `space-between` handles. Stacked, the row takes the panel's width so the step keeps the
-  // leading edge and the unit takes the trailing one — the same two edges `Price` and `Total`
-  // use on the row below, so the header reads as a grid rather than as two loose lines.
-  headerControls: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: spacing.xs },
-  headerControlsSpread: { alignSelf: 'stretch', justifyContent: 'space-between' },
-  unit: { ...typography.caption, color: colors.textMuted },
+  // The book's own card, the market screen's subtle card run edge to edge so the ladder's bars and
+  // bands meet its sides; it clips them to its corners.
+  card: { paddingHorizontal: 0, paddingVertical: 0, overflow: 'hidden' },
+  toolbar: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  headerControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   title: { ...typography.label, flexShrink: 1, color: colors.textPrimary },
-  // One line, one value. The old control spelled "Price step" above the number, which cost
-  // the toolbar a second row on every phone to label a control that labels itself again on
-  // the way in.
-  //
-  // The hairline is what makes it a control: on its own the raised fill read as a shadow
-  // under the number rather than a button around it. The right inset is tighter than the
-  // left because the chevron is drawn inside its own box and brings padding with it.
+  // 5.9:1 on the card.
+  toolbarLabel: { ...typography.caption, flexShrink: 1, color: colors.textSecondary },
+  unit: { ...typography.caption, color: colors.textMuted },
+  // A raised chip on the card: the page grey, a hairline, the inner 10 corner.
   stepButton: {
-    minHeight: 28,
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xxs,
-    paddingLeft: spacing.xs,
-    paddingRight: spacing.xxs,
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.xs,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    borderRadius: radii.xs,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: colors.surfaceElevated,
   },
-  stepValue: { ...typography.caption, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  stepValue: { ...typography.label, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   pressed: { opacity: 0.72 },
-  status: { ...typography.caption, paddingHorizontal: spacing.xs, color: colors.textSecondary },
-  placeholder: { paddingHorizontal: spacing.xs },
-  source: { ...typography.caption, paddingTop: spacing.xs, paddingHorizontal: spacing.xs, color: colors.textMuted },
+  // The screen's own layout: straight on the page, the ladder edge to edge.
+  page: {},
+  pageToolbar: { minHeight: 48, borderBottomWidth: 0, paddingBottom: spacing.xs },
+  // The screen title, in the toolbar's row; 16.8:1 on the page.
+  pageTitle: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary, includeFontPadding: false },
 });

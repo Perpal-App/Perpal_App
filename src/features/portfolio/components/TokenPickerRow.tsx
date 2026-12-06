@@ -1,12 +1,16 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
-import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
-const LOGO_SIZE = 36;
-/** 56 tall: a 36 logo with 10 above and below. The card's 16 padding and a 16 row corner are concentric. */
-const ROW_HEIGHT = 56;
-const TICK = 18;
+const LOGO = 40;
+/** The card's corner: its 12 padding plus the logo's 20 radius, so the two curves are concentric. */
+const CARD_RADIUS = spacing.sm + LOGO / 2;
+const CHECK = 18;
+/** A card arriving (a new list, a search result): a short fade, nothing that moves. */
+const ARRIVE = FadeIn.duration(motion.tokenCard.fadeMs);
 
 export type TokenRowMarket = {
   readonly price: string | null;
@@ -16,6 +20,15 @@ export type TokenRowMarket = {
   readonly volume: string | null;
 };
 
+/**
+ * One token as a compact card, two lines beside its logo and nothing else:
+ *   TICKER                 $price (or your balance)
+ *   MCap $38M · Vol $45M            +1.47%
+ * Only the ticker names the token (no second name line). The facts and the move share the second line
+ * in the quiet caption size, the move in its gain or loss ink. Every text is one line, so every card is
+ * the same height. The chosen card takes the selected state layer and a check on its logo; a press
+ * gives the gentle scale every control in the app uses.
+ */
 export function TokenPickerRow({
   balance,
   logoUrl,
@@ -32,83 +45,100 @@ export function TokenPickerRow({
   readonly market?: TokenRowMarket | null;
   readonly onPress: () => void;
   readonly selected: boolean;
-  /** The token's name, or which wallet holds it. */
+  /** Spoken only (the token's full name or a shortened mint); the card shows the ticker alone. */
   readonly source: string | null;
   readonly symbol: string;
 }) {
+  const figure = balance ?? market?.price ?? null;
+  const facts = market === null ? '' : [
+    market.cap === null ? null : `MCap ${market.cap}`,
+    market.volume === null ? null : `Vol ${market.volume}`,
+  ].filter(Boolean).join(' · ');
+  const change = market?.change ?? null;
   return (
-    <Pressable
-      accessibilityLabel={[
-        symbol, source, balance, balance === null ? market?.price : null, balance === null ? market?.change : null,
-        market === null ? null : `Market cap ${market.cap ?? 'unavailable'}`,
-        market === null ? null : `24-hour volume ${market.volume ?? 'unavailable'}`,
-      ].filter(Boolean).join(', ')}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row, market !== null && styles.marketRow, selected && styles.selected, pressed && !selected && styles.pressed,
-      ]}
-    >
-      <TokenLogo size={LOGO_SIZE} url={logoUrl} />
-      <View style={styles.content}>
-        <View style={styles.identity}>
-          <View style={styles.name}>
-            <Text style={styles.symbol}>{symbol}</Text>
-            {source === null ? null : <Text numberOfLines={1} style={styles.source}>{source}</Text>}
+    <Animated.View entering={ARRIVE}>
+      <PressableScale
+        accessibilityLabel={[
+          symbol, source, balance, balance === null ? market?.price : null, change,
+          market?.cap == null ? null : `market cap ${market.cap}`,
+          market?.volume == null ? null : `24-hour volume ${market.volume}`,
+        ].filter(Boolean).join(', ')}
+        accessibilityRole="radio"
+        accessibilityState={{ checked: selected }}
+        onPress={onPress}
+        pressedScale={0.98}
+        style={[styles.card, selected && styles.selected]}
+      >
+        <View>
+          <TokenLogo size={LOGO} url={logoUrl} />
+          {selected ? (
+            <View style={styles.check}>
+              <Svg height={10} viewBox="0 0 24 24" width={10}>
+                <Path d="M5 12.5 10 17.5 19 7" fill="none" stroke={light.textOnSolid} strokeLinecap="round" strokeLinejoin="round" strokeWidth={3.6} />
+              </Svg>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.body}>
+          <View style={styles.line}>
+            <Text numberOfLines={1} style={styles.symbol}>{symbol}</Text>
+            {figure === null ? null : <Text numberOfLines={1} style={styles.figure}>{figure}</Text>}
           </View>
-          {balance !== null ? <Text style={[styles.figure, styles.trailing]}>{balance}</Text> : market === null ? null : (
-            <View style={styles.trailing}>
-              {market.price === null ? null : <Text style={styles.figure}>{market.price}</Text>}
-              {market.change === null ? null : (
-                <Text style={[styles.change, market.up ? styles.up : styles.down]}>{market.change}</Text>
+          {facts === '' && change === null ? null : (
+            <View style={styles.line}>
+              <Text numberOfLines={1} style={styles.facts}>{facts}</Text>
+              {change === null ? null : (
+                <Text numberOfLines={1} style={[styles.change, market?.up === false ? styles.down : styles.up]}>{change}</Text>
               )}
             </View>
           )}
         </View>
-        {market === null ? null : (
-          <View style={styles.metrics}>
-            <Text style={styles.metric}>MCap {market.cap ?? '—'}</Text>
-            <Text style={styles.metric}>Vol 24h {market.volume ?? '—'}</Text>
-          </View>
-        )}
-      </View>
-      {selected ? (
-        <Svg height={TICK} viewBox="0 0 24 24" width={TICK}>
-          <Path d="M5 12.5 10 17.5 19 7" fill="none" stroke={light.caret} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.6} />
-        </Svg>
-      ) : null}
-    </Pressable>
+      </PressableScale>
+    </Animated.View>
   );
 }
 
+/** The card's logo size and corner, for the loading placeholders that hold the same shape. */
+export const TOKEN_CARD_LOGO = LOGO;
+export const TOKEN_CARD_RADIUS = CARD_RADIUS;
+
 const styles = StyleSheet.create({
-  row: {
-    minHeight: ROW_HEIGHT,
+  // A card in the swap form's own field grey (the same surface as You pay / You receive), 12 in, the
+  // logo centred on its two lines.
+  card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.md,
+    padding: spacing.sm,
+    borderRadius: CARD_RADIUS,
     borderCurve: 'continuous',
+    backgroundColor: colors.surfaceElevated,
   },
-  marketRow: { paddingVertical: spacing.xs },
-  // State layers over the card surface: selected 12%, pressed 12% (perpal-color-design).
+  // The selected state layer (perpal-color-design); no edge.
   selected: { backgroundColor: light.tabActiveFill },
-  pressed: { backgroundColor: light.tabPressedFill },
-  content: { flex: 1, minWidth: 0 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  name: { flex: 1, minWidth: 0, gap: 1 },
-  // 16.93:1 on the card.
-  symbol: { ...typography.label, color: colors.textPrimary },
-  // 7.36:1 on the card, 6.2:1 on the selected layer.
-  source: { ...typography.caption, color: colors.textSecondary },
-  trailing: { flexShrink: 0, maxWidth: '45%', alignItems: 'flex-end', gap: 1 },
-  figure: { ...typography.label, color: colors.textPrimary, fontVariant: ['tabular-nums'], textAlign: 'right' },
-  change: { ...typography.caption, fontVariant: ['tabular-nums'] },
-  metrics: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm, rowGap: spacing.xxs, marginTop: spacing.xxs },
-  metric: { ...typography.caption, flexShrink: 1, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
-  // The price inks: up 4.9:1, down 5.8:1 on the card.
-  up: { color: colors.positive },
+  // A small violet check on the logo's lower right, ringed in white so it sits on the logo.
+  check: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: CHECK,
+    height: CHECK,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: colors.surfaceElevated,
+    backgroundColor: light.caret,
+  },
+  body: { flex: 1, minWidth: 0, gap: 2 },
+  line: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
+  // The ticker and its price: semibold, 13.51:1 on the grey.
+  symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
+  figure: { ...typography.rowLabel, flexShrink: 0, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  // 6.27:1 on the grey.
+  facts: { ...typography.caption, flex: 1, minWidth: 0, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  change: { ...typography.caption, flexShrink: 0, fontFamily: typography.buttonCompact.fontFamily, fontVariant: ['tabular-nums'] },
+  // On the grey: up in the green chip ink (4.57:1), down in the loss ink (4.63:1).
+  up: { color: light.filterTone.green.ink },
   down: { color: colors.negative },
 });

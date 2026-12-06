@@ -1,8 +1,11 @@
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Line, Path } from 'react-native-svg';
-
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { RollingText } from '@/components/motion/RollingText';
 import { amountFromBaseUnits, formatCompactTokenPrice, formatCompactUsd, type Amount } from '@/domain/money/amount';
-import { MarketStatsList } from '@/features/trade/components/MarketStatsList';
+import { BalanceRope, MoveArrow, useTickDirection, type TickDirection } from '@/features/trade/components/bookSignals';
+import { DEPTH_CELLS, MarketDepthGraph } from '@/features/trade/components/MarketDepthGraph';
+import { marketCardStyle, MarketStatsList } from '@/features/trade/components/MarketStatsList';
 import { usePhoenixPublicMarket } from '@/features/trade/hooks/usePhoenixPublicMarket';
 import {
   isPhoenixPriceTimestampCurrent,
@@ -10,20 +13,24 @@ import {
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderBook, PhoenixOrderBookLevel } from '@/integrations/perps/phoenix/phoenixPublicMarket';
-import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, motion, spacing, typography } from '@/theme/tokens';
 
 const DEPTH_BPS = 10n;
 const DEPTH_PERCENT = (Number(DEPTH_BPS) / 100).toFixed(2);
-const GRAPH_WIDTH = 320;
-const GRAPH_HEIGHT = 64;
-const GRAPH_MID = GRAPH_WIDTH / 2;
-const BASELINE = GRAPH_HEIGHT - 2;
+/** The centre column's width in both rows, so the mid price and the spread share one centre line. */
+const CENTRE_WIDTH = 112;
 
-type DepthSide = {
-  readonly total: bigint;
-  readonly levels: readonly { readonly distance: bigint; readonly total: bigint }[];
-};
 
+/**
+ * The market's live pulse, under the chart: who holds the book (a tug of war between bids and asks,
+ * with the mid price between them in the colour of its last move), the venue's four figures, and the
+ * depth either side of the mid.
+ *
+ * Every part is live, so every part is built not to move: each row and the graph are always mounted at
+ * a fixed height, figures are tabular, and a
+ * feed that goes stale dims what it shows (opacity, on the UI thread) instead of swapping in a status
+ * line. Shapes (the tug of war, the depth steps) glide on one critically damped spring.
+ */
 export function PhoenixMarketOverview({
   apiOrigin,
   fundingSchedule,
@@ -40,133 +47,175 @@ export function PhoenixMarketOverview({
   const market = usePhoenixPublicMarket(apiOrigin, wsOrigin, symbol);
   const book = market.book?.symbol === symbol && isPhoenixPriceTimestampCurrent(market.book.publishedAtMs)
     ? market.book : null;
-  const bid = book?.bids[0]?.price ?? null;
-  const ask = book?.asks[0]?.price ?? null;
-  const spread = bid !== null && ask !== null && ask.baseUnits >= bid.baseUnits
-    ? amountFromBaseUnits(ask.baseUnits - bid.baseUnits, bid.decimals) : null;
-  const depth = book !== null && bid !== null && ask !== null && spread !== null
-    ? summarizeDepth(book, bid, ask) : null;
-  const bidPercent = depth?.bidPercent ?? null;
+  const quote = useMemo(() => (book === null ? null : summarizeBook(book)), [book]);
+  const direction = useTickDirection(quote?.mid.baseUnits ?? null);
 
   return (
     <View style={styles.section}>
-      <View style={styles.split}>
-        <View style={styles.row}>
-          <Figure label="Bid liquidity" value={bidPercent === null ? null : `${bidPercent}%`} />
-          <Figure align="center" label="Book mid" value={depth === null ? null : formatCompactTokenPrice(depth.mid)} />
-          <Figure label="Ask liquidity" value={bidPercent === null ? null : `${100 - bidPercent}%`} align="right" />
-        </View>
-        {bidPercent === null ? null : (
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.splitBar}>
-            <View style={{ flex: bidPercent, backgroundColor: light.chart.up }} />
-            <View style={{ flex: 100 - bidPercent, backgroundColor: light.chart.down }} />
-          </View>
-        )}
-      </View>
-
+      <TugOfWar bidPercent={quote?.bidPercent ?? null} direction={direction} mid={quote?.mid ?? null} />
       <MarketStatsList fundingSchedule={fundingSchedule} snapshot={snapshot} />
-
-      <View style={styles.depth}>
-        {book === null ? <Text style={styles.label}>Updating Phoenix depth…</Text> : null}
-        <View style={styles.row}>
-          <Figure label="Bid" value={bid === null ? null : formatCompactTokenPrice(bid)} />
-          <Figure label="Spread" value={spread === null ? null : formatCompactTokenPrice(spread)} align="center" />
-          <Figure label="Ask" value={ask === null ? null : formatCompactTokenPrice(ask)} align="right" />
+      <Stale active={quote === null}>
+        <View style={[marketCardStyle, styles.depthCard]}>
+          <View style={[styles.row, styles.inset]}>
+            <Figure label="Bid" tone="bid" value={quote === null ? null : formatCompactTokenPrice(quote.bid)} />
+            <Figure align="center" label="Spread" value={quote === null ? null : formatCompactTokenPrice(quote.spread)} />
+            <Figure align="right" label="Ask" tone="ask" value={quote === null ? null : formatCompactTokenPrice(quote.ask)} />
+          </View>
+          {/* Edge to edge: the graph's fills and baseline meet the card's sides. */}
+          <View style={styles.graphBlock}>
+            <MarketDepthGraph asks={quote?.askCells ?? null} bids={quote?.bidCells ?? null} />
+            <Text numberOfLines={1} style={styles.window}>{`Depth within ±${DEPTH_PERCENT}% of mid`}</Text>
+          </View>
+          <View style={[styles.row, styles.inset, styles.divided]}>
+            <Figure label="Bid depth" value={quote === null ? null : formatCompactUsd(quote.bidValue)} />
+            <Figure align="right" label="Ask depth" value={quote === null ? null : formatCompactUsd(quote.askValue)} />
+          </View>
         </View>
-        {depth === null ? null : <DepthChart bids={depth.bids} asks={depth.asks} window={depth.window} />}
-        <Text style={styles.range}>{`Depth within ±${DEPTH_PERCENT}% of mid`}</Text>
-        <View style={styles.row}>
-          <Figure label="Bid depth" value={depth === null ? null : formatCompactUsd(depth.bidValue)} />
-          <Figure label="Ask depth" value={depth === null ? null : formatCompactUsd(depth.askValue)} align="right" />
-        </View>
-      </View>
+      </Stale>
     </View>
   );
 }
 
-function Figure({ align = 'left', label, value }: {
+/**
+ * Bids against asks, as a tug of war: the asks fill the rope, the bids' share pulls across it from the
+ * left with a white knob where they meet. Between the two shares sits the mid price, green after a
+ * rise and red after a fall, with an arrow saying which (never colour alone). Before the first book
+ * the rope rests at the middle, dimmed.
+ */
+function TugOfWar({ bidPercent, direction, mid }: {
+  readonly bidPercent: number | null;
+  readonly direction: TickDirection;
+  readonly mid: Amount | null;
+}) {
+  const midText = mid === null ? null : formatCompactTokenPrice(mid);
+  return (
+    <Stale active={bidPercent === null}>
+      <View
+        accessible
+        accessibilityLabel={bidPercent === null
+          ? 'Book balance unavailable'
+          : `Bids ${bidPercent}%, asks ${100 - bidPercent}%, mid price ${midText ?? 'unavailable'}${direction === null ? '' : `, ${direction}`}`}
+        style={styles.tug}
+      >
+        <View style={styles.row}>
+          <Figure label="Bids" tone="bid" value={bidPercent === null ? null : `${bidPercent}%`} />
+          <View style={styles.centre}>
+            <Text numberOfLines={1} style={styles.label}>Mid price</Text>
+            <View style={styles.midLine}>
+              <MoveArrow direction={direction} />
+              <RollingText
+                style={[styles.value, direction === 'up' && styles.bid, direction === 'down' && styles.ask]}
+                text={midText ?? '—'}
+              />
+            </View>
+          </View>
+          <Figure align="right" label="Asks" tone="ask" value={bidPercent === null ? null : `${100 - bidPercent}%`} />
+        </View>
+        <BalanceRope share={bidPercent === null ? null : bidPercent / 100} />
+      </View>
+    </Stale>
+  );
+}
+
+/** Dims what a stale feed is showing, on the UI thread, without changing a single dimension. */
+function Stale({ active, children }: { readonly active: boolean; readonly children: ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const dim = useSharedValue(active ? 0.45 : 1);
+  useEffect(() => {
+    dim.set(reduceMotion ? (active ? 0.45 : 1) : withTiming(active ? 0.45 : 1, { duration: motion.chart.fadeInMs }));
+  }, [active, dim, reduceMotion]);
+  const style = useAnimatedStyle(() => ({ opacity: dim.get() }));
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
+
+/** A label over a live figure that rolls digit by digit as it changes, on one line in tabular digits. */
+function Figure({ align = 'left', label, tone, value }: {
   readonly align?: 'left' | 'center' | 'right';
   readonly label: string;
+  readonly tone?: 'bid' | 'ask';
   readonly value: string | null;
 }) {
+  const alignItems = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
   return (
-    <View accessible accessibilityLabel={`${label}, ${value ?? 'unavailable'}`} style={styles.figure}>
-      <Text style={[styles.label, { textAlign: align }]}>{label}</Text>
-      <Text style={[styles.value, { textAlign: align }]}>{value ?? '—'}</Text>
+    <View
+      accessible
+      accessibilityLabel={`${label}, ${value ?? 'unavailable'}`}
+      style={[align === 'center' ? styles.centre : styles.figure, { alignItems }]}
+    >
+      <Text numberOfLines={1} style={styles.label}>{label}</Text>
+      <RollingText
+        anchor={align === 'right' ? 'right' : 'left'}
+        style={[styles.value, value !== null && tone === 'bid' && styles.bid, value !== null && tone === 'ask' && styles.ask]}
+        text={value ?? '—'}
+      />
     </View>
   );
 }
 
-function summarizeDepth(book: PhoenixOrderBook, bid: Amount, ask: Amount) {
+function summarizeBook(book: PhoenixOrderBook) {
+  const bid = book.bids[0]?.price;
+  const ask = book.asks[0]?.price;
+  if (bid === undefined || ask === undefined || ask.baseUnits < bid.baseUnits) return null;
   const twiceMid = bid.baseUnits + ask.baseUnits;
   const window = twiceMid * DEPTH_BPS;
-  const bids = depthSide(book.bids, twiceMid, window);
-  const asks = depthSide(book.asks, twiceMid, window);
+  const bids = depthCells(book.bids, twiceMid, window);
+  const asks = depthCells(book.asks, twiceMid, window);
   const total = bids.total + asks.total;
+  const max = bids.total > asks.total ? bids.total : asks.total;
   return {
-    bids,
-    asks,
-    window,
+    bid,
+    ask,
     mid: amountFromBaseUnits(twiceMid / 2n, bid.decimals),
+    spread: amountFromBaseUnits(ask.baseUnits - bid.baseUnits, bid.decimals),
     bidValue: amountFromBaseUnits(bids.total, bid.decimals),
     askValue: amountFromBaseUnits(asks.total, ask.decimals),
+    bidCells: share(bids.cells, max),
+    askCells: share(asks.cells, max),
     bidPercent: total === 0n ? null : Number((bids.total * 100n + total / 2n) / total),
   };
 }
 
-function depthSide(rows: readonly PhoenixOrderBookLevel[], twiceMid: bigint, window: bigint): DepthSide {
-  const levels: { distance: bigint; total: bigint }[] = [];
+/**
+ * One side's resting notional, accumulated onto `DEPTH_CELLS` equal steps out from the mid to the
+ * window's edge: the fixed grid that lets consecutive books morph into each other.
+ */
+function depthCells(rows: readonly PhoenixOrderBookLevel[], twiceMid: bigint, window: bigint) {
+  const cells: bigint[] = Array.from({ length: DEPTH_CELLS }, () => 0n);
   let total = 0n;
   for (const { price, notional } of rows) {
     const offset = price.baseUnits * 2n - twiceMid;
     const distance = (offset < 0n ? -offset : offset) * 10_000n;
     if (distance > window) break;
     total += notional.baseUnits;
-    levels.push({ distance, total });
+    const cell = window === 0n ? 0 : Math.min(DEPTH_CELLS - 1, Number((distance * BigInt(DEPTH_CELLS)) / window));
+    cells[cell] = (cells[cell] ?? 0n) + notional.baseUnits;
   }
-  return { levels, total };
+  let running = 0n;
+  return { cells: cells.map((value) => (running += value)), total };
 }
 
-function DepthChart({ bids, asks, window }: {
-  readonly bids: DepthSide;
-  readonly asks: DepthSide;
-  readonly window: bigint;
-}) {
-  const max = bids.total > asks.total ? bids.total : asks.total;
-  if (max === 0n) return null;
-  const bidPath = depthPath(bids, max, window, -1);
-  const askPath = depthPath(asks, max, window, 1);
-
-  return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Svg width="100%" height={GRAPH_HEIGHT} viewBox={`0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`} preserveAspectRatio="none">
-        <Line x1={GRAPH_MID} x2={GRAPH_MID} y1={0} y2={BASELINE} stroke={colors.borderStrong} />
-        <Path d={`${bidPath} V${BASELINE} H${GRAPH_MID} Z`} fill={light.chart.up} fillOpacity={light.chart.fillOpacity} />
-        <Path d={`${askPath} V${BASELINE} H${GRAPH_MID} Z`} fill={light.chart.down} fillOpacity={light.chart.fillOpacity} />
-        <Path d={bidPath} fill="none" stroke={light.chart.up} strokeWidth={2} />
-        <Path d={askPath} fill="none" stroke={light.chart.down} strokeWidth={2} />
-      </Svg>
-    </View>
-  );
-}
-
-function depthPath(side: DepthSide, max: bigint, window: bigint, direction: -1 | 1): string {
-  const steps = side.levels.map(({ distance, total }) => {
-    const x = GRAPH_MID + direction * Number(distance * BigInt(GRAPH_MID) / window);
-    const y = BASELINE - Number(total * BigInt(BASELINE - 2) / max);
-    return `H${x} V${y}`;
-  });
-  return `M${GRAPH_MID} ${BASELINE} ${steps.join(' ')} H${GRAPH_MID + direction * GRAPH_MID}`;
+function share(cells: readonly bigint[], max: bigint): readonly number[] {
+  return cells.map((value) => (max === 0n ? 0 : Number((value * 1000n) / max) / 1000));
 }
 
 const styles = StyleSheet.create({
-  section: { gap: spacing.md, paddingHorizontal: spacing.xs, paddingVertical: spacing.sm },
-  split: { gap: spacing.xs },
-  splitBar: { flexDirection: 'row', height: spacing.xxs, borderRadius: radii.pill, overflow: 'hidden' },
-  depth: { gap: spacing.sm, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  row: { flexDirection: 'row', gap: spacing.xs },
-  figure: { flex: 1, minWidth: 0, gap: spacing.xxs },
+  section: { gap: spacing.md, paddingVertical: spacing.sm },
+  tug: { gap: spacing.xs, paddingHorizontal: spacing.xs },
+  // The card runs its content to its own edges; rows take the card's inset themselves.
+  depthCard: { gap: spacing.md, paddingHorizontal: 0, paddingVertical: spacing.md },
+  inset: { paddingHorizontal: spacing.md },
+  graphBlock: { gap: spacing.xs },
+  divided: { paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  figure: { flex: 1, minWidth: 0 },
+  centre: { width: CENTRE_WIDTH, alignItems: 'center' },
+  midLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  midValue: { flexShrink: 1, textAlign: 'center' },
+  // 5.9:1 on the page and the card.
   label: { ...typography.caption, color: colors.textSecondary },
+  // 16.8:1; bids and asks in the price inks (4.9:1 and 5.8:1). Tabular, one line.
   value: { ...typography.rowLabel, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  range: { ...typography.caption, color: colors.textSecondary, textAlign: 'center' },
+  bid: { color: colors.positive },
+  ask: { color: colors.negative },
+  window: { ...typography.caption, textAlign: 'center', color: colors.textSecondary },
 });

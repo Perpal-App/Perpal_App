@@ -1,12 +1,22 @@
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { RollingText } from '@/components/motion/RollingText';
 import {
   amountFromBaseUnits,
   formatAmountWithCommas,
   formatCompactUsd,
   type Amount,
 } from '@/domain/money/amount';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { MoveArrow, useTickDirection } from '@/features/trade/components/bookSignals';
+import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
 
 export type OrderBookLevelView = {
   readonly price: Amount;
@@ -14,254 +24,229 @@ export type OrderBookLevelView = {
   readonly notional: Amount;
   readonly orderCount: number;
 };
-
 export type OrderBookView = {
   readonly bids: readonly OrderBookLevelView[];
   readonly asks: readonly OrderBookLevelView[];
   readonly publishedAtMs: number;
 };
-
 /**
- * How much width the ladder has, which is the only thing that changes about it.
- *
- * `split` is the half-width column beside the order ticket. Three numeric columns do not
- * fit in the ~150pt that leaves — they wrapped every price and every cumulative total
- * onto a second line, which is what made the split book unreadable — so it drops the one
- * that carries the least: the size of a single level, which the depth bar behind the row
- * already shows in proportion. `full` is the Order book tab, which affords all three.
+ * How much width the ladder has. `split` is a half-width column, where the size of a single level is
+ * dropped (its depth bar already shows it in proportion); `full` is the order book screen.
  */
 export type OrderBookWidth = 'full' | 'split';
 
 /**
- * Row metrics, exported through `orderBookTableHeight` so a caller's loading placeholder
- * reserves the height the real ladder will occupy and the panel does not resize under the
- * reader when the first snapshot lands. They are minimums on the rows themselves, so
- * scaled-up text still grows them.
+ * Fixed row metrics. Every row is always mounted (a level the book has not sent shows a dash), so the
+ * ladder has one height from the first frame, loaded or not, and never moves as the book updates.
  */
-const ROW_HEIGHT = 26;
-const HEADER_HEIGHT = 20;
-const SPREAD_HEIGHT = 30;
-const BALANCE_HEIGHT = 26;
-
+const ROW_HEIGHT = 32;
+const HEADER_HEIGHT = 32;
+const BALANCE_HEIGHT = 44;
+const SPREAD_HEIGHT = 60;
 /** Shared with the rest of the screen: a figure the venue has not sent. */
-const UNAVAILABLE = '--.--';
+const UNAVAILABLE = '—';
+const FLASH = { in: 90, out: 520 } as const;
 
 export function orderBookTableHeight(depth: number): number {
-  return HEADER_HEIGHT + depth * 2 * ROW_HEIGHT + SPREAD_HEIGHT + BALANCE_HEIGHT;
+  return BALANCE_HEIGHT + HEADER_HEIGHT + depth * 2 * ROW_HEIGHT + SPREAD_HEIGHT;
 }
 
 /**
- * Asks descending into the spread, then bids, then how the resting depth divides.
+ * The live ladder: who holds the book (bids against asks, as shares), then the asks descending
+ * into a spread band that carries the mid price, then the bids.
  *
- * `depth` is the number of levels rendered per side, and it matters more than it looks:
- * Phoenix returns up to a thousand and this table used to render every one of them, so
- * beside a ticket that ends after one screen the book ran several screens past it and the
- * two columns shared no baseline at all.
+ * Read for clarity: prices lead in their side's ink and a semibold weight, sizes and totals follow in
+ * tabular figures, and each row's depth bar shows its running total against the deepest on screen. It
+ * feels alive without moving: a level whose size or price changes flashes its side's tint and fades,
+ * bars glide to their new depth on a spring, and the mid price rolls digit by digit in the colour of its
+ * last move. All of it is opacity and transform on the UI thread; no row ever changes height.
  */
 export function OrderBookTable({
   book,
   depth,
   width,
 }: {
-  readonly book: OrderBookView;
+  readonly book: OrderBookView | null;
   readonly depth: number;
   readonly width: OrderBookWidth;
 }) {
-  // Cumulative totals and the depth scale are both taken over the visible rows, so the
-  // longest bar belongs to the last row on screen. Scaling to levels the reader cannot
-  // see leaves every bar a stub.
-  const asks = cumulativeRows(book.asks.slice(0, depth));
-  const bids = cumulativeRows(book.bids.slice(0, depth));
-  const maximum = [asks.at(-1)?.total.baseUnits ?? 0n, bids.at(-1)?.total.baseUnits ?? 0n]
-    .reduce((largest, value) => value > largest ? value : largest, 1n);
-
+  // Totals and the bar scale are over the visible rows, so the longest bar is the last row on screen.
+  const asks = cumulativeRows(book?.asks.slice(0, depth) ?? [], depth);
+  const bids = cumulativeRows(book?.bids.slice(0, depth) ?? [], depth);
+  const maximum = [asks.at(-1)?.total?.baseUnits ?? 0n, bids.at(-1)?.total?.baseUnits ?? 0n]
+    .reduce((largest, value) => (value > largest ? value : largest), 1n);
   return (
     <View style={styles.table}>
-      <BookHeader width={width} />
-      {[...asks].reverse().map(({ level, total }, index) => (
-        <BookRow
-          key={`ask:${level.price.baseUnits}:${index}`}
-          level={level}
-          maximum={maximum}
-          side="ask"
-          total={total}
-          width={width}
-        />
-      ))}
-      <SpreadRow book={book} width={width} />
-      {bids.map(({ level, total }, index) => (
-        <BookRow
-          key={`bid:${level.price.baseUnits}:${index}`}
-          level={level}
-          maximum={maximum}
-          side="bid"
-          total={total}
-          width={width}
-        />
-      ))}
       <BookBalance book={book} />
+      <BookHeader width={width} />
+      {[...asks].reverse().map((row, index) => (
+        // By position, not price: a row keeps its place as the book moves, so its bar glides and its
+        // figures change in place instead of the row remounting on every tick.
+        <BookRow key={`ask:${index}`} maximum={maximum} row={row} side="ask" width={width} />
+      ))}
+      <SpreadBand book={book} />
+      {bids.map((row, index) => (
+        <BookRow key={`bid:${index}`} maximum={maximum} row={row} side="bid" width={width} />
+      ))}
     </View>
   );
 }
 
-/**
- * Column labels.
- *
- * The split ladder says `Total` rather than `Total (USD)` because the unit does not fit
- * beside a six-figure price at that width, and the screen has already established it
- * three times over: the instrument is `-USD`, the ticket's mark price is suffixed USD,
- * and the price-step menu lists its steps in USD. Every row still names the unit to a
- * screen reader.
- */
-function BookHeader({ width }: { readonly width: OrderBookWidth }) {
+/** Bids against asks across the whole book, as whole percentages that always add up to a hundred; no bar. */
+function BookBalance({ book }: { readonly book: OrderBookView | null }) {
+  const bids = book === null ? 0n : totalLiquidity(book.bids);
+  const asks = book === null ? 0n : totalLiquidity(book.asks);
+  const total = bids + asks;
+  const bidPercent = total === 0n ? null : Number(((bids * 1000n + total / 2n) / total + 5n) / 10n);
   return (
     <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={styles.headerRow}
+      accessible
+      accessibilityLabel={bidPercent === null ? 'Book balance unavailable' : `Resting depth ${bidPercent}% bids, ${100 - bidPercent}% asks`}
+      style={styles.balance}
     >
-      <Text numberOfLines={1} style={[styles.header, styles.priceCell]}>Price</Text>
-      {width === 'full' ? (
-        <Text numberOfLines={1} style={[styles.header, styles.sizeCell]}>Size (USD)</Text>
-      ) : null}
-      <Text numberOfLines={1} style={[styles.header, styles.totalCell]}>
-        {width === 'full' ? 'Total (USD)' : 'Total'}
+      <Text numberOfLines={1} style={[styles.balanceText, styles.bidText]}>
+        {bidPercent === null ? 'Bids —' : `Bids ${bidPercent}%`}
+      </Text>
+      <Text numberOfLines={1} style={[styles.balanceText, styles.askText]}>
+        {bidPercent === null ? '— Asks' : `${100 - bidPercent}% Asks`}
       </Text>
     </View>
   );
 }
 
-function BookRow({
-  level,
-  maximum,
-  side,
-  total,
-  width,
-}: {
-  readonly level: OrderBookLevelView;
+/** Column names, sentence case, over a hairline; the unit is stated once, in the panel's toolbar. */
+function BookHeader({ width }: { readonly width: OrderBookWidth }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.headerRow}>
+      <Text numberOfLines={1} style={[styles.header, styles.priceCell]}>Price</Text>
+      {width === 'full' ? <Text numberOfLines={1} style={[styles.header, styles.sizeCell]}>Size</Text> : null}
+      <Text numberOfLines={1} style={[styles.header, styles.totalCell]}>Total</Text>
+    </View>
+  );
+}
+
+type LadderRow = { readonly level: OrderBookLevelView | null; readonly total: Amount | null };
+
+function BookRow({ maximum, row, side, width }: {
   readonly maximum: bigint;
+  readonly row: LadderRow;
   readonly side: 'bid' | 'ask';
-  readonly total: Amount;
   readonly width: OrderBookWidth;
 }) {
-  const price = formatAmountWithCommas(level.price);
-  const cumulative = formatBookUsd(total);
-
+  const reduceMotion = useReducedMotion();
+  const { level, total } = row;
+  const price = level === null ? UNAVAILABLE : formatAmountWithCommas(level.price);
+  const cumulative = total === null ? UNAVAILABLE : formatBookUsd(total);
+  // A changed level (a new size at this rung, or a new price arriving here) flashes its side's tint.
+  const flash = useSharedValue(0);
+  const signature = level === null ? '' : `${level.price.baseUnits}:${level.notional.baseUnits}`;
+  // The last signature lives in a ref, so a flash costs no extra render on a busy feed.
+  const seen = useRef(signature);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = signature;
+    if (before === signature || before === '' || signature === '' || reduceMotion) return;
+    flash.set(withSequence(withTiming(1, { duration: FLASH.in }), withTiming(0, { duration: FLASH.out })));
+  }, [flash, reduceMotion, signature]);
+  const flashStyle = useAnimatedStyle(() => ({ opacity: flash.get() }));
   return (
     <View
       accessible
-      accessibilityLabel={
-        `${side === 'bid' ? 'Bid' : 'Ask'} ${price} USD, ${cumulative} USD cumulative`
-      }
+      accessibilityLabel={level === null ? `${side === 'bid' ? 'Bid' : 'Ask'} level unavailable`
+        : `${side === 'bid' ? 'Bid' : 'Ask'} ${price} USD, ${cumulative} USD cumulative`}
       style={styles.row}
     >
-      <View
-        pointerEvents="none"
-        style={[
-          styles.depthBar,
-          side === 'bid' ? styles.bidBar : styles.askBar,
-          { width: `${depthPercent(total.baseUnits, maximum)}%` },
-        ]}
+      <ShareBar
+        origin="right"
+        share={total === null ? 0 : depthShare(total.baseUnits, maximum)}
+        style={[styles.depthBar, side === 'bid' ? styles.bidBar : styles.askBar]}
       />
-      <Text
-        numberOfLines={1}
-        style={[styles.cell, styles.priceCell, side === 'bid' ? styles.bidText : styles.askText]}
-      >
+      <Animated.View pointerEvents="none" style={[styles.flash, side === 'bid' ? styles.bidBar : styles.askBar, flashStyle]} />
+      <Text numberOfLines={1} style={[styles.price, styles.priceCell, level !== null && (side === 'bid' ? styles.bidText : styles.askText)]}>
         {price}
       </Text>
       {width === 'full' ? (
         <Text numberOfLines={1} style={[styles.cell, styles.sizeCell]}>
-          {formatBookUsd(level.notional)}
+          {level === null ? UNAVAILABLE : formatBookUsd(level.notional)}
         </Text>
       ) : null}
-      <Text numberOfLines={1} style={[styles.cell, styles.totalCell]}>{cumulative}</Text>
-    </View>
-  );
-}
-
-/** The gap between the two sides, on the rule that separates them. */
-function SpreadRow({
-  book,
-  width,
-}: {
-  readonly book: OrderBookView;
-  readonly width: OrderBookWidth;
-}) {
-  const percent = orderBookSpreadPercent(book) ?? UNAVAILABLE;
-  const price = spreadPrice(book);
-
-  return (
-    <View accessible accessibilityLabel={`Spread ${price} USD, ${percent}`} style={styles.spreadRow}>
-      <Text numberOfLines={1} style={[styles.spreadLabel, styles.priceCell]}>Spread</Text>
-      {width === 'full' ? (
-        <Text numberOfLines={1} style={[styles.spreadValue, styles.sizeCell]}>{price}</Text>
-      ) : null}
-      <Text numberOfLines={1} style={[styles.spreadValue, styles.totalCell]}>{percent}</Text>
+      <Text numberOfLines={1} style={[styles.cell, styles.totalCell, styles.totalText]}>{cumulative}</Text>
     </View>
   );
 }
 
 /**
- * How the book's resting liquidity divides between the two sides.
- *
- * Whole percentages, and the ask share is derived from the bid rather than rounded on its
- * own, so the two always read as one hundred.
+ * The gap between the sides, as a band across the card: the mid price leading (rolling, in the colour
+ * of its last move, with an arrow so the colour is never the only sign), the spread at the other end.
  */
-function BookBalance({ book }: { readonly book: OrderBookView }) {
-  const bids = totalLiquidity(book.bids);
-  const asks = totalLiquidity(book.asks);
-  const total = bids + asks;
-  const bidTenths = total === 0n ? 500n : (bids * 1000n + total / 2n) / total;
-  const bidPercent = (bidTenths + 5n) / 10n;
-
+function SpreadBand({ book }: { readonly book: OrderBookView | null }) {
+  const bid = book?.bids[0]?.price;
+  const ask = book?.asks[0]?.price;
+  const live = bid !== undefined && ask !== undefined && ask.baseUnits > bid.baseUnits;
+  const midUnits = live ? (bid.baseUnits + ask.baseUnits) / 2n : null;
+  const direction = useTickDirection(midUnits);
+  const mid = live && midUnits !== null ? formatAmountWithCommas(amountFromBaseUnits(midUnits, bid.decimals)) : UNAVAILABLE;
+  const spread = live ? formatAmountWithCommas(amountFromBaseUnits(ask.baseUnits - bid.baseUnits, ask.decimals)) : UNAVAILABLE;
+  const percent = book === null ? null : spreadPercent(book);
   return (
     <View
       accessible
-      accessibilityLabel={`Resting depth ${bidPercent}% bids, ${100n - bidPercent}% asks`}
-      style={styles.balance}
+      accessibilityLabel={`Mid price ${mid} USD${direction === null ? '' : `, ${direction}`}. Spread ${spread} USD${percent === null ? '' : `, ${percent}`}`}
+      style={styles.spreadBand}
     >
-      <View style={[styles.balanceBid, { flexGrow: Number(bidTenths) }]}>
-        <Text numberOfLines={1} style={styles.balanceBidText}>{`B ${bidPercent}%`}</Text>
+      <View style={styles.spreadSide}>
+        <Text numberOfLines={1} style={styles.bandLabel}>Mid price</Text>
+        <View style={styles.midLine}>
+          <MoveArrow direction={direction} />
+          <RollingText
+            style={[styles.mid, direction === 'up' && styles.bidText, direction === 'down' && styles.askText]}
+            text={mid}
+          />
+        </View>
       </View>
-      <View style={[styles.balanceAsk, { flexGrow: Number(1000n - bidTenths) }]}>
-        <Text numberOfLines={1} style={styles.balanceAskText}>{`${100n - bidPercent}% A`}</Text>
+      <View style={[styles.spreadSide, styles.spreadEnd]}>
+        <Text numberOfLines={1} style={styles.bandLabel}>Spread</Text>
+        <Text numberOfLines={1} style={styles.spreadValue}>{percent === null ? spread : `${spread} · ${percent}`}</Text>
       </View>
     </View>
   );
 }
 
-function cumulativeRows(levels: readonly OrderBookLevelView[]) {
+/** A full-width fill scaled to its share from one edge, on the book's spring; set in place under reduced motion. */
+function ShareBar({ origin, share, style }: {
+  readonly origin: 'left' | 'right';
+  readonly share: number;
+  readonly style: object;
+}) {
+  const reduceMotion = useReducedMotion();
+  const scale = useSharedValue(reduceMotion ? share : 0);
+  useEffect(() => {
+    scale.set(reduceMotion ? share : withSpring(share, motion.orderBook.glide));
+  }, [reduceMotion, scale, share]);
+  const animated = useAnimatedStyle(() => ({ transform: [{ scaleX: scale.get() }] }));
+  return <Animated.View pointerEvents="none" style={[style, { transformOrigin: origin }, animated]} />;
+}
+
+function cumulativeRows(levels: readonly OrderBookLevelView[], depth: number): LadderRow[] {
   let total = 0n;
-  return levels.map((level) => {
+  return Array.from({ length: depth }, (_, index) => {
+    const level = levels[index];
+    if (level === undefined) return { level: null, total: null };
     total += level.notional.baseUnits;
     return { level, total: amountFromBaseUnits(total, level.notional.decimals) };
   });
 }
 
-/**
- * Notional in the book, compacted.
- *
- * A cumulative total runs to seven or eight digits plus cents, which is both wider than
- * any column here and more precision than a ladder is read at. `63.5K` and `1.48M` are
- * the figures a trader compares between rows; the exact notional of the order being
- * placed comes from the ticket, which compacts nothing.
- */
+/** Notional compacted: `63.5K`, `1.48M`, the figures a trader compares between rows. */
 function formatBookUsd(value: Amount): string {
   return formatCompactUsd(value).replace('$', '');
-}
-
-function spreadPrice(book: OrderBookView): string {
-  const bid = book.bids[0]?.price;
-  const ask = book.asks[0]?.price;
-  if (bid === undefined || ask === undefined || ask.baseUnits <= bid.baseUnits) return UNAVAILABLE;
-  return formatAmountWithCommas(amountFromBaseUnits(ask.baseUnits - bid.baseUnits, ask.decimals));
 }
 
 function totalLiquidity(levels: readonly OrderBookLevelView[]): bigint {
   return levels.reduce((total, level) => total + level.notional.baseUnits, 0n);
 }
 
-function orderBookSpreadPercent(book: OrderBookView): string | null {
+function spreadPercent(book: OrderBookView): string | null {
   const bid = book.bids[0]?.price.baseUnits;
   const ask = book.asks[0]?.price.baseUnits;
   if (bid === undefined || ask === undefined || ask <= bid) return null;
@@ -271,36 +256,58 @@ function orderBookSpreadPercent(book: OrderBookView): string | null {
   return `${digits.slice(0, -4)}.${digits.slice(-4)}%`;
 }
 
-function depthPercent(value: bigint, maximum: bigint): number {
-  return Number((value * 1000n) / maximum) / 10;
+function depthShare(value: bigint, maximum: bigint): number {
+  return Number((value * 1000n) / maximum) / 1000;
 }
 
 const styles = StyleSheet.create({
-  table: { overflow: 'hidden', borderRadius: radii.xs },
-  headerRow: { minHeight: HEADER_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xs },
-  row: { minHeight: ROW_HEIGHT, position: 'relative', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xs },
-  // Full height and flush to the trailing edge, so consecutive levels read as one
-  // continuous shape rather than a stack of separate bars.
-  depthBar: { position: 'absolute', top: 0, right: 0, bottom: 0 },
-  bidBar: { backgroundColor: colors.depthBid },
-  askBar: { backgroundColor: colors.depthAsk },
-  header: { ...typography.eyebrow, letterSpacing: 0.4, color: colors.textMuted },
-  cell: { ...typography.caption, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  table: { overflow: 'hidden' },
+  balance: { height: BALANCE_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.md },
+  balanceText: { ...interfaceType.figureStrong },
+  headerRow: {
+    height: HEADER_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+    paddingHorizontal: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  // 4.8:1 on the card.
+  header: { ...interfaceType.caption, color: colors.textMuted },
+  row: { height: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.md },
+  // Full height and flush to the trailing edge, so consecutive levels read as one depth shape. The
+  // stronger tints, so the shape holds its own on the light card.
+  depthBar: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+  flash: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+  bidBar: { backgroundColor: colors.depthBidStrong },
+  askBar: { backgroundColor: colors.depthAskStrong },
+  // The price leads: semibold, in its side's ink (4.9:1 green, 5.8:1 red on the card, a little less
+  // over its own tint). Size in the primary ink, the running total a step quieter (5.9:1).
+  price: { ...interfaceType.figureStrong, color: colors.textPrimary },
+  cell: { ...interfaceType.figureCaption, color: colors.textPrimary },
+  totalText: { color: colors.textSecondary },
   bidText: { color: colors.positive },
   askText: { color: colors.negative },
-  // Ratios rather than fixed percentages, and price takes the larger share: it is the
-  // widest figure in the table — six figures and a decimal on a large cap — while the
-  // compacted totals beside it are never more than seven characters. `flexShrink` on a
-  // single line is the backstop when the reader scales text up.
+  // Price takes the larger share: it is the widest figure, six figures and a decimal on a large cap.
   priceCell: { flexGrow: 11, flexShrink: 1, flexBasis: 0, textAlign: 'left' },
   sizeCell: { flexGrow: 9, flexShrink: 1, flexBasis: 0, textAlign: 'right' },
   totalCell: { flexGrow: 9, flexShrink: 1, flexBasis: 0, textAlign: 'right' },
-  spreadRow: { minHeight: SPREAD_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, marginVertical: 1, paddingHorizontal: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  spreadLabel: { ...typography.caption, color: colors.textMuted },
-  spreadValue: { ...typography.caption, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
-  balance: { height: BALANCE_HEIGHT, flexDirection: 'row', marginTop: spacing.xxs, overflow: 'hidden' },
-  balanceBid: { minWidth: 0, justifyContent: 'center', paddingLeft: spacing.xs, backgroundColor: colors.depthBidStrong },
-  balanceAsk: { minWidth: 0, alignItems: 'flex-end', justifyContent: 'center', paddingRight: spacing.xs, backgroundColor: colors.depthAskStrong },
-  balanceBidText: { ...typography.caption, color: colors.positive, fontVariant: ['tabular-nums'] },
-  balanceAskText: { ...typography.caption, color: colors.negative, fontVariant: ['tabular-nums'] },
+  // A raised grey band across the card between the sides.
+  spreadBand: {
+    height: SPREAD_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.surfaceElevated,
+  },
+  spreadSide: { flexShrink: 1, gap: 2 },
+  spreadEnd: { alignItems: 'flex-end' },
+  // 5.3:1 on the band.
+  bandLabel: { ...interfaceType.caption, color: colors.textSecondary },
+  midLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  mid: { ...interfaceType.figureLead, color: colors.textPrimary },
+  spreadValue: { ...interfaceType.figureStrong, color: colors.textPrimary },
 });

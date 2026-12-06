@@ -241,6 +241,28 @@ const ICONS = {
       <Path d="M12 6.8V12l3.6 2.4" fill="none" stroke={WHITE} strokeWidth={2.2} {...round} />
     ),
   },
+  // The order book, on the open-book outline: one rounded frame whose tops arch down to the spine and
+  // whose feet curve down to meet under it, filled in blue. The frame is the book's edge in the icon's
+  // own blue (lit, with the usual side and shadow); the two pages inside are a pale step of the same
+  // blue with a gap between them for the spine, so no border is ever darker than the icon. Every
+  // corner is a curve in the path.
+  book: {
+    shape:
+      'M5 4.2C7.8 4.2 10.3 4.9 12 6.3C13.7 4.9 16.2 4.2 19 4.2C20.4 4.2 21.5 5.3 21.5 6.7V16' +
+      'C21.5 17.2 20.4 18.1 19.2 17.9C16.6 17.5 14.6 18.2 13.3 19.4C12.6 20.1 11.4 20.1 10.7 19.4' +
+      'C9.4 18.2 7.4 17.5 4.8 17.9C3.6 18.1 2.5 17.2 2.5 16V6.7C2.5 5.3 3.6 4.2 5 4.2Z',
+    tone: light.object3dBlue,
+    details: () => (
+      <G>
+        <G fill={light.object3dBookPage}>
+          <Path d="M5.6 5.9C7.9 5.9 9.7 6.5 11.15 7.6V17.6C9.7 16.6 7.7 16.1 5.2 16.3C4.7 16.35 4.2 15.95 4.2 15.4V7.3C4.2 6.5 4.8 5.9 5.6 5.9Z" />
+          <Path d="M12.85 7.6C14.3 6.5 16.1 5.9 18.4 5.9C19.2 5.9 19.8 6.5 19.8 7.3V15.4C19.8 15.95 19.3 16.35 18.8 16.3C16.3 16.1 14.3 16.6 12.85 17.6Z" />
+        </G>
+        {/* The one highlight, upper left, along the left page's top. */}
+        <Path d="M6 7.7C7.4 7.6 8.6 7.9 9.6 8.5" fill="none" opacity={0.9} stroke={WHITE} strokeWidth={1.4} {...round} />
+      </G>
+    ),
+  },
   calendar: {
     shape: 'M6.4 5h11.2A3.4 3.4 0 0 1 21 8.4v9.2a3.4 3.4 0 0 1-3.4 3.4H6.4A3.4 3.4 0 0 1 3 17.6V8.4A3.4 3.4 0 0 1 6.4 5Z',
     tone: light.object3dSky,

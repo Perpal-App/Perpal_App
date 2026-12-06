@@ -19,7 +19,9 @@ import {
 } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  LayoutAnimationConfig,
   Easing,
+  LinearTransition,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
@@ -56,6 +58,8 @@ const CLOSE = { duration: actionCard.closeMs, easing: Easing.in(Easing.cubic) } 
 const REDUCED = { duration: 120 } as const;
 const SCRIM_IN = { duration: motion.scrim.inMs, easing: Easing.out(Easing.quad) } as const;
 const SCRIM_OUT = { duration: motion.scrim.outMs, easing: Easing.out(Easing.quad) } as const;
+/** The card gliding to a new size, on the curve its contents' own layout transitions share. */
+export const CARD_RESIZE = LinearTransition.duration(motion.cardResize.ms).easing(Easing.bezier(...motion.cardResize.curve));
 
 /**
  * Registers a lock while a step must not be dismissed (signing, submitting). Returns the release.
@@ -254,15 +258,22 @@ export function ActionCard({
         {/* The keyboard never covers the card, on either platform: the app draws edge to edge on
             Android, so the window does not resize there either, and padding works on both. */}
         <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={styles.anchor}>
+          {/* Two layers, so the card can resize smoothly. The stage fills the space and carries the
+              rise, fade and drag transforms; it never changes size, so the card inside it is the view
+              whose frame moves when content comes or goes, and that frame glides (`CARD_RESIZE`) on
+              the iOS sheet curve instead of jumping. Content that moves inside the card uses the
+              same curve, so the card's top edge and its rows travel together. */}
+          <Animated.View pointerEvents="box-none" style={[styles.stage, cardStyle]}>
           <GestureDetector gesture={pan}>
             <Animated.View
               accessibilityLabel={accessibilityLabel}
               accessibilityViewIsModal
+              {...(reduceMotion ? {} : { layout: CARD_RESIZE })}
               onAccessibilityEscape={requestClose}
               onLayout={measure}
               renderToHardwareTextureAndroid={Platform.OS === 'android' && settling}
               shouldRasterizeIOS={Platform.OS === 'ios' && settling}
-              style={[styles.card, cardStyle]}
+              style={styles.card}
             >
               <View
                 accessibilityActions={[{ name: 'activate', label: 'Close' }]}
@@ -286,12 +297,18 @@ export function ActionCard({
                   style={styles.scroll}
                 >
                   <LockContext.Provider value={lock}>
-                    <LayerContext.Provider value={layers}>{children}</LayerContext.Provider>
+                    {/* What is in the card when it opens rides in with the card; only rows that land
+                        afterwards play their own entrance. Without this, every row faded and rose on
+                        its own while the card was still rising, and the card looked like it jumped. */}
+                    <LayoutAnimationConfig skipEntering>
+                      <LayerContext.Provider value={layers}>{children}</LayerContext.Provider>
+                    </LayoutAnimationConfig>
                   </LockContext.Provider>
                 </Animated.ScrollView>
               </GestureDetector>
             </Animated.View>
           </GestureDetector>
+          </Animated.View>
         </KeyboardAvoidingView>
       </SafeAreaView>
       {layer}
@@ -309,10 +326,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: CARD_MARGIN,
   },
+  // Fills the anchor and never changes size, bottom-anchoring the card inside it; touches outside the
+  // card fall through to the scrim.
+  stage: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'flex-end' },
+  // Clipped to its corners, so while its frame glides to a new size the content laid out at the final
+  // size never shows past the edge.
   card: {
     flexShrink: 1,
     width: '100%',
     maxWidth: layout.maxContentWidth,
+    overflow: 'hidden',
     borderRadius: CARD_RADIUS,
     borderCurve: 'continuous',
     backgroundColor: colors.surface,

@@ -363,7 +363,8 @@ export const motion = {
    * `closeTravel` on an ease-in curve, quicker than it came. The scrim follows the same progress.
    */
   actionCard: {
-    open: { duration: 340, dampingRatio: 0.86 },
+    // The iOS sheet: critically damped, so it rises once and settles with no overshoot or wobble.
+    open: { duration: 340, dampingRatio: 1 },
     fadeMs: 160,
     travel: 48,
     fromScale: 0.96,
@@ -381,10 +382,12 @@ export const motion = {
      * `leaveScale`. Meanwhile this card recedes `lift` points up and `shrink` of its size.
      */
     stack: {
-      open: { duration: 320, dampingRatio: 0.86 },
-      closeMs: 160,
-      fromScale: 0.92,
-      leaveScale: 0.96,
+      // iOS's menu and chooser feel: critically damped, so it grows in once and stops, no bounce, from
+      // just under its size; it leaves quicker, barely shrinking.
+      open: { duration: 340, dampingRatio: 1 },
+      closeMs: 180,
+      fromScale: 0.95,
+      leaveScale: 0.97,
       lift: 6,
       shrink: 0.03,
     },
@@ -409,7 +412,13 @@ export const motion = {
    * `travel` points over `enterMs`; a row that goes fades out over `exitMs`; the panel and the button
    * under it ease to their new place over `layoutMs`, so nothing jumps when a row appears.
    */
-  swapCheck: { enterMs: 240, travel: 6, exitMs: 140, layoutMs: 260 },
+  /**
+   * A card (and everything inside it that moves) gliding to its new size when content comes or goes:
+   * the iOS sheet curve (0.32, 0.72, 0, 1) over `ms`. One curve for the card and its contents, so the
+   * card's edge and the rows inside it travel together and nothing below the change appears to move.
+   */
+  cardResize: { ms: 320, curve: [0.32, 0.72, 0, 1] as const },
+  swapCheck: { enterMs: 240, travel: 6, exitMs: 140, layoutMs: 320 },
   /**
    * The quote countdown: a pop when a fresh quote lands (up to `popScale` quickly, then a soft settle),
    * and while one is fetched, an arc spins once per `spinMs`.
@@ -417,6 +426,40 @@ export const motion = {
   quoteTimer: { popScale: 1.08, popInMs: 90, settle: { duration: 260, dampingRatio: 0.6 }, spinMs: 800 },
   /** A changed figure in the swap check: the old value fades out as the new one fades in. */
   valueFadeMs: 180,
+  /**
+   * The order book's depth bars, the bid/ask balance and the depth graph: each glides to its new
+   * shape as the book updates (on the UI thread), and sweeps in from nothing the first
+   * time the book lands.
+   */
+  orderBook: {
+    /**
+     * A live figure's shape moving to a new value (the book's depth bars, the bid/ask tug of war, the
+     * depth graph's steps): an iOS-style critically damped spring, so it eases in and settles once with
+     * no overshoot. Long enough to read as a glide, short enough to keep up with a live feed.
+     */
+    glide: { duration: 520, dampingRatio: 1 },
+  },
+  /**
+   * A dropdown menu (`AnchoredMenu`): it grows out of its control's corner on a duration-based spring
+   * with a breath of settle (the quick-action menu's, `tabBar.menu.open`), while the scrim fades in; its
+   * rows settle in one after another, `rowLag` of the open apart. It leaves quicker, on an ease-in,
+   * shrinking only a little.
+   */
+  menu: { open: { duration: 340, dampingRatio: 0.84 }, closeMs: 170, fromScale: 0.86, leaveScale: 0.94, rowLag: 0.07 },
+  /** A token card arriving in the picker (a new list, a search result): a short fade, no movement. */
+  tokenCard: { fadeMs: 180 },
+  /**
+   * Swapping the swap form's two sides: the contents slip `travel` toward each other while fading out
+   * over `outMs`, change over hidden, and settle back in over `inMs`; the mark turns half a turn on
+   * `turn`, a quick spring with a breath of overshoot.
+   */
+  swapFlip: { outMs: 120, inMs: 220, travel: 8, turn: { duration: 380, dampingRatio: 0.8 } },
+  /**
+   * The review's one button changing what it does (Swap to Back when the quote expires or the swap
+   * cannot go): the new face cross-fades in over `fadeMs` while it settles from `fromScale`. Quick,
+   * so it reads as the same button changing, not as a new one arriving.
+   */
+  reviewAction: { fadeMs: 140, fromScale: 0.96 },
   /**
    * The market chart. A new range or chart type draws itself in from left to right over `revealMs`
    * (a clip that travels with the data, on an ease-out curve) while it fades in over `fadeInMs`, and
@@ -437,6 +480,8 @@ export const motion = {
     pulseMs: 1600,
     pulseScale: 2.6,
     thumb: { duration: 300, dampingRatio: 0.8 },
+    /** A pinch let go past its limit, or a double tap fitting the range: settles with no bounce. */
+    zoomSettle: { duration: 320, dampingRatio: 1 },
   },
   /**
    * A filter chip being chosen: its tonal layer pops in from `fromScale` on a springy, duration-based

@@ -22,13 +22,15 @@ const FACE_HEIGHT = 52;
 const COMPACT_FACE_HEIGHT = 44;
 const PRESS_IN = { duration: 70, easing: Easing.out(Easing.quad) } as const;
 
-export type ChunkyButtonVariant = 'primary' | 'orange' | 'green' | 'blue' | 'neutral' | 'onSolid';
+export type ChunkyButtonVariant = 'primary' | 'soft' | 'orange' | 'green' | 'red' | 'blue' | 'neutral' | 'onSolid';
 
 const { button } = light;
 const TONES = {
   primary: button.violet,
   orange: button.orange,
   green: button.green,
+  soft: button.soft,
+  red: button.red,
   blue: button.blue,
   neutral: button.neutral,
   /** A white pill on a dark solid surface (the balance card). */
@@ -48,6 +50,8 @@ type Naming =
 
 type ChunkyButtonProps = Naming & {
   onPress: () => void;
+  /** What pressing it does, for screen readers, when the label alone does not say. */
+  accessibilityHint?: string;
   disabled?: boolean;
   /** Absolute deadline for an action backed by an expiring quote. */
   disabledAtMs?: number | null;
@@ -78,6 +82,7 @@ export function ChunkyButton({
   label,
   onPress,
   accessibilityLabel = label,
+  accessibilityHint,
   disabled = false,
   disabledAtMs = null,
   interactionLocked = false,
@@ -137,6 +142,7 @@ export function ChunkyButton({
 
   return (
     <AnimatedPressable
+      accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ busy: loading || interactionLocked, disabled: unavailable || interactionLocked }}

@@ -1,38 +1,33 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { useActionCardLock } from '@/components/ui/ActionCard';
 import { NATIVE_MINT } from '@solana/spl-token';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { RollingText } from '@/components/motion/RollingText';
 import { readAppConfig } from '@/config/appConfig';
-import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { BuyExitCheck, SWAP_CHECK_LAYOUT } from '@/features/portfolio/components/BuyExitCheck';
 import { AmountField } from '@/features/portfolio/components/cardForm/AmountField';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
-import type { DetailRow } from '@/features/portfolio/components/cardForm/DetailRows';
+import { SwapSides, SwapSideSlot } from '@/features/portfolio/components/SwapSides';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import type { WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
-  formatSol,
   formatSwapAmount,
-  optionalSol,
   parseSwapInput,
 } from '@/features/portfolio/components/walletSwapPresentation';
 import {
   createPrivyVersionedTransactionAuthority,
   isPrivyWalletAddress,
 } from '@/integrations/privy/privySolanaTransactionAuthority';
-import {
-  submitWalletStablecoinSwap,
-} from '@/integrations/solana/walletStablecoinSwap';
+import { submitWalletStablecoinSwap, type WalletStablecoinSwapPlan } from '@/integrations/solana/walletStablecoinSwap';
 import { showAppToast, toastReason } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
@@ -48,6 +43,7 @@ export function WalletSwapPanel({
   const config = readAppConfig();
   const embeddedWallet = useEmbeddedSolanaWallet();
   const session = useTradingSession();
+  const reduceMotion = useReducedMotion();
   const [pickerSide, setPickerSide] = useState<'from' | 'to'>('from');
   const [pickerOpen, setPickerOpen] = useState(false);
   const closePicker = useCallback(() => setPickerOpen(false), []);
@@ -67,11 +63,17 @@ export function WalletSwapPanel({
   const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const submittedSignature = useRef<string | null>(null);
+  // The plan being swapped, held on screen from the tap until the swap is settled. While it signs and
+  // confirms, the balances move and the build is paused, and without this the quote, the receive figure
+  // and the check rows dropped to placeholders mid-swap and then collapsed again when it settled: two
+  // jumps. Held, the card stays exactly as it was tapped and changes once, when the amount clears.
+  const [heldPlan, setHeldPlan] = useState<WalletStablecoinSwapPlan | null>(null);
   useEffect(() => {
     if (recovery.confirmedSignature === null || recovery.confirmedSignature !== submittedSignature.current) return;
     submittedSignature.current = null;
     setAmount('');
     setAmountMode('exact');
+    setHeldPlan(null);
   }, [recovery.confirmedSignature]);
   const owner = session.mainWalletAddress;
   const rpcUrl = config.ok ? config.value.api.rpcUrl : null;
@@ -95,6 +97,11 @@ export function WalletSwapPanel({
   const amountExceedsBalance = sourceBalance !== null && enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
   const controlsLocked = submitting || recovery.blocked;
   const swapInProgress = submitting || recovery.pending;
+  // A swap that ended without confirming (rejected, failed, given up on) lets go of its plan too, so
+  // the form goes back to live quotes for the same amount.
+  useEffect(() => {
+    if (!swapInProgress) setHeldPlan(null);
+  }, [swapInProgress]);
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
@@ -109,7 +116,8 @@ export function WalletSwapPanel({
     swapBuildUrl: config.ok ? config.value.api.swapBuildUrl : null,
     to,
   });
-  const { displayedPlan, plan } = prepared;
+  const { plan } = prepared;
+  const displayedPlan = heldPlan ?? prepared.displayedPlan;
   // Keep an indicative price available when the wallet cannot prepare a transaction.
   const estimate = useWalletSwapQuote(
     origin, from.mint, to.mint,
@@ -119,37 +127,49 @@ export function WalletSwapPanel({
   const swapDeadline = plan?.expiresAtMs ?? null;
   const canSwap = swapDeadline !== null && swapDeadline > Date.now();
   const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
-  const fromMarket = useSwapTokenContext(origin, from.mint);
-  const toMarket = useSwapTokenContext(origin, to.mint);
+  const fromRead = useSwapTokenContext(origin, from.mint);
+  const toRead = useSwapTokenContext(origin, to.mint);
+  const fromMarket = fromRead.value;
+  const toMarket = toRead.value;
   const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
-  const history = useSwapTokenHistory(origin, historyToken.mint, solMint);
-  const exit = useWalletSwapQuote(origin, to.mint, from.mint, receiveAmount, session.signer);
-  const persistentRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.persistentRentLamports);
-  const temporaryRent = displayedPlan === null ? null : optionalSol(displayedPlan.swap.temporaryRentLamports);
-  const swapDetails: readonly DetailRow[] = displayedPlan === null ? [] : [
-    {
-      label: 'Max slippage',
-      value: `${formatAmount(amountFromBaseUnits(BigInt(displayedPlan.swap.slippageBps), 2))}%`,
-    },
-    { label: 'Network fee', value: formatSol(displayedPlan.swap.feeLamports) },
-    ...(persistentRent === null ? [] : [{ label: 'Account rent', value: persistentRent }]),
-    ...(temporaryRent === null ? [] : [{ label: 'Refundable rent', value: temporaryRent }]),
-  ];
+  const historyRead = useSwapTokenHistory(origin, historyToken.mint, solMint);
+  // The swap-back estimate refreshes with the swap's quote (it follows the plan's expiry), not on a
+  // clock of its own, so it changes when the countdown restarts and never in the middle of it.
+  const exitRead = useWalletSwapQuote(
+    origin, to.mint, from.mint, receiveAmount, session.signer, displayedPlan?.expiresAtMs ?? null,
+  );
+  // While a refresh of the same swap (same pair, same amount) is in flight, the last figure stays on
+  // screen and is replaced in place when the new one lands. Only a new amount or pair shows a placeholder.
+  const exitHold = useRef<{ readonly key: string; readonly value: bigint } | null>(null);
+  const exitKey = `${from.mint}:${to.mint}:${enteredBaseUnits ?? ''}:${amountMode}`;
+  if (typeof exitRead === 'bigint') exitHold.current = { key: exitKey, value: exitRead };
+  const exit = typeof exitRead === 'bigint' ? exitRead
+    : exitRead === 'loading' && exitHold.current?.key === exitKey ? exitHold.current.value
+      : exitRead;
+  // The check holds the same rows from the first digit until the amount is cleared, so the card never
+  // grows in steps as the quote and the swap-back figure land, and never shrinks while a failed build
+  // retries (it retries on its own, with backoff, so a failure is only a quote still on its way).
+  // Rows drop only once no figure can come: a short balance with no indicative quote either.
+  const quoteExpected = !(insufficientSource && estimate === 'unavailable');
   const advisory = (
     <BuyExitCheck
-      swapDetails={swapDetails}
       amount={displayedPlan?.amountBaseUnits ?? enteredBaseUnits}
       exit={typeof exit === 'bigint' ? exit : null}
       from={from}
       fromMarket={fromMarket}
-      history={history}
+      history={historyRead.value}
+      historyPending={historyRead.pending}
+      marketPending={fromRead.pending || toRead.pending}
       historySymbol={historyToken.symbol}
       receive={receiveAmount}
       refreshAtMs={swapDeadline}
       refreshing={prepared.pending}
-      quotePending={displayedPlan === null && (prepared.pending || estimate === 'loading')}
-      exitPending={exit === 'loading'}
+      quoteExpected={quoteExpected}
+      exitUnavailable={exit === 'unavailable'}
       sourceBalance={displayedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
+      // Paying in SOL, the fee comes out of the same token, so it belongs in the swap-back total:
+      // this swap's fee for the way there, and the same again as the estimate for the way back.
+      sourceFee={from.mint === solMint && displayedPlan !== null ? displayedPlan.swap.feeLamports * 2n : null}
       to={to}
       toMarket={toMarket}
       usdcMint={usdcMint}
@@ -163,6 +183,15 @@ export function WalletSwapPanel({
     prepared.refresh();
   };
 
+  // Turns the swap around: what was received is now paid, and the amount carries over as what the
+  // quote said would come back, so the figure stays meaningful (69 USDC → 1.16 SOL flips to 1.16 SOL).
+  const swapSides = () => {
+    if (submitInFlight.current || controlsLocked) return;
+    const carried = receiveAmount === null ? '' : formatSwapAmount(receiveAmount, to);
+    invalidate();
+    setPair({ from: to, to: from });
+    setAmount(carried);
+  };
   const selectToken = (side: 'from' | 'to', token: SwapToken) => {
     if (submitInFlight.current || token.mint === (side === 'from' ? from : to).mint) return;
     invalidate();
@@ -186,6 +215,7 @@ export function WalletSwapPanel({
     const relay = { sending: true };
     submitInFlight.current = true;
     recovery.startProgress();
+    setHeldPlan(plan);
     setSubmitting(true);
     Keyboard.dismiss();
     try {
@@ -214,6 +244,7 @@ export function WalletSwapPanel({
   const tokenSelector = (side: 'from' | 'to', selected: SwapToken) => {
     const market = side === 'from' ? fromMarket : toMarket;
     return (
+      <SwapSideSlot side={side === 'from' ? 'top' : 'bottom'}>
       <SwapTokenSelector
         disabled={controlsLocked}
         label={side === 'from' ? 'Select token to pay' : 'Select token to receive'}
@@ -221,6 +252,7 @@ export function WalletSwapPanel({
         selected={market === null || market.imageUrl === null
           ? selected : { ...selected, imageUrl: market.imageUrl }}
       />
+      </SwapSideSlot>
     );
   };
 
@@ -228,12 +260,14 @@ export function WalletSwapPanel({
     <CardField label="Received">
       <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
         <View style={styles.receiveAmount}>
-          <RollingText
-            style={[styles.receive, receiveAmount === null && styles.receivePending]}
-            text={receiveAmount === null
-              ? enteredBaseUnits === null || enteredBaseUnits === 0n ? '0' : '—'
-              : formatSwapAmount(receiveAmount, to)}
-          />
+          <SwapSideSlot side="bottom">
+            <RollingText
+              style={[styles.receive, receiveAmount === null && styles.receivePending]}
+              text={receiveAmount === null
+                ? enteredBaseUnits === null || enteredBaseUnits === 0n ? '0' : '—'
+                : formatSwapAmount(receiveAmount, to)}
+            />
+          </SwapSideSlot>
         </View>
         {tokenSelector('to', to)}
       </View>
@@ -255,35 +289,47 @@ export function WalletSwapPanel({
         signer={session.signer}
         visible={pickerOpen}
       />
-      <AmountField
-        accessibilityLabel={`Amount of ${from.symbol} to swap`}
-        available={sourceBalance === null ? null : `Available ${shortBalance(sourceBalance, from.decimals)} ${from.symbol}`}
-        decimals={from.decimals}
-        availableWarning={insufficientSource}
-        editable={!controlsLocked}
-        label="You pay"
-        maxDisabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
-        onChange={(value) => {
-          if (submitInFlight.current) return;
-          invalidate();
-          setAmount(value);
-        }}
-        onMax={fillMaximum}
-        token={tokenSelector('from', from)}
-        value={amountMode === 'max' && displayedPlan !== null ? formatSwapAmount(displayedPlan.amountBaseUnits, from) : amount}
+      <SwapSides
+        bottom={receiveField}
+        disabled={controlsLocked}
+        onFlip={swapSides}
+        top={(
+          <AmountField
+            accessibilityLabel={`Amount of ${from.symbol} to swap`}
+            available={sourceBalance === null ? null : `Available ${shortBalance(sourceBalance, from.decimals)} ${from.symbol}`}
+            decimals={from.decimals}
+            availableWarning={insufficientSource && !swapInProgress}
+            editable={!controlsLocked}
+            label="You pay"
+            maxDisabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
+            onChange={(value) => {
+              if (submitInFlight.current) return;
+              invalidate();
+              setAmount(value);
+            }}
+            onMax={fillMaximum}
+            token={tokenSelector('from', from)}
+            value={amountMode === 'max' && displayedPlan !== null ? formatSwapAmount(displayedPlan.amountBaseUnits, from) : amount}
+          />
+        )}
       />
-      {receiveField}
-      <Animated.View layout={SWAP_CHECK_LAYOUT} style={styles.action}>
+      {advisory}
+      {/* The action is the card's last row. The card is anchored to the bottom of the screen, so this
+          row stays put while the quote, fees and Trade check land above it: they grow the card upward.
+          It glides on the card's own resize curve, so as the card's top edge moves it holds still
+          instead of snapping to its new place and riding back. Its height never changes with its
+          label, and a short balance turns it red and names the shortfall in place of a status line. */}
+      <Animated.View {...(reduceMotion ? {} : { layout: SWAP_CHECK_LAYOUT })} style={styles.action}>
         <ChunkyButton
-          disabled={!swapInProgress && !canSwap}
+          // Greyed out from the tap until the swap is settled, then live again for the next one.
+          disabled={swapInProgress || !canSwap}
           disabledAtMs={swapDeadline}
           interactionLocked={swapInProgress}
-          label={swapInProgress ? 'Swap' : insufficientSource ? `Not enough ${from.symbol}`
-            : prepared.error === null ? 'Swap' : userMessage(prepared.error, 'Swap unavailable')}
+          label={insufficientSource && !controlsLocked && !swapInProgress ? `Not enough ${from.symbol}` : 'Swap'}
           onPress={() => void submit()}
+          variant={insufficientSource && !controlsLocked && !swapInProgress ? 'red' : 'primary'}
         />
       </Animated.View>
-      {advisory}
     </View>
   );
 }
@@ -336,7 +382,8 @@ function logSwapFailure(cause: unknown): void {
 
 const styles = StyleSheet.create({
   container: { gap: spacing.xs },
-  action: { marginTop: spacing.sm },
+  // 8 from the gap plus 8 here: 16 between the Trade check and the action.
+  action: { marginTop: spacing.xs },
   receiveAmount: { flexShrink: 1, maxWidth: '100%' },
   receive: { ...typography.amountEntry, color: colors.textPrimary, includeFontPadding: false, flexShrink: 1 },
   receivePending: { color: colors.textMuted },

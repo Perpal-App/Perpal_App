@@ -1,4 +1,4 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -10,7 +10,8 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
-import { ChartLayer, LIVE_DOT, LiveDot } from '@/features/trade/components/chart/ChartLayer';
+import { ChartLayer, LIVE_DOT, LiveDot, type ChartView } from '@/features/trade/components/chart/ChartLayer';
+import { viewX } from '@/features/trade/components/chart/chartZoom';
 import type { ChartInsets, ChartSeries } from '@/features/trade/components/chart/chartSeries';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
@@ -39,6 +40,7 @@ export const RevealLayer = memo(function RevealLayer({
   onRevealed,
   reduceMotion,
   series,
+  view,
 }: {
   readonly dim: SharedValue<number>;
   readonly insets: ChartInsets;
@@ -47,7 +49,11 @@ export const RevealLayer = memo(function RevealLayer({
   readonly onRevealed: (key: string) => void;
   readonly reduceMotion: boolean;
   readonly series: ChartSeries;
+  readonly view: ChartView;
 }) {
+  // Cached as a texture only while the reveal moves it. Once it has landed the paths redraw with the
+  // zoom every frame, and a cached texture would have to be rebuilt on each of them.
+  const [revealing, setRevealing] = useState(!reduceMotion);
   const reveal = useSharedValue(reduceMotion ? 1 : 0);
   const shown = useSharedValue(reduceMotion ? 1 : 0);
   const out = useSharedValue(1);
@@ -57,8 +63,12 @@ export const RevealLayer = memo(function RevealLayer({
       onRevealed(key);
       return;
     }
+    const landed = () => {
+      setRevealing(false);
+      onRevealed(key);
+    };
     reveal.set(withDelay(chart.revealDelayMs, withTiming(1, REVEAL, (done) => {
-      if (done === true) runOnJS(onRevealed)(key);
+      if (done === true) runOnJS(landed)();
     })));
     shown.set(withDelay(chart.revealDelayMs, withTiming(1, FADE_IN)));
     // Mount only: the layer reveals once, when it first appears.
@@ -90,8 +100,8 @@ export const RevealLayer = memo(function RevealLayer({
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, layerStyle]}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.clip, clipStyle]}>
-        <Animated.View renderToHardwareTextureAndroid shouldRasterizeIOS style={[StyleSheet.absoluteFill, drawingStyle]}>
-          <ChartLayer id={series.key} insets={insets} series={series} />
+        <Animated.View renderToHardwareTextureAndroid={revealing} shouldRasterizeIOS={revealing} style={[StyleSheet.absoluteFill, drawingStyle]}>
+          <ChartLayer id={series.key} insets={insets} series={series} view={view} />
         </Animated.View>
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, axesStyle]}>
@@ -99,9 +109,6 @@ export const RevealLayer = memo(function RevealLayer({
           <Text key={level.label} numberOfLines={1} style={[styles.level, { width: insets.right - spacing.xs, top: level.y - 8 }]}>
             {level.label}
           </Text>
-        ))}
-        {series.marks.map((mark) => (
-          <Text key={`${mark.x}`} numberOfLines={1} style={[styles.mark, { left: mark.x - 32 }]}>{mark.label}</Text>
         ))}
       </Animated.View>
     </Animated.View>
@@ -121,6 +128,7 @@ export function LiveEnd({
   reduceMotion,
   scrubbing,
   series,
+  view,
 }: {
   readonly dim: SharedValue<number>;
   readonly insets: ChartInsets;
@@ -129,7 +137,9 @@ export function LiveEnd({
   readonly reduceMotion: boolean;
   readonly scrubbing: SharedValue<number>;
   readonly series: ChartSeries;
+  readonly view: ChartView;
 }) {
+  const { plotLeft, plotRight } = series;
   const shown = useSharedValue(reduceMotion ? 1 : 0);
   useEffect(() => {
     if (reduceMotion) return;
@@ -140,10 +150,16 @@ export function LiveEnd({
     opacity: shown.get() * dim.get(),
     transform: [{ translateY: liveY.get() - PILL_HEIGHT / 2 }],
   }));
-  const dotStyle = useAnimatedStyle(() => ({
-    opacity: shown.get() * (1 - scrubbing.get()),
-    transform: [{ translateX: liveX.get() - LIVE_DOT / 2 }, { translateY: liveY.get() - LIVE_DOT / 2 }],
-  }));
+  // The dot follows the zoom: zoomed in on the past, the live end is off past the right edge, and the
+  // dot waits there (hidden) while the price line and its pill keep showing where the price is.
+  const dotStyle = useAnimatedStyle(() => {
+    const x = viewX(liveX.get(), plotLeft, view.zoom.get(), view.shift.get());
+    const inView = x >= plotLeft - LIVE_DOT / 2 && x <= plotRight + LIVE_DOT / 2 ? 1 : 0;
+    return {
+      opacity: shown.get() * (1 - scrubbing.get()) * inView,
+      transform: [{ translateX: x - LIVE_DOT / 2 }, { translateY: liveY.get() - LIVE_DOT / 2 }],
+    };
+  });
   const tone = series.up ? light.chart.up : light.chart.down;
   return (
     <>
@@ -164,9 +180,8 @@ export function LiveEnd({
 
 const styles = StyleSheet.create({
   clip: { overflow: 'hidden' },
-  // Price labels down the right edge, time labels along the foot: 6.78:1 on the page.
+  // Price labels down the right edge: 6.78:1 on the page.
   level: { ...typography.caption, position: 'absolute', right: 0, textAlign: 'right', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
-  mark: { ...typography.caption, position: 'absolute', bottom: 0, width: 64, textAlign: 'center', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   liveLine: { position: 'absolute', top: 0, left: 0, right: 0, height: PILL_HEIGHT, flexDirection: 'row', alignItems: 'center' },
   liveRule: { position: 'absolute', left: 0, top: 0 },
   // The live price on a pill in the price ink at the right edge: white 5.64:1 / 5.80:1 on it.

@@ -8,7 +8,12 @@ import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { StackedCard } from '@/components/ui/StackedCard';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
-import { TokenPickerRow, type TokenRowMarket } from '@/features/portfolio/components/TokenPickerRow';
+import {
+  TOKEN_CARD_LOGO,
+  TOKEN_CARD_RADIUS,
+  TokenPickerRow,
+  type TokenRowMarket,
+} from '@/features/portfolio/components/TokenPickerRow';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
@@ -103,7 +108,8 @@ export function SwapTokenPicker({
         {
           key: source,
           title: LIST_TITLES[source],
-          note: source === 'memes' ? 'CoinGecko · 24h' : 'Jupiter · 24h',
+          // The list's time window only; its source is the screen's business, not the reader's.
+          note: '24h',
           data: listed.filter((token) => !walletMints.has(token.mint)),
         },
       ].filter((section) => section.data.length > 0 || section.key === source);
@@ -138,7 +144,7 @@ export function SwapTokenPicker({
   ) : null;
 
   useActionCardLayer(
-    <StackedCard label={label} onClose={close} stack={stack} visible={visible} keyboard scroll={false}>
+    <StackedCard keyboard label={label} onClose={close} scroll={false} showLabel={false} stack={stack} visible={visible}>
       <SearchField autoCapitalize="none" flush onChangeText={setQuery} placeholder="Name, symbol or mint" value={query} />
       {search === '' ? (
         <View style={styles.filters}>
@@ -149,10 +155,15 @@ export function SwapTokenPicker({
         keyboardShouldPersistTaps="handled"
         keyExtractor={(token) => token.mint}
         ListFooterComponent={footer}
+        ItemSeparatorComponent={CardGap}
         renderSectionHeader={({ section }) => (
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.headerTitle}>{section.title}</Text>
-            {section.note === null ? null : <Text style={styles.headerNote}>{section.note}</Text>}
+            {section.note === null ? null : (
+              <View accessibilityLabel="Last 24 hours" accessible style={styles.headerBadge}>
+                <Text style={styles.headerNote}>{section.note}</Text>
+              </View>
+            )}
           </View>
         )}
         renderItem={({ item: token }) => (
@@ -178,7 +189,6 @@ export function SwapTokenPicker({
 
 const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const SMALL_USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumSignificantDigits: 4 });
-const COMPACT_USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
 const PERCENT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function withMarket(token: TrendingSwapToken): PickerToken {
@@ -202,17 +212,35 @@ function changeText(change: number): string {
   return `${change < 0 ? '−' : '+'}${magnitude < 0.01 ? '<0.01' : PERCENT.format(magnitude)}%`;
 }
 
+/**
+ * A market figure in a few characters: `$38.3M`, `$2.1B`, `$845K`. Built by hand rather than with
+ * `notation: 'compact'`, which Hermes does not always support and which then printed full figures
+ * (`$38,314,601.4`) that pushed the card's facts onto two lines.
+ */
 function compactValue(value: number | null): string | null {
-  if (value === null) return null;
+  if (value === null || !Number.isFinite(value) || value < 0) return null;
   if (value > 0 && value < 0.01) return '<$0.01';
-  return (value < 1_000 ? USD : COMPACT_USD).format(value);
+  if (value < 1_000) return USD.format(value);
+  const steps = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']] as const;
+  for (const [size, suffix] of steps) {
+    if (value >= size) {
+      const scaled = Math.floor((value / size) * 10) / 10;
+      return `$${scaled >= 100 ? Math.floor(scaled) : scaled.toFixed(1).replace(/\.0$/u, '')}${suffix}`;
+    }
+  }
+  return USD.format(value);
+}
+
+/** The 8 between token cards. */
+function CardGap() {
+  return <View style={styles.cardGap} />;
 }
 
 /** A row's own shape while its list loads, so the rows that land are the rows that were held. */
 function SkeletonRow() {
   return (
     <View style={styles.skeletonRow}>
-      <Skeleton height={36} radius={18} width={36} />
+      <Skeleton height={TOKEN_CARD_LOGO} radius={TOKEN_CARD_LOGO / 2} width={TOKEN_CARD_LOGO} />
       <View style={styles.skeletonText}>
         <SkeletonText role="label" width={64} />
         <SkeletonText role="caption" width={112} />
@@ -249,22 +277,32 @@ const styles = StyleSheet.create({
   list: { flexShrink: 1 },
   // The badges run to the card's edges and scroll sideways; their first and last sit on its padding.
   filters: { marginHorizontal: -spacing.md, paddingTop: spacing.xxs },
-  // Section headers align with the rows' content (their 12 inset).
+  // Section headers: 16 above (between sections), 8 above their first card, on the cards' 4 inset.
   header: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xxs,
+    paddingHorizontal: spacing.xxs,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs,
   },
+  cardGap: { height: spacing.xs },
   // 7.36:1 on the card.
   headerTitle: { ...typography.fieldLabel, flexShrink: 1, color: colors.textSecondary },
-  headerNote: { ...typography.caption, flexShrink: 1, color: colors.textSecondary },
+  // The window as a small grey badge: 6.27:1 on it.
+  headerBadge: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceElevated,
+  },
+  headerNote: { ...typography.caption, fontFamily: typography.buttonCompact.fontFamily, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   empty: { ...typography.bodyCompact, color: colors.textSecondary, textAlign: 'center', paddingVertical: spacing.lg },
-  skeletonRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm },
+  skeletonRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, marginBottom: spacing.xs,
+    borderRadius: TOKEN_CARD_RADIUS, borderCurve: 'continuous', backgroundColor: colors.surfaceElevated,
+  },
   skeletonText: { flex: 1, gap: 4 },
   chipFrame: { maxWidth: '100%' },
   chip: {

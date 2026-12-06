@@ -22,17 +22,20 @@ export const CHART_RANGES: readonly {
 ];
 
 export type ChartInsets = { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
-type Mark = { readonly x: number; readonly label: string };
 type Level = { readonly y: number; readonly label: string };
 /**
- * Every candle in four paths (up and down bodies, up and down wicks), so a 300-candle range is four
- * SVG elements to mount and draw rather than six hundred.
+ * The candles as parallel arrays in base pixels (the chart unzoomed). The UI thread draws them into
+ * four batched paths (up and down bodies and wicks) for whatever zoom and pan the reader has set.
  */
-export type CandlePaths = {
-  readonly upBodies: string;
-  readonly upWicks: string;
-  readonly downBodies: string;
-  readonly downWicks: string;
+export type CandleGeometry = {
+  readonly xs: readonly number[];
+  readonly bodyTops: readonly number[];
+  readonly bodyHeights: readonly number[];
+  readonly wickTops: readonly number[];
+  readonly wickBottoms: readonly number[];
+  readonly up: readonly number[];
+  /** A body's width at zoom 1, before the cap: it widens with the zoom, up to `CANDLE_MAX`. */
+  readonly bodyWidth: number;
 };
 
 /**
@@ -47,18 +50,26 @@ export type ChartSeries = {
   readonly xs: readonly number[];
   readonly ys: readonly number[];
   readonly mode: ChartMode;
-  readonly linePath: string;
-  readonly areaPath: string;
-  /** Candle mode only: the bodies and wicks as batched paths. */
-  readonly candles: CandlePaths;
+  /**
+   * The smooth line's control heights per segment (monotone cubic). They do not change with the zoom:
+   * the tangent's slope falls by the zoom exactly as the control's run grows by it, so the UI thread
+   * only maps x positions when the reader pinches.
+   */
+  readonly c1ys: readonly number[];
+  readonly c2ys: readonly number[];
+  /** Candle mode only. */
+  readonly candles: CandleGeometry;
+  /** The plot's left and right edges and its floor, in canvas pixels. */
+  readonly plotLeft: number;
+  readonly plotRight: number;
+  readonly floor: number;
   readonly up: boolean;
   /** The live end: where the dot, the dashed price line, and its pill sit. */
   readonly lastX: number;
   readonly lastY: number;
   readonly lastLabel: string;
-  /** Price labels down the right edge and time labels along the foot. */
+  /** Price labels down the right edge. */
   readonly levels: readonly Level[];
-  readonly marks: readonly Mark[];
   /** Per point, for the readout while scrubbing. */
   readonly prices: readonly string[];
   readonly times: readonly string[];
@@ -69,7 +80,6 @@ export type ChartSeries = {
 };
 
 const LEVELS = 4;
-const MARKS = 4;
 
 /**
  * Lays one range out on a canvas, by time. The live mark ends every range; on `LIVE` the streamed
@@ -118,11 +128,9 @@ export function buildChartSeries(input: {
   const xOf = (t: number) => insets.left + slot / 2 + ((t - start) / (end - start)) * (plotWidth - slot);
   const yOf = (v: number) => insets.top + (1 - (v - low) / span) * plotHeight;
   const laid = points.map((point) => ({ x: xOf(point.t), y: yOf(point.v) }));
-  const linePath = monotonePath(laid);
+  const controls = monotoneControls(laid);
   const floor = input.height - insets.bottom;
-  const first = laid[0] as { x: number; y: number };
   const last = laid[laid.length - 1] as { x: number; y: number };
-  const areaPath = `${linePath} L${last.x.toFixed(1)},${floor} L${first.x.toFixed(1)},${floor} Z`;
 
   const open = (points[0] as LiveTick).v;
   const closing = (points[points.length - 1] as LiveTick).v;
@@ -137,22 +145,21 @@ export function buildChartSeries(input: {
   return {
     key: `${input.range}:${input.mode}:${input.width}`,
     mode: input.mode,
-    candles: candlePaths(bars, xOf, yOf, Math.max(1.5, Math.min(slot * 0.62, 14))),
+    candles: candleGeometry(bars, xOf, yOf, slot * 0.62),
     width: input.width,
     height: input.height,
     xs: laid.map((point) => point.x),
     ys: laid.map((point) => point.y),
-    linePath,
-    areaPath,
+    c1ys: controls.c1ys,
+    c2ys: controls.c2ys,
+    plotLeft: insets.left,
+    plotRight: input.width - insets.right,
+    floor,
     up: closing >= open,
     lastX: last.x,
     lastY: last.y,
     lastLabel: formatChartPrice(closing, false),
     levels: levels.filter((level, index) => index === 0 || levels[index - 1]?.label !== level.label),
-    marks: Array.from({ length: MARKS }, (_, index) => {
-      const t = start + ((end - start) * (index + 0.5)) / MARKS;
-      return { x: xOf(t), label: time(t) };
-    }),
     prices: points.map((point) => formatChartPrice(point.v)),
     times: points.map((point) => time(point.t)),
     changes: points.map((point) => changeOf(point.v)),
@@ -161,32 +168,23 @@ export function buildChartSeries(input: {
   };
 }
 
-function candlePaths(
+function candleGeometry(
   bars: readonly MarketCandle[],
   xOf: (t: number) => number,
   yOf: (v: number) => number,
-  width: number,
-): CandlePaths {
-  let upBodies = '';
-  let upWicks = '';
-  let downBodies = '';
-  let downWicks = '';
-  const half = width / 2;
+  bodyWidth: number,
+): CandleGeometry {
+  const geometry = { xs: [] as number[], bodyTops: [] as number[], bodyHeights: [] as number[], wickTops: [] as number[], wickBottoms: [] as number[], up: [] as number[] };
   for (const bar of bars) {
-    const x = xOf(bar.timeMs);
     const top = yOf(Math.max(bar.open, bar.close));
-    const height = Math.max(yOf(Math.min(bar.open, bar.close)) - top, 1.5);
-    const body = `M${(x - half).toFixed(1)},${top.toFixed(1)}h${width.toFixed(1)}v${height.toFixed(1)}h${(-width).toFixed(1)}Z`;
-    const wick = `M${x.toFixed(1)},${yOf(bar.high).toFixed(1)}V${yOf(bar.low).toFixed(1)}`;
-    if (bar.close >= bar.open) {
-      upBodies += body;
-      upWicks += wick;
-    } else {
-      downBodies += body;
-      downWicks += wick;
-    }
+    geometry.xs.push(xOf(bar.timeMs));
+    geometry.bodyTops.push(top);
+    geometry.bodyHeights.push(Math.max(yOf(Math.min(bar.open, bar.close)) - top, 1.5));
+    geometry.wickTops.push(yOf(bar.high));
+    geometry.wickBottoms.push(yOf(bar.low));
+    geometry.up.push(bar.close >= bar.open ? 1 : 0);
   }
-  return { upBodies, upWicks, downBodies, downWicks };
+  return { ...geometry, bodyWidth };
 }
 
 /** The candles with the live mark folded into the last one, so the forming candle moves with the price. */
@@ -263,9 +261,10 @@ function timeFormatter(range: ChartRange): (timeMs: number) => string {
 
 /**
  * A smooth line through the points that never overshoots them (monotone cubic, Fritsch–Carlson), so
- * a peak on the curve is a real price, not an artefact of the smoothing.
+ * a peak on the curve is a real price, not an artefact of the smoothing. Returns each segment's two
+ * control heights; the control x positions sit a third of the way along the segment at any zoom.
  */
-function monotonePath(points: readonly { readonly x: number; readonly y: number }[]): string {
+function monotoneControls(points: readonly { readonly x: number; readonly y: number }[]) {
   const count = points.length;
   const at = (index: number) => points[index] as { x: number; y: number };
   const slopes: number[] = [];
@@ -297,15 +296,14 @@ function monotonePath(points: readonly { readonly x: number; readonly y: number 
       tangents[index + 1] = scale * b * slope;
     }
   }
-  const start = at(0);
-  let path = `M${start.x.toFixed(1)},${start.y.toFixed(1)}`;
+  const c1ys: number[] = [];
+  const c2ys: number[] = [];
   for (let index = 0; index < count - 1; index += 1) {
     const a = at(index);
     const b = at(index + 1);
     const third = (b.x - a.x) / 3;
-    const c1y = a.y + (tangents[index] as number) * third;
-    const c2y = b.y - (tangents[index + 1] as number) * third;
-    path += ` C${(a.x + third).toFixed(1)},${c1y.toFixed(1)} ${(b.x - third).toFixed(1)},${c2y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+    c1ys.push(a.y + (tangents[index] as number) * third);
+    c2ys.push(b.y - (tangents[index + 1] as number) * third);
   }
-  return path;
+  return { c1ys, c2ys };
 }

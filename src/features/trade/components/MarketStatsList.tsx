@@ -8,7 +8,7 @@ import {
   type PhoenixFundingSchedule,
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
-import { colors, spacing, typography } from '@/theme/tokens';
+import { colors, radii, spacing, typography } from '@/theme/tokens';
 
 export const MarketStatsList = memo(function MarketStatsList({
   fundingSchedule,
@@ -41,18 +41,38 @@ export const MarketStatsList = memo(function MarketStatsList({
     { label: 'Funding rate', value: stats === null ? null : formatPhoenixRatePercent(stats.fundingRate) },
     { label: 'Funding countdown', value: stats === null ? null : fundingTime(now, fundingSchedule) },
   ];
+  // Label left, figure right, one fixed-height row each with a hairline between, in a subtle card. The
+  // rows are always there: a stale feed shows a dash in the same place, never a status line above them.
   return (
-    <View style={styles.list}>
-      {stats === null ? <Text style={styles.label}>Updating Phoenix market stats…</Text> : null}
-      {rows.map((row) => (
-        <View accessibilityLabel={`${row.label}, ${row.value ?? 'unavailable'}`} accessible key={row.label} style={styles.row}>
-          <Text style={styles.label}>{row.label}</Text>
-          <Text selectable style={styles.value}>{row.value ?? '—'}</Text>
+    <View style={marketCardStyle}>
+      {rows.map((row, index) => (
+        <View
+          accessibilityLabel={`${row.label}, ${row.value ?? 'unavailable'}`}
+          accessible
+          key={row.label}
+          style={[styles.row, index > 0 && styles.divided]}
+        >
+          <Text numberOfLines={1} style={styles.label}>{row.label}</Text>
+          <Text numberOfLines={1} selectable style={[styles.value, row.value === null && styles.pending]}>{row.value ?? '—'}</Text>
         </View>
       ))}
     </View>
   );
 });
+
+/**
+ * The market screen's subtle card: one step lighter than the page with a hairline edge and the inner
+ * 24 corner, so live figures are grouped without a heavy panel. Shared with the depth card.
+ */
+export const marketCardStyle = {
+  paddingHorizontal: spacing.md,
+  paddingVertical: spacing.xxs,
+  borderRadius: radii.lg,
+  borderCurve: 'continuous',
+  borderWidth: StyleSheet.hairlineWidth,
+  borderColor: colors.border,
+  backgroundColor: colors.surface,
+} as const;
 
 function fundingTime(now: number, schedule: PhoenixFundingSchedule | undefined): string | null {
   if (schedule === undefined || schedule.startedAtMs > now + 5_000) return null;
@@ -63,11 +83,14 @@ function fundingTime(now: number, schedule: PhoenixFundingSchedule | undefined):
   return parts.map((value) => String(value).padStart(2, '0')).join(':');
 }
 
+const ROW_HEIGHT = 48;
+
 const styles = StyleSheet.create({
-  list: { gap: spacing.sm },
-  row: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.md },
-  // 6.78:1 on the page.
+  row: { minHeight: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  // 5.9:1 on the card.
   label: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
-  // 14.62:1 on the page; tabular so live figures hold their width.
-  value: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  // 16.8:1 on the card; tabular, so a ticking countdown or a live figure holds its width.
+  value: { ...typography.rowLabel, flexShrink: 0, color: colors.textPrimary, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  pending: { color: colors.textMuted },
 });

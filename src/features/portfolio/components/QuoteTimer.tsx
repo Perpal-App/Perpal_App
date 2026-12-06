@@ -75,11 +75,12 @@ export function QuoteTimer({
   );
   useEffect(() => () => cancelAnimation(spin), [spin]);
 
+  const stages = [light.filterTone.red.ink, light.filterTone.gold.ink, light.filterTone.green.ink, light.filterTone.green.ink];
   const ringProps = useAnimatedProps(() => {
     const share = reduceMotion ? 1 : Math.min(Math.max(remaining.get() / totalMs, 0), 1);
     return {
       strokeDashoffset: CIRCUMFERENCE * (1 - share),
-      stroke: interpolateColor(share, [0, 0.25, 0.6, 1], [light.filterTone.red.ink, light.filterTone.gold.ink, light.filterTone.green.ink, light.filterTone.green.ink]),
+      stroke: interpolateColor(share, [0, 0.25, 0.6, 1], stages),
     };
   });
   const secondsProps = useAnimatedProps(() => {

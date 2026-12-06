@@ -25,17 +25,26 @@ type QuoteState = WalletSwapPairQuote | 'loading' | 'unavailable';
 type Held = { readonly key: string; readonly state: QuoteState };
 type WalletSwapQuoteValue = bigint | 'loading' | 'unavailable' | null;
 
-/** Indicative prices for wallet previews and swap-back estimates. */
+/**
+ * Indicative prices for wallet previews and swap-back estimates.
+ *
+ * `follow` ties the quote to another one instead of its own clock: it is fetched again exactly when
+ * `follow` changes (the swap's quote refreshed) and never on its own expiry, so it refreshes in step with
+ * the countdown the reader sees rather than in the middle of it. Without it, the quote refreshes itself
+ * as it expires.
+ */
 export function useWalletSwapQuote(
   origin: string | null,
   inputMint: string,
   outputMint: string,
   amount: bigint | null,
   signer: GatewayRequestSigner | null,
+  follow?: string | number | null,
 ): WalletSwapQuoteValue {
   const [quote, setQuote] = useState<Held | null>(null);
   const inputBaseUnits = amount?.toString() ?? '';
-  const key = `${origin}:${signer?.publicKey ?? ''}:${inputMint}:${outputMint}:${inputBaseUnits}`;
+  const selfRefresh = follow === undefined;
+  const key = `${origin}:${signer?.publicKey ?? ''}:${inputMint}:${outputMint}:${inputBaseUnits}:${follow ?? ''}`;
 
   useEffect(() => {
     if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) return undefined;
@@ -70,6 +79,7 @@ export function useWalletSwapQuote(
         ) throw new Error('Invalid swap quote.');
         failures = 0;
         setQuote({ key, state: result });
+        if (!selfRefresh) return;
         timer = setTimeout(
           () => void load(activeSigner),
           Math.max(0, result.expiresAtMs - EXPIRY_MARGIN_MS - Date.now()),
@@ -94,7 +104,7 @@ export function useWalletSwapQuote(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [inputMint, outputMint, inputBaseUnits, key, origin, signer]);
+  }, [inputMint, outputMint, inputBaseUnits, key, origin, selfRefresh, signer]);
 
   if (amount === null || amount <= 0n) return null;
   if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) {
@@ -102,6 +112,7 @@ export function useWalletSwapQuote(
   }
   if (quote?.key !== key) return 'loading';
   if (typeof quote.state === 'string') return quote.state;
-  if (quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';
+  // A followed quote is replaced when what it follows refreshes, so it is never timed out on its own.
+  if (selfRefresh && quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';
   return BigInt(quote.state.outputBaseUnits);
 }

@@ -98,6 +98,10 @@ export const typography = {
   /** A micro card's label and value on the Profile stat card. */
   /** An amount being typed into a card (Send, Swap): large, bold, tabular, a step under the balance. */
   amountEntry: { ...interfaceType.amountLarge, fontSize: 32, lineHeight: 40, letterSpacing: -0.5 },
+  /** A step's title inside a card ("Review swap"): the brand face, semibold, a step over the labels. */
+  stepTitle: { fontFamily: fonts.semiBold, fontSize: 16, lineHeight: 24 },
+  /** An amount on a review side (You pay, You receive): the entry figure's face two steps down, tabular. */
+  reviewAmount: { ...interfaceType.amountLarge, fontSize: 24, lineHeight: 32, letterSpacing: -0.3 },
   /** An amount in a history row: the brand's round face, semibold, a step up so the figure leads. */
   activityAmount: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 24 },
   /** The exact amount heading a history event's details card: the row's face, two steps up. */

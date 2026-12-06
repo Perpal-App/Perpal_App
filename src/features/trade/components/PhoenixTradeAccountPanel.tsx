@@ -1,8 +1,12 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useSteadyFlag } from '@/components/feedback/useSteadyFlag';
-import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
+import { EmptyResult } from '@/components/feedback/EmptyResult';
+import { Loader } from '@/components/feedback/Loader';
+import { CARD_RESIZE } from '@/components/ui/ActionCard';
+import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
 import { formatAmountWithCommas, parseAmount } from '@/domain/money/amount';
 import type {
   PhoenixActivity,
@@ -24,7 +28,7 @@ import { PositionCard } from '@/features/trade/components/PositionCard';
 import { useLivePositions } from '@/features/trade/hooks/useLivePositions';
 import { usePhoenixAccountSnapshot } from '@/features/trade/hooks/usePhoenixAccountSnapshot';
 import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePhoenixPositionClose';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 type AccountTab = 'positions' | 'history';
@@ -40,17 +44,18 @@ const EMPTY_ACTIVITY: PhoenixActivitySnapshot = {
   updatedAtMs: 0,
 };
 
-const TABS: readonly UnderlineTabOption<AccountTab>[] = [
-  { id: 'positions', label: 'Positions' },
-  { id: 'history', label: 'History' },
-];
+/** The content's floor, so moving between tabs or states never collapses the page under the reader. */
+const CONTENT_MIN_HEIGHT = 184;
+const SWAP = FadeIn.duration(motion.valueFadeMs);
 
 /**
  * The account, as the market screen shows it: its open positions and its recent history, nothing more.
  * Balances and open orders live on the portfolio, where orders are also cancelled.
  *
- * No container of its own. The tabs sit on the page, and each position card stands on the page as the
- * one object it is, rather than as a card inside a panel.
+ * The app's gamified filter chips pick the view. Only open positions are cards; everything else
+ * (history, an empty view, loading, a failed refresh) sits straight on the page. The area never shrinks below one floor, and it glides to a new height on the
+ * card curve rather than jumping, so switching views or states never yanks the page. A stale snapshot
+ * dims what it shows instead of adding a line above it.
  */
 export function PhoenixTradeAccountPanel({
   apiOrigin,
@@ -67,34 +72,49 @@ export function PhoenixTradeAccountPanel({
   readonly wsOrigin: string;
 }) {
   const session = useTradingSession();
+  const reduceMotion = useReducedMotion();
   const account = session.status === 'ready' ? session.mainWalletAddress : null;
   const accountData = useTradeAccountData(apiOrigin, account);
-  // In the layout above the positions, so it waits out a single rate-limited poll instead of
-  // blinking in and out and shifting the cards under it.
   const stale = useSteadyFlag(accountData.state.status === 'stale', { hideAfterMs: 10_000, showAfterMs: 15_000 });
   const [tab, setTab] = useState<AccountTab>('positions');
   const portfolio = accountData.state.portfolio;
+  const history = historyItems(accountData.state.activity);
+  const dim = useSharedValue(1);
+  useEffect(() => {
+    dim.set(withTiming(stale ? 0.55 : 1, { duration: motion.chart.fadeInMs }));
+  }, [dim, stale]);
+  const dimStyle = useAnimatedStyle(() => ({ opacity: dim.get() }));
+  const state = account === null ? 'preparing'
+    : accountData.state.status === 'loading' ? 'loading'
+      : portfolio === null ? 'failed' : 'ready';
+  // One key per thing shown, so a change of view fades the new content in rather than swapping it.
+  const contentKey = state === 'ready' ? tab : state;
 
   return (
     <View style={styles.section}>
-      <UnderlineTabs onSelect={setTab} options={TABS} selectedId={tab} />
-      {account === null ? (
-        <Text accessibilityLiveRegion="polite" style={styles.status}>Preparing trading wallet…</Text>
-      ) : accountData.state.status === 'loading' ? (
-        <Text accessibilityLiveRegion="polite" style={styles.status}>Loading trading account…</Text>
-      ) : portfolio === null ? (
-        <View style={styles.errorRow}>
-          <Text accessibilityRole="alert" selectable style={styles.error}>Trading account refresh failed.</Text>
-          <Pressable accessibilityRole="button" onPress={accountData.refresh} style={styles.retry}>
-            <Text style={styles.retryLabel}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <>
-          {stale ? (
-            <Text accessibilityRole="alert" style={styles.stale}>Showing the last confirmed account snapshot.</Text>
-          ) : null}
-          {tab === 'positions' ? (
+      {/* The app's gamified chips: a white pill each with its 3D mark, the chosen one popping into its
+          icon's tonal key on a spring. Counts sit beside the labels once known. */}
+      <FilterChips chips={accountChips(portfolio?.positions.length, history.length)} inset={0} onSelect={setTab} selected={tab} />
+      <Animated.View
+        accessibilityHint={stale ? 'Showing the last confirmed account snapshot' : undefined}
+        {...(reduceMotion ? {} : { layout: CARD_RESIZE })}
+        style={[styles.content, dimStyle]}
+      >
+        <Animated.View key={contentKey} {...(reduceMotion ? {} : { entering: SWAP })}>
+          {state === 'preparing' || state === 'loading' ? (
+            <View accessibilityLabel={state === 'preparing' ? 'Preparing trading wallet' : 'Loading trading account'} accessible style={[styles.panel, styles.centred]}>
+              <Loader />
+            </View>
+          ) : state === 'failed' ? (
+            <View style={styles.panel}>
+              <EmptyResult
+                action={{ label: 'Try again', onPress: accountData.refresh }}
+                icon="retry"
+                style={styles.empty}
+                title="Couldn’t load your account"
+              />
+            </View>
+          ) : tab === 'positions' && portfolio !== null ? (
             <Positions
               apiOrigin={apiOrigin}
               assetOrigin={assetOrigin}
@@ -104,10 +124,10 @@ export function PhoenixTradeAccountPanel({
               wsOrigin={wsOrigin}
             />
           ) : (
-            <TradeHistory activity={accountData.state.activity} />
+            <TradeHistory history={history} />
           )}
-        </>
-      )}
+        </Animated.View>
+      </Animated.View>
     </View>
   );
 }
@@ -134,7 +154,13 @@ function Positions({
   readonly wsOrigin: string;
 }) {
   const live = useLivePositions({ apiOrigin, assetOrigin, positions, wsOrigin });
-  if (positions.length === 0) return <Empty message="No open positions." />;
+  if (positions.length === 0) {
+    return (
+      <View style={styles.panel}>
+        <EmptyResult icon="bag" style={styles.empty} title="No open positions" />
+      </View>
+    );
+  }
   return (
     <View style={styles.list}>
       {positions.map((position) => {
@@ -155,21 +181,38 @@ function Positions({
   );
 }
 
-function TradeHistory({ activity }: { readonly activity: PhoenixActivity | null }) {
+function accountChips(positions: number | undefined, history: number): readonly FilterChip<AccountTab>[] {
+  return [
+    { id: 'positions', label: 'Positions', icon: 'bag', tone: 'green', count: positions === undefined || positions === 0 ? undefined : positions },
+    { id: 'history', label: 'History', icon: 'clock', tone: 'sky', count: history === 0 ? undefined : history },
+  ];
+}
+
+type HistoryItem =
+  | { readonly kind: 'fill'; readonly time: number; readonly trade: PhoenixTradeActivity }
+  | { readonly kind: 'order'; readonly time: number; readonly order: PhoenixOrderActivity };
+
+/** The latest twelve fills and orders, newest first; an order that filled shows as its fill. */
+function historyItems(activity: PhoenixActivity | null): readonly HistoryItem[] {
   const fillOrderIds = new Set(activity?.trades.map(phoenixOrderKey) ?? []);
-  const history = [
-    ...(activity?.trades.map((trade) => ({ kind: 'fill' as const, time: trade.createdAtMs, trade })) ?? []),
+  return [
+    ...(activity?.trades.map((trade): HistoryItem => ({ kind: 'fill', time: trade.createdAtMs, trade })) ?? []),
     ...(activity?.orders
       .filter((order) => order.orderStatus !== 'filled' || !fillOrderIds.has(phoenixOrderKey(order)))
-      .map((order) => ({ kind: 'order' as const, order, time: order.updatedAtMs })) ?? []),
+      .map((order): HistoryItem => ({ kind: 'order', order, time: order.updatedAtMs })) ?? []),
   ].sort((left, right) => right.time - left.time).slice(0, 12);
+}
 
-  if (history.length === 0) return <Empty message="No Phoenix order activity." />;
+function TradeHistory({ history }: { readonly history: readonly HistoryItem[] }) {
   return (
-    <View style={styles.list}>
-      {history.map((item) => item.kind === 'fill'
-        ? <TradeRow key={`fill:${item.trade.historyId}`} trade={item.trade} />
-        : <OrderHistoryRow key={`order:${phoenixOrderKey(item.order)}`} order={item.order} />)}
+    <View style={styles.panel}>
+      {history.length === 0 ? (
+        <EmptyResult icon="clock" style={styles.empty} title="No trades yet" />
+      ) : history.map((item, index) => (
+        <View key={item.kind === 'fill' ? `fill:${item.trade.historyId}` : `order:${phoenixOrderKey(item.order)}`} style={index > 0 && styles.divided}>
+          {item.kind === 'fill' ? <TradeRow trade={item.trade} /> : <OrderHistoryRow order={item.order} />}
+        </View>
+      ))}
     </View>
   );
 }
@@ -179,7 +222,7 @@ function TradeRow({ trade }: { readonly trade: PhoenixTradeActivity }) {
   return (
     <View style={styles.historyRow}>
       <View style={styles.historyText}>
-        <Text style={styles.itemTitle}>{trade.symbol} · {trade.side.replace('_', ' ')}</Text>
+        <Text numberOfLines={1} style={styles.itemTitle}>{trade.symbol} · {sentence(trade.side.split('_').join(' '))}</Text>
         <Text selectable style={styles.detail}>{decimal(trade.amount)} at ${decimal(trade.price)} · Fee ${decimal(trade.fee)}</Text>
       </View>
       <View style={styles.historyValue}>
@@ -200,8 +243,8 @@ function OrderHistoryRow({ order }: { readonly order: PhoenixOrderActivity }) {
   return (
     <View style={styles.historyRow}>
       <View style={styles.historyText}>
-        <Text style={styles.itemTitle}>
-          {order.symbol} · {order.side === 'bid' ? 'buy' : 'sell'} {order.orderType.split('_').join(' ')}
+        <Text numberOfLines={1} style={styles.itemTitle}>
+          {order.symbol} · {order.side === 'bid' ? 'Buy' : 'Sell'} {order.orderType.split('_').join(' ')}
         </Text>
         <Text selectable style={styles.detail}>
           {decimal(order.filledAmount)} / {decimal(order.amount)} filled
@@ -210,17 +253,13 @@ function OrderHistoryRow({ order }: { readonly order: PhoenixOrderActivity }) {
         </Text>
       </View>
       <View style={styles.historyValue}>
-        <Text style={statusStyle}>{order.orderStatus.split('_').join(' ')}</Text>
+        <Text style={statusStyle}>{sentence(order.orderStatus.split('_').join(' '))}</Text>
         <Text style={styles.detail}>
           {new Date(order.updatedAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </Text>
       </View>
     </View>
   );
-}
-
-function Empty({ message }: { readonly message: string }) {
-  return <Text accessibilityLiveRegion="polite" style={styles.status}>{message}</Text>;
 }
 
 function useTradeAccountData(apiOrigin: string, account: string | null) {
@@ -260,25 +299,32 @@ function decimal(value: string): string {
   try { return formatAmountWithCommas(parseAmount(value, 10)); } catch { return value; }
 }
 
+function sentence(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 function zero(value: string): boolean {
   return /^-?0+(?:\.0+)?$/u.test(value);
 }
 
 const styles = StyleSheet.create({
-  // Tabs and content straight on the page: no fill, rim or inset of its own.
   section: { gap: spacing.sm },
-  status: { ...typography.bodyCompact, paddingVertical: spacing.lg, textAlign: 'center', color: colors.textMuted },
-  errorRow: { gap: spacing.sm, alignItems: 'center', paddingVertical: spacing.lg },
-  error: { ...typography.bodyCompact, textAlign: 'center', color: colors.negative },
-  stale: { ...typography.caption, color: colors.textSecondary },
-  retry: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radii.sm },
-  retryLabel: { ...typography.label, color: colors.textPrimary },
+  // The floor the views share; positions grow it, nothing shrinks it below.
+  content: { minHeight: CONTENT_MIN_HEIGHT },
+  panel: { minHeight: CONTENT_MIN_HEIGHT },
+  centred: { alignItems: 'center', justifyContent: 'center' },
+  // The shared empty view, straight on the page, tightened to sit in the section.
+  empty: { flexGrow: 1, paddingTop: spacing.lg, paddingBottom: spacing.lg, paddingHorizontal: spacing.md },
   list: { gap: spacing.sm },
-  itemTitle: { ...typography.label, color: colors.textPrimary },
-  long: { ...typography.bodyCompact, color: colors.positive, fontVariant: ['tabular-nums'] },
-  short: { ...typography.bodyCompact, color: colors.negative, fontVariant: ['tabular-nums'] },
-  historyRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  historyText: { flex: 1, minWidth: 0, gap: spacing.xxs },
-  historyValue: { alignItems: 'flex-end', gap: spacing.xxs },
-  detail: { ...typography.caption, color: colors.textMuted, fontVariant: ['tabular-nums'] },
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  historyRow: { minHeight: 64, paddingHorizontal: spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingVertical: spacing.sm },
+  historyText: { flex: 1, minWidth: 0, gap: 2 },
+  historyValue: { alignItems: 'flex-end', gap: 2 },
+  // 16.8:1 on the page.
+  itemTitle: { ...interfaceType.cardTitle, color: colors.textPrimary },
+  // The outcome in the price inks (4.9:1 / 5.8:1), tabular.
+  long: { ...interfaceType.figure, color: colors.positive },
+  short: { ...interfaceType.figure, color: colors.negative },
+  // 5.9:1 on the page.
+  detail: { ...interfaceType.figureCaption, color: colors.textSecondary },
 });

@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
-import { ActionButton } from '@/components/ui/ActionButton';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { DraggableSheet } from '@/components/ui/DraggableSheet';
 import { ProgressiveBlur } from '@/components/ui/ProgressiveBlur';
 import { readAppConfig } from '@/config/appConfig';
@@ -15,7 +15,7 @@ import {
   type PhoenixMarket,
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
-import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
+import { colors, layout, spacing, typography } from '@/theme/tokens';
 
 /**
  * How long after the bar appears it declines to act.
@@ -27,8 +27,8 @@ import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
  */
 const ARM_DELAY_MS = 350;
 
-/** Height of the two actions plus the band the blur fades across. */
-const BAR_HEIGHT = 52;
+/** Height of the two actions: the raised button's 52 face on its 4 lip. */
+const BAR_HEIGHT = 56;
 const BLUR_RUN_UP = spacing.xl;
 const BAR_BASE_PAD = spacing.xs;
 
@@ -125,29 +125,23 @@ export function OrderActionBar({
       )}
 
       <View style={styles.actions}>
-        <ActionButton
+        {/* The app's raised, gooey buttons: a pill face on a deeper lip of its own hue that the press
+            pushes down onto and springs back from, in the trade colours (green and red, white labels). */}
+        <ChunkyButton
           accessibilityHint="Opens the order ticket on this side"
           disabled={!tradable}
-          glow
-          gooey
           label="Buy / Long"
           onPress={() => open('long')}
-          radius={radii.md}
-          size="large"
           style={styles.action}
-          tone="positive"
+          variant="green"
         />
-        <ActionButton
+        <ChunkyButton
           accessibilityHint="Opens the order ticket on this side"
           disabled={!tradable}
-          glow
-          gooey
           label="Sell / Short"
           onPress={() => open('short')}
-          radius={radii.md}
-          size="large"
           style={styles.action}
-          tone="negative"
+          variant="red"
         />
       </View>
 

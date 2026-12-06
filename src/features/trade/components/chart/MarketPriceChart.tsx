@@ -15,6 +15,7 @@ import Animated, {
 import { Loader } from '@/components/feedback/Loader';
 import { RollingText } from '@/components/motion/RollingText';
 import { LiveEnd, RevealLayer } from '@/features/trade/components/chart/ChartReveal';
+import { baseX, clampShift, viewX, ZOOM_MAX, ZOOM_OVERSHOOT } from '@/features/trade/components/chart/chartZoom';
 import { ChartModeToggle, ChartRangeSelector } from '@/features/trade/components/chart/ChartRangeSelector';
 import {
   buildChartSeries,
@@ -31,10 +32,12 @@ import { colors, light, motion, spacing, typography } from '@/theme/tokens';
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 const CANVAS_HEIGHT = 260;
 /** Room on the right for the price labels and the live pill, and at the foot for the times. */
-const INSETS: ChartInsets = { top: 12, right: 72, bottom: 28, left: 0 };
+// No time labels along the foot any more, so the plot runs nearly to the canvas's bottom edge.
+const INSETS: ChartInsets = { top: 12, right: 72, bottom: 12, left: 0 };
 const DOT = 14;
 const RANGE_WORDS: Readonly<Record<ChartRange, string>> = {
-  LIVE: 'Live',
+  // Nothing beside a live move: the selected LIVE chip already says it. Read aloud as "live".
+  LIVE: '',
   '1D': 'Past day',
   '1W': 'Past week',
   '1M': 'Past month',
@@ -44,6 +47,7 @@ const RANGE_WORDS: Readonly<Record<ChartRange, string>> = {
 const { chart } = motion;
 const FADE_IN = { duration: chart.fadeInMs, easing: Easing.out(Easing.quad) } as const;
 const GLIDE = { duration: chart.glideMs, easing: Easing.out(Easing.cubic) } as const;
+const ZOOM_SETTLE = { duration: chart.fadeOutMs * 2, easing: Easing.out(Easing.cubic) } as const;
 
 /**
  * The market's name, its live price and move, and its price as one bold line, straight on the page.
@@ -168,17 +172,44 @@ export const MarketPriceChart = memo(function MarketPriceChart({
     idleTime.set(RANGE_WORDS[range]);
   }, [idleTime, range]);
 
+  // Zoom and pan, owned here and read by the drawing on the UI thread (`chartZoom`). Pinch to expand
+  // or shrink any range around the fingers, move two fingers to pan along it, double-tap to fit it
+  // again. A pinch past 1× stretches like a rubber band and springs back. A new range or type opens
+  // fitted: the zoom eases back as the old drawing fades and the new one draws in.
+  const zoom = useSharedValue(1);
+  const shift = useSharedValue(0);
+  const view = useMemo(() => ({ zoom, shift }), [shift, zoom]);
+  const plotLeft = useSharedValue(INSETS.left);
+  const plotWidth = useSharedValue(0);
+  const pinching = useSharedValue(0);
+  const pinchStart = useSharedValue({ zoom: 1, anchor: 0 });
+  useEffect(() => {
+    if (current === null) return;
+    plotLeft.set(current.plotLeft);
+    plotWidth.set(current.plotRight - current.plotLeft);
+  }, [current, plotLeft, plotWidth]);
+  useEffect(() => {
+    if (currentKey === null) return;
+    zoom.set(reduceMotion ? 1 : withTiming(1, ZOOM_SETTLE));
+    shift.set(reduceMotion ? 0 : withTiming(0, ZOOM_SETTLE));
+  }, [currentKey, reduceMotion, shift, zoom]);
+
   const scrub = useSharedValue(-1);
   const scrubbing = useSharedValue(0);
   const dotX = useSharedValue(0);
   const dotY = useSharedValue(0);
   const pan = useMemo(() => {
-    const follow = (x: number) => {
+    const follow = (screenX: number) => {
       'worklet';
       const atX = xs.get();
       const atY = ys.get();
       const count = atX.length;
       if (count < 2) return;
+      const left = plotLeft.get();
+      const z = zoom.get();
+      const s = shift.get();
+      // The finger in base pixels, so the search runs over the layout as it was built.
+      const x = baseX(screenX, left, z, s);
       // The last point at or before the finger, by binary search over the times' x positions.
       let lo = 0;
       let hi = count - 1;
@@ -192,23 +223,67 @@ export const MarketPriceChart = memo(function MarketPriceChart({
       const x1 = atX[next] as number;
       const share = x1 > x0 ? Math.min(Math.max((x - x0) / (x1 - x0), 0), 1) : 0;
       scrub.set(share > 0.5 ? next : lo);
-      dotX.set(Math.min(Math.max(x, atX[0] as number), atX[count - 1] as number));
+      dotX.set(viewX(Math.min(Math.max(x, atX[0] as number), atX[count - 1] as number), left, z, s));
       dotY.set((atY[lo] as number) * (1 - share) + (atY[next] as number) * share);
     };
-    return Gesture.Pan()
+    const endScrub = () => {
+      'worklet';
+      scrub.set(-1);
+      scrubbing.set(withTiming(0, { duration: chart.dotOutMs }));
+    };
+    // One finger reads past prices.
+    const read = Gesture.Pan()
+      .maxPointers(1)
       .activeOffsetX([-6, 6])
       .failOffsetY([-14, 14])
       .onStart((event) => {
+        if (pinching.get() === 1) return;
         follow(event.x);
         scrubbing.set(withSpring(1, chart.dotPop));
         runOnJS(tick)();
       })
-      .onUpdate((event) => follow(event.x))
+      .onUpdate((event) => {
+        if (pinching.get() === 0) follow(event.x);
+      })
+      .onFinalize(endScrub);
+    // Two fingers zoom about their midpoint and pan with it: the base x under the fingers when they
+    // landed stays under them as they spread, pinch and move.
+    const pinch = Gesture.Pinch()
+      .onStart((event) => {
+        pinching.set(1);
+        endScrub();
+        const z = zoom.get();
+        pinchStart.set({ zoom: z, anchor: baseX(event.focalX, plotLeft.get(), z, shift.get()) });
+      })
+      .onUpdate((event) => {
+        const start = pinchStart.get();
+        const raw = start.zoom * event.scale;
+        // Past either limit the pinch gives less and less, as a rubber band does.
+        const z = raw < 1
+          ? Math.max(1 - (1 - raw) * 0.35, ZOOM_OVERSHOOT)
+          : raw > ZOOM_MAX ? ZOOM_MAX + (raw - ZOOM_MAX) * 0.2 : raw;
+        const left = plotLeft.get();
+        const width = plotWidth.get();
+        zoom.set(z);
+        const wanted = left + (start.anchor - left) * z - event.focalX;
+        shift.set(z < 1 ? (width * (z - 1)) / 2 : clampShift(wanted, z, width));
+      })
       .onFinalize(() => {
-        scrub.set(-1);
-        scrubbing.set(withTiming(0, { duration: chart.dotOutMs }));
+        pinching.set(0);
+        const z = Math.min(Math.max(zoom.get(), 1), ZOOM_MAX);
+        if (z !== zoom.get()) zoom.set(withSpring(z, chart.zoomSettle));
+        const s = clampShift(shift.get(), z, plotWidth.get());
+        if (s !== shift.get()) shift.set(withSpring(s, chart.zoomSettle));
       });
-  }, [dotX, dotY, scrub, scrubbing, xs, ys]);
+    // A double tap fits the whole range again.
+    const fit = Gesture.Tap()
+      .numberOfTaps(2)
+      .onEnd(() => {
+        zoom.set(withSpring(1, chart.zoomSettle));
+        shift.set(withSpring(0, chart.zoomSettle));
+      });
+    return Gesture.Simultaneous(pinch, read, fit);
+  }, [dotX, dotY, pinchStart, pinching, plotLeft, plotWidth, scrub, scrubbing, shift, xs, ys, zoom]);
 
   const scrubPriceProps = useAnimatedProps(() => {
     const text = prices.get()[Math.max(scrub.get(), 0)] ?? '';
@@ -240,6 +315,8 @@ export const MarketPriceChart = memo(function MarketPriceChart({
   };
   const upStyle = useAnimatedStyle(() => ({ opacity: idleChange.get() === '' ? 0 : isUp() }));
   const downStyle = useAnimatedStyle(() => ({ opacity: idleChange.get() === '' ? 0 : 1 - isUp() }));
+  // No range words beside the move: the label shows only while a finger reads a past price's time.
+  const timeStyle = useAnimatedStyle(() => ({ opacity: scrub.get() < 0 ? 0 : 1 }));
   const restPriceStyle = useAnimatedStyle(() => ({ opacity: scrub.get() < 0 ? 1 : 0 }));
   const scrubPriceStyle = useAnimatedStyle(() => ({ opacity: scrub.get() < 0 ? 0 : 1 }));
 
@@ -258,7 +335,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
 
   return (
     <View style={styles.root}>
-      <View accessibilityLabel={`${title}, ${priceSource}${restPrice ? `, ${restPrice}` : ''}${current === null ? '' : `, ${current.change} ${RANGE_WORDS[range].toLowerCase()}`}`} accessible style={styles.readout}>
+      <View accessibilityLabel={`${title}, ${priceSource}${restPrice ? `, ${restPrice}` : ''}${current === null ? '' : `, ${current.change} ${(RANGE_WORDS[range] || 'live').toLowerCase()}`}`} accessible style={styles.readout}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.source}>{priceSource}</Text>
@@ -280,13 +357,13 @@ export const MarketPriceChart = memo(function MarketPriceChart({
               <AnimatedTextInput animatedProps={downChangeProps} editable={false} importantForAccessibility="no" style={[styles.changeText, styles.changeDown]} />
             </Animated.View>
           </View>
-          <AnimatedTextInput animatedProps={timeProps} defaultValue={RANGE_WORDS[range]} editable={false} importantForAccessibility="no" style={styles.time} />
+          <AnimatedTextInput animatedProps={timeProps} defaultValue={RANGE_WORDS[range]} editable={false} importantForAccessibility="no" style={[styles.time, timeStyle]} />
         </View>
       </View>
 
       <GestureDetector gesture={pan}>
         <View
-          accessibilityHint="Drag across the chart to read past prices"
+          accessibilityHint="Drag across the chart to read past prices. Pinch to zoom, double-tap to fit"
           accessibilityLabel={`${range === 'LIVE' ? 'Live' : range} ${mode === 'candle' ? 'candle' : 'price'} chart`}
           onLayout={onLayout}
           style={styles.canvas}
@@ -301,6 +378,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
               onRevealed={onRevealed}
               reduceMotion={reduceMotion}
               series={layer}
+              view={view}
             />
           )))}
           {current !== null && livePrice !== null ? (
@@ -313,6 +391,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
               reduceMotion={reduceMotion}
               scrubbing={scrubbing}
               series={current}
+              view={view}
             />
           ) : null}
           <Animated.View pointerEvents="none" style={[styles.guide, guideStyle]} />
