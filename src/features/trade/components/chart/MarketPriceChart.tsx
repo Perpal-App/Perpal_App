@@ -250,7 +250,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
   }));
   const tone = current?.up === false ? light.chart.down : light.chart.up;
   const restPrice = livePriceText ?? current?.prices[current.prices.length - 1] ?? '';
-  const priceSource = livePriceText !== null ? 'Phoenix mark' : restPrice ? 'Phoenix mark delayed' : 'Phoenix mark unavailable';
+  const priceSource = livePriceText !== null ? 'Mark price' : restPrice ? 'Last mark price' : 'Mark price unavailable';
   const onLayout = (event: LayoutChangeEvent) => {
     const next = Math.round(event.nativeEvent.layout.width);
     if (next !== width) setWidth(next);

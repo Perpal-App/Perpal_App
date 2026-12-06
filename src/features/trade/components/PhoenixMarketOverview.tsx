@@ -53,6 +53,7 @@ export function PhoenixMarketOverview({
       <View style={styles.split}>
         <View style={styles.row}>
           <Figure label="Bid liquidity" value={bidPercent === null ? null : `${bidPercent}%`} />
+          <Figure align="center" label="Book mid" value={depth === null ? null : formatCompactTokenPrice(depth.mid)} />
           <Figure label="Ask liquidity" value={bidPercent === null ? null : `${100 - bidPercent}%`} align="right" />
         </View>
         {bidPercent === null ? null : (
@@ -106,6 +107,7 @@ function summarizeDepth(book: PhoenixOrderBook, bid: Amount, ask: Amount) {
     bids,
     asks,
     window,
+    mid: amountFromBaseUnits(twiceMid / 2n, bid.decimals),
     bidValue: amountFromBaseUnits(bids.total, bid.decimals),
     askValue: amountFromBaseUnits(asks.total, ask.decimals),
     bidPercent: total === 0n ? null : Number((bids.total * 100n + total / 2n) / total),
