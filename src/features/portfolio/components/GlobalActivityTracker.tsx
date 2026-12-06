@@ -4,8 +4,6 @@ import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-nat
 
 import { EmptyHistoryMark } from '@/assets/svg/EmptyHistoryMark';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
-import { useSteadyFlag } from '@/components/feedback/useSteadyFlag';
-import { PressableScale } from '@/components/ui/PressableScale';
 import {
   ActivityFilters,
   activityFilterIcon,
@@ -31,13 +29,10 @@ import {
   readInAppNotifications,
   subscribeInAppNotifications,
 } from '@/storage/inAppNotifications';
-import { colors, interfaceType, layout, radii, spacing } from '@/theme/tokens';
+import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
 
 const NO_ACTIVITY: readonly ActivityItem[] = [];
 const KEEP_VISIBLE = { minIndexForVisible: 1, autoscrollToTopThreshold: 24 };
-/** A stale feed is announced only after this long; the notice clears after this long healthy. */
-const NOTICE_SHOW_MS = 15_000;
-const NOTICE_HIDE_MS = 10_000;
 
 /**
  * The account's history: trades from the venue, fund movements from the venue and from this device.
@@ -71,6 +66,7 @@ export function GlobalActivityTracker({
 }) {
   const remote = usePhoenixActivity(apiOrigin, account);
   const wallet = useSolanaWalletActivity({
+    keepFresh: true,
     phoenixProgramId,
     tradingAddress: previousWallet,
     mainAddress: mainAccount,
@@ -88,14 +84,14 @@ export function GlobalActivityTracker({
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [prepared, setPrepared] = useState<{ readonly account: string; readonly items: readonly ActivityItem[] } | null>(null);
-  const remoteReady = remote.state.status === 'ready';
-  const walletReady = wallet.state.status === 'ready';
+  const remoteReady = remote.status === 'ready';
+  const walletReady = wallet.status === 'ready';
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
     void waitForWalletActivityIdle(controller.signal).then(() => {
       if (controller.signal.aborted) return;
       const startedAt = performance.now();
-      const items = mergeActivity(remote.state.data, local, wallet.state.data, {
+      const items = mergeActivity(remote.data, local, wallet.data, {
         nowMs: Date.now(),
         remoteReady,
         walletReady,
@@ -107,7 +103,7 @@ export function GlobalActivityTracker({
       startTransition(() => setPrepared((current) => controller.signal.aborted ? current : { account, items }));
     });
     return () => controller.abort();
-  }, [account, local, remote.state.data, remoteReady, wallet.state.data, walletReady]));
+  }, [account, local, remote.data, remoteReady, wallet.data, walletReady]));
   const current = prepared?.account === account ? prepared : null;
   const items = current?.items ?? NO_ACTIVITY;
   const visible = useMemo(() => {
@@ -127,47 +123,20 @@ export function GlobalActivityTracker({
     );
   }, [onOpenItem, visible]);
 
-  const failed = remote.state.status === 'error' || wallet.state.status === 'error';
-  const remoteUnavailable = failed
-    || remote.state.status === 'stale'
-    || wallet.state.status === 'stale';
-  // The notice sits above the filters, so it must not blink with every rate-limited poll (each blink
-  // pushed the whole screen down and back). A failure shows at once; a stale feed only once it has
-  // stayed stale, and either clears only after the feeds have stayed healthy.
-  const notice = useSteadyFlag(remoteUnavailable, {
-    hideAfterMs: NOTICE_HIDE_MS,
-    showAfterMs: failed || items.length === 0 ? 0 : NOTICE_SHOW_MS,
-  });
-  const loading = current === null || (!failed && (
-    remote.state.status === 'loading' || wallet.state.status === 'loading'
-  ));
+  const unavailable = remote.status === 'error' || wallet.status === 'error'
+    || remote.status === 'stale' || wallet.status === 'stale';
+  const loading = current === null || (!unavailable && (remote.status === 'loading' || wallet.status === 'loading'));
   const narrowed = filter !== 'all' || deferredQuery.trim().length > 0;
   const listHeader = (
     <View style={styles.listHeader}>
       {header}
-      {notice ? (
-        <View style={styles.header}>
-          <Text accessibilityLiveRegion="polite" style={styles.notice}>Activity may be out of date.</Text>
-          <PressableScale
-            accessibilityLabel="Retry activity"
-            accessibilityRole="button"
-            onPress={() => {
-              remote.refresh();
-              wallet.refresh();
-            }}
-            style={styles.retry}
-          >
-            <Text style={styles.retryText}>Retry</Text>
-          </PressableScale>
-        </View>
-      ) : null}
       <ActivityFilters
         filter={filter}
         onFilterChange={setFilter}
         onQueryChange={setQuery}
         query={query}
       />
-      {remote.state.data?.truncated ? (
+      {remote.data?.truncated ? (
         <Text accessibilityRole="alert" selectable style={styles.error}>
           Showing the latest available provider history.
         </Text>
@@ -181,13 +150,14 @@ export function GlobalActivityTracker({
       <ActivityRowSkeleton />
       <ActivityRowSkeleton />
     </View>
-  ) : items.length === 0 ? (remoteUnavailable ? null : <EmptyHistory />) : (
+  ) : items.length === 0 ? <EmptyHistory unavailable={unavailable} /> : (
     <NoMatches
       filter={filter}
       onReset={() => {
         setFilter('all');
         setQuery('');
       }}
+      partial={unavailable}
       query={deferredQuery.trim()}
     />
   );
@@ -238,17 +208,19 @@ const NOTHING_YET: Readonly<Record<ActivityFilter, string>> = {
 function NoMatches({
   filter,
   onReset,
+  partial,
   query,
 }: {
   readonly filter: ActivityFilter;
   readonly onReset: () => void;
+  readonly partial: boolean;
   readonly query: string;
 }) {
   return (
     <EmptyResult
       action={{ label: 'Show all activity', onPress: onReset }}
       icon={query.length > 0 ? 'grid' : activityFilterIcon(filter)}
-      title={query.length > 0 ? `No results for “${query}”` : NOTHING_YET[filter]}
+      title={partial ? 'No matches in loaded history' : query.length > 0 ? `No results for “${query}”` : NOTHING_YET[filter]}
     />
   );
 }
@@ -259,7 +231,7 @@ function NoMatches({
  * The illustration is hidden from assistive tech — it carries nothing the heading beneath it does not
  * already state, so announcing it would only add noise.
  */
-function EmptyHistory() {
+function EmptyHistory({ unavailable }: { readonly unavailable: boolean }) {
   return (
     <View style={styles.empty}>
       <View
@@ -269,9 +241,8 @@ function EmptyHistory() {
       >
         <EmptyHistoryMark />
       </View>
-      <Text accessibilityRole="header" style={styles.emptyTitle}>No activity yet</Text>
-      <Text style={styles.emptyMessage}>
-        Orders, trades, deposits, and withdrawals will appear here as they happen.
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.emptyTitle}>
+        {unavailable ? 'History temporarily unavailable' : 'No activity yet'}
       </Text>
     </View>
   );
@@ -286,22 +257,6 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   listHeader: { gap: spacing.md, paddingBottom: spacing.sm },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-  },
-  notice: { ...interfaceType.caption, flex: 1, color: colors.textSecondary },
-  retry: {
-    minWidth: 52,
-    minHeight: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: colors.surfaceElevated,
-  },
-  retryText: { ...interfaceType.controlCompact, color: colors.accentSoft },
   entry: { gap: spacing.xs, marginBottom: spacing.xs, marginHorizontal: -spacing.sm },
   loading: { gap: spacing.xs, marginHorizontal: -spacing.sm },
   error: { ...interfaceType.caption, color: colors.negative },
@@ -314,11 +269,5 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xl,
     paddingBottom: spacing.xxl * 2,
   },
-  emptyTitle: { ...interfaceType.headline, marginTop: spacing.xs, color: colors.textPrimary },
-  emptyMessage: {
-    ...interfaceType.caption,
-    maxWidth: 260,
-    color: colors.textMuted,
-    textAlign: 'center',
-  },
+  emptyTitle: { ...interfaceType.headline, marginTop: spacing.xs, color: colors.textPrimary, textAlign: 'center' },
 });

@@ -109,7 +109,6 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
       stopPending();
       const request = new AbortController();
       controller = request;
-      let activityFailed = false;
 
       try {
         const mode = needsBackfill ? 'backfill' : 'latest';
@@ -119,12 +118,20 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
             apiOrigin,
             signal: request.signal,
           }),
-          fetchPhoenixActivity(apiOrigin, account, request.signal, mode).then((activity) => {
-            if (!disposed && !request.signal.aborted && controller === request) {
-              publishPhoenixActivitySnapshot({ account, activity, apiOrigin });
-            }
-            return activity;
-          }),
+          fetchPhoenixActivity(apiOrigin, account, request.signal, mode).then(
+            (activity) => {
+              if (!disposed && !request.signal.aborted && controller === request) {
+                publishPhoenixActivitySnapshot({ account, activity, apiOrigin });
+              }
+              return activity;
+            },
+            (cause: unknown) => {
+              if (!disposed && !request.signal.aborted && controller === request) {
+                markPhoenixActivityUnavailable({ account, apiOrigin, rateLimited: isPhoenixRateLimited(cause) });
+              }
+              throw cause;
+            },
+          ),
         ]);
         if (disposed || request.signal.aborted || controller !== request) return;
         if (portfolioResult.status === 'rejected') throw portfolioResult.reason;
@@ -175,10 +182,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
         // Account funding is safety-critical and is settled even when the independent history feed is
         // unavailable. The old ordering threw on activity first, so one history timeout could stop a
         // confirmed deposit from being reconciled and published to the market ticket.
-        if (activityResult.status === 'rejected') {
-          activityFailed = true;
-          throw activityResult.reason;
-        }
+        if (activityResult.status === 'rejected') throw activityResult.reason;
         const activity = activityResult.value;
 
         if (checkpoint === null) {
@@ -220,13 +224,6 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
       } catch (cause) {
         if (disposed || request.signal.aborted || controller !== request) return;
         failures += 1;
-        if (activityFailed) {
-          markPhoenixActivityUnavailable({
-            account,
-            apiOrigin,
-            rateLimited: isPhoenixRateLimited(cause),
-          });
-        }
         // No account identifiers or provider payloads are logged here. The visible screen keeps
         // its last authoritative snapshot while the bounded retry loop recovers.
         if (__DEV__ && !isPhoenixRateLimited(cause)) {
