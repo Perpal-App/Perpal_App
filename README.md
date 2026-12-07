@@ -133,7 +133,7 @@ Funding steps and orders save their progress to SecureStore before each send, an
 
 ## Trading
 
-The ticket sizes an order for an active Phoenix market from a USDC amount and selected leverage. Cross-margin markets share one Phoenix collateral balance. Phoenix markets that require isolated margin use a reusable subaccount when one is available. An order on a market with an open position shows whether it increases, reduces, closes, or reverses that position before signing. Other markets remain tradable subject to the account's available margin.
+The ticket sizes an order for an active Phoenix market from a USDC amount and selected leverage. Cross-margin markets share one Phoenix collateral balance. Phoenix markets that require isolated margin use a reusable subaccount when one is available. The ticket shows whether an order increases, reduces, closes, or reverses an existing position. Buy or Sell approves the displayed order directly. Other markets remain tradable subject to the account's available margin.
 
 Perpal uses free Phoenix collateral and draws any shortfall from the main wallet. The main wallet signs and pays the network fee and any account rent in SOL. The device checks the reviewed position and live quote, then simulates the transaction before broadcasting.
 

@@ -1,11 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { AmountError, parseAmount } from '@/domain/money/amount';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
-import {
-  reviewPhoenixOrder, reviewPhoenixActivation,
-} from '@/features/trade/components/orderTicket/phoenixFirstTradeReview';
-import { buildInstantPhoenixOrderPlan } from '@/features/trade/buildInstantOrderPlan';
+import { reviewPhoenixActivation } from '@/features/trade/components/orderTicket/phoenixActivationReview';
 import { usePreparedPhoenixOrder } from '@/features/trade/hooks/usePreparedPhoenixOrder';
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
@@ -15,12 +11,9 @@ import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/
 import { quotePhoenixActivation, submitPhoenixActivation } from '@/integrations/perps/phoenix/phoenixActivation';
 import { isPhoenixRateLimited } from '@/integrations/perps/phoenix/phoenixApi';
 import {
-  preparePhoenixOrder,
+  isPhoenixPreparedOrderCurrent,
   PhoenixCommandPendingError,
-  PhoenixOrderValidationError,
   submitPhoenixOrder,
-  preparePhoenixOrderExecution,
-  validatePhoenixOrderDraft,
   type PhoenixOrderAction,
   type PhoenixOrderPlan,
   type PhoenixOrderSide,
@@ -28,7 +21,7 @@ import {
   type PhoenixOrderType,
   type PhoenixPreparedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrder';
-import { fetchFreshPhoenixPortfolio, type PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -101,8 +94,8 @@ export type PhoenixOrderVenue = {
  * typed, and this owns what is done with it. Nothing in here renders, and nothing in the component
  * awaits.
  *
- * The ticket action validates and prices the draft. An unactivated wallet sees its separate
- * activation cost first, then explicitly approves a freshly priced order.
+ * The ticket displays a prepared quote, and the Buy or Sell tap approves that exact quote. An
+ * unactivated wallet sees the separate Phoenix activation cost before it can trade.
  *
  * Invariants:
  *
@@ -123,8 +116,7 @@ export function usePhoenixOrderFlow(input: {
   const session = useTradingSession();
   const [phase, setPhase] = useState<PhoenixOrderPhase>('idle');
   const [placed, setPlaced] = useState<PhoenixOrderPlaced | null>(null);
-  const [firstOrderOwner, setFirstOrderOwner] = useState<string | null>(null);
-  const activationConfirmedOwner = useRef<string | null>(null);
+  const activation = useRef<{ owner: string; confirmed: boolean } | null>(null);
   const controller = useRef<AbortController | null>(null);
   const placing = useRef(false);
   const latestMark = useRef(input.snapshot);
@@ -133,13 +125,9 @@ export function usePhoenixOrderFlow(input: {
   }, [input.snapshot]);
   const readMarketMark = () => latestMark.current;
   const account = session.mainWalletAddress;
-  const awaitingFirstOrder = account !== null && account === firstOrderOwner;
-  const activationRequested = !awaitingFirstOrder && input.portfolioState.portfolio?.initialized === false;
-  const reviewRequested = awaitingFirstOrder || activationRequested;
   const warm = usePreparedPhoenixOrder({
     ...input, account,
-    enabled: (phase === 'idle' || phase === 'indexing') && placed === null &&
-      input.recovery.checked && !input.recovery.pending,
+    enabled: (phase === 'idle' || phase === 'indexing') && placed === null && !input.recovery.pending,
     portfolio: input.portfolioState.portfolio,
     signer: session.signer,
   });
@@ -163,200 +151,63 @@ export function usePhoenixOrderFlow(input: {
 
   const abortPending = () => controller.current?.abort();
 
-  /** Validates and prices the draft. Returns the plan to sign, or `null` when it was refused or superseded. */
-  const price = async (): Promise<{
-    readonly plan: PhoenixOrderPlan;
-    readonly portfolio?: PhoenixPortfolioSnapshot;
-    readonly prepared?: PhoenixPreparedOrder;
-    readonly reviewSignal?: AbortSignal;
-  } | null> => {
-    const { draft, market, venue } = input;
-    let snapshot = input.snapshot;
-    if (account === null || session.signer === null) {
-      session.retryRestore();
-      return null;
-    }
-    try {
-      validatePhoenixOrderDraft({
-          action: draft.action,
-          collateral: draft.collateral,
-          leverage: draft.leverage,
-          market,
-          orderPrice: draft.limitPrice,
-          orderType: draft.orderType,
-          side: draft.side,
-          snapshot,
-          stopLossPrice: draft.stopLoss,
-          takeProfitPrice: draft.takeProfit,
-          tpSlEnabled: draft.tpSlEnabled,
-          triggerPrice: draft.triggerPrice,
-      });
-    } catch (cause) {
-      showAppToast({
-        outcome: 'error',
-        message: toastReason(cause, 'Check the order.'),
-      });
-      return null;
-    }
-
-    const prepared = warm.takeOrder();
-    if (prepared !== null) {
-      const abort = new AbortController();
-      controller.current?.abort();
-      controller.current = abort;
-      const reviewSignal = reviewRequested || requiresOrderReview(prepared.plan) ? abort.signal : undefined;
-      return { plan: prepared.plan, prepared, ...(reviewSignal === undefined ? {} : { reviewSignal }) };
-    }
-
-    // Priced on the device from reads already in hand, when they are current enough, so the order goes at
-    // once. Anything more than pricing — a collateral transfer to build, a read past its bound — falls
-    // through to the full path below, which reads everything afresh.
-    if (!reviewRequested) {
-      let instant: PhoenixOrderPlan | null = null;
-      try {
-        instant = buildInstantPhoenixOrderPlan({
-          account,
-          draft,
-          market,
-          portfolio: input.portfolioState.portfolio,
-          recoveryClear: input.recovery.checked && !input.recovery.pending,
-          snapshot,
-        });
-      } catch (cause) {
-        // The order builder's refusals are the same whichever path asks, so they are shown now rather
-        // than after a round of network calls. Anything else, such as a stale price, is the full path's.
-        if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
-          showAppToast({ outcome: 'error', message: toastReason(cause, 'Check the order.') });
-          return null;
-        }
-      }
-      if (instant !== null) {
-        controller.current?.abort();
-        const portfolio = input.portfolioState.portfolio;
-        return { plan: instant, ...(portfolio === null ? {} : { portfolio }) };
-      }
-    }
-
+  const activate = async () => {
+    if (account === null || session.signer === null) return;
     const abort = new AbortController();
     controller.current?.abort();
     controller.current = abort;
+    const { apiOrigin, rpcUrl } = input.venue;
     setPhase('preparing');
-    const startedAt = performance.now();
-    const stopPreparing = showAppProgressToast('Preparing order…');
-    abort.signal.addEventListener('abort', stopPreparing, { once: true });
     try {
-      const cached = input.portfolioState.portfolio;
-      const useCached = !reviewRequested && cached?.initialized && Date.now() - cached.fetchedAtMs < 5_000;
-      const readPortfolio = () => fetchFreshPhoenixPortfolio(venue.apiOrigin, account, abort.signal);
-      const startingPortfolio = useCached ? Promise.resolve(cached) : readPortfolio();
-      void startingPortfolio.catch(() => undefined);
-      const recoveryStatus = await input.recovery.reconcile(abort.signal);
-      if (recoveryStatus === 'pending' || recoveryStatus === 'indexing') {
-        throw new Error(recoveryStatus === 'indexing'
-          ? 'Phoenix is crediting the previous deposit.'
-          : 'A previous collateral transaction is still confirming.');
+      const recovery = await input.recovery.reconcile(abort.signal);
+      if (abort.signal.aborted) return;
+      if (recovery === 'pending' || recovery === 'indexing') {
+        setPhase('indexing');
+        return;
       }
-      if (awaitingFirstOrder && recoveryStatus === 'confirmed') activationConfirmedOwner.current = account;
-      const collateralBaseUnits = draft.action === 'open'
-        ? parseAmount(draft.collateral, 6).baseUnits
-        : 0n;
-      let portfolio = recoveryStatus === 'confirmed' ? await readPortfolio() : await startingPortfolio;
-      if (abort.signal.aborted) return null;
-      if (activationRequested && portfolio.initialized) {
+      const pending = activation.current?.owner === account ? activation.current : null;
+      if (pending !== null && recovery === 'confirmed') pending.confirmed = true;
+      const portfolio = pending?.confirmed
+        ? await waitForActivatedPortfolio(apiOrigin, account, abort.signal)
+        : await fetchFreshPhoenixPortfolio(apiOrigin, account, abort.signal);
+      if (abort.signal.aborted) return;
+      if (portfolio.initialized) {
         input.portfolioState.update(portfolio);
-        setFirstOrderOwner(account);
-        return null;
+        return;
       }
-      const rpc = { apiOrigin: venue.apiOrigin, rpcUrl: venue.rpcUrl, signal: abort.signal, signer: session.signer };
-      if (!portfolio.initialized) {
-        if (draft.action !== 'open') throw new Error('Phoenix account unavailable.');
-        if (activationConfirmedOwner.current !== account) {
-          const activationInput = { ...rpc, owner: account };
-          const quote = warm.activationQuote() ?? await quotePhoenixActivation(activationInput);
-          stopPreparing();
-          if (!await reviewPhoenixActivation(quote, abort.signal)) return null;
-          // A loader toast for as long as the activation is signing and landing, then one line saying
-          // how it went. A failure is reported by the catch below, once the loader is gone.
-          const stopActivating = showAppProgressToast('Activating Phoenix…');
-          let status: Awaited<ReturnType<typeof submitPhoenixActivation>>;
-          try {
-            status = await submitPhoenixActivation({
-              ...activationInput, reviewed: quote, publicSigner: session.phoenixSigner,
-            });
-          } finally {
-            stopActivating();
-          }
-          if (abort.signal.aborted) return null;
-          showAppToast(status === 'submitted'
-            ? { outcome: 'info', message: 'Activation confirming…' }
-            : { outcome: 'success', message: 'Phoenix activated' });
-          setFirstOrderOwner(account);
-          if (status === 'submitted') {
-            input.recovery.setPending(true);
-            setPhase('indexing');
-            return null;
-          }
-          activationConfirmedOwner.current = account;
+      const request = { apiOrigin, rpcUrl, owner: account, signer: session.signer, signal: abort.signal };
+      const quote = warm.activationQuote() ?? await quotePhoenixActivation(request);
+      if (!await reviewPhoenixActivation(quote, abort.signal)) return;
+      const stopActivating = showAppProgressToast('Activating Phoenix…');
+      try {
+        const status = await submitPhoenixActivation({ ...request, reviewed: quote, publicSigner: session.phoenixSigner });
+        if (abort.signal.aborted) return;
+        activation.current = { owner: account, confirmed: status === 'confirmed' };
+        if (status === 'submitted') {
+          setPhase('indexing');
+          input.recovery.setPending(true);
+          showAppToast({ outcome: 'info', message: 'Activation confirming…' });
+        } else {
+          showAppToast({ outcome: 'success', message: 'Phoenix activated' });
           refreshPortfolio();
-          return null;
         }
-        portfolio = await waitForActivatedPortfolio(venue.apiOrigin, account, abort.signal);
+      } finally {
+        stopActivating();
       }
-      if (portfolio !== cached) input.portfolioState.update(portfolio);
-      if (reviewRequested) snapshot = readMarketMark();
-      const nextPlan = await preparePhoenixOrder({
-        account,
-        action: draft.action,
-        apiOrigin: venue.apiOrigin,
-        collateralBaseUnits,
-        leverage: draft.action === 'open' ? Number(draft.leverage) : 1,
-        market,
-        orderPrice: draft.limitPrice,
-        orderType: draft.orderType,
-        portfolio,
-        side: draft.side,
-        snapshot,
-        signal: abort.signal,
-        walletFundingAddress: account,
-        transactionQuote: { feePayer: account, rpcUrl: venue.rpcUrl, signer: session.signer, usdcMint: venue.usdcMint },
-        ...(draft.tpSlEnabled
-          ? { stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit }
-          : {}),
-        triggerPrice: draft.triggerPrice,
-      });
-      let execution: PhoenixPreparedOrder | undefined;
-      const needsReview = reviewRequested || requiresOrderReview(nextPlan);
-      if (nextPlan.walletFunding !== undefined || needsReview) {
-        execution = await preparePhoenixOrderExecution({
-          ...rpc, account, feePayer: account, plan: nextPlan, portfolio, readMarketMark,
-        });
-      }
-      if (abort.signal.aborted) return null;
-      return { plan: execution?.plan ?? nextPlan, portfolio, ...(execution === undefined ? {} : { prepared: execution }),
-        ...(needsReview ? { reviewSignal: abort.signal } : {}) };
     } catch (cause) {
       if (!abort.signal.aborted) {
-        if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
-          showAppToast({ outcome: 'error', message: toastReason(cause, 'Check the order.') });
-        } else {
-          logTradeError('phoenix', 'preparation', cause, performance.now() - startedAt);
-          showAppToast({
-            outcome: 'error',
-            message: isPhoenixRateLimited(cause) ? PHOENIX_BUSY : toastReason(cause, 'Order failed. Try again.'),
-          });
-        }
-        setPhase('idle');
+        logTradeError('phoenix', 'preparation', cause);
+        showAppToast({
+          outcome: 'error',
+          message: isPhoenixRateLimited(cause) ? PHOENIX_BUSY : toastReason(cause, 'Phoenix setup failed.'),
+        });
       }
-      return null;
-    } finally {
-      abort.signal.removeEventListener('abort', stopPreparing);
-      stopPreparing();
     }
   };
 
-  const submit = async (confirmed: PhoenixOrderPlan, intentStartedAtMs: number, prepared?: PhoenixPreparedOrder,
-    portfolio?: PhoenixPortfolioSnapshot) => {
+  const submit = async (prepared: PhoenixPreparedOrder, intentStartedAtMs: number) => {
     if (account === null || session.signer === null) return;
+    const confirmed = prepared.plan;
     const abort = new AbortController();
     controller.current = abort;
     const scopeToken = captureInAppNotificationScope();
@@ -374,7 +225,6 @@ export function usePhoenixOrderFlow(input: {
         feePayer: account,
         publicSigner: session.phoenixSigner,
         plan: confirmed,
-        portfolio,
         prepared,
         readMarketMark,
         signal: abort.signal,
@@ -382,8 +232,12 @@ export function usePhoenixOrderFlow(input: {
       });
       stopPlacing();
       if (abort.signal.aborted) return;
-      setPhase('idle');
-      setFirstOrderOwner(null);
+      if (result.orderStatus === 'submitted') {
+        input.recovery.setPending(true);
+        setPhase('indexing');
+      } else {
+        setPhase('idle');
+      }
       // Only for a status that is actually good news. A rejection and a cancellation both come back
       // through this branch rather than as a thrown error — the request succeeded, the order did not —
       // and a green tick over either would be the screen telling the reader something untrue. Those two
@@ -431,20 +285,23 @@ export function usePhoenixOrderFlow(input: {
     placing.current = true;
     const placedAtMs = performance.now();
     try {
-      const result = await price();
-      if (result === null) return;
-      const { plan, reviewSignal } = result;
+      if (input.portfolioState.portfolio?.initialized === false) {
+        await activate();
+        return;
+      }
+      const prepared = warm.prepared;
+      if (prepared === null || !isPhoenixPreparedOrderCurrent(prepared, readMarketMark())) {
+        showAppToast({ outcome: 'info', message: 'Refreshing trade quote…' });
+        return;
+      }
+      const { plan } = prepared;
       logTradeTiming({ action: plan.action, intentStartedAtMs: placedAtMs, provider: 'phoenix', traceId: plan.traceId },
         'prepare_order', placedAtMs, 'ok');
-      if (reviewSignal !== undefined) {
-        if (!await reviewPhoenixOrder(plan, input.market.baseAsset, reviewSignal)) return;
-        if (reviewSignal.aborted) return;
-        if (Date.now() >= plan.expiresAtMs) {
-          showAppToast({ outcome: 'error', message: 'Quote expired. Review again.' });
-          return;
-        }
+      try {
+        await submit(prepared, placedAtMs);
+      } finally {
+        warm.consume(prepared);
       }
-      await submit(plan, reviewSignal === undefined ? placedAtMs : performance.now(), result.prepared, result.portfolio);
     } finally {
       placing.current = false;
       setPhase((current) => current === 'indexing' ? current : 'idle');
@@ -455,18 +312,13 @@ export function usePhoenixOrderFlow(input: {
     abortPending,
     /** Clears the receipt. Called when the confirmation has finished leaving, not when it starts. */
     dismissPlaced: () => setPlaced(null),
-    awaitingFirstOrder,
+    quote: warm.prepared?.plan ?? null,
+    quoteError: warm.error,
     phase,
     place,
     placed,
     reset,
   };
-}
-
-function requiresOrderReview(plan: PhoenixOrderPlan): boolean {
-  return plan.positionChange !== null || plan.marginMode === 'cross' ||
-    plan.takeProfit !== null || plan.stopLoss !== null || plan.isolated?.needsRegistration === true ||
-    (plan.walletFunding?.rentLamports ?? 0n) > 0n;
 }
 
 async function waitForActivatedPortfolio(apiOrigin: string, account: string, signal: AbortSignal) {

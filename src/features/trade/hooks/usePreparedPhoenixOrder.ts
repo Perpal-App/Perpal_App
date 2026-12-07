@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { parseAmount } from '@/domain/money/amount';
 import { quotePhoenixActivation, type PhoenixActivationQuote } from '@/integrations/perps/phoenix/phoenixActivation';
@@ -9,7 +9,7 @@ import {
   type PhoenixPreparedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import { PhoenixInsufficientSolError } from '@/integrations/perps/phoenix/phoenixOrderValidation';
+import { PhoenixInsufficientSolError, PhoenixOrderValidationError } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 
 import type { PhoenixOrderDraft, PhoenixOrderVenue } from './usePhoenixOrderFlow';
@@ -29,9 +29,15 @@ type Input = {
 /** Keep at most one unsigned order and one in-flight build for the current ticket. */
 export function usePreparedPhoenixOrder(input: Input) {
   const latest = useRef(input);
-  const order = useRef<{ key: string; execution: PhoenixPreparedOrder } | null>(null);
+  const [quote, setQuote] = useState<{
+    readonly key: string;
+    readonly execution: PhoenixPreparedOrder | null;
+    readonly error: string | null;
+  } | null>(null);
   const activation = useRef<{ owner: string; quote: PhoenixActivationQuote; expiresAtMs: number } | null>(null);
-  const key = JSON.stringify([input.account, input.venue.apiOrigin, input.venue.rpcUrl, input.market.venueRef, input.draft]);
+  const position = input.portfolio?.positions.find((row) => row.symbol === input.market.venueRef);
+  const key = JSON.stringify([input.account, input.venue.apiOrigin, input.venue.rpcUrl, input.market.venueRef, input.draft,
+    position?.side, position?.amount, position?.subaccountIndex, position?.positionSequenceNumber]);
   const initialized = input.portfolio?.initialized;
   useLayoutEffect(() => { latest.current = input; }, [input]);
 
@@ -58,7 +64,12 @@ export function usePreparedPhoenixOrder(input: Input) {
           ...draft, market, orderPrice: draft.limitPrice, snapshot,
           stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit,
         });
-      } catch {
+      } catch (cause) {
+        if (!abort.signal.aborted) {
+          setQuote({ key, execution: null,
+            error: cause instanceof PhoenixOrderValidationError ? cause.message : 'Check the trade details.' });
+          if (draft.collateral.length > 0) timer = setTimeout(() => void warm(), 4_000);
+        }
         return;
       }
       try {
@@ -76,12 +87,13 @@ export function usePreparedPhoenixOrder(input: Input) {
         });
         if (!abort.signal.aborted) {
           failures = 0;
-          order.current = { key, execution };
+          setQuote({ key, execution, error: null });
           timer = setTimeout(() => void warm(), Math.max(500, execution.validUntilMs - Date.now() - 2_000));
         }
       } catch (cause) {
         if (!abort.signal.aborted) {
-          order.current = null;
+          setQuote({ key, execution: null, error: cause instanceof PhoenixOrderValidationError
+            ? cause.message : 'Price unavailable. Retrying…' });
           if (!(cause instanceof PhoenixInsufficientSolError)) {
             timer = setTimeout(() => void warm(), phoenixRetryDelay(cause, ++failures, 4_000, 30_000));
           }
@@ -89,15 +101,16 @@ export function usePreparedPhoenixOrder(input: Input) {
       }
     };
     timer = setTimeout(() => void warm(), 220);
-    return () => { abort.abort(); clearTimeout(timer); order.current = null; };
+    return () => { abort.abort(); clearTimeout(timer); };
   }, [key, input.enabled, input.signer, initialized, input.walletSolLamports]);
 
+  const current = quote?.key === key ? quote : null;
+  const candidate = current?.execution ?? null;
   return {
-    takeOrder() {
-      const candidate = order.current;
-      if (candidate?.key !== key || !isPhoenixPreparedOrderCurrent(candidate.execution, latest.current.snapshot)) return null;
-      order.current = null;
-      return candidate.execution;
+    prepared: candidate !== null && isPhoenixPreparedOrderCurrent(candidate, input.snapshot) ? candidate : null,
+    error: current?.error ?? null,
+    consume(execution: PhoenixPreparedOrder) {
+      setQuote((value) => value?.execution === execution ? null : value);
     },
     activationQuote() {
       const candidate = activation.current;

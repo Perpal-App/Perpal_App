@@ -13,7 +13,7 @@ import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { ProfileBackdrop } from '@/features/account/components/ProfileBackdrop';
 import { ProfileHeader } from '@/features/account/components/ProfileHeader';
 import { ProfileSignoff } from '@/features/account/components/ProfileSignoff';
-import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
+import { usePhoenixPositionCount } from '@/features/account/hooks/usePhoenixPositionCount';
 import { TradingWalletRecoveryDialog } from '@/features/account/components/TradingWalletDialogs';
 import {
   SettingsGroup,
@@ -37,9 +37,9 @@ export function AccountScreen() {
   const wallet = useWalletProvisioning();
   const session = useTradingSession();
   const config = readAppConfig();
-  const portfolio = usePhoenixPortfolio(
+  const trades = usePhoenixPositionCount(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
-    session.status === 'ready' ? session.address : null,
+    session.status === 'ready' ? session.mainWalletAddress : null,
   );
   const signOutInFlight = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -107,7 +107,7 @@ export function AccountScreen() {
         name={auth.profile.name ?? 'Perpal member'}
         stats={{
           progress: LESSON_PROGRESS_PLACEHOLDER,
-          openTrades: portfolio.snapshot?.positionsCount ?? null,
+          trades,
           joinedAtMs: auth.profile.joinedAtMs,
         }}
       >

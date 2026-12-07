@@ -13,8 +13,8 @@ const STAT_ICON = 32;
 export type ProfileStats = {
   /** Lesson progress, 0 to 100. */
   readonly progress: number;
-  /** Open positions on the trading account; null while it is loading or unavailable. */
-  readonly openTrades: number | null;
+  /** Filled position lifecycles, open or closed; null until the count is available. */
+  readonly trades: number | null;
   /** When the account was created; null when unknown. */
   readonly joinedAtMs: number | null;
 };
@@ -67,7 +67,7 @@ export function ProfileHeader({
             <StatCell
               icon={<Icon3D name="bag" size={STAT_ICON} />}
               label="Trades"
-              value={stats.openTrades === null ? null : String(stats.openTrades)}
+              value={stats.trades === null ? null : stats.trades.toLocaleString()}
             />
             <View style={styles.divider} />
             <StatCell

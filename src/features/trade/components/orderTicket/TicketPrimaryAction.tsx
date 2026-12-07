@@ -11,7 +11,7 @@ const noop = () => undefined;
 /**
  * The ticket's one action, and the reader's explicit confirmation: pressing it places the order.
  *
- * It names the side being opened — `Long` or `Short`, in the side's raised green or red. The leverage is
+ * It names the side — `Buy / Long` or `Sell / Short`, in the side's raised green or red. The leverage is
  * the ticket's own row above it. While the ticket cannot place, its label says why (`Enter an amount`,
  * `Minimum position $10`) at the exact spot the reader reaches for, greyed out. While the order is being
  * priced and signed it holds its place and shows the loader.
@@ -19,29 +19,27 @@ const noop = () => undefined;
 export function TicketPrimaryAction({
   block,
   cannotFund,
-  firstTradeAction,
+  needsActivation,
   onPlace,
   onRequestFunding,
   phase,
   recoveryPending,
-  review,
   side,
 }: {
   /** Why the order cannot be placed, as the button's label, or `null` when it can. */
   readonly block: string | null;
   readonly cannotFund: boolean;
-  readonly firstTradeAction?: 'activate' | 'review' | undefined;
+  readonly needsActivation: boolean;
   readonly onPlace: () => void;
   readonly onRequestFunding?: (() => void) | undefined;
   readonly phase: PhoenixOrderPhase;
   /** Phoenix is still settling a transaction. */
   readonly recoveryPending: boolean;
-  readonly review: boolean;
   readonly side: PhoenixOrderSide;
 }) {
   const variant = side === 'long' ? 'green' : 'red';
   if (recoveryPending || phase === 'indexing') {
-    return <ChunkyButton disabled label={firstTradeAction === undefined ? 'Settling transaction' : 'Activating Phoenix'} loading onPress={noop} variant="neutral" />;
+    return <ChunkyButton disabled label={needsActivation ? 'Activating Phoenix' : 'Settling transaction'} loading onPress={noop} variant="neutral" />;
   }
 
   if (cannotFund) {
@@ -57,13 +55,11 @@ export function TicketPrimaryAction({
   }
 
   const busy = phase === 'preparing' || phase === 'submitting';
-  const reviewing = firstTradeAction === 'review' || review;
-  const label = firstTradeAction === 'activate' ? 'Activate Phoenix'
-    : reviewing ? 'Review order' : side === 'long' ? 'Long' : 'Short';
+  const label = needsActivation ? 'Activate Phoenix' : side === 'long' ? 'Buy / Long' : 'Sell / Short';
   return (
     <ChunkyButton
-      {...(block === null && firstTradeAction === undefined && !reviewing ? { accessibilityHint: 'Places this order' } : {})}
-      accessibilityLabel={block ?? (firstTradeAction === undefined && !reviewing ? `Place ${side}` : label)}
+      {...(block === null && !needsActivation ? { accessibilityHint: 'Places this order' } : {})}
+      accessibilityLabel={block ?? label}
       disabled={block !== null}
       label={block ?? label}
       loading={busy}

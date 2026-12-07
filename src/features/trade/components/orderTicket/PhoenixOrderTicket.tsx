@@ -1,6 +1,6 @@
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { useEffect, useState } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react-native-reanimated';
 
 import { Collapsible } from '@/components/motion/Collapsible';
@@ -24,6 +24,7 @@ import { entryBaseUnits, orderBlock } from '@/features/trade/components/orderTic
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { TicketBalanceState } from '@/features/trade/components/orderTicket/TicketBalanceState';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
+import { TicketOrderQuote } from '@/features/trade/components/orderTicket/TicketOrderQuote';
 import { TicketPrimaryAction } from '@/features/trade/components/orderTicket/TicketPrimaryAction';
 import { ticketTone } from '@/features/trade/components/orderTicket/ticketTone';
 import {
@@ -37,8 +38,7 @@ import { useTicketEditing } from '@/features/trade/hooks/useTicketEditing';
 import { minimumPhoenixOrderNotional } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
-import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
-import { motion, spacing } from '@/theme/tokens';
+import { light, motion, spacing, typography } from '@/theme/tokens';
 
 /**
  * The order ticket: how much and at what leverage, for a side already chosen, placed with one press.
@@ -100,7 +100,7 @@ export function PhoenixOrderTicket(props: {
       vault: props.vault,
     },
   });
-  const { phase, placed, reset } = flow;
+  const { phase, placed, quote, quoteError, reset } = flow;
   const busy = phase === 'preparing' || phase === 'submitting';
   // The card cannot be dragged or tapped away while an order is being priced and signed.
   useActionCardLock(busy);
@@ -142,7 +142,7 @@ export function PhoenixOrderTicket(props: {
   const { availableBaseUnits: available, marginMode, portfolio, position } = account;
   const { editor } = editing;
   const mark = props.snapshot.price;
-  const markText = formatPerpPrice(mark);
+  const markText = formatPerpPrice(quote === null ? mark : parseAmount(quote.markPrice, 10));
   const collateral = entryAmount(draft.entry);
   const size = positionSizeEstimate(collateral, draft.leverage);
   const committed = entryBaseUnits(draft.entry);
@@ -150,7 +150,7 @@ export function PhoenixOrderTicket(props: {
   const reducing = opposite && committed !== null &&
     committed * BigInt(draft.leverage) * 10n ** 14n <= parseAmount(position.amount, 10).baseUnits * mark.baseUnits;
   const cannotFund = account.cannotFund && !opposite;
-  const block = orderBlock({
+  const draftBlock = orderBlock({
     availableBaseUnits: reducing ? null : available,
     entry: draft.entry,
     minimum: {
@@ -158,6 +158,10 @@ export function PhoenixOrderTicket(props: {
       leverage: draft.leverage,
     },
   });
+  const quotePending = portfolio.initialized && quote === null && draftBlock === null;
+  const block = draftBlock ?? (quotePending && !busy
+    ? quoteError === null ? 'Preparing order…' : 'Order unavailable'
+    : null);
   const tone = ticketTone(props.side);
   // The placed confirmation over the form takes it out of the accessibility tree. `accessibilityViewIsModal`
   // on the covering layer does that for VoiceOver alone; TalkBack reads straight through an absolute view.
@@ -265,11 +269,14 @@ export function PhoenixOrderTicket(props: {
                 <TicketFigure
                   label={position === undefined ? 'Position size' : 'Order size'}
                   screenReaderLabel={position === undefined ? 'Position size at the live mark' : 'Order size at the live mark'}
-                  value={size === '--' ? '—' : `${size} at ${markText}`}
+                  value={quote !== null ? `${quote.amount} ${props.market.baseAsset} at ${markText}`
+                    : size === '--' ? '—' : `${size} at ${markText}`}
+                  wrap
                 />
-                {portfolio.initialized ? (
-                  <TicketFigure label="Network fee up to" value={PHOENIX_NETWORK_FEE_CAP_TEXT} />
-                ) : null}
+                {quote !== null ? <TicketOrderQuote asset={props.market.baseAsset} plan={quote} />
+                  : quotePending && quoteError !== null ? (
+                    <Text accessibilityLiveRegion="polite" style={styles.quoteNotice}>{quoteError}</Text>
+                  ) : null}
               </View>
             </Collapsible>
             <Collapsible collapsed={cannotFund || editor !== null || protectionOpen} spaceAfter={spacing.sm}>
@@ -286,13 +293,12 @@ export function PhoenixOrderTicket(props: {
                 <TicketPrimaryAction
                   block={block}
                   cannotFund={cannotFund}
+                  needsActivation={!portfolio.initialized}
                   onPlace={place}
                   onRequestFunding={props.onRequestFunding}
                   phase={phase}
                   recoveryPending={account.recovery.pending}
-                  review={position !== undefined || marginMode === 'cross'}
                   side={props.side}
-                  firstTradeAction={flow.awaitingFirstOrder ? 'review' : portfolio.initialized ? undefined : 'activate'}
                 />
               ) : (
                 <ChunkyButton accessibilityHint="Closes the open option" label="Done" onPress={() => {
@@ -340,4 +346,5 @@ const styles = StyleSheet.create({
   bottom: { flexGrow: 1, justifyContent: 'flex-end' },
   fit: { flexGrow: 0 },
   figures: { paddingTop: spacing.xs, paddingHorizontal: spacing.xs },
+  quoteNotice: { ...typography.bodyCompact, color: light.textSecondary },
 });
