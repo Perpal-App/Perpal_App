@@ -3,7 +3,6 @@ import Animated, { Easing, FadeIn, FadeOut, useReducedMotion, withTiming } from 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { ACTION_CARD_INNER_RADIUS, CARD_RESIZE } from '@/components/ui/ActionCard';
-import { useGoalCheck } from '@/features/goal-check/public';
 import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
 import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
 import { showAppToast } from '@/storage/appToast';
@@ -40,7 +39,7 @@ const ROW_EXIT = FadeOut.duration(swapCheck.exitMs);
 const DETAIL_EXIT = FadeOut.duration(swapCheck.exitMs);
 
 export function BuyExitCheck({
-  amount, exit, from, fromMarket, history, historyPending, historySymbol, marketPending, exitUnavailable, quoteExpected, receive, refreshAtMs, refreshing, sourceBalance, sourceFee, to, toMarket, usdcMint, usdtMint,
+  amount, exit, from, fromMarket, history, historyPending, historySymbol, marketPending, exitUnavailable, quoteExpected, receive, refreshAtMs, refreshing, sourceFee, to, toMarket, usdcMint, usdtMint,
 }: {
   readonly amount: bigint | null;
   /** When the swap quote next refreshes, for the countdown; null while there is no quote. */
@@ -59,7 +58,6 @@ export function BuyExitCheck({
   readonly marketPending: boolean;
   readonly historySymbol: string;
   readonly receive: bigint | null;
-  readonly sourceBalance: bigint | null;
   /** Round-trip network fees in the source token, only when it is SOL (see `buildSwapCheck`). */
   readonly sourceFee: bigint | null;
   readonly to: SwapToken;
@@ -68,7 +66,6 @@ export function BuyExitCheck({
   readonly usdtMint: string;
 }) {
   const reduceMotion = useReducedMotion();
-  const { plan } = useGoalCheck();
   const { rows, hasSpotReference } = buildSwapCheck({
     amount,
     exit,
@@ -76,7 +73,6 @@ export function BuyExitCheck({
     quoteExpected,
     from,
     fromMarket,
-    goal: plan === null ? null : { plan, sourceBalance },
     history: history === null ? null : { data: history, symbol: historySymbol },
     historyPending: historyPending ? { symbol: historySymbol } : null,
     marketPending,

@@ -12,7 +12,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 - One position per Phoenix market, with cross margin where supported and optional take-profit and stop-loss.
 - Confirm a full, reduce-only close from the position card or chart.
 - Phoenix USDC deposits, direct Solana withdrawals, and USDC/SOL swaps.
-- Home feed: account overview, Goal Check, Fear and Greed, market movers, news and major U.S. events.
+- Home feed: account overview, Fear and Greed, market movers, news and major U.S. events.
 
 ## Screens
 
@@ -20,7 +20,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | --- | --- | --- |
 | `/` | Onboarding | Intro, shown until it has been seen |
 | `(auth)/access` | Sign in | Email code, Google, X |
-| Home tab | `HomeScreen` | Account overview, Goal Check, notifications, Fear and Greed, movers, news and events |
+| Home tab | `HomeScreen` | Account overview, notifications, Fear and Greed, movers, news and events |
 | Markets tab | `TradeScreen` | Search and the live market table |
 | `market/[venueRef]` | `MarketDetailScreen` | Instrument header, stat tiles, chart with range switch and scrub, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
 | Portfolio tab | `PortfolioScreen` | Total balance, Receive, Swap, Send, assets, positions and open orders |
@@ -103,10 +103,6 @@ sequenceDiagram
 
 Balances are read through the gateway, and USD values come from Jupiter prices. The portfolio total includes both signers’ holdings and Phoenix equity.
 
-### Goal Check
-
-Set one dated goal and an optional upcoming expense on Home. Goal Check uses live mainnet wallet USDC to show what the plan covers, what is still needed, and how much is flexible. The plan is stored on the device and funds stay spendable. A dated CoinGecko SOL comparison shows how the goal amount would have changed over the previous 30 days. Funding reviews show the effect of the amount coming from the main wallet. Orders and collateral moves using funds already in trading keep the wallet plan unchanged.
-
 ### Receive
 
 Open **+ → Receive** to copy or scan the Solana mainnet address. Receive USDC for trades and SOL for network fees and any account rent.
@@ -125,7 +121,7 @@ Older positions and open orders remain in Portfolio under **Previous trading acc
 
 Open **+ → Swap** and select the pay and receive tokens independently. Each picker shows wallet tokens and the 24-hour Jupiter and Solana trending feeds. Search by name, symbol, or mint. The main wallet can swap native SOL, standard SPL tokens, and Token-2022 tokens with supported metadata and grouping extensions when Jupiter provides a verifiable route. The device checks the mints, the amount, the 0.5% slippage limit, the instructions and a 0.002 SOL network fee cap before signing.
 
-CoinGecko context loads for both selected tokens before an amount is entered. Buy & Exit Check shows the receive token's worst seven-day move over the past 30 days when history is available. Enter an amount for a Jupiter estimate of swapping back, then review the exact minimum received, fee, and effect on a saved goal for USDC buys. The advisory loads independently of signing.
+CoinGecko context loads for both selected tokens before an amount is entered. Buy & Exit Check shows the receive token's worst seven-day move over the past 30 days when history is available. Enter an amount for a Jupiter estimate of swapping back, then review the exact minimum received and fee. The advisory loads independently of signing.
 
 ### Interruptions
 
@@ -175,7 +171,7 @@ Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signatu
 
 Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
 
-Set `COINGECKO_API_KEY` as a Worker secret for Goal Check history and Market News. Mainnet uses `https://pro-api.coingecko.com`. Crypto news requires an Analyst plan or higher. The briefing keeps the RSS feeds available if CoinGecko news cannot be loaded. The mobile app uses its existing gateway origin.
+Set `COINGECKO_API_KEY` as a Worker secret for token price history and Market News. Mainnet uses `https://pro-api.coingecko.com`. Crypto news requires an Analyst plan or higher. The briefing keeps the RSS feeds available if CoinGecko news cannot be loaded. The mobile app uses its existing gateway origin.
 
 ```sh
 cd workers/gateway
@@ -199,7 +195,7 @@ Activation uses the configured Phoenix API origin and the existing gateway for S
 Local storage:
 
 - **MMKV**: preferences, notifications, bookmarks, the account monitor checkpoint and the telemetry queue.
-- **SecureStore**: T's seed and identity, pending orders and trade actions, withdrawal records, and the Goal Check plan.
+- **SecureStore**: T's seed and identity, pending orders and trade actions, and withdrawal records.
 
 ## Getting started
 

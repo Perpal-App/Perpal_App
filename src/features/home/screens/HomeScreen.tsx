@@ -10,8 +10,6 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
 import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
-import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { GoalCheckCard } from '@/features/goal-check/public';
 import { FearGreedCard } from '@/features/home/components/FearGreedCard';
 import {
   MarketMoversSection,
@@ -26,13 +24,12 @@ import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
-import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /** The avatar disc, matched to the bell's touch target so the header's two ends are the same size. */
 const AVATAR_SIZE = layout.minTouchTarget;
 
 /**
- * The account overview, Goal Check, and a short read on what moved in the venue.
+ * The account overview, news, and a short read on what moved in the venue.
  */
 export function HomeScreen() {
   const router = useRouter();
@@ -42,7 +39,6 @@ export function HomeScreen() {
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
   const Avatar = avatarForAddress(mainWallet.embeddedWalletAddress);
-  const tradingSession = useTradingSession();
   const venue = usePhoenixMarkets(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
     config.ok ? config.value.perps.phoenixAssetOrigin : '',
@@ -52,12 +48,6 @@ export function HomeScreen() {
   const briefing = useMarketBriefing(
     config.ok ? config.value.api.marketBriefingUrl : '',
   );
-  const walletBalances = useWalletBalances({
-    tradingAddress: tradingSession.address,
-    mainAddress: mainWallet.embeddedWalletAddress,
-    signer: tradingSession.signer,
-  });
-  const mainBalance = walletBalances.balances?.mainWallet ?? null;
   const mainWalletPending = mainWallet.status === 'provisioning';
 
   // Indexed, not scanned. Every price message hands back a new snapshot array, so this
@@ -142,16 +132,6 @@ export function HomeScreen() {
           animating only the box that resized leaves all of its neighbours snapping around it. That
           was the rough shift: the movers list grew smoothly while the news below it jumped. Shared
           physics matters for the same reason; two springs at different rates visibly come apart. */}
-
-      {config.ok ? (
-        <RiseInView delay={motion.rise.stagger} layout={layoutMorph()}>
-          <GoalCheckCard
-            gatewayOrigin={config.value.api.origin}
-            key={mainWallet.embeddedWalletAddress ?? 'waiting-for-wallet'}
-            wallet={mainBalance?.ownerAddress === mainWallet.embeddedWalletAddress ? mainBalance : null}
-          />
-        </RiseInView>
-      ) : null}
 
       {/* Extra air either side of the sentiment block, which has no container of its own. */}
       <RiseInView

@@ -1,5 +1,4 @@
 import type { Icon3DName } from '@/assets/svg/icons3d/Icon3D';
-import { formatGoalUsdc, summarizeGoal } from '@/domain/goals/goalPlan';
 import { amountFromBaseUnits, formatAmountWithCommas, formatFixedWithCommas, truncateAmount } from '@/domain/money/amount';
 import type { GoalHistory, GoalHistoryWindow } from '@/integrations/market-data/goalHistoryProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
@@ -48,7 +47,6 @@ export function buildSwapCheck(input: {
   readonly to: SwapToken;
   readonly fromMarket: SwapTokenMarketContext | null;
   readonly toMarket: SwapTokenMarketContext | null;
-  readonly goal: { readonly plan: Parameters<typeof summarizeGoal>[0]; readonly sourceBalance: bigint | null } | null;
   readonly history: { readonly data: GoalHistory; readonly symbol: string } | null;
   /**
    * Market prices or history are still on their first read. Their rows show as placeholders from the
@@ -60,7 +58,7 @@ export function buildSwapCheck(input: {
   readonly usdtMint: string;
   readonly nowMs: number;
 }): { readonly rows: readonly SwapCheckRow[]; readonly hasSpotReference: boolean } {
-  const { amount, receive, exit, from, to, fromMarket, toMarket, goal, history } = input;
+  const { amount, receive, exit, from, to, fromMarket, toMarket, history } = input;
   const rows: SwapCheckRow[] = [];
   const entered = amount !== null && amount > 0n;
   const inputIsStable = (from.mint === input.usdcMint || from.mint === input.usdtMint) && from.mint !== '';
@@ -129,13 +127,6 @@ export function buildSwapCheck(input: {
     if (history.data.worstWeek !== null) {
       rows.push(historyRow(`${history.symbol} worst 7-day move`, history.data.worstWeek));
     }
-  }
-
-  if (goal !== null && from.mint === input.usdcMint && goal.sourceBalance !== null && entered && goal.sourceBalance >= amount) {
-    const after = summarizeGoal(goal.plan, goal.sourceBalance, amount);
-    rows.push(after.shortfallBaseUnits > 0n
-      ? { id: 'goal', icon: 'target', label: 'Goal Check', value: `${formatGoalUsdc(after.shortfallBaseUnits)} short`, tone: 'down' }
-      : { id: 'goal', icon: 'target', label: 'Goal Check', value: `${formatGoalUsdc(after.flexibleBaseUnits)} free` });
   }
 
   if (quoted && exit !== null && exit > 0n) {

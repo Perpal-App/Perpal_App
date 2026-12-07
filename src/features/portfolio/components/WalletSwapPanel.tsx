@@ -174,7 +174,6 @@ export function WalletSwapPanel({
       refreshing={prepared.pending}
       quoteExpected={quoteExpected}
       exitUnavailable={exit === 'unavailable'}
-      sourceBalance={displayedPlan?.sourceBalanceBaseUnits ?? sourceBalance}
       // Paying in SOL, the fee comes out of the same token, so it belongs in the swap-back total:
       // this swap's fee for the way there, and the same again as the estimate for the way back.
       sourceFee={from.mint === solMint && displayedPlan !== null ? displayedPlan.swap.feeLamports * 2n : null}

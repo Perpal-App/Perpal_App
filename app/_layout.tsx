@@ -11,7 +11,6 @@ import { readAppConfig } from '@/config/appConfig';
 import { AppToastHost } from '@/components/feedback/AppToastHost';
 import { ConfirmQuestionHost } from '@/components/ui/ConfirmQuestion';
 import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScreen';
-import { GoalCheckProvider } from '@/features/goal-check/public';
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
@@ -41,9 +40,7 @@ export default function RootLayout() {
               <TradingSessionProvider>
                 <ClientTelemetryBridge />
                 <PhoenixAccountMonitors />
-                <GoalCheckProvider>
-                  <AuthNavigationGate />
-                </GoalCheckProvider>
+                <AuthNavigationGate />
                 <ConfirmQuestionHost />
                 <AppToastHost />
               </TradingSessionProvider>

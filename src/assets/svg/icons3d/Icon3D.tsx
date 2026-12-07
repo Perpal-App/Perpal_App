@@ -186,7 +186,7 @@ const ICONS = {
     tone: light.object3dRed,
   },
   // The swap check. A quoted rate is a price tag (sky); the market's spot reference a dial with its
-  // needle (violet); Goal Check a target (red rings, white bands); swapping back a U-turn (orange).
+  // needle (violet); swapping back a U-turn (orange).
   tag: {
     shape:
       'M9.6 6h9A2.4 2.4 0 0 1 21 8.4v7.2A2.4 2.4 0 0 1 18.6 18h-9a2.4 2.4 0 0 1-1.8-.8L3.6 13.2a1.8 1.8 0 0 1 0-2.4L7.8 6.8A2.4 2.4 0 0 1 9.6 6Z',
@@ -206,16 +206,6 @@ const ICONS = {
         <Path d="M6.4 13.4h.1M8.3 10.2h.1M12 8.9h.1M15.7 10.2h.1M17.6 13.4h.1" fill="none" stroke={WHITE} strokeWidth={1.8} {...round} />
         <Path d="M12 15.6 15.2 11" fill="none" stroke={WHITE} strokeWidth={2} {...round} />
         <Circle cx={12} cy={15.6} fill={WHITE} r={1.7} />
-      </G>
-    ),
-  },
-  target: {
-    shape: 'M12 2.8a9.2 9.2 0 1 1 0 18.4 9.2 9.2 0 0 1 0-18.4Z',
-    tone: light.object3dRed,
-    details: () => (
-      <G>
-        <Circle cx={12} cy={12} fill="none" r={5.6} stroke={WHITE} strokeWidth={1.9} />
-        <Circle cx={12} cy={12} fill={WHITE} r={2.1} />
       </G>
     ),
   },
