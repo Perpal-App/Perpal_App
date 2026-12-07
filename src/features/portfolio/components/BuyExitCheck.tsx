@@ -1,4 +1,5 @@
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
 import Animated, { Easing, FadeIn, FadeOut, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { SkeletonText } from '@/components/feedback/Skeleton';
@@ -11,7 +12,7 @@ import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
 import { WALLET_SWAP_PLAN_TTL_MS } from '@/integrations/solana/walletStablecoinSwap';
-import { colors, interfaceType, light, motion, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, layout, light, motion, spacing, typography } from '@/theme/tokens';
 
 const ICON = 24;
 const FOOTER_HEIGHT = 28;
@@ -39,7 +40,7 @@ const ROW_EXIT = FadeOut.duration(swapCheck.exitMs);
 const DETAIL_EXIT = FadeOut.duration(swapCheck.exitMs);
 
 export function BuyExitCheck({
-  amount, exit, from, fromMarket, history, historyPending, historySymbol, marketPending, exitUnavailable, quoteExpected, receive, refreshAtMs, refreshing, sourceFee, to, toMarket, usdcMint, usdtMint,
+  amount, exit, from, fromMarket, history, historyPending, historySymbol, marketPending, exitUnavailable, quoteExpected, receive, refreshAtMs, refreshing, sourceFee, to, toMarket, usdcMint, usdtMint, details, warning,
 }: {
   readonly amount: bigint | null;
   /** When the swap quote next refreshes, for the countdown; null while there is no quote. */
@@ -64,7 +65,10 @@ export function BuyExitCheck({
   readonly toMarket: SwapTokenMarketContext | null;
   readonly usdcMint: string;
   readonly usdtMint: string;
+  readonly details: ReactNode;
+  readonly warning: string | null;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const reduceMotion = useReducedMotion();
   const { rows, hasSpotReference } = buildSwapCheck({
     amount,
@@ -84,22 +88,37 @@ export function BuyExitCheck({
     usdcMint,
     usdtMint,
   });
-  if (rows.length === 0) return null;
   const motionProps = reduceMotion ? {} : { entering: rowEnter, exiting: ROW_EXIT, layout: SWAP_CHECK_LAYOUT };
+  const exitRow = rows.find((row) => row.id === 'back' && row.value !== null);
+  const otherRows = rows.filter((row) => row.id !== 'back');
 
   return (
     <Animated.View {...(reduceMotion ? {} : { entering: rowEnter, layout: SWAP_CHECK_LAYOUT })} style={styles.panel}>
-      <View style={styles.rows}>
-        {rows.map((row) => <CheckRow key={row.id} motionProps={motionProps} row={row} reduceMotion={reduceMotion} />)}
-      </View>
-      {/* The credit and the countdown share the last line. The line is always there and always the
-          timer pill's height, so neither arriving, leaving, or swapping for the other moves a row. */}
+      {warning === null ? null : <Text style={styles.label}>{warning}</Text>}
+      {exitRow === undefined ? null : (
+        <CheckRow motionProps={motionProps} reduceMotion={reduceMotion}
+          row={{ id: exitRow.id, label: exitRow.label, icon: exitRow.icon, value: exitRow.value, detail: 'Before network fees' }} />
+      )}
       <View style={styles.footer}>
-        {hasSpotReference || history !== null || marketPending || historyPending ? <PoweredByCoinGecko /> : <View />}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((current) => !current)}
+          style={styles.toggle}
+        >
+          <Text style={styles.toggleLabel}>{expanded ? 'Hide details' : 'Details'}</Text>
+        </Pressable>
         {refreshAtMs === null && !refreshing ? null : (
           <QuoteTimer refreshAtMs={refreshAtMs} refreshing={refreshing} totalMs={WALLET_SWAP_PLAN_TTL_MS} />
         )}
       </View>
+      {expanded ? (
+        <View style={styles.rows}>
+          {details}
+          {otherRows.map((row) => <CheckRow key={row.id} motionProps={motionProps} row={row} reduceMotion={reduceMotion} />)}
+          {hasSpotReference || history !== null || warning !== null || details != null ? <PoweredByCoinGecko /> : null}
+        </View>
+      ) : null}
     </Animated.View>
   );
 }
@@ -184,6 +203,8 @@ const styles = StyleSheet.create({
   },
   // Tall enough for the timer pill, so the line does not grow when the countdown appears.
   footer: { minHeight: FOOTER_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  toggle: { minHeight: layout.minTouchTarget, minWidth: layout.minTouchTarget, justifyContent: 'center' },
+  toggleLabel: { ...typography.bodyCompact, color: light.link },
   // The panel's own rhythm, so wrapping the rows changes no spacing.
   rows: { gap: spacing.sm + 2 },
   // The icon centres on the row's first line; a detail line runs under the label, not under the icon.

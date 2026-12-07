@@ -15,12 +15,11 @@ import {
   type TokenRowMarket,
 } from '@/features/portfolio/components/TokenPickerRow';
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
-import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { useTrendingSwapFeed } from '@/features/portfolio/hooks/useTrendingSwapFeed';
-import { parseSwapCatalogRows } from '@/integrations/solana/swapTokenCatalog';
+import { searchSwapTokens } from '@/integrations/solana/swapTokenCatalog';
 import type { TrendingSwapSource, TrendingSwapToken } from '@/integrations/solana/swapTokenCatalogProtocol';
-import { SWAP_TOKEN_SEARCH_OPERATION, SWAP_TOKEN_SEARCH_PATH } from '@/integrations/solana/swapExitQuoteProtocol';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
 
 const FILTERS: readonly FilterChip<TrendingSwapSource>[] = [
@@ -65,17 +64,9 @@ export function SwapTokenPicker({
     if (!visible || search.length < 2 || origin === null || signer === null) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void postSignedGatewayRequest<unknown>({
-        body: { query: search },
-        cluster: 'mainnet',
-        operation: SWAP_TOKEN_SEARCH_OPERATION,
-        signal: controller.signal,
-        signer,
-        timeoutMs: 6_000,
-        url: new URL(SWAP_TOKEN_SEARCH_PATH, origin).toString(),
-      }).then((tokens) => {
+      void searchSwapTokens(origin, search, signer, controller.signal).then((tokens) => {
         if (!controller.signal.aborted) {
-          setResponse({ query: search, tokens: Array.isArray(tokens) ? parseSwapCatalogRows(tokens) : null });
+          setResponse({ query: search, tokens });
         }
       }).catch(() => {
         if (!controller.signal.aborted) setResponse({ query: search, tokens: null });

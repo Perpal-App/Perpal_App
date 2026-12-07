@@ -80,6 +80,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-asset',
     'expo-image',
+    ['expo-camera', { cameraPermission: 'Allow Perpal to scan Solana token QR codes.', microphonePermission: false, recordAudioAndroid: false }],
     [
       'expo-navigation-bar',
       {

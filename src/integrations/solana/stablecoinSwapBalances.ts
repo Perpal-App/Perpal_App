@@ -71,6 +71,21 @@ export async function verifySwapMint(input: Omit<RpcInput, 'owner'> & { readonly
   if (input.mint === NATIVE_MINT.toBase58() && input.decimals === 9) {
     return { program: TOKEN_PROGRAM_ID, accountBytes: TOKEN_ACCOUNT_BYTES };
   }
+  const { mint, program } = await readMintAccount(input);
+  const extended = program.equals(TOKEN_2022_PROGRAM_ID);
+  if (!isSwapTokenDecimals(input.decimals) || mint.decimals !== input.decimals || (extended &&
+      getExtensionTypes(mint.tlvData).some((extension) => !PASSIVE_MINT_EXTENSIONS.has(extension)))) {
+    throw new StablecoinSwapError('Token is unsupported.', 'swap_mint_unsupported');
+  }
+  return { program, accountBytes: extended ? getAccountLen([ExtensionType.ImmutableOwner]) : TOKEN_ACCOUNT_BYTES };
+}
+
+export async function readSwapMintAuthorities(input: Omit<RpcInput, 'owner'> & { readonly mint: string }) {
+  const { mint } = await readMintAccount(input);
+  return { canMint: mint.mintAuthority !== null, canFreeze: mint.freezeAuthority !== null };
+}
+
+async function readMintAccount(input: Omit<RpcInput, 'owner'> & { readonly mint: string }) {
   const { value } = await signedSolanaRpc<{ readonly value: (RpcAccountInfo & {
     readonly data: readonly [string, string];
   }) | null }>({
@@ -81,16 +96,14 @@ export async function verifySwapMint(input: Omit<RpcInput, 'owner'> & { readonly
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   try {
-    if (value === null || value.executable || value.data[1] !== 'base64' || !isSwapTokenDecimals(input.decimals)) throw invalidBalance();
+    if (value === null || value.executable || value.data[1] !== 'base64') throw invalidBalance();
     const program = new PublicKey(value.owner);
-    const extended = program.equals(TOKEN_2022_PROGRAM_ID);
-    if (!extended && !program.equals(TOKEN_PROGRAM_ID)) throw invalidBalance();
+    if (!program.equals(TOKEN_2022_PROGRAM_ID) && !program.equals(TOKEN_PROGRAM_ID)) throw invalidBalance();
     const mint = unpackMint(new PublicKey(input.mint), {
       data: Buffer.from(value.data[0], 'base64'), executable: false, lamports: value.lamports, owner: program,
     }, program);
-    if (!mint.isInitialized || mint.decimals !== input.decimals || (extended &&
-        getExtensionTypes(mint.tlvData).some((extension) => !PASSIVE_MINT_EXTENSIONS.has(extension)))) throw invalidBalance();
-    return { program, accountBytes: extended ? getAccountLen([ExtensionType.ImmutableOwner]) : TOKEN_ACCOUNT_BYTES };
+    if (!mint.isInitialized) throw invalidBalance();
+    return { mint, program };
   } catch {
     throw new StablecoinSwapError('Token is unsupported.', 'swap_mint_unsupported');
   }

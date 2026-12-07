@@ -19,7 +19,7 @@ import { colors, light, radii, spacing, typography } from '@/theme/tokens';
  * does the chart is simply left out and the past releases are listed without their market move. No error
  * is drawn.
  */
-export function EventsPanel({ data }: Pick<MarketBriefingState, 'data'>) {
+export function EventsPanel({ data, focusedEvent }: Pick<MarketBriefingState, 'data'> & { readonly focusedEvent?: string }) {
   const series = useBitcoinSeries();
   // Split once per new data, at the moment it arrived: the minute timer inside the timeline keeps the
   // countdowns current without redoing this.
@@ -41,17 +41,22 @@ export function EventsPanel({ data }: Pick<MarketBriefingState, 'data'>) {
     );
   }
   const charted = series !== null && series.length >= 2;
+  const matchesFocus = (event: { scheduledAtMs: number; event: string }) =>
+    `${event.scheduledAtMs}:${event.event}` === focusedEvent;
+  const ahead = focusedEvent ? split.ahead.filter(matchesFocus) : split.ahead;
+  const past = focusedEvent ? split.past.filter(matchesFocus) : split.past;
+  const pins = focusedEvent ? chartEvents.filter(matchesFocus) : chartEvents;
   return (
     <View style={styles.root}>
       {charted ? (
         <View style={styles.chartCard}>
-          <EventsChart events={chartEvents} series={series} />
+          <EventsChart events={pins} series={series} />
         </View>
       ) : null}
-      {split.ahead.length === 0 && split.past.length === 0 ? (
-        <Text style={styles.note}>No high-impact U.S. releases this month.</Text>
+      {ahead.length === 0 && past.length === 0 ? (
+        <Text style={styles.note}>{focusedEvent ? 'This release is no longer in the calendar.' : 'No high-impact U.S. releases this month.'}</Text>
       ) : (
-        <EventsTimeline ahead={split.ahead} past={split.past} />
+        <EventsTimeline ahead={ahead} markNext={!focusedEvent || ahead[0] === split.ahead[0]} past={past} />
       )}
     </View>
   );

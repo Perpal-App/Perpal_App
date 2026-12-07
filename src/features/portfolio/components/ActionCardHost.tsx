@@ -19,6 +19,7 @@ import {
   type ActionCardKind,
 } from '@/storage/actionCard';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 
 const TITLES: Record<ActionCardKind, string> = {
   receive: 'Receive',
@@ -35,8 +36,8 @@ const TITLES: Record<ActionCardKind, string> = {
  * The last card's content is kept through the exit so it does not blank while the card leaves.
  */
 export function ActionCardHost() {
-  const kind = useSyncExternalStore(subscribeActionCard, readActionCard, readActionCard);
-  const shown = useRetainedValue(kind);
+  const request = useSyncExternalStore(subscribeActionCard, readActionCard, readActionCard);
+  const shown = useRetainedValue(request);
   const config = readAppConfig();
   const { address, mainWalletAddress, signer } = useTradingSession();
   const rpcUrl = config.ok ? config.value.api.rpcUrl : null;
@@ -53,22 +54,28 @@ export function ActionCardHost() {
 
   return (
     <ActionCard
-      accessibilityLabel={shown === null ? '' : TITLES[shown]}
+      accessibilityLabel={shown === null ? '' : TITLES[shown.kind]}
       onClose={closeActionCard}
-      visible={kind !== null}
+      visible={request !== null}
     >
-      {shown === null ? null : shown === 'market-mood' ? <MarketMoodPanel />
-        : <ActionCardBody closing={kind === null} kind={shown} swapRecovery={swapRecovery} />}
+      {shown === null ? null : shown.kind === 'market-mood' ? <MarketMoodPanel />
+        : <ActionCardBody
+            closing={request === null}
+            kind={shown.kind}
+            swapRecovery={swapRecovery}
+            token={shown.kind === 'swap' ? shown.token : undefined}
+          />}
     </ActionCard>
   );
 }
 
 /** Mounted only while a card is shown, so balances load only for an open card. */
-function ActionCardBody({ closing, kind, swapRecovery }: {
+function ActionCardBody({ closing, kind, swapRecovery, token }: {
   /** The card is on its way out (its content is kept through the exit). */
   readonly closing: boolean;
   readonly kind: ActionCardKind;
   readonly swapRecovery: WalletSwapRecovery;
+  readonly token: SwapToken | undefined;
 }) {
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
@@ -87,7 +94,7 @@ function ActionCardBody({ closing, kind, swapRecovery }: {
   if (kind === 'receive') return <ReceivePanel />;
   if (kind === 'analysis') return <PortfolioAnalysisPanel balances={wallet.balances} closing={closing} />;
   if (kind === 'swap') {
-    return <WalletSwapPanel balances={wallet.balances} recovery={swapRecovery} />;
+    return <WalletSwapPanel balances={wallet.balances} initialToken={token} key={token?.mint ?? 'swap'} recovery={swapRecovery} />;
   }
   return (
     <DirectWithdrawPanel

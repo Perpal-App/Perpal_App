@@ -1,6 +1,6 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 import Animated, {
   Easing, cancelAnimation, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming,
 } from 'react-native-reanimated';
@@ -46,8 +46,9 @@ export function MarketNewsScreen() {
   const reduceMotion = useReducedMotion();
   const { data, status } = useMarketBriefing(config.ok ? config.value.api.marketBriefingUrl : '');
   // Home's events row opens straight on the timeline (`/news?tab=events`).
-  const { tab } = useLocalSearchParams<{ tab?: string }>();
-  const [filter, setFilter] = useState<Filter>(tab === 'events' ? 'events' : 'crypto');
+  const router = useRouter();
+  const { tab, article, event } = useLocalSearchParams<{ tab?: string; article?: string; event?: string }>();
+  const [filter, setFilter] = useState<Filter>(FILTERS.find((option) => option.id === tab)?.id ?? 'crypto');
   const options = useMemo(() => {
     const categories = new Set(data?.news.map((article) => article.category));
     return FILTERS.filter(({ id }) => (id === 'events' ? data !== null : categories.has(id)));
@@ -56,8 +57,10 @@ export function MarketNewsScreen() {
   const active = options.some(({ id }) => id === filter) ? filter : (options[0]?.id ?? 'crypto');
   const articles = useMemo(() => {
     if (data === null || active === 'events') return [];
-    return data.news.filter((article) => article.category === active);
-  }, [active, data]);
+    const matches = data.news.filter((item) => item.category === active);
+    const selected = matches.find((item) => item.url === article);
+    return selected === undefined ? matches : [selected, ...matches.filter((item) => item !== selected)];
+  }, [active, article, data]);
 
   const list = useRef<FlatList<MarketNewsArticle>>(null);
   const shown = useSharedValue(1);
@@ -96,7 +99,15 @@ export function MarketNewsScreen() {
       <View style={[styles.column, { paddingHorizontal: gutter }]}>
         <View style={styles.header}>
           <NewsScreenHeader fallback="/home" title="Market news" />
-          {options.length > 1 ? <PillFilters inset={0} onSelect={choose} options={options} selected={active} /> : null}
+          {options.length > 1 ? <PillFilters inset={0} onSelect={(next) => {
+            if (event || article) router.setParams({ event: '', article: '' });
+            choose(next);
+          }} options={options} selected={active} /> : null}
+          {active === 'events' && event ? (
+            <Pressable accessibilityRole="button" onPress={() => router.setParams({ event: '' })} style={styles.eventAction}>
+              <Text style={styles.eventLink}>Show all events</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
       <Animated.View style={[styles.list, listStyle]}>
@@ -107,7 +118,7 @@ export function MarketNewsScreen() {
           initialNumToRender={8}
           ItemSeparatorComponent={NewsSeparator}
           keyExtractor={keyOf}
-          ListEmptyComponent={active === 'events' ? <EventsPanel data={data} /> : status === 'error' || !config.ok
+          ListEmptyComponent={active === 'events' ? <EventsPanel data={data} focusedEvent={event ?? ''} /> : status === 'error' || !config.ok
             ? <Text style={styles.note}>News is temporarily unavailable.</Text>
             : <SkeletonText role="label" width="85%" />}
           maxToRenderPerBatch={8}
@@ -136,4 +147,6 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center', paddingTop: spacing.xxs, paddingBottom: spacing.xl },
   separator: { height: spacing.xs },
   note: { ...interfaceType.body, color: light.textSecondary },
+  eventAction: { minHeight: layout.minTouchTarget, justifyContent: 'center', alignSelf: 'flex-start' },
+  eventLink: { ...interfaceType.body, color: light.link },
 });

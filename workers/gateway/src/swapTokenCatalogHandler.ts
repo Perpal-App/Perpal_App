@@ -1,6 +1,6 @@
 import {
   SWAP_TOKEN_CONTEXT_PATH, SWAP_TRENDING_PATH, TRENDING_SWAP_SOURCES,
-  type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
+  type SwapTokenMarketCheck, type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
 } from '../../../src/integrations/solana/swapTokenCatalogProtocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import type { SwapToken } from '../../../src/integrations/solana/stablecoinSwapTypes';
@@ -14,6 +14,7 @@ import { screenJupiterToken } from './jupiterTokenScreen';
 import { object, parseJupiterSwapTokens, parseSwapToken } from './swapTokenMetadata';
 
 const CACHE_NAME = 'perpal-swap-token-catalog-v5';
+const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v1';
 /** Jupiter's maximum per category request; the screen then drops most of them. */
 const JUPITER_CATEGORY_LIMIT = 100;
 /** The most rows a list shows. */
@@ -23,7 +24,7 @@ const MEME_PAGES = [1, 2] as const;
 const MAX_UPSTREAM_BYTES = 384 * 1024;
 
 type CatalogRequest =
-  | { readonly kind: 'context'; readonly mint: string }
+  | { readonly kind: 'context'; readonly mint: string; readonly check: boolean }
   | { readonly kind: 'list'; readonly source: TrendingSwapSource | 'jupiter' }
   | { readonly kind: 'solana'; readonly page: number };
 
@@ -49,13 +50,16 @@ export async function handleSwapTokenCatalogRequest(
   if (env.GLOBAL_RATE_LIMITER === undefined) return reject(503, 'rate_limit_unavailable');
   try {
     const canonical = new URL(parsedUrl.pathname, parsedUrl.origin);
-    if (input.kind === 'context') canonical.searchParams.set('mint', input.mint);
+    if (input.kind === 'context') {
+      canonical.searchParams.set('mint', input.mint);
+      if (input.check) canonical.searchParams.set('view', 'check');
+    }
     else {
       canonical.searchParams.set('source', input.kind === 'list' ? input.source : 'solana');
       if (input.kind === 'solana') canonical.searchParams.set('page', String(input.page));
     }
     const cacheKey = new Request(canonical);
-    const cache = await caches.open(CACHE_NAME);
+    const cache = await caches.open(input.kind === 'context' ? CONTEXT_CACHE_NAME : CACHE_NAME);
     const cached = await cache.match(cacheKey);
     if (cached !== undefined) return { response: new Response(cached.body, cached), operation, outcome: 'ok' };
 
@@ -79,7 +83,8 @@ export async function handleSwapTokenCatalogRequest(
 function parseRequest(url: URL): CatalogRequest | null {
   if (url.pathname === SWAP_TOKEN_CONTEXT_PATH) {
     const mint = url.searchParams.get('mint');
-    return url.searchParams.size === 1 && isSwapMint(mint) ? { kind: 'context', mint } : null;
+    const check = url.searchParams.get('view') === 'check';
+    return url.searchParams.size === (check ? 2 : 1) && isSwapMint(mint) ? { kind: 'context', mint, check } : null;
   }
   if (url.pathname !== SWAP_TRENDING_PATH) return null;
   const source = url.searchParams.get('source');
@@ -210,8 +215,10 @@ function screenJupiterList(entries: readonly unknown[], fixedSupply: boolean) {
 
 async function loadCoinGecko(
   env: WorkerEnv, input: Exclude<CatalogRequest, { readonly kind: 'list' }>,
-): Promise<SwapTokenMarketContext | LegacySwapPage> {
+): Promise<SwapTokenMarketCheck | SwapTokenMarketContext | LegacySwapPage> {
   const config = resolveCoinGeckoConfig(env);
+  const headers = config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey };
+  if (input.kind === 'context' && input.check) return readTokenMarketCheck(config.origin, headers, input.mint);
   const path = input.kind === 'context' ? `tokens/${input.mint}` : 'trending_pools';
   const url = new URL(`/api/v3/onchain/networks/solana/${path}`, config.origin);
   if (input.kind === 'solana') {
@@ -219,7 +226,7 @@ async function loadCoinGecko(
     url.searchParams.set('duration', '24h');
     url.searchParams.set('page', String(input.page));
   }
-  const payload = object(await fetchJson(url, config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }));
+  const payload = object(await fetchJson(url, headers));
   if (input.kind === 'solana') return parseTrendingPools(payload, input.page);
   const attributes = object(object(payload?.data)?.attributes);
   const token = parseCoinGeckoToken(attributes);
@@ -228,8 +235,46 @@ async function loadCoinGecko(
     ...token,
     priceUsd: unsignedDecimal(attributes?.price_usd),
     volume24hUsd: unsignedDecimal(object(attributes?.volume_usd)?.h24),
+    liquidityUsd: unsignedDecimal(attributes?.total_reserve_in_usd),
     asOfMs: Date.now(),
   };
+}
+
+async function readTokenMarketCheck(origin: string, headers: Record<string, string>, mint: string): Promise<SwapTokenMarketCheck> {
+  const token = `/api/v3/onchain/networks/solana/tokens/${mint}`;
+  const [pools, info] = await Promise.allSettled([
+    fetchJson(new URL(`${token}/pools`, origin), headers),
+    fetchJson(new URL(`${token}/info`, origin), headers),
+  ]);
+  if (pools.status === 'rejected' && info.status === 'rejected') throw new Error('Token check is unavailable.');
+  const entries = pools.status === 'fulfilled' ? object(pools.value)?.data : null;
+  const first = Array.isArray(entries) ? object(entries[0]) : null;
+  const pairs = object(first?.relationships);
+  const tokenId = `solana_${mint}`;
+  const isBase = object(object(pairs?.base_token)?.data)?.id === tokenId;
+  const isQuote = object(object(pairs?.quote_token)?.data)?.id === tokenId;
+  const pool = isBase || isQuote ? object(first?.attributes) : null;
+  const hour = object(object(pool?.transactions)?.h1);
+  const createdAtMs = typeof pool?.pool_created_at === 'string' ? Date.parse(pool.pool_created_at) : NaN;
+  const details = info.status === 'fulfilled' ? object(object(object(info.value)?.data)?.attributes) : null;
+  const holders = details?.address === mint ? object(object(details.holders)?.distribution_percentage) : null;
+  const share = holders?.top_10;
+  const top10 = typeof share === 'number' ? share : Number(unsignedDecimal(share) ?? NaN);
+  return {
+    mint,
+    asOfMs: Date.now(),
+    topPool: pool === null ? null : {
+      createdAtMs: Number.isSafeInteger(createdAtMs) && createdAtMs > 0 && createdAtMs <= Date.now() ? createdAtMs : null,
+      liquidityUsd: unsignedDecimal(pool.reserve_in_usd),
+      buys1h: nonnegativeCount(isBase ? hour?.buys : hour?.sells),
+      sells1h: nonnegativeCount(isBase ? hour?.sells : hour?.buys),
+    },
+    top10Pct: Number.isFinite(top10) && top10 >= 0 && top10 <= 100 ? top10 : null,
+  };
+}
+
+function nonnegativeCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function parseTrendingPools(payload: Record<string, unknown> | null, page: number): LegacySwapPage {

@@ -27,4 +27,18 @@ export type SwapTokenMarketContext = SwapToken & {
   readonly priceUsd: string | null;
   readonly volume24hUsd: string | null;
   readonly asOfMs: number;
+  readonly liquidityUsd?: string | null;
+};
+
+export type SwapTokenMarketCheck = {
+  readonly mint: string;
+  readonly asOfMs: number;
+  readonly topPool: {
+    readonly createdAtMs: number | null;
+    readonly liquidityUsd: string | null;
+    readonly buys1h: number | null;
+    readonly sells1h: number | null;
+  } | null;
+  /** Share of supply in the provider's top ten holders, including custody and pool addresses. */
+  readonly top10Pct: number | null;
 };

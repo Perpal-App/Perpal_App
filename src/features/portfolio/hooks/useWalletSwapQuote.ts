@@ -86,7 +86,11 @@ export function useWalletSwapQuote(
           const report = () => recordClientTelemetry({ operation: 'swap.quote.preview', outcome: 'ok', durationMs });
           if (typeof requestIdleCallback === 'function') requestIdleCallback(report);
         }
-        if (!selfRefresh) return;
+        if (!selfRefresh) {
+          const validUntil = typeof follow === 'number' ? Math.min(result.expiresAtMs, follow) : result.expiresAtMs;
+          timer = setTimeout(() => setQuote({ key, state: 'unavailable' }), Math.max(0, validUntil - Date.now()));
+          return;
+        }
         timer = setTimeout(
           () => void load(activeSigner),
           Math.max(0, result.expiresAtMs - EXPIRY_MARGIN_MS - Date.now()),
@@ -112,7 +116,7 @@ export function useWalletSwapQuote(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [inputMint, outputMint, inputBaseUnits, key, origin, selfRefresh, signer]);
+  }, [follow, inputMint, outputMint, inputBaseUnits, key, origin, selfRefresh, signer]);
 
   if (amount === null || amount <= 0n) return null;
   if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) {
@@ -120,7 +124,8 @@ export function useWalletSwapQuote(
   }
   if (quote?.key !== key) return 'loading';
   if (typeof quote.state === 'string') return quote.state;
-  // A followed quote is replaced when what it follows refreshes, so it is never timed out on its own.
+  if (!selfRefresh && (quote.state.expiresAtMs <= Date.now() ||
+      (typeof follow === 'number' && follow <= Date.now()))) return 'unavailable';
   if (selfRefresh && quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';
   return BigInt(quote.state.outputBaseUnits);
 }

@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
@@ -8,6 +8,7 @@ import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
+import { SearchLauncher } from '@/components/ui/SearchField';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
 import { EventsRow, nextEvent } from '@/features/home/components/EventsRow';
 import { MarketMoodRow, hasMarketMood } from '@/features/home/components/MarketMoodRow';
@@ -126,6 +127,10 @@ export function HomeScreen() {
           topLoser={loserPulse}
         />
       </RiseInView>
+
+      <View style={inset}>
+        <SearchLauncher onPress={() => router.push('/search' as Href)} />
+      </View>
 
       {/* The banners first under the header: the upcoming lessons, then what the app can do. */}
       <RiseInView delay={motion.rise.stagger} layout={layoutMorph()}>

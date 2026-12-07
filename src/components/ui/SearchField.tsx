@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
 
 import {
@@ -20,6 +20,7 @@ import {
  */
 export function SearchField({
   autoCapitalize = 'characters',
+  autoFocus = false,
   compact = false,
   face = 'brand',
   flush = false,
@@ -29,6 +30,7 @@ export function SearchField({
 }: {
   /** Tickers by default (the markets list); `none` where the query is ordinary words (history). */
   readonly autoCapitalize?: 'characters' | 'none';
+  readonly autoFocus?: boolean;
   readonly compact?: boolean;
   /**
    * The face the query is typed in. `brand`, the default, sets it in Poppins with the markets list it
@@ -56,6 +58,7 @@ export function SearchField({
         accessibilityLabel={placeholder}
         autoCapitalize={autoCapitalize}
         autoCorrect={false}
+        autoFocus={autoFocus}
         onBlur={() => setFocused(false)}
         onChangeText={onChangeText}
         onFocus={() => setFocused(true)}
@@ -81,6 +84,15 @@ export function SearchField({
         </Pressable>
       )}
     </View>
+  );
+}
+
+export function SearchLauncher({ onPress }: { readonly onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.band, styles.flush]}>
+      <SearchGlyph />
+      <Text style={[interfaceType.body, styles.launchLabel]}>Search Perpal</Text>
+    </Pressable>
   );
 }
 
@@ -134,6 +146,7 @@ function ClearGlyph() {
 }
 
 const styles = StyleSheet.create({
+  launchLabel: { color: colors.textSecondary, flexShrink: 1 },
   // A box with rounded corners, inset to the same line as the column header card
   // below it and separated from it, so the two read as two controls rather than as
   // one shape cut in half.

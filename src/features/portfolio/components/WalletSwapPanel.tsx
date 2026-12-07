@@ -1,6 +1,6 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { useActionCardLock } from '@/components/ui/ActionCard';
@@ -14,6 +14,7 @@ import { AmountField } from '@/features/portfolio/components/cardForm/AmountFiel
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
 import { SwapSides, SwapSideSlot } from '@/features/portfolio/components/SwapSides';
+import { SwapTokenCheckDetails } from '@/features/portfolio/components/SwapTokenCheckDetails';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { rememberSwapNotice } from '@/features/portfolio/hooks/swapNoticeSummary';
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
@@ -21,7 +22,7 @@ import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/h
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import type { WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
-  formatSwapAmount,
+  formatSol, formatSwapAmount,
   parseSwapInput,
 } from '@/features/portfolio/components/walletSwapPresentation';
 import {
@@ -36,9 +37,11 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function WalletSwapPanel({
   balances,
+  initialToken,
   recovery,
 }: {
   readonly balances: WalletBalances | null;
+  readonly initialToken?: SwapToken | undefined;
   readonly recovery: WalletSwapRecovery;
 }) {
   const config = readAppConfig();
@@ -58,7 +61,9 @@ export function WalletSwapPanel({
   const usdcLogo = metadata?.get(usdcMint)?.imageUrl ?? null;
   const sol = useMemo<SwapToken>(() => ({ mint: solMint, symbol: 'SOL', decimals: 9, imageUrl: solLogo }), [solMint, solLogo]);
   const usdc = useMemo<SwapToken>(() => ({ mint: usdcMint, symbol: 'USDC', decimals: 6, imageUrl: usdcLogo }), [usdcMint, usdcLogo]);
-  const { from, to } = pair ?? { from: usdc, to: sol };
+  const { from, to } = pair ?? (initialToken?.mint === usdcMint
+    ? { from: sol, to: usdc }
+    : { from: usdc, to: initialToken ?? sol });
   const [amount, setAmount] = useState('');
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
   const [submitting, setSubmitting] = useState(false);
@@ -139,30 +144,25 @@ export function WalletSwapPanel({
   const toMarket = toRead.value;
   const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
   const historyRead = useSwapTokenHistory(origin, historyToken.mint, solMint);
-  // The swap-back estimate refreshes with the swap's quote (it follows the plan's expiry), not on a
-  // clock of its own, so it changes when the countdown restarts and never in the middle of it.
   const exitRead = useWalletSwapQuote(
     origin, to.mint, from.mint,
-    displayedPlan !== null || insufficientSource || prepared.error !== null ? receiveAmount : null,
-    session.signer, displayedPlan?.expiresAtMs ?? null,
+    canSwap && !swapInProgress ? plan?.swap.expectedOutputBaseUnits ?? null : null,
+    session.signer, swapDeadline,
   );
-  // While a refresh of the same swap (same pair, same amount) is in flight, the last figure stays on
-  // screen and is replaced in place when the new one lands. Only a new amount or pair shows a placeholder.
-  const exitHold = useRef<{ readonly key: string; readonly value: bigint } | null>(null);
-  const exitKey = `${from.mint}:${to.mint}:${enteredBaseUnits ?? ''}:${amountMode}`;
-  if (typeof exitRead === 'bigint') exitHold.current = { key: exitKey, value: exitRead };
-  const exit = typeof exitRead === 'bigint' ? exitRead
-    : exitRead === 'loading' && exitHold.current?.key === exitKey ? exitHold.current.value
-      : exitRead;
-  // The check holds the same rows from the first digit until the amount is cleared, so the card never
-  // grows in steps as the quote and the swap-back figure land, and never shrinks while a failed build
-  // retries (it retries on its own, with backoff, so a failure is only a quote still on its way).
-  // Rows drop only once no figure can come: a short balance with no indicative quote either.
+  const checkMarket = historyToken.mint === from.mint ? fromMarket : toMarket;
+  const reserve = checkMarket?.liquidityUsd;
+  const reservesFresh = checkMarket !== null && Date.now() - checkMarket.asOfMs <= 180_000;
+  const liquidity = reservesFresh && typeof reserve === 'string' && /^\d{1,16}(?:\.\d{1,64})?$/u.test(reserve) ? Number(reserve) : null;
+  const warning = liquidity !== null && liquidity < 100_000 ? `${historyToken.symbol} has low tracked liquidity.` : null;
+  const cost = plan?.swap ?? heldPlan?.swap;
+  // This plan verifies all signer accounts. Solana charges 5,000 lamports per required signature.
+  const baseFee = cost === undefined ? 0n : BigInt(cost.transaction.message.header.numRequiredSignatures) * 5_000n;
+  const additionalFee = cost === undefined ? 0n : cost.feeLamports - baseFee;
   const quoteExpected = !(insufficientSource && estimate === 'unavailable');
   const advisory = (
     <BuyExitCheck
       amount={displayedPlan?.amountBaseUnits ?? enteredBaseUnits}
-      exit={typeof exit === 'bigint' ? exit : null}
+      exit={typeof exitRead === 'bigint' ? exitRead : null}
       from={from}
       fromMarket={fromMarket}
       history={historyRead.value}
@@ -173,14 +173,21 @@ export function WalletSwapPanel({
       refreshAtMs={swapDeadline}
       refreshing={prepared.pending}
       quoteExpected={quoteExpected}
-      exitUnavailable={exit === 'unavailable'}
-      // Paying in SOL, the fee comes out of the same token, so it belongs in the swap-back total:
-      // this swap's fee for the way there, and the same again as the estimate for the way back.
-      sourceFee={from.mint === solMint && displayedPlan !== null ? displayedPlan.swap.feeLamports * 2n : null}
+      exitUnavailable={exitRead === 'unavailable'}
+      sourceFee={null}
       to={to}
       toMarket={toMarket}
       usdcMint={usdcMint}
       usdtMint={usdtMint}
+      details={<SwapTokenCheckDetails
+        key={historyToken.mint}
+        liquidity={liquidity}
+        mint={historyToken.mint}
+        origin={origin}
+        rpcUrl={rpcUrl}
+        signer={session.signer}
+      />}
+      warning={warning}
     />
   );
   useActionCardLock(submitting);
@@ -268,7 +275,7 @@ export function WalletSwapPanel({
   };
 
   const receiveField = (
-    <CardField label="Received">
+    <CardField label="You receive">
       <View accessibilityLiveRegion="polite" style={styles.receiveRow}>
         <View style={styles.receiveAmount}>
           <SwapSideSlot side="bottom">
@@ -325,6 +332,16 @@ export function WalletSwapPanel({
         )}
       />
       {advisory}
+      {additionalFee > 0n ? <Text style={styles.cost}>Extra network fee · {formatSol(additionalFee)}</Text> : null}
+      {cost === undefined || cost.persistentRentLamports <= 0n ? null : (
+        <Text style={styles.cost}>Token account rent · {formatSol(cost.persistentRentLamports)}</Text>
+      )}
+      {cost === undefined || cost.temporaryRentLamports <= 0n ? null : (
+        <Text style={styles.cost}>Temporary reserve · {formatSol(cost.temporaryRentLamports)} returned in the swap</Text>
+      )}
+      {prepared.error === null || controlsLocked ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.cost}>{userMessage(prepared.error, 'Quote unavailable. Refreshing…')}</Text>
+      )}
       {/* The action is the card's last row. The card is anchored to the bottom of the screen, so this
           row stays put while the quote, fees and Trade check land above it: they grow the card upward.
           It glides on the card's own resize curve, so as the card's top edge moves it holds still
@@ -398,5 +415,6 @@ const styles = StyleSheet.create({
   receiveAmount: { flexShrink: 1, maxWidth: '100%' },
   receive: { ...typography.amountEntry, color: colors.textPrimary, includeFontPadding: false, flexShrink: 1 },
   receivePending: { color: colors.textMuted },
+  cost: { ...typography.caption, color: colors.textSecondary, paddingHorizontal: spacing.xs },
   receiveRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
 });

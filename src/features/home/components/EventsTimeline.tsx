@@ -33,8 +33,9 @@ const RAIL = 2;
  * the screen fades the whole tab in as one, so nothing moves twice. Only the next node's ring breathes. Rows are memoised, so a minute's tick redraws
  * only the countdown keys.
  */
-export function EventsTimeline({ ahead, past }: {
+export function EventsTimeline({ ahead, markNext = true, past }: {
   readonly ahead: readonly MajorFinanceEvent[];
+  readonly markNext?: boolean;
   readonly past: readonly PastEvent[];
 }) {
   const now = useMinute();
@@ -50,7 +51,7 @@ export function EventsTimeline({ ahead, past }: {
               first={index === 0}
               key={`${event.scheduledAtMs}:${event.event}`}
               last={index === Math.min(ahead.length, 8) - 1}
-              next={index === 0}
+              next={markNext && index === 0}
             />
           ))}
         </View>

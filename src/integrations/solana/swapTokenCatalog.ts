@@ -1,14 +1,29 @@
 import { fetch } from 'expo/fetch';
 
+import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { isSwapTokenDecimals, type SwapToken } from './stablecoinSwapTypes';
-import { isSwapMint } from './swapExitQuoteProtocol';
+import { isSwapMint, SWAP_TOKEN_SEARCH_OPERATION, SWAP_TOKEN_SEARCH_PATH } from './swapExitQuoteProtocol';
 import {
   SWAP_TOKEN_CONTEXT_PATH, SWAP_TRENDING_PATH,
-  type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
+  type SwapTokenMarketCheck, type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
 } from './swapTokenCatalogProtocol';
 
 const CACHE_AGE_MS = 60_000;
 const cache = new Map<string, { readonly value: unknown; readonly expiresAtMs: number }>();
+
+export async function searchSwapTokens(origin: string, query: string, signer: GatewayRequestSigner, signal: AbortSignal) {
+  const result = await postSignedGatewayRequest<unknown>({
+    body: { query },
+    cluster: 'mainnet',
+    operation: SWAP_TOKEN_SEARCH_OPERATION,
+    signal,
+    signer,
+    timeoutMs: 6_000,
+    url: new URL(SWAP_TOKEN_SEARCH_PATH, origin).toString(),
+  });
+  if (!Array.isArray(result)) throw new Error('Invalid token search results.');
+  return parseSwapCatalogRows(result);
+}
 
 /** One screened list (see `TrendingSwapSource`); tokens that fail validation are dropped, not shown. */
 export async function fetchTrendingSwapPage(origin: string, source: TrendingSwapSource, signal: AbortSignal): Promise<TrendingSwapPage> {
@@ -45,6 +60,32 @@ export async function fetchSwapTokenContext(origin: string, mint: string, signal
     throw new Error('Invalid swap market context.');
   }
   return value;
+}
+
+export async function fetchSwapTokenMarketCheck(origin: string, mint: string, signal: AbortSignal): Promise<SwapTokenMarketCheck> {
+  const url = new URL(SWAP_TOKEN_CONTEXT_PATH, origin);
+  url.searchParams.set('mint', mint);
+  url.searchParams.set('view', 'check');
+  const value = await read(url, signal) as Partial<SwapTokenMarketCheck> | null;
+  if (value?.mint !== mint || !Number.isSafeInteger(value.asOfMs) ||
+      typeof value.asOfMs !== 'number' || Math.abs(Date.now() - value.asOfMs) > 180_000 ||
+      value.topPool === undefined || value.top10Pct === undefined) throw new Error('Invalid token check.');
+  const pool = value.topPool;
+  const checkedPool = typeof pool === 'object' && pool !== null ? {
+    createdAtMs: typeof pool.createdAtMs === 'number' && Number.isSafeInteger(pool.createdAtMs) &&
+      pool.createdAtMs > 0 && pool.createdAtMs <= value.asOfMs ? pool.createdAtMs : null,
+    liquidityUsd: typeof pool.liquidityUsd === 'string' && /^\d{1,16}(?:\.\d{1,64})?$/u.test(pool.liquidityUsd)
+      ? pool.liquidityUsd : null,
+    buys1h: count(pool.buys1h),
+    sells1h: count(pool.sells1h),
+  } : null;
+  const share = value.top10Pct;
+  return { mint, asOfMs: value.asOfMs, topPool: checkedPool,
+    top10Pct: typeof share === 'number' && Number.isFinite(share) && share >= 0 && share <= 100 ? share : null };
+}
+
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function validSwapCatalogToken(value: unknown): value is SwapToken {
