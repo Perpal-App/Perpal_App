@@ -1,7 +1,6 @@
 import { Text } from 'react-native';
 
 import { amountFromBaseUnits, formatAmount, formatPerpPrice, parseAmount } from '@/domain/money/amount';
-import { usdcText } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
 import { light, typography } from '@/theme/tokens';
 import { TicketFigure } from './TicketFigure';
@@ -15,8 +14,6 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
   const change = plan.positionChange;
   const rent = (plan.setupRentLamports ?? 0n) + (plan.walletFunding?.rentLamports ?? 0n);
   const hasProtection = plan.takeProfit !== null || plan.stopLoss !== null;
-  const tradingFee = usdcText(plan.estimatedFeeBaseUnits);
-  const networkFee = plan.networkFeeLamports === undefined ? null : sol(plan.networkFeeLamports);
   const cross = plan.marginMode === 'cross';
   return (
     <>
@@ -47,12 +44,6 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
       {change?.kind === 'reverse' && !hasProtection ? (
         <Text style={detail}>Set TP/SL for the new side after the fill.</Text>
       ) : null}
-      <TicketFigure
-        label={networkFee === null ? 'Est. trading fee' : 'Est. fees'}
-        screenReaderLabel={networkFee === null ? 'Estimated trading fee' : 'Estimated trading fee plus network fee'}
-        value={networkFee === null ? tradingFee : `${tradingFee} + ${networkFee}`}
-        wrap
-      />
       {rent === 0n ? null : <TicketFigure label="Account rent" value={sol(rent)} wrap />}
     </>
   );
