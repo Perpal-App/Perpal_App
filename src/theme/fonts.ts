@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Platform, type TextStyle } from 'react-native';
 import { interfaceType } from './interfaceType';
 
 /**
@@ -12,7 +12,21 @@ export const fonts = {
   bold: 'Poppins-Bold',
 } as const;
 
-export type FontFace = (typeof fonts)[keyof typeof fonts];
+/**
+ * Bundled Inter faces, for figures and the rows that carry them (SIL OFL 1.1,
+ * `assets/fonts/inter/OFL.txt`). Inter has true tabular digits and a tall x-height, so balances and
+ * amounts stay steady and clear at small sizes where the system sans and Poppins blur together.
+ */
+export const figureFonts = {
+  medium: 'Inter-Medium',
+  semiBold: 'Inter-SemiBold',
+  bold: 'Inter-Bold',
+} as const;
+
+/** Tabular digits for the figure roles, so a changing value keeps its width. */
+const FIGURE_DIGITS: TextStyle['fontVariant'] = ['tabular-nums'];
+
+export type FontFace = (typeof fonts)[keyof typeof fonts] | (typeof figureFonts)[keyof typeof figureFonts];
 
 /** Brand display roles and the shared app type scale. See TYPOGRAPHY.md. */
 export const typography = {
@@ -109,6 +123,13 @@ export const typography = {
   optionValue: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24 },
   keypadDigit: { fontFamily: fonts.semiBold, fontSize: 26, lineHeight: 34 },
   chipLabel: { fontFamily: fonts.semiBold, fontSize: 14, lineHeight: 20 },
+  /**
+   * The notifications panel, in the interface face the way system notifications are set: the event's
+   * name in medium, its figure in medium tabular digits, and a brief detail line in regular.
+   */
+  notificationTitle: { ...interfaceType.body, fontWeight: '500' as const },
+  notificationFigure: { ...interfaceType.body, fontWeight: '500' as const, fontVariant: interfaceType.figure.fontVariant },
+  notificationDetail: { ...interfaceType.caption },
   /** An activity row's title ("Sent", a swap's pair): Poppins SemiBold, so it holds its weight on every device. */
   activityTitle: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 22 },
   /** A raised badge's figure beside a `navTitle`: the leverage. Poppins Bold, sized to sit with it. */
@@ -234,4 +255,32 @@ export const typography = {
     lineHeight: 16,
     letterSpacing: 1,
   },
+  /**
+   * The balance on its card of dollar notes: a rounded, filled face so the figure reads soft and solid
+   * rather than drawn: SF Pro Rounded Heavy on iOS, Poppins Bold elsewhere. Glow, not outline, separates
+   * it from the notes (`light.balanceOnNotes`).
+   */
+  balanceRounded: Platform.select<TextStyle>({
+    ios: { fontFamily: 'ui-rounded', fontSize: 42, lineHeight: 50, fontWeight: '800', letterSpacing: -0.6, fontVariant: FIGURE_DIGITS },
+    default: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 50, letterSpacing: -0.6 },
+  }),
+  /**
+   * An asset row (Portfolio): the ticker and its dollar value in Inter Bold, the value a step larger so
+   * it leads; under them where it is held and the token amount in Inter Medium, a step smaller in the
+   * secondary ink. Digits tabular throughout, so a refreshed balance never shifts.
+   */
+  assetTicker: { fontFamily: figureFonts.bold, fontSize: 16, lineHeight: 22, letterSpacing: -0.1 },
+  assetValue: { fontFamily: figureFonts.bold, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, fontVariant: FIGURE_DIGITS },
+  assetDetail: { fontFamily: figureFonts.medium, fontSize: 14, lineHeight: 19 },
+  assetAmount: { fontFamily: figureFonts.medium, fontSize: 14, lineHeight: 19, fontVariant: FIGURE_DIGITS },
+  /**
+   * A compact stat (the position card's Entry, Mark and Liq. price): a small label over its figure, the
+   * figure in Inter SemiBold so it leads, both left-aligned on one edge.
+   */
+  /** A price typed into a field (TP/SL triggers): Inter SemiBold 20, tabular, so digits never shift. */
+  priceInput: { fontFamily: figureFonts.semiBold, fontSize: 20, lineHeight: 26, fontVariant: FIGURE_DIGITS },
+  /** A figure on a label-and-figure row (a confirmation's Size, Mark price, fees): Inter SemiBold 15. */
+  rowFigure: { fontFamily: figureFonts.semiBold, fontSize: 15, lineHeight: 20, fontVariant: FIGURE_DIGITS },
+  positionStatLabel: { fontFamily: figureFonts.medium, fontSize: 12, lineHeight: 16 },
+  positionStatValue: { fontFamily: figureFonts.semiBold, fontSize: 15, lineHeight: 20, letterSpacing: -0.1, fontVariant: FIGURE_DIGITS },
 } as const;

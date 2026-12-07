@@ -144,6 +144,47 @@ const ICONS = {
       <Path d="M14.3 16.4h5.2v-5.2" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
     ),
   },
+  // A position's size: the same stack of three rounded slabs as `coins`, with the same white rim marks,
+  // in blue (an amount held, where gold is collateral).
+  size: {
+    shape:
+      'M6 15.4h12a2.6 2.6 0 0 1 0 5.2H6a2.6 2.6 0 0 1 0-5.2Z' +
+      'M6 9.7h12a2.6 2.6 0 0 1 0 5.2H6a2.6 2.6 0 0 1 0-5.2Z' +
+      'M6 4h12a2.6 2.6 0 0 1 0 5.2H6A2.6 2.6 0 0 1 6 4Z',
+    tone: light.object3dBlue,
+    details: () => (
+      <G fill="none" stroke={WHITE} strokeWidth={1.4} {...round}>
+        <Path d="M7.4 6.6h9.2" opacity={0.9} />
+        <Path d="M7.4 12.3h9.2" opacity={0.55} />
+        <Path d="M7.4 18h9.2" opacity={0.55} />
+      </G>
+    ),
+  },
+  // A price: a chunky dollar sign, one S curve with the bar through it, line-built like the trend so it
+  // extrudes the same way, in green.
+  dollar: {
+    shape: 'M16.6 7.4c-.9-1.5-2.6-2.4-4.7-2.4-2.8 0-4.7 1.5-4.7 3.5 0 5 9.7 2.7 9.7 7.5 0 2.1-2 3.6-5 3.6-2.2 0-4.1-.9-5-2.6',
+    strokeWidth: 3.4,
+    tone: light.object3dGreen,
+    extruded: (paint: string) => (
+      <Path d="M12 2.6v18.8" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
+  // A trade's direction on its result: a chunky solid arrow, a wide rounded head on a short thick shaft,
+  // pointing up and to the right in green while it pumps (`pump`) and down and to the right in red while
+  // it dumps (`dump`). Filled rather than line-built, so it reads as one object at the result's size.
+  pump: {
+    shape:
+      'M18.89 2.58Q21.02 2.58 21.02 4.71L21.02 14.55Q21.02 16.69 19.55 15.21L8.39 4.05Q6.91 2.58 9.05 2.58Z' +
+      'M12 6.02L17.58 11.6L10.2 18.98Q8.55 20.62 6.91 18.98L4.62 16.69Q2.98 15.05 4.62 13.4Z',
+    tone: light.object3dGreen,
+  },
+  dump: {
+    shape:
+      'M21.02 18.49Q21.02 20.62 18.89 20.62L9.05 20.62Q6.91 20.62 8.39 19.15L19.55 7.99Q21.02 6.51 21.02 8.65Z' +
+      'M17.58 11.6L12 17.18L4.62 9.8Q2.98 8.15 4.62 6.51L6.91 4.22Q8.55 2.58 10.2 4.22Z',
+    tone: light.object3dRed,
+  },
   // The swap check. A quoted rate is a price tag (sky); the market's spot reference a dial with its
   // needle (violet); Goal Check a target (red rings, white bands); swapping back a U-turn (orange).
   tag: {
@@ -291,6 +332,28 @@ const ICONS = {
         <Path d="M7.4 6.6h9.2" opacity={0.9} />
         <Path d="M7.4 12.3h9.2" opacity={0.55} />
         <Path d="M7.4 18h9.2" opacity={0.55} />
+      </G>
+    ),
+  },
+  // Notifications: a chunky amber bell (deep enough to hold on white and on its own chip's tint), the
+  // dome flaring to a rounded rim, a round clapper under it.
+  bell: {
+    shape:
+      'M12 2.6c.9 0 1.6.7 1.6 1.6v.5c2.9.7 4.9 3.3 4.9 6.3v3.4l1.6 2.1c.6.8 0 1.9-1 1.9H4.9c-1 0-1.6-1.1-1-1.9l1.6-2.1V11c0-3 2-5.6 4.9-6.3v-.5c0-.9.7-1.6 1.6-1.6Z' +
+      'M9.4 19.6h5.2a2.6 2.6 0 0 1-5.2 0Z',
+    tone: light.object3dAmber,
+    details: () => (
+      <Path d="M8.2 10.6c.2-1.6 1.1-2.9 2.5-3.5" fill="none" opacity={0.85} stroke={WHITE} strokeWidth={1.6} {...round} />
+    ),
+  },
+  // News: a folded sky newspaper, a white headline block and two text lines on its face.
+  news: {
+    shape: 'M5.6 4h10.8A2.6 2.6 0 0 1 19 6.6V9h.4A1.6 1.6 0 0 1 21 10.6v6.8a2.6 2.6 0 0 1-2.6 2.6H5.6A2.6 2.6 0 0 1 3 17.4V6.6A2.6 2.6 0 0 1 5.6 4Z',
+    tone: light.object3dSky,
+    details: () => (
+      <G>
+        <Rect fill={WHITE} height={2.4} opacity={0.95} rx={1.2} width={7} x={6} y={7} />
+        <Path d="M6.2 13h9.4M6.2 16.2h6.4" fill="none" opacity={0.9} stroke={WHITE} strokeWidth={1.6} {...round} />
       </G>
     ),
   },

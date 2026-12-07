@@ -151,7 +151,7 @@ export async function preparePhoenixReleaseRequirement(input: {
   if (pending !== null) return { amountBaseUnits: pending, kind: 'resume' };
 
   const { feeBaseUnits, queued } = await input.fetchTerms();
-  if (queued) throw new Error('Phoenix is busy. Retry soon.');
+  if (queued) throw new Error('Withdrawals are busy. Retry soon.');
   const amountBaseUnits = shortfall + feeBaseUnits;
   if (amountBaseUnits > input.grossAvailableBaseUnits) {
     throw new Error('Release amount changed.');
@@ -227,7 +227,7 @@ export function directErrorMessage(cause: unknown): string {
     cause.message.includes('trading withdrawal')
   )) {
     if (cause.message.includes('Phoenix status is unavailable')) {
-      return 'Phoenix status unavailable.';
+      return 'Status unavailable.';
     }
     return toastReason(cause, 'Release failed. Try again.');
   }
@@ -312,9 +312,9 @@ export function directReviewRows(
     ...(release === null
       ? []
       : [
-          { label: 'Phoenix withdrawal', value: usdc(release.requestedBaseUnits) },
+          { label: 'Trading withdrawal', value: usdc(release.requestedBaseUnits) },
           { label: 'Withdrawal fee', value: usdc(release.feeBaseUnits) },
-          { label: 'From Phoenix', value: usdc(release.creditedBaseUnits) },
+          { label: 'From trading', value: usdc(release.creditedBaseUnits) },
         ]),
     ...(walletContribution > 0n
       ? [{ label: 'From available funds', value: usdc(walletContribution) }]

@@ -175,6 +175,22 @@ export const light = {
    * `lip` at 40% (the raised edge under it): soft enough to stay a selection, not a block of colour.
    * `ink` is the label: violet 7.02:1, green 4.89:1, orange 4.85:1, red 5.91:1, gold 4.98:1 on the fill.
    */
+  /**
+   * The chosen filter chip's key, set the way state layers are: the object's hue as a tint over white,
+   * here 22% (between the 12–16% state layer, which read as washed out on these chips, and the 40% that
+   * shouted), on a lip at 40% for the raised edge, labelled in a deep step of the hue at 4.5:1 or more
+   * (violet 6.4, green 5.4, orange 5.6, red 5.4, gold 5.5, sky 5.6). Never solid: the chip's 3D mark is
+   * drawn in the same hue and has to stay visible on it.
+   */
+  filterKey: {
+    violet: { fill: '#E2D5FC', lip: '#CAB2FA', ink: '#5420C2' },
+    green: { fill: '#CCEEDB', lip: '#A3E0BD', ink: '#0B6A34' },
+    orange: { fill: '#FDE2CE', lip: '#FBCBA5', ink: '#94420A' },
+    red: { fill: '#F9D3D4', lip: '#F5AFB1', ink: '#A61E22' },
+    gold: { fill: '#FFEECE', lip: '#FFD27A', ink: '#8A5300' },
+    sky: { fill: '#D2EBFC', lip: '#ADDAF9', ink: '#165C9E' },
+  },
+
   filterTone: {
     violet: { fill: '#EAE0FD', lip: '#CAB2FA', ink: '#5420C2' },
     green: { fill: '#DAF3E5', lip: '#A3E0BD', ink: '#0D763A' },
@@ -229,6 +245,41 @@ export const light = {
   object3dRed: { light: '#FF8A80', base: '#E5383B', deep: '#A61E22' },
   object3dViolet: { light: '#B490FF', base: '#7B3FF2', deep: '#5420C2' },
   object3dGold: { light: '#FFE07A', base: '#FFB21F', deep: '#D98200' },
+  /** A deeper, more saturated amber for marks that sit on white or a pale tint (the bell), where the light gold washed out. */
+  object3dAmber: { light: '#FFC43D', base: '#F28C00', deep: '#A34E00' },
+  /**
+   * The position card's 3D balloon figure (`BalloonFigure`): the 3D icons' lighting on the profit or loss,
+   * a lit face from `light` at the top to `base`, a slightly rounded edge, and a thin `deep` side under
+   * it. Mid steps, not the deepest, so the figure reads clean rather than heavy: on its card base 3.9:1
+   * (green) and 4.9:1 (red), side 5.2:1 and 6.9:1 (large-text minimum 3:1). The light step is the
+   * highlight only.
+   */
+  balloon: {
+    up: { light: '#5ED58F', base: '#159150', deep: '#0F7A42' },
+    down: { light: '#F07A7D', base: '#C9353A', deep: '#A3262A' },
+  },
+  /**
+   * Text set straight on the card of dollar notes (the balance): solid white with a tight, dark glow in
+   * the card's deep graphite under it, no outline. The glow darkens the notes just around
+   * each letter, so the white never blends into a bright note.
+   */
+  balanceOnNotes: { ink: '#FFFFFF', glow: 'rgba(16, 15, 18, 0.9)', drop: 'rgba(24, 23, 26, 0.55)' },
+  /**
+   * The balance card's wallpaper of dollar notes (`DollarBrickBand`), laid like a brick wall across the
+   * whole card at 80% opacity: a bright money green face on a deeper green side, with pale mint engraving
+   * and a white dollar mark in a deep green seal. Decorative. The balance and its label are solid white over a
+   * soft graphite glow (`balanceOnNotes`), and the buttons are solid white.
+   */
+  /**
+   * The balance card's shine, over its wall of notes and under its text: a static gloss fading down from
+   * the top edge, and a soft band of light that sweeps across now and then. White only, low enough that
+   * the text over it keeps its contrast.
+   */
+  cardShine: {
+    gloss: ['rgba(255, 255, 255, 0.18)', 'rgba(255, 255, 255, 0)'] as const,
+    sweep: ['rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.2)', 'rgba(255, 255, 255, 0)'] as const,
+  },
+  dollarNote: { face: '#2BD46F', side: '#15994B', engraving: '#C2F7D6', seal: '#12843F', mark: '#FFFFFF' },
   object3dGreen: { light: '#6EEB9E', base: '#18B25A', deep: '#0E7E3E' },
   object3dSky: { light: '#8ED8FF', base: '#33A3F0', deep: '#1F74C2' },
   object3dOrange: { light: '#FFB36B', base: '#F57C1F', deep: '#BF5608' },

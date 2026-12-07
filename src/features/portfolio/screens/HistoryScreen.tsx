@@ -21,8 +21,8 @@ const ROWS_FALLBACK_MS = 360;
 
 /**
  * Everything that has happened to the account, on its own screen: sends, receives, swaps, deposits,
- * trades, with the activity list's own search and filters. Portfolio shows what is held now and
- * links here. A previous trading account's history is one switch away when there is one.
+ * trades, with the activity list's own search and filters. The trading account's own plumbing is left
+ * out (see `mergeActivity`). Portfolio shows what is held now and links here. A previous trading account's history is one switch away when there is one.
  */
 export function HistoryScreen() {
   const router = useRouter();
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: layout.maxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: layout.screenPadding,
+    paddingHorizontal: layout.screenPaddingDense,
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
     gap: spacing.md,

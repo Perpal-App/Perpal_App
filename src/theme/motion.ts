@@ -202,22 +202,6 @@ export const motion = {
     travel: 7,
     stepMs: 48,
   },
-  /**
-   * Bottom sheet presenting and dismissing.
-   *
-   * A spring rather than a duration curve, which is what makes it read as iOS rather than as a
-   * web modal: the panel arrives with momentum and decelerates into place instead of easing
-   * along a fixed path. `dampingRatio` sits just under 1 so it settles without a bounce — a
-   * sheet that overshoots its own edge looks like a bug, not like polish.
-   *
-   * `duration` is the spring's perceptual settling time, not a keyframe length; Reanimated
-   * solves the stiffness and mass from the pair. Long enough to feel like weight moving, short
-   * enough that dismissing never feels like waiting for permission to leave.
-   */
-  sheet: {
-    duration: 460,
-    dampingRatio: 0.9,
-  },
 
   /**
    * How a row arrives when a filter swaps the set under it.
@@ -401,6 +385,38 @@ export const motion = {
   /** A changed figure in the swap check: the old value fades out as the new one fades in. */
   valueFadeMs: 180,
   /**
+   * The position card's live figures, after Robinhood's ticker: digits roll (`digitRoll`), and the Mark
+   * tile blinks the way the price moved (in over `flashInMs`, fading out over `flashOutMs`) so a live
+   * price reads as live without anything changing size. On each new figure the arrow nudges `nudge`
+   * points along its direction (out in `outMs`) and lands on `settle`. When the trade turns from profit
+   * to loss or back, the new 3D arrow pops to `popScale` and springs back on `pop`.
+   */
+  /**
+   * The position card's 3D balloon figure: on a changed value it squashes by `squash` (and widens by
+   * 60% of that) in `squashMs`, then springs back through a soft overshoot on `settle`, like a tapped
+   * balloon. At most once per `minGapMs`, so a fast feed reads as alive rather than wobbling.
+   */
+  balloon: {
+    squash: 0.06,
+    squashMs: 90,
+    settle: { duration: 420, dampingRatio: 0.42 },
+    minGapMs: 1200,
+  },
+  /**
+   * The balance card's shine: a band of light crosses the card in `sweepMs` (eased in and out), rests for
+   * `restMs`, and crosses again, for as long as the card is on screen. Transform only, on the UI thread.
+   */
+  balanceShine: { sweepMs: 1400, restMs: 3600 },
+  positionCard: {
+    nudge: 3,
+    outMs: 100,
+    settle: { duration: 280, dampingRatio: 0.5 },
+    flashInMs: 70,
+    flashOutMs: 650,
+    popScale: 1.18,
+    pop: { duration: 380, dampingRatio: 0.45 },
+  },
+  /**
    * The order book's depth bars, the bid/ask balance and the depth graph: each glides to its new
    * shape as the book updates (on the UI thread), and sweeps in from nothing the first
    * time the book lands.
@@ -425,6 +441,12 @@ export const motion = {
    * shrinking only a little.
    */
   menu: { open: { duration: 340, dampingRatio: 0.84 }, closeMs: 170, fromScale: 0.86, leaveScale: 0.94, rowLag: 0.07 },
+  /**
+   * The notifications panel growing out of the bell, as the tab bar's + grows into its menu: the shape
+   * morphs on `open`, a duration-based spring with a breath of settle, the contents fading in once it
+   * is mostly open; it runs back into the bell over `closeMs` on an ease-in, quicker than it opened.
+   */
+  notifications: { open: { duration: 380, dampingRatio: 0.86 }, closeMs: 220 },
   /** A token card arriving in the picker (a new list, a search result): a short fade, no movement. */
   tokenCard: { fadeMs: 180 },
   /**

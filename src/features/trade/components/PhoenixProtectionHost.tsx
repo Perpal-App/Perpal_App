@@ -18,6 +18,9 @@ import { EMPTY_PHOENIX_PROTECTION, type PhoenixProtectionPrices } from '@/integr
 import { showAppToast, toastReason } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { useHoldTabBar } from '@/navigation/tabs/tabBarHold';
+import { formatPositionPrice } from '@/features/trade/components/positionText';
+import { positionFigures } from '@/domain/portfolio/positionFigures';
 
 const EditProtection = createContext<((position: PhoenixPosition) => void) | null>(null);
 export function useEditPhoenixProtection() { return useContext(EditProtection); }
@@ -28,6 +31,8 @@ export function PhoenixProtectionHost({ children }: { readonly children: ReactNo
   const retained = useRetainedValue(selected);
   const position = retained?.account === mainWalletAddress ? retained.position : null;
   const close = () => setSelected(null);
+  // The floating tab bar steps away while the card is up, so it never covers the fields or the action.
+  useHoldTabBar(selected !== null);
   const open = useCallback((next: PhoenixPosition) => {
     if (mainWalletAddress !== null) setSelected({ account: mainWalletAddress, position: next });
   }, [mainWalletAddress]);
@@ -125,14 +130,22 @@ function ProtectionPanel({ onClose, position }: { readonly onClose: () => void; 
     }
   };
 
+  const entry = positionFigures(position, null, null)?.entryPrice ?? null;
   return (
     <View style={styles.form}>
-      <Text accessibilityRole="header" style={styles.title}>{name}</Text>
+      {/* What is being protected, in one line under the title: the market, the side, and the entry the
+          estimates are measured from. */}
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>Take profit / stop loss</Text>
+        <Text style={styles.subject}>
+          {`${name.charAt(0).toUpperCase()}${name.slice(1)}${entry === null ? '' : ` · Entry ${formatPositionPrice(entry, null)}`}`}
+        </Text>
+      </View>
       {original === null ? (
         <Text accessibilityLiveRegion="polite" style={styles.detail}>{status ?? 'Loading TP/SL…'}</Text>
       ) : (
         <>
-          <ProtectionPriceFields editable={!saving} onChange={setPrices} prices={prices} />
+          <ProtectionPriceFields editable={!saving} onChange={setPrices} position={position} prices={prices} />
           {status === null ? null : <Text accessibilityLiveRegion="polite" style={styles.detail}>{status}</Text>}
           <ChunkyButton disabled={!changed} label="Review TP/SL" loading={saving} onPress={() => void review()} variant="primary" />
         </>
@@ -143,7 +156,11 @@ function ProtectionPanel({ onClose, position }: { readonly onClose: () => void; 
 
 const styles = StyleSheet.create({
   host: { flex: 1 },
-  form: { gap: spacing.sm },
-  title: { ...typography.heading, color: colors.textPrimary },
+  form: { gap: spacing.md },
+  header: { gap: spacing.xxs },
+  // Poppins Bold 20, 16.9:1 on the white card.
+  title: { ...typography.navTitle, color: colors.textPrimary },
+  // 14 in the secondary ink, 7.9:1.
+  subject: { ...typography.bodyCompact, color: colors.textSecondary },
   detail: { ...typography.bodyCompact, color: colors.textSecondary },
 });

@@ -398,6 +398,7 @@ export function DirectWithdrawPanel({
         publishInAppNotification({
           correlations: [{ namespace: 'solana-transaction', value: result.signature }],
           kind: 'withdrawal', outcome: 'success', title: 'Direct withdrawal confirmed',
+          amount: `${formatTokenAmount(plan.amountBaseUnits, plan.decimals)} ${plan.symbol}`, tokens: [plan.symbol],
           scopeToken: notificationScope,
           status: 'settled',
           message: `${formatTokenAmount(plan.amountBaseUnits, plan.decimals)} ${plan.symbol} reached ${shortAddress(plan.destinationAddress)}.`,
@@ -408,6 +409,7 @@ export function DirectWithdrawPanel({
         publishInAppNotification({
           correlations: [{ namespace: 'solana-transaction', value: result.signature }],
           kind: 'withdrawal', outcome: 'info', title: 'Direct withdrawal submitted',
+          amount: `${formatTokenAmount(plan.amountBaseUnits, plan.decimals)} ${plan.symbol}`, tokens: [plan.symbol],
           scopeToken: notificationScope,
           status: 'submitted',
           message: 'Confirming on Solana. Balances refresh once settled.',

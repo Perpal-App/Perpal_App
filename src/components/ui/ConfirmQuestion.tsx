@@ -4,10 +4,16 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { colors, spacing, typography } from '@/theme/tokens';
+import { colors, neutral, radii, spacing, typography } from '@/theme/tokens';
 
 /** A label and its figure; `null` while the figure is still being worked out (a placeholder holds it). */
-export type ConfirmRow = { readonly label: string; readonly value: string | null; readonly stacked?: true };
+export type ConfirmRow = {
+  readonly label: string;
+  readonly value: string | null;
+  readonly stacked?: true;
+  /** Rows sharing a section sit together on their own panel under its name (`Back to wallet`). */
+  readonly section?: string;
+};
 export type ConfirmQuestion = {
   readonly title: string;
   readonly rows: readonly ConfirmRow[];
@@ -98,16 +104,30 @@ export function ConfirmQuestionHost() {
       tone={shown.tone ?? 'accent'}
       visible={question !== null}
     >
-      <ScrollView contentContainerStyle={styles.rows} style={styles.scroll}>
-        {shown.rows.map((row) => (
-          <View accessibilityLabel={`${row.label}, ${row.value ?? 'loading'}`} accessible key={row.label}
-            style={[styles.row, row.stacked && styles.stacked]}>
-            <Text style={styles.label}>{row.label}</Text>
-            {row.value === null ? (
-              <SkeletonText align="right" metrics={typography.optionTitle} width={88} />
-            ) : (
-              <Text selectable style={[styles.value, row.stacked && styles.stackedValue]}>{row.value}</Text>
+      <ScrollView contentContainerStyle={styles.groups} style={styles.scroll}>
+        {sections(shown.rows).map((group) => (
+          <View key={group.name ?? 'main'} style={styles.group}>
+            {group.name === undefined ? null : (
+              <Text accessibilityRole="header" style={styles.sectionName}>{group.name}</Text>
             )}
+            {/* One grey panel per group, rows split by hairlines: a clean, scannable summary. */}
+            <View style={styles.panel}>
+              {group.rows.map((row, index) => (
+                <View
+                  accessibilityLabel={`${row.label}, ${row.value ?? 'loading'}`}
+                  accessible
+                  key={row.label}
+                  style={[styles.row, index > 0 && styles.divided, row.stacked && styles.stacked]}
+                >
+                  <Text style={styles.label}>{row.label}</Text>
+                  {row.value === null ? (
+                    <SkeletonText align="right" metrics={typography.rowFigure} width={88} />
+                  ) : (
+                    <Text selectable style={[styles.value, row.stacked && styles.stackedValue]}>{row.value}</Text>
+                  )}
+                </View>
+              ))}
+            </View>
           </View>
         ))}
       </ScrollView>
@@ -115,14 +135,43 @@ export function ConfirmQuestionHost() {
   );
 }
 
+/** The rows in order, grouped by section: the unnamed rows first as the summary, then each named group. */
+function sections(rows: readonly ConfirmRow[]): readonly { readonly name: string | undefined; readonly rows: readonly ConfirmRow[] }[] {
+  const groups: { name: string | undefined; rows: ConfirmRow[] }[] = [];
+  for (const row of rows) {
+    const group = groups.find((candidate) => candidate.name === row.section);
+    if (group === undefined) groups.push({ name: row.section, rows: [row] });
+    else group.rows.push(row);
+  }
+  return groups;
+}
+
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
-  rows: { gap: spacing.xs },
-  row: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  groups: { gap: spacing.md },
+  group: { gap: spacing.xs },
+  // A small group name over its panel: 13 semibold, 7.9:1 on white.
+  sectionName: { ...typography.caption, fontSize: 13, color: colors.textSecondary, paddingHorizontal: spacing.xxs },
+  // Light grey on the white card (neutral 3), the 16 corner inside the card's 24.
+  panel: {
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    backgroundColor: neutral[3],
+  },
+  row: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: neutral[6] },
   stacked: { flexDirection: 'column', alignItems: 'stretch', gap: spacing.xxs },
-  // 5.9:1 on white.
-  label: { ...typography.label, flexShrink: 1, color: colors.textSecondary },
-  // 16.9:1 on white, tabular.
-  value: { ...typography.optionTitle, flexShrink: 1, minWidth: 0, color: colors.textPrimary, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  // 14, 7.0:1 on the panel.
+  label: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
+  // Inter SemiBold 15 tabular, 15.2:1 on the panel.
+  value: { ...typography.rowFigure, flexShrink: 1, minWidth: 0, color: colors.textPrimary, textAlign: 'right' },
   stackedValue: { textAlign: 'left' },
 });

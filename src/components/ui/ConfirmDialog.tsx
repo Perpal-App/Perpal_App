@@ -103,7 +103,10 @@ export function ConfirmDialog({
       visible={morph.mounted}
     >
       <SafeAreaView edges={['top', 'bottom']} style={styles.root}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, morph.scrimStyle]}>
+        {/* The morph fades this layer from 0 to 1; the dim itself is the app's shared scrim opacity, so the
+            screen behind stays visible (never a blackout) and matches every other floating layer. */}
+        <Animated.View style={[StyleSheet.absoluteFill, morph.scrimStyle]}>
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim]} />
           {/* Tapping outside cancels, which is the same answer the cancel button gives. A dialog that
               can only be dismissed by reading it is a dialog people learn to dismiss without reading. */}
           <Pressable
@@ -198,7 +201,7 @@ const styles = StyleSheet.create({
   // Its own layer, so the fade never touches the card's opacity: dimming the card as it grew would make
   // it read as a projection rather than as a surface.
   // The app's scrim colour; the morph fades it in.
-  scrim: { backgroundColor: light.scrim },
+  scrim: { backgroundColor: light.scrim, opacity: light.scrimOpacity },
   card: {
     width: '100%',
     maxWidth: 360,

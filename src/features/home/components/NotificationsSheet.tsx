@@ -1,296 +1,241 @@
-import { LinearGradient } from 'expo-linear-gradient';
-import { useMemo, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { memo, useCallback, useMemo, useState } from 'react';
 import Svg, { Path } from 'react-native-svg';
-
-import { MailboxMark } from '@/assets/svg/MailboxMark';
+import { StyleSheet, Text, View, type ListRenderItem } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { EmptyResult } from '@/components/feedback/EmptyResult';
+import { CARD_RESIZE } from '@/components/ui/ActionCard';
+import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
+import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { NotificationRow } from '@/features/home/components/NotificationRow';
-import type { MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import {
   markAllInAppNotificationsRead,
+  markInAppNotificationRead,
   type InAppNotification,
 } from '@/storage/inAppNotifications';
-import { colors, gradients, layout, radii, spacing, typography } from '@/theme/tokens';
-
-const CLOSE_TARGET = 34;
-const CLOSE_GLYPH = 15;
-const GRABBER_WIDTH = 38;
-const GRABBER_HEIGHT = 4;
+import { closeNotificationsPanel, type MarketPulse, type NotificationsMarket } from '@/storage/notificationsPanel';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 type ReadFilter = 'all' | 'unread';
+type Entry =
+  | { readonly type: 'market'; readonly key: string }
+  | { readonly type: 'day'; readonly key: string; readonly label: string }
+  | { readonly type: 'event'; readonly key: string; readonly item: InAppNotification };
 
-const FILTERS: readonly UnderlineTabOption<ReadFilter>[] = [
-  { id: 'all', label: 'All' },
-  { id: 'unread', label: 'Unread' },
-];
-
-/** A run of events that happened on the same day, newest day first. */
-type DayGroup = {
-  readonly items: readonly InAppNotification[];
-  readonly key: string;
-  readonly label: string;
-};
+const MAX_TEXT_SCALE = 1.3;
+const PULSE_ICON = 22;
+const PULSE_LOGO = 20;
+const CLOSE_SIZE = 32;
+const CLOSE_GLYPH = 14;
+const GRABBER_WIDTH = 40;
+const GRABBER_HEIGHT = 5;
+/** The panel's height when it has nothing to list, the swap card's resting size. */
+export const EMPTY_HEIGHT = 280;
+const DETAIL_IN = FadeIn.duration(motion.valueFadeMs);
+const LIST_IN = FadeIn.duration(motion.filterChip.fadeInMs + 60);
 
 /**
- * The notifications sheet.
- *
- * Grouped by day rather than by kind. The kind moved onto each row as a glyph, which frees the
- * headings to answer the question a log is actually read with — when did this happen — and means
- * a single event no longer gets a whole titled section to itself.
- *
- * There is no back affordance anywhere in here on purpose: the sheet comes up from the bottom, so
- * the only exits are the close button, the backdrop, and dragging it back down. A back arrow would
- * promise a screen to return to that never existed.
+ * The panel's contents: the title row with its one bulk action, the All / Unread chips, then one
+ * virtualised list (only what is on screen is drawn) of the live market block and the events by day.
+ * Each line is one line; a tap opens a brief line under it. The grabber is at the foot, since the panel
+ * drops from the top. Rows moving, opening and leaving glide on the card curve.
  */
-export function NotificationsSheet({
+export const NotificationsSheet = memo(function NotificationsSheet({
   activity,
   dragGesture,
-  latestNews,
-  onClose,
-  topGainer,
-  topLoser,
+  market,
   unread,
 }: {
   readonly activity: readonly InAppNotification[];
-  /**
-   * Resizes and dismisses the sheet. Built by the presenter, because the sheet's position is the
-   * presenter's to own, and applied here to the whole grabber-and-title block.
-   *
-   * Typed off the factory rather than by importing the gesture's class name: `PanGesture` is not
-   * re-exported from the package root, and a deep import into the library's build output would be
-   * one refactor away from breaking.
-   */
   readonly dragGesture: ReturnType<typeof Gesture.Pan>;
-  readonly latestNews: MarketNewsArticle | null;
-  readonly onClose: () => void;
-  readonly topGainer: string | null;
-  readonly topLoser: string | null;
+  readonly market: NotificationsMarket;
   readonly unread: number;
 }) {
+  const reduceMotion = useReducedMotion();
   const [filter, setFilter] = useState<ReadFilter>('all');
-
-  const groups = useMemo<readonly DayGroup[]>(() => {
-    const scoped = filter === 'unread'
-      ? activity.filter((item) => item.readAtMs === null)
-      : activity;
-
-    // The log is already newest-first, so a day boundary is just a change of key between
-    // neighbours — no sorting, and no map keyed by date that would have to be ordered again.
-    const days: { items: InAppNotification[]; key: string; label: string }[] = [];
-
+  const [openId, setOpenId] = useState<string | null>(null);
+  const hasMarket = market.topGainer !== null || market.topLoser !== null || market.latestNews !== null;
+  const entries = useMemo<readonly Entry[]>(() => {
+    const scoped = filter === 'unread' ? activity.filter((item) => item.readAtMs === null) : activity;
+    const list: Entry[] = filter === 'all' && hasMarket ? [{ type: 'market', key: 'market' }] : [];
+    let day: string | null = null;
     for (const item of scoped) {
       const key = new Date(item.createdAtMs).toDateString();
-      const open = days[days.length - 1];
-
-      if (open !== undefined && open.key === key) open.items.push(item);
-      else days.push({ items: [item], key, label: dayLabel(item.createdAtMs) });
+      if (key !== day) {
+        day = key;
+        list.push({ type: 'day', key: `day:${key}`, label: dayLabel(item.createdAtMs) });
+      }
+      list.push({ type: 'event', key: item.id, item });
     }
-
-    return days;
-  }, [activity, filter]);
-
-  const liveRows = useMemo(() => {
-    const rows: LiveReading[] = [];
-
-    if (topGainer !== null) rows.push({ label: 'Gainer', text: topGainer });
-    if (topLoser !== null) rows.push({ label: 'Loser', text: topLoser });
-    if (latestNews !== null) rows.push({ label: 'News', text: latestNews.headline });
-
-    return rows;
-  }, [latestNews, topGainer, topLoser]);
-
-  // Live readings are not events and cannot be read or unread, so they have no business under a
-  // filter that means "things I have not acknowledged".
-  const showLive = filter === 'all' && liveRows.length > 0;
+    return list;
+  }, [activity, filter, hasMarket]);
+  const toggle = useCallback((item: InAppNotification) => {
+    if (item.readAtMs === null) markInAppNotificationRead(item.id);
+    setOpenId((current) => (current === item.id ? null : item.id));
+  }, []);
+  const chips = useMemo<readonly FilterChip<ReadFilter>[]>(() => [
+    { id: 'all', label: 'All', icon: 'bell', tone: 'gold' },
+    { id: 'unread', label: 'Unread', icon: 'info', tone: 'violet', count: unread === 0 ? undefined : unread },
+  ], [unread]);
+  const renderItem = useCallback<ListRenderItem<Entry>>(({ item: entry }) => {
+    if (entry.type === 'market') return <MarketBlock market={market} />;
+    if (entry.type === 'day') {
+      return <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_TEXT_SCALE} style={styles.day}>{entry.label}</Text>;
+    }
+    return <NotificationRow expanded={openId === entry.item.id} item={entry.item} onToggle={toggle} />;
+  }, [market, openId, toggle]);
+  const empty = entries.length === 0;
 
   return (
-    <View accessibilityViewIsModal style={styles.sheet}>
-      {/* The grabber and the title are one drag target. A 4pt bar is the affordance, not the hit
-          area — asking for the bar itself is why the sheet felt like it would not move. The close
-          button lives inside this region and still works, because the pan waits for the finger to
-          travel before it claims anything. */}
-      <GestureDetector gesture={dragGesture}>
-        <View style={styles.grip}>
-          <View accessibilityElementsHidden style={styles.grabberRow}>
-            <View style={styles.grabber} />
-          </View>
-
-          <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>Notifications</Text>
-            <PressableScale
-              accessibilityHint="Closes notifications"
-              accessibilityLabel="Close"
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={onClose}
-              style={styles.close}
-            >
-              <Svg height={CLOSE_GLYPH} viewBox="0 0 24 24" width={CLOSE_GLYPH}>
-                <Path
-                  d="M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5"
-                  fill="none"
-                  stroke={colors.textPrimary}
-                  strokeLinecap="round"
-                  strokeWidth={2.4}
-                />
-              </Svg>
-            </PressableScale>
-          </View>
-        </View>
-      </GestureDetector>
-
-      {/* The filter and the bulk action share a line, because they are the two halves of one
-          thought: which of these have I dealt with, and deal with all of them. */}
-      <View style={styles.controls}>
-        <View style={styles.tabs}>
-          <UnderlineTabs onSelect={setFilter} options={FILTERS} selectedId={filter} />
-        </View>
+    <View accessibilityViewIsModal style={styles.panel}>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>Notifications</Text>
         {unread > 0 ? (
           <PressableScale
-            accessibilityHint={`Acknowledges all ${unread} unread events`}
-            accessibilityLabel="Mark all as read"
+            accessibilityHint={`Marks all ${unread} unread as read`}
+            accessibilityLabel="Read all"
             accessibilityRole="button"
             hitSlop={8}
             onPress={markAllInAppNotificationsRead}
-            style={styles.markAll}
+            style={styles.readAll}
           >
-            <Text style={styles.markAllText}>Mark all read</Text>
+            <Text style={styles.readAllText}>Read all</Text>
           </PressableScale>
         ) : null}
-      </View>
-
-      <ScrollView
-        contentContainerStyle={styles.list}
-        contentInsetAdjustmentBehavior="never"
-        showsVerticalScrollIndicator={false}
-      >
-        {showLive ? (
-          <Group boxed label="Live market">
-            {liveRows.map((row, index) => (
-              <View
-                key={row.label}
-                style={[styles.liveRow, index === liveRows.length - 1 && styles.liveRowLast]}
-              >
-                <Text maxFontSizeMultiplier={1.35} style={styles.liveLabel}>{row.label}</Text>
-                <Text maxFontSizeMultiplier={1.35} numberOfLines={3} style={styles.liveText}>
-                  {row.text}
-                </Text>
-              </View>
-            ))}
-          </Group>
-        ) : null}
-
-        <View accessibilityLiveRegion="polite" style={styles.groups}>
-          {groups.length === 0 ? (
-            <EmptyState filter={filter} />
-          ) : groups.map((group) => (
-            <Group key={group.key} label={group.label}>
-              {group.items.map((item) => (
-                <NotificationRow item={item} key={item.id} />
-              ))}
-            </Group>
-          ))}
-        </View>
-      </ScrollView>
-    </View>
-  );
-}
-
-/** One venue reading. Not an event, so it carries no read state and no action. */
-type LiveReading = { readonly label: string; readonly text: string };
-
-/**
- * Nothing to show, said properly.
- *
- * A line of muted text was doing this job before, and an empty log looked indistinguishable from
- * a log that had failed to load. A drawing makes the state deliberate, and the copy separates the
- * two cases that both produce no rows: an empty history, and a history that is simply all read.
- *
- * The illustration is hidden from assistive tech — it carries no information the heading beneath
- * it does not already state, so announcing it would only add noise.
- */
-function EmptyState({ filter }: { readonly filter: ReadFilter }) {
-  const unreadView = filter === 'unread';
-
-  return (
-    <View style={styles.emptyState}>
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
-      >
-        <MailboxMark />
-      </View>
-      <Text accessibilityRole="header" style={styles.emptyTitle}>
-        {unreadView ? 'You are all caught up' : 'No notifications yet'}
-      </Text>
-      <Text style={styles.emptyMessage}>
-        {unreadView
-          ? 'Every event has been read. Anything new will arrive here.'
-          : 'Trade, funding, withdrawal, and wallet events will appear here as they happen.'}
-      </Text>
-    </View>
-  );
-}
-
-/**
- * A heading and the rows under it, in one of two arrangements.
- *
- * `boxed` puts them inside a single card divided by hairlines, which is right for readings that are
- * facets of one thing — the live market block is three views of the same instant, and three separate
- * cards would claim they were three unrelated items. Events get the default instead: each row is its
- * own card, because each is a separate occurrence with its own timestamp and its own action.
- *
- * Flat fill, no gradient, in both. A ramp repeated down five cards stopped reading as material and
- * started reading as five panels of slightly different colour, which is the look this redesign was
- * pulling away from. The border and the raised fill are enough to group.
- */
-function Group({ boxed = false, children, label }: {
-  readonly boxed?: boolean;
-  readonly children: ReactNode;
-  readonly label: string;
-}) {
-  return (
-    <View style={styles.group}>
-      <Text accessibilityRole="header" maxFontSizeMultiplier={1.35} style={styles.groupLabel}>
-        {label}
-      </Text>
-      {boxed ? (
-        <LinearGradient
-          colors={gradients.surfaceRaise.colors}
-          end={{ x: 0.5, y: 1 }}
-          locations={gradients.surfaceRaise.locations}
-          start={{ x: 0.5, y: 0 }}
-          style={styles.card}
+        {/* A flat X on a solid white disc: the same close every card in the app has. */}
+        <PressableScale
+          accessibilityLabel="Close notifications"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={closeNotificationsPanel}
+          pressedScale={0.9}
+          style={styles.close}
         >
-          {children}
-        </LinearGradient>
+          <Svg height={CLOSE_GLYPH} viewBox="0 0 24 24" width={CLOSE_GLYPH}>
+            <Path d="M6 6 18 18M18 6 6 18" fill="none" stroke={colors.textPrimary} strokeLinecap="round" strokeWidth={2.4} />
+          </Svg>
+        </PressableScale>
+      </View>
+      <FilterChips chips={chips} inset={spacing.md} onSelect={setFilter} selected={filter} />
+      {empty ? (
+        // A fixed resting size, so an emptied panel glides down to one height rather than collapsing.
+        <Animated.View key={`empty:${filter}`} {...(reduceMotion ? {} : { entering: LIST_IN })} style={styles.emptyBox}>
+          <EmptyResult icon="bell" style={styles.empty} title={filter === 'unread' ? 'All caught up' : 'No notifications yet'} />
+        </Animated.View>
       ) : (
-        <View style={styles.stack}>{children}</View>
+        // Keyed by the filter, so switching fades the new list in while the card glides to its height.
+        <Animated.FlatList
+          key={filter}
+          {...(reduceMotion ? {} : { entering: LIST_IN })}
+          bounces={false}
+          contentContainerStyle={styles.list}
+          data={entries}
+          extraData={openId}
+          initialNumToRender={12}
+          {...(reduceMotion ? {} : { itemLayoutAnimation: CARD_RESIZE })}
+          keyExtractor={entryKey}
+          maxToRenderPerBatch={8}
+          removeClippedSubviews
+          renderItem={renderItem}
+          showsVerticalScrollIndicator={false}
+          skipEnteringExitingAnimations
+          style={styles.scroll}
+          windowSize={5}
+        />
       )}
+      <GestureDetector gesture={dragGesture}>
+        <View accessibilityElementsHidden style={styles.grip}>
+          <View style={styles.grabber} />
+        </View>
+      </GestureDetector>
+    </View>
+  );
+});
+
+function entryKey(entry: Entry): string {
+  return entry.key;
+}
+
+/**
+ * The live market as one white block: the top gainer and loser with their market logos, and the
+ * latest headline. Tapping the headline opens it under itself, with its source and time.
+ */
+const MarketBlock = memo(function MarketBlock({ market }: { readonly market: NotificationsMarket }) {
+  const reduceMotion = useReducedMotion();
+  const [newsOpen, setNewsOpen] = useState(false);
+  const news = market.latestNews;
+  return (
+    <Animated.View {...(reduceMotion ? {} : { layout: CARD_RESIZE })} style={styles.pulses}>
+      {market.topGainer === null ? null : <PulseRow icon="trend" label="Top gainer" pulse={market.topGainer} tone="up" />}
+      {market.topLoser === null ? null : <PulseRow icon="trendDown" label="Top loser" pulse={market.topLoser} tone="down" />}
+      {news === null ? null : (
+        <PressableScale
+          accessibilityHint={newsOpen ? 'Hides the story' : 'Shows the story'}
+          accessibilityLabel={`News, ${news.headline}`}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: newsOpen }}
+          onPress={() => setNewsOpen((open) => !open)}
+          pressedScale={0.98}
+          style={styles.news}
+        >
+          <View style={styles.pulse}>
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Icon3D name="news" size={PULSE_ICON} />
+            </View>
+            <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.pulseLabel}>News</Text>
+            <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.newsTitle}>{news.headline}</Text>
+          </View>
+          {newsOpen ? (
+            <Animated.View {...(reduceMotion ? {} : { entering: DETAIL_IN })} style={styles.story}>
+              <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={4} style={styles.storyText}>
+                {news.summary ?? news.headline}
+              </Text>
+              <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.storySource}>
+                {`${news.source} · ${TIME.format(new Date(news.publishedAtMs))}`}
+              </Text>
+            </Animated.View>
+          ) : null}
+        </PressableScale>
+      )}
+    </Animated.View>
+  );
+});
+
+function PulseRow({ icon, label, pulse, tone }: {
+  readonly icon: Icon3DName;
+  readonly label: string;
+  readonly pulse: MarketPulse;
+  readonly tone: 'up' | 'down';
+}) {
+  const [symbol] = pulse.text.split(' ');
+  return (
+    <View accessibilityLabel={`${label}, ${pulse.text}`} accessible style={styles.pulse}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={icon} size={PULSE_ICON} />
+      </View>
+      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.pulseLabel}>{label}</Text>
+      <View style={styles.pulseValue}>
+        {pulse.iconUrl === null ? null : <MarketLogo size={PULSE_LOGO} symbol={symbol ?? ''} url={pulse.iconUrl} />}
+        <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={[styles.pulseText, tone === 'up' ? styles.up : styles.down]}>
+          {pulse.text}
+        </Text>
+      </View>
     </View>
   );
 }
 
-/**
- * "Today", "Yesterday", or the date.
- *
- * Compared as calendar days rather than by elapsed milliseconds: something that happened at 11pm
- * is yesterday once midnight passes, not twenty-four hours later.
- */
+const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/** "Today", "Yesterday", or the date, by calendar day. */
 function dayLabel(timeMs: number): string {
   const day = new Date(timeMs).toDateString();
   const now = new Date();
-
   if (day === now.toDateString()) return 'Today';
-
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (day === yesterday.toDateString()) return 'Yesterday';
-
   return new Intl.DateTimeFormat(undefined, {
     day: 'numeric',
     month: 'short',
@@ -299,107 +244,55 @@ function dayLabel(timeMs: number): string {
 }
 
 const styles = StyleSheet.create({
-  // Fills its host so that dragging the sheet to the top of the screen leaves no gap under it.
-  // The presenter owns where it sits; this only says how tall it is allowed to be.
-  sheet: {
-    flex: 1,
-    width: '100%',
-    maxWidth: layout.maxContentWidth,
-    alignSelf: 'center',
-    overflow: 'hidden',
-    borderTopLeftRadius: radii.panel,
-    borderTopRightRadius: radii.panel,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
-  },
-  // The draggable block. Everything in here answers to the pan, which is why it is one view.
-  grip: { paddingTop: spacing.sm },
-  grabberRow: { alignItems: 'center', paddingBottom: spacing.sm },
-  grabber: {
-    width: GRABBER_WIDTH,
-    height: GRABBER_HEIGHT,
-    borderRadius: GRABBER_HEIGHT / 2,
-    backgroundColor: colors.borderStrong,
-  },
+  // The panel's contents; its grey card and its frame belong to the host.
+  panel: { flexShrink: 1, paddingTop: spacing.md, gap: spacing.sm },
   header: {
+    minHeight: 36,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingBottom: spacing.sm,
-    paddingHorizontal: layout.screenPadding,
+    paddingHorizontal: spacing.md,
   },
-  title: { ...typography.title, flex: 1, minWidth: 0, color: colors.textPrimary },
+  // Poppins Bold 20, 15.9:1 on the grey card. It takes the room, so Read all and the X sit at the right.
+  title: { ...typography.navTitle, flex: 1, minWidth: 0, color: colors.textPrimary },
   close: {
-    width: CLOSE_TARGET,
-    height: CLOSE_TARGET,
-    flexShrink: 0,
+    width: CLOSE_SIZE,
+    height: CLOSE_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: CLOSE_SIZE / 2,
+    backgroundColor: light.sheet,
+  },
+  // A solid white pill on the grey card, the label in violet ink (6.6:1).
+  readAll: {
+    minHeight: 32,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
     borderRadius: radii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassEdge,
-    backgroundColor: colors.glassTint,
+    backgroundColor: light.sheet,
   },
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: layout.screenPadding,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  tabs: { flexShrink: 1, minWidth: 0 },
-  markAll: { flexShrink: 0, paddingBottom: spacing.xs },
-  markAllText: { ...typography.caption, color: colors.accentSoft },
-  list: {
-    paddingTop: spacing.lg,
-    paddingHorizontal: layout.screenPadding,
-    paddingBottom: spacing.xxxl,
-    gap: spacing.lg,
-  },
-  groups: { gap: spacing.lg },
-  group: { gap: spacing.xs },
-  groupLabel: { ...typography.label, color: colors.textSecondary },
-  // Event rows, each carrying its own card. Spaced by the smallest step that still resolves two
-  // adjacent hairline rims into two edges rather than one thick line.
-  stack: { gap: spacing.xs },
-  // The event rows' material and corner exactly: `surfaceRaise` under a 1pt rim at `radii.lg`. A
-  // flat `surfaceElevated` fill beside a column of ramped cards read as a different kind of object,
-  // and at `radii.md` it also sat visibly squarer than them.
-  card: {
-    overflow: 'hidden',
-    borderRadius: radii.lg,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  liveRow: {
-    gap: 2,
-    padding: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  liveRowLast: { borderBottomWidth: 0 },
-  liveLabel: { ...typography.eyebrow, color: colors.textMuted },
-  liveText: { ...typography.bodyCompact, color: colors.textPrimary },
-  // Centred and given room above, so the drawing reads as the answer to the empty list rather
-  // than as a graphic that happens to be sitting where rows would be.
-  emptyState: {
-    alignItems: 'center',
-    paddingTop: spacing.xl,
-    paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
-  },
-  emptyTitle: {
-    ...typography.heading,
-    marginTop: spacing.xs,
-    textAlign: 'center',
-    color: colors.textPrimary,
-  },
-  emptyMessage: { ...typography.bodyCompact, textAlign: 'center', color: colors.textMuted },
+  readAllText: { ...typography.notificationTitle, color: light.link },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  list: { gap: spacing.xs, paddingTop: spacing.xxs, paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  emptyBox: { height: EMPTY_HEIGHT - 112, justifyContent: 'center' },
+  empty: { flexGrow: 0, paddingTop: 0, paddingBottom: 0 },
+  // The live market as one solid white block of one-line pulses.
+  pulses: { gap: 2, padding: spacing.xxs, marginBottom: spacing.xs, borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
+  pulse: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm },
+  // 5.9:1 on white.
+  pulseLabel: { ...typography.notificationDetail, flexShrink: 0, color: colors.textSecondary },
+  pulseValue: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xxs + 2 },
+  pulseText: { ...typography.notificationFigure, flexShrink: 1 },
+  up: { color: colors.positive },
+  down: { color: colors.negative },
+  news: { borderRadius: radii.md },
+  newsTitle: { ...typography.notificationTitle, flex: 1, minWidth: 0, textAlign: 'right', color: colors.textPrimary },
+  story: { gap: 2, paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  storyText: { ...typography.notificationTitle, color: colors.textPrimary },
+  storySource: { ...typography.notificationDetail, color: colors.textSecondary },
+  // 5.6:1 on the grey card.
+  day: { ...typography.notificationDetail, paddingTop: spacing.xs, paddingHorizontal: spacing.xs, color: colors.textSecondary },
+  grip: { height: 24, alignItems: 'center', justifyContent: 'center' },
+  grabber: { width: GRABBER_WIDTH, height: GRABBER_HEIGHT, borderRadius: GRABBER_HEIGHT / 2, backgroundColor: colors.borderStrong },
 });

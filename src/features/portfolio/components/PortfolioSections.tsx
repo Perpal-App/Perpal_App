@@ -131,7 +131,7 @@ const EMPTY_ICON = 48;
 
 const styles = StyleSheet.create({
   // Grows into the screen below the summary, so an empty pane can centre in what is left.
-  sections: { flexGrow: 1, gap: spacing.md },
+  sections: { flexGrow: 1, gap: spacing.sm },
   hidden: { display: 'none' },
   grow: { flexGrow: 1 },
   empty: {

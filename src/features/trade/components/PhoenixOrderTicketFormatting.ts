@@ -99,6 +99,10 @@ export function orderSubmissionNotification(
     side: plan.side,
     action: plan.action,
     price: `$${plan.orderType === 'limit' && plan.orderPrice !== null ? plan.orderPrice : plan.markPrice}`,
+    // What it put up and at what multiple, for the history row's value and its details.
+    ...(plan.action === 'open' && plan.collateralBaseUnits > 0n
+      ? { collateral: formatDetailedUsd(amountFromBaseUnits(plan.collateralBaseUnits, 6)), leverage: plan.leverage }
+      : {}),
   };
   if (status === 'submitted') return {
     kind: 'trade', message: 'Solana received your order.', outcome: 'info',
@@ -114,7 +118,7 @@ export function orderSubmissionNotification(
     // One short line for the bar, under its 30-character limit: what happened, to which market.
     toast: status === 'rejected' ? `${baseAsset} order rejected`
       : status === 'cancelled' ? `${baseAsset} order cancelled`
-        : accepted ? `${baseAsset} order sent`
+        : accepted ? (plan.action === 'close' ? `${baseAsset} close sent` : `${baseAsset} order sent`)
           : plan.action === 'open' ? `${side} ${baseAsset} opened` : `${baseAsset} position closed`,
     kind: 'trade',
     outcome: status === 'rejected' ? 'error' : accepted || status === 'cancelled' ? 'info' : 'success',

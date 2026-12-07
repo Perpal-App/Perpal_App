@@ -8,8 +8,14 @@
 - Do not start a local development server. After completing implementation, run only the TypeScript syntax/type check (`npm run typecheck` or `npx tsc --noEmit`) and report its result. Do not run lint, builds, exports, tests, doctor/dependency checks, Git inspection, or other terminal commands unless the user explicitly requests that specific check.
 - Treat wallet addresses, transaction bytes, signatures, circuit inputs, proofs, authorization headers, and secure-storage contents as sensitive. Never log secrets, private keys, seed material, raw proof data, or full authorization headers.
 
-## Required mobile layout skill
+## Request scope (read before every change)
 
+- Apply a request to exactly what it names. "Hide the minor perps transactions" hides those transactions only; it never removes other transactions, features, filters, data sources, or screens the request did not name. Never widen a removal or a simplification beyond its stated subject.
+- Removing or hiding a feature, a data source, or a list's content is a hard-to-reverse product change. When the boundary is not explicit (which items count as "minor", "extra", or "noise"), ask before removing anything, and name the exact items that will go.
+- Reference images are inspiration, not specifications. Take their principle (hierarchy, spacing, typography, motion) and express it in Perpal's own light, solid, gamified theme. Do not copy a reference's palette, dark theme, decoration, or chart patterns unless the user explicitly asks for that.
+- History and the notification bell show every app event: trades (open, close, fill, failed), swaps, sends, receives, wallet deposits, and setup or recovery events. Only the trading account's own plumbing is left out: USDC moved into the trading account for a trade, the automatic return to the wallet, and trading-account balance and funding-payment updates (`isPerpsPlumbing` in `src/storage/inAppNotifications.ts`, `mergeActivity` in `src/features/portfolio/components/activityItems.ts`).
+
+## Required mobile layout skill
 - Before building, editing, or reviewing mobile UI that affects layout, sizing, controls, scrolling, or insets, read and follow [Perpal mobile layout](.agents/skills/perpal-mobile-layout/SKILL.md). Open that file directly if the agent does not discover skills automatically. Apply its verification matrix to the changed surface and report the configurations checked and any visual checks still pending.
 - For mobile typography changes, follow [Perpal typography](TYPOGRAPHY.md). Use the shared brand, interface, and tabular financial roles and verify the license of any new bundled face.
 

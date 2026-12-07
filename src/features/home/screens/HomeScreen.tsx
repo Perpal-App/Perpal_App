@@ -80,6 +80,13 @@ export function HomeScreen() {
   const best = ranked[0];
   const worst = ranked.length > 1 ? ranked[ranked.length - 1] : undefined;
   const pending = ranked.length === 0;
+  // Stable while the figures are, so the panel's store is not woken on every price batch.
+  const gainerText = best === undefined ? null : `${best.market.baseAsset} ${formatSignedBpsPercent(best.snapshot.change24hBps)}`;
+  const loserText = worst === undefined ? null : `${worst.market.baseAsset} ${formatSignedBpsPercent(worst.snapshot.change24hBps)}`;
+  const gainerIcon = best?.market.iconUrl || null;
+  const loserIcon = worst?.market.iconUrl || null;
+  const gainerPulse = useMemo(() => (gainerText === null ? null : { text: gainerText, iconUrl: gainerIcon }), [gainerIcon, gainerText]);
+  const loserPulse = useMemo(() => (loserText === null ? null : { text: loserText, iconUrl: loserIcon }), [loserIcon, loserText]);
 
   // Stable, so the movers rows are not handed a new callback on every price batch.
   const openMarket = useCallback(
@@ -120,12 +127,8 @@ export function HomeScreen() {
             article.category === 'perps' || article.category === 'crypto')
             ?? briefing.data?.news[0]
             ?? null}
-          topGainer={best === undefined
-            ? null
-            : `${best.market.baseAsset} ${formatSignedBpsPercent(best.snapshot.change24hBps)}`}
-          topLoser={worst === undefined
-            ? null
-            : `${worst.market.baseAsset} ${formatSignedBpsPercent(worst.snapshot.change24hBps)}`}
+          topGainer={gainerPulse}
+          topLoser={loserPulse}
         />
       </RiseInView>
 

@@ -231,7 +231,7 @@ export function PhoenixOrderTicket(props: {
               title="Take profit / stop loss"
               value={draft.protection.takeProfit || draft.protection.stopLoss ? 'Set' : undefined}
             >
-              <ProtectionPriceFields onChange={(prices) => { reset(); ticket.setProtection(prices); }} prices={draft.protection} />
+              <ProtectionPriceFields onChange={(prices) => { reset(); ticket.setProtection(prices); }} prices={draft.protection} surface="card" />
             </OptionCard>
           </MorphView>
 

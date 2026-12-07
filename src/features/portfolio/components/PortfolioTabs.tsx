@@ -10,19 +10,21 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, neutral, radii, spacing, typography } from '@/theme/tokens';
 
 const HEIGHT = 52;
 const INSET = 4;
+/** The track's edge: a hairline-plus grey round the white track. */
+const EDGE = 1;
 /** The thumb's lip, the same depth language as the raised buttons. */
 const LIP = 3;
 
 /**
  * Two or more views switched in place (Assets | Positions), in the app's raised, gamified style: a
- * raised grey track and a graphite thumb in the balance card's own material, sitting on its darker lip
- * like the raised buttons, that glides to the chosen segment on the segment spring and squashes a
- * little as it lands. Labels in the brand face: white on the thumb (10.4:1), dark grey on the track
- * (6.3:1). A count rides beside its label. Transform only, on the UI thread; the track is measured once, not every frame.
+ * white track with a quiet grey edge on the grey page, and a graphite thumb in the balance card's own
+ * material, sitting on its darker lip like the raised buttons, that glides to the chosen segment on the
+ * segment spring and squashes a little as it lands. Labels in the brand face: white on the thumb
+ * (10.4:1), dark grey on the track (7.9:1). A count rides beside its label. Transform only, on the UI thread; the track is measured once, not every frame.
  */
 export function PortfolioTabs<T extends string>({
   accessibilityLabel,
@@ -38,7 +40,8 @@ export function PortfolioTabs<T extends string>({
   const reduceMotion = useReducedMotion();
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.id === selected));
-  const segment = width === 0 ? 0 : (width - INSET * 2) / options.length;
+  // The measured width includes the track's edge on both sides; the thumb travels inside it.
+  const segment = width === 0 ? 0 : (width - (INSET + EDGE) * 2) / options.length;
   const offset = useSharedValue(index);
   // 1 while travelling: the thumb stretches a touch along its path and settles back as it lands.
   const travel = useSharedValue(0);
@@ -105,8 +108,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: INSET,
     borderRadius: radii.pill,
-    // The page's raised grey, the same family as the balance card above, no violet.
-    backgroundColor: colors.surfaceElevated,
+    // A white track on the grey page (white pills on grey, never grey on grey), its edge a quiet grey
+    // step (neutral 5), so the graphite thumb reads as the one thing set in it.
+    borderWidth: EDGE,
+    borderColor: neutral[5],
+    backgroundColor: light.sheet,
   },
   // A raised graphite key, the balance card's own material: its face on its darker lip.
   thumb: {
@@ -127,7 +133,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs - 2,
     paddingBottom: LIP / 2,
   },
-  // 6.3:1 on the track; white on the graphite key 10.4:1.
+  // 7.9:1 on the white track; white on the graphite key 10.4:1.
   label: { ...typography.buttonCompact, color: colors.textSecondary },
   labelOn: { ...typography.button, fontSize: typography.buttonCompact.fontSize, color: light.textOnSolid },
   count: {
@@ -135,7 +141,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.xxs + 1,
     borderRadius: radii.pill,
-    backgroundColor: light.sheet,
+    // The page grey on the white track (14.6:1 for its number); on the thumb, the card's rim.
+    backgroundColor: colors.background,
   },
   countOn: { backgroundColor: light.balanceCardRim },
   countText: { ...typography.caption, color: colors.textPrimary, fontVariant: ['tabular-nums'] },

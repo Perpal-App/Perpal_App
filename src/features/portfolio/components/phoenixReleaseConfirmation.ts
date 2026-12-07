@@ -12,9 +12,9 @@ export function showPhoenixReleaseConfirmation(input: {
   const { release } = input;
   const amountLabel = `${formatTokenAmount(release.amountBaseUnits, 6)} USDC`;
   const message = release.kind === 'resume'
-    ? `An earlier ${amountLabel} Phoenix request is still pending. ` +
+    ? `An earlier ${amountLabel} request is still pending. ` +
       'Resume the same request, then review the Solana transfer.'
-    : `Phoenix request: ${amountLabel}\n` +
+    : `Request: ${amountLabel}\n` +
       `Available after release: ${formatTokenAmount(release.amountBaseUnits - release.feeBaseUnits, 6)} USDC\n` +
       `Required shortfall: ${formatTokenAmount(release.shortfallBaseUnits, 6)} USDC\n` +
       `Withdrawal fee: ${formatTokenAmount(release.feeBaseUnits, 6)} USDC\n` +
@@ -22,7 +22,7 @@ export function showPhoenixReleaseConfirmation(input: {
       'Review the destination and transfer fee once the USDC is available.';
 
   Alert.alert(
-    input.release.kind === 'resume' ? 'Resume USDC release?' : 'Release USDC from Phoenix?',
+    input.release.kind === 'resume' ? 'Resume USDC release?' : 'Return USDC to wallet?',
     message,
     [
       { text: 'Cancel', style: 'cancel', onPress: input.onCancel },

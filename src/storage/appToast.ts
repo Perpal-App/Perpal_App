@@ -1,3 +1,4 @@
+import { withoutVenueName } from '@/storage/notificationText';
 /**
  * One toast: one line.
  *
@@ -51,7 +52,7 @@ export const TOAST_MESSAGE_LIMIT = TOAST_ONE_LINE_CHARACTERS;
  */
 export function toastReason(cause: unknown, fallback: string): string {
   if (!(cause instanceof Error)) return fallback;
-  const message = cause.message.replace(/\s+/gu, ' ').trim();
+  const message = withoutVenueName(cause.message.replace(/\s+/gu, ' ').trim());
   return message.length > 0 && message.length <= TOAST_MESSAGE_LIMIT ? message : fallback;
 }
 

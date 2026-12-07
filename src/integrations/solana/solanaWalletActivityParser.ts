@@ -35,6 +35,16 @@ export type SolanaWalletAction =
       readonly wallet: WalletScope;
     }
   | {
+      /**
+       * A main-wallet transaction through the perps venue's program: an order (which can carry its margin
+       * in), a cancel, account setup, or a return of funds. Never a send or a receive. `usdc` is the
+       * wallet's net USDC move in it, or null when only SOL (fees, rent) moved.
+       */
+      readonly type: 'perps';
+      readonly usdc: (WalletAssetAmount & { readonly direction: 'in' | 'out' }) | null;
+      readonly wallet: WalletScope;
+    }
+  | {
       readonly amount: WalletAssetAmount;
       /** The other wallet: where a send went, or where a receive came from; null if unreadable. */
       readonly counterparty: string | null;
@@ -149,6 +159,16 @@ export function parseSolanaWalletAction(input: {
     const tokenDeltas = candidate.deltas.filter((delta) => delta.symbol !== 'SOL');
     const usdc = tokenDeltas.find((delta) => delta.symbol === 'USDC');
 
+    // The main wallet trades on the venue itself: anything through its program is perps activity.
+    if (candidate.wallet === 'main' && programs.has(input.phoenixProgramId)) {
+      return {
+        type: 'perps',
+        usdc: usdc === undefined || usdc.delta === 0n
+          ? null
+          : { ...magnitude(usdc), direction: usdc.delta < 0n ? 'out' : 'in' },
+        wallet: candidate.wallet,
+      };
+    }
     if (
       candidate.wallet === 'trading'
       && programs.has(input.phoenixProgramId)

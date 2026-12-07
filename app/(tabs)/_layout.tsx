@@ -4,12 +4,14 @@ import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { QuickAction } from '@/navigation/tabs/QuickActions';
+import { NotificationsHost } from '@/features/home/public';
 import { ActionCardHost } from '@/features/portfolio/public';
 import { TabBar, type TabItem } from '@/navigation/tabs/TabBar';
 import { openActionCard } from '@/storage/actionCard';
 import { TabBarButton } from '@/navigation/tabs/TabBarButton';
 import { PageScrollProvider } from '@/navigation/tabs/pageScrollState';
 import { renderTabScreen } from '@/navigation/tabs/tabScreenTransition';
+import { useTabBarHeld } from '@/navigation/tabs/tabBarHold';
 import { colors } from '@/theme/tokens';
 
 /**
@@ -63,6 +65,8 @@ export default function TabsLayout() {
 
   // Receive, swap, and send open as a card over the current screen, not a separate screen.
   const openQuickAction = useCallback((action: QuickAction) => openActionCard(action), []);
+  // A card open inside a screen (TP/SL) takes the floating bar away, so it never covers the card.
+  const barHeld = useTabBarHeld();
 
   return (
     <PageScrollProvider>
@@ -74,7 +78,7 @@ export default function TabsLayout() {
         </View>
 
         <TabList asChild>
-          <TabBar dismissed={isPushedScreen} onQuickAction={openQuickAction}>
+          <TabBar dismissed={isPushedScreen || barHeld} onQuickAction={openQuickAction}>
             {TABS.map((tab) => (
               <TabTrigger asChild href={tab.href as never} key={tab.name} name={tab.name}>
                 <TabBarButton item={tab} />
@@ -84,6 +88,7 @@ export default function TabsLayout() {
         </TabList>
       </Tabs>
       <ActionCardHost />
+      <NotificationsHost />
     </PageScrollProvider>
   );
 }

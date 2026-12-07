@@ -39,6 +39,10 @@ const APP_FONTS = [
   { family: 'Poppins-Medium', path: './assets/fonts/poppins/Poppins-Medium.ttf' },
   { family: 'Poppins-SemiBold', path: './assets/fonts/poppins/Poppins-SemiBold.ttf' },
   { family: 'Poppins-Bold', path: './assets/fonts/poppins/Poppins-Bold.ttf' },
+  // Inter for figures (SIL OFL 1.1, assets/fonts/inter/OFL.txt): tabular digits, clear at small sizes.
+  { family: 'Inter-Medium', path: './assets/fonts/inter/Inter-Medium.ttf' },
+  { family: 'Inter-SemiBold', path: './assets/fonts/inter/Inter-SemiBold.ttf' },
+  { family: 'Inter-Bold', path: './assets/fonts/inter/Inter-Bold.ttf' },
 ] as const;
 
 export default ({ config }: ConfigContext): ExpoConfig => ({

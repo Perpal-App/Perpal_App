@@ -62,9 +62,9 @@ export function PhoenixPendingReleaseCard({
 
   const resume = () => {
     Alert.alert(
-      'Resume Phoenix release?',
+      'Resume return to wallet?',
       `Saved request: ${formatTokenAmount(amountBaseUnits, 6)} USDC\n\n` +
-      'This resumes the same saved request and waits for Phoenix confirmation. It will not create a different withdrawal.',
+      'This checks the same saved request. It will not create a different withdrawal.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Resume', onPress: () => void runResume() },
@@ -99,7 +99,7 @@ export function PhoenixPendingReleaseCard({
       await Promise.all([onBalancesChanged(), onPhoenixRefresh()]);
       showAppToast({
         outcome: 'success',
-        message: 'USDC released from Phoenix.',
+        message: 'USDC back in wallet',
       });
     } catch (cause) {
       if (!abort.signal.aborted) {
@@ -118,7 +118,7 @@ export function PhoenixPendingReleaseCard({
   return (
     <View style={styles.card}>
       <View style={styles.copy}>
-        <Text style={styles.title}>Phoenix release pending</Text>
+        <Text style={styles.title}>Return pending</Text>
         <Text style={styles.note}>
           Resume the saved request. If USDC is already in the wallet, it remains available.
         </Text>

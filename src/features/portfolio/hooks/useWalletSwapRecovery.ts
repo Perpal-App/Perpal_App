@@ -4,6 +4,7 @@ import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
 import { SWAP_PRICE_MOVED } from '@/integrations/solana/jupiterSwapFailure';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
+import { swapNotice } from '@/features/portfolio/hooks/swapNoticeSummary';
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import {
   captureInAppNotificationScope,
@@ -110,6 +111,7 @@ export function useWalletSwapRecovery({
           } else {
             publishInAppNotification({
               correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
+            ...swapNotice(correlationSignature),
               kind: 'wallet', outcome: 'error', status: 'failed', scopeToken: notificationScope,
               title: 'Swap expired', message: 'The swap expired before confirmation.',
               toast: 'Swap expired. Try again.',
@@ -129,6 +131,7 @@ export function useWalletSwapRecovery({
         if (correlationSignature !== null) {
           publishInAppNotification({
             correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
+            ...swapNotice(correlationSignature),
             kind: 'wallet', outcome: 'success', status: 'settled',
             scopeToken: notificationScope,
             title: 'Swap confirmed', message: 'Swap confirmed.',
@@ -151,6 +154,7 @@ export function useWalletSwapRecovery({
         if (correlationSignature !== null) {
           publishInAppNotification({
             correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
+            ...swapNotice(correlationSignature),
             kind: 'wallet', outcome: 'info', status: 'submitted',
             scopeToken: notificationScope,
             title: 'Swap confirming', message: 'Swap is still confirming.',
@@ -175,6 +179,7 @@ export function useWalletSwapRecovery({
         if (correlationSignature !== null) {
           publishInAppNotification({
             correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
+            ...swapNotice(correlationSignature),
             kind: 'wallet', outcome: 'error', status: 'failed',
             scopeToken: notificationScope,
             title: priceMoved ? 'Swap price moved' : 'Swap failed',
@@ -194,6 +199,7 @@ export function useWalletSwapRecovery({
         if (correlationSignature !== null) {
           publishInAppNotification({
             correlations: [{ namespace: 'solana-transaction', value: correlationSignature }],
+            ...swapNotice(correlationSignature),
             kind: 'wallet', outcome: 'info', status: 'submitted',
             scopeToken: notificationScope,
             title: 'Swap recovery paused',

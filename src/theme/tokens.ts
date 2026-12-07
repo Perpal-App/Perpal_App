@@ -383,6 +383,11 @@ export const layout = {
    * margin rather than from the type or the data.
    */
   screenPaddingCompact: spacing.sm,
+  /**
+   * Gutter for the money screens (Portfolio, History): cards and lists run close to the edge so the
+   * figures get the width, with every block on the same 16pt line.
+   */
+  screenPaddingDense: spacing.md,
   /** Width under which a screen switches to the compact gutter. */
   compactWidth: 360,
   maxContentWidth: 520,

@@ -36,7 +36,9 @@ const NO_ACTIVITY: readonly ActivityItem[] = [];
 const KEEP_VISIBLE = { minIndexForVisible: 1, autoscrollToTopThreshold: 24 };
 
 /**
- * The account's history: trades from the venue, fund movements from the venue and from this device.
+ * The account's history: trades from the venue, sends, receives, swaps and deposits from the wallet, and
+ * events from this device. The trading account's own plumbing (moving USDC into it for a trade, the
+ * automatic return to the wallet, balance and funding updates) is left out by `mergeActivity`.
  *
  * Recent activity can paint while the rest arrives. Offscreen rows don't mount their SVGs during navigation.
  */
@@ -319,13 +321,13 @@ const styles = StyleSheet.create({
   section: { flex: 1, width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center' },
   content: {
     flexGrow: 1,
-    paddingHorizontal: layout.screenPadding,
+    paddingHorizontal: layout.screenPaddingDense,
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   listHeader: { gap: spacing.md, paddingBottom: spacing.sm },
-  entry: { gap: spacing.xs, marginBottom: spacing.xs, marginHorizontal: -spacing.sm },
-  loading: { gap: spacing.xs, marginHorizontal: -spacing.sm },
+  entry: { gap: spacing.xs, marginBottom: spacing.xs },
+  loading: { gap: spacing.xs },
   error: { ...interfaceType.caption, color: colors.negative },
   count: { ...interfaceType.figureCaption, color: colors.textMuted },
   empty: {

@@ -63,7 +63,7 @@ export function ActivityFilters({
         value={query}
       />
       <View style={styles.bleed}>
-        <FilterChips chips={FILTERS} inset={layout.screenPadding} onSelect={onFilterChange} selected={filter} />
+        <FilterChips chips={FILTERS} inset={layout.screenPaddingDense} onSelect={onFilterChange} selected={filter} />
       </View>
     </View>
   );
@@ -72,5 +72,5 @@ export function ActivityFilters({
 const styles = StyleSheet.create({
   controls: { gap: spacing.sm },
   // The screen pads its column; the chip row runs past it to the edges and insets its own content.
-  bleed: { marginHorizontal: -layout.screenPadding },
+  bleed: { marginHorizontal: -layout.screenPaddingDense },
 });
