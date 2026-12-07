@@ -3,6 +3,8 @@ import { base64 } from '@scure/base';
 import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 
 import { signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
+import { toPhoenixSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import { isPhoenixPreflightCurrent, phoenixPriorityMicroLamports } from '@/integrations/perps/phoenix/phoenixOrderPreflight';
 import { quotePhoenixTransaction, unsignedBytes } from '@/integrations/perps/phoenix/phoenixTransactions';
 
 jest.mock('@ellipsis-labs/rise', () => ({}));
@@ -21,6 +23,34 @@ function transaction() {
   return new Transaction({ feePayer: owner, recentBlockhash: to.toBase58() })
     .add(SystemProgram.transfer({ fromPubkey: owner, toPubkey: to, lamports: 7n }));
 }
+
+it('uses a recent priority fee median and caps the total under the reviewed network ceiling', () => {
+  expect(phoenixPriorityMicroLamports([0, 400, 1_000, Number.NaN, -10])).toBe(400n);
+  expect(phoenixPriorityMicroLamports([])).toBe(0n);
+  const capped = phoenixPriorityMicroLamports([1_000_000]);
+  expect((capped * 1_400_000n + 999_999n) / 1_000_000n + 5_000n).toBeLessThanOrEqual(10_000n);
+});
+
+it('discards a prebuilt order when collateral state, market, price bound, or expiry changes', () => {
+  const now = Date.now();
+  const execution = {
+    plan: { symbol: 'SOL', orderType: 'market', slippagePercent: '0.5', markPrice: '100', signedSide: 'bid' },
+    revision: 'trader-revision', validUntilMs: now + 8_000,
+  } as const;
+  const mark = (symbol: string, price: number) => {
+    const snapshot = toPhoenixSnapshot(symbol, {
+      timestamp: BigInt(now), markPrice: price, oraclePrice: price, prevDayMarkPrice: price,
+      dayVolumeUsd: 0, openInterest: 0, currentFundingRate: 0,
+    });
+    if (snapshot === null) throw new Error('Test mark unavailable.');
+    return snapshot;
+  };
+  expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100.5), execution.revision, now)).toBe(true);
+  expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100.51), execution.revision, now)).toBe(false);
+  expect(isPhoenixPreflightCurrent(execution, mark('BTC', 100), execution.revision, now)).toBe(false);
+  expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100), 'other-revision', now)).toBe(false);
+  expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100), execution.revision, now + 8_000)).toBe(false);
+});
 
 it('prices and simulates the same reviewed transaction in one signed batch', async () => {
   const tx = transaction();

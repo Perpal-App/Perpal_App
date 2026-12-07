@@ -1,7 +1,7 @@
 import {
   buildLimitOrderPacketFromMarketParams, buildMarketOrderPacketFromMarketParams, OrderFlags, Side, symbol, type Authority,
 } from '@ellipsis-labs/rise';
-import { PublicKey, Transaction, type TransactionInstruction } from '@solana/web3.js';
+import type { TransactionInstruction } from '@solana/web3.js';
 import * as Crypto from 'expo-crypto';
 
 import { readAppConfig } from '@/config/appConfig';
@@ -31,10 +31,12 @@ import { hasOtherPhoenixMarketExposure, projectPhoenixOpeningRisk } from './phoe
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
+import { isPhoenixPreflightCurrent, quotePhoenixOrderTransaction } from './phoenixOrderPreflight';
+import { watchPhoenixOrder } from './phoenixOrderTracking';
+import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
-  assertReviewedInstructions, isPhoenixActionInProgress, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash,
-  phoenixInstruction, quotePhoenixTransaction,
-  PhoenixTransactionSimulationError, unsignedBytes, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
+  assertReviewedInstructions, isPhoenixActionInProgress, phoenixBlockhashLifetime,
+  phoenixInstruction, verifiedPhoenixClient, withPhoenixAction, type PhoenixRpc,
 } from './phoenixTransactions';
 
 const PRICE_DECIMALS = 10;
@@ -50,7 +52,7 @@ type OrderInput = {
 
 export type PhoenixOrderSubmission = {
   readonly orderId: string;
-  readonly orderStatus: PhoenixOrderStatus | 'accepted';
+  readonly orderStatus: PhoenixOrderStatus | 'accepted' | 'submitted';
   readonly traceId: string;
 };
 
@@ -70,25 +72,41 @@ export class PhoenixCommandPendingError extends Error {
 type OrderDraft = Omit<OrderInput, 'publicSigner'> & { readonly plan: PhoenixOrderPlan };
 type MarketMarkReader = { readonly readMarketMark?: () => PhoenixMarketSnapshot };
 
-export async function previewFundedPhoenixOrder(input: OrderDraft & MarketMarkReader & {
-  readonly portfolio: PhoenixPortfolioSnapshot;
-}): Promise<PhoenixOrderPlan> {
-  const { instructions, reviewedRent } = await orderInstructions(input, input.portfolio);
-  const { feeLamports } = await quoteOrder(input, instructions, input.plan.expiresAtMs, reviewedRent, true);
-  return { ...input.plan, networkFeeLamports: feeLamports };
+export type PhoenixPreparedOrder = Awaited<ReturnType<typeof preparePhoenixOrderExecution>>;
+
+export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMarkReader & {
+  readonly portfolio?: PhoenixPortfolioSnapshot;
+}) {
+  const config = readAppConfig();
+  if (!config.ok) throw new Error('Trading configuration is unavailable.');
+  const revision = phoenixTraderRevision(input.apiOrigin, input.account);
+  const [order, lifetime] = await Promise.all([
+    orderInstructions(input, input.portfolio),
+    phoenixBlockhashLifetime({ ...input, rpcUrl: config.value.api.rpcUrl }),
+  ]);
+  const quote = await quotePhoenixOrderTransaction({ ...input, rpcUrl: config.value.api.rpcUrl }, order.instructions, input.plan.expiresAtMs, order.reviewedRent, true, lifetime.blockhash);
+  return {
+    ...quote, ...lifetime, payer: input.feePayer, origin: input.apiOrigin, revision,
+    plan: { ...input.plan, networkFeeLamports: quote.feeLamports },
+    validUntilMs: Math.min(Date.now() + 8_000, input.plan.expiresAtMs),
+  };
+}
+
+export function isPhoenixPreparedOrderCurrent(prepared: PhoenixPreparedOrder, live: PhoenixMarketSnapshot) {
+  return isPhoenixPreflightCurrent(prepared, live, phoenixTraderRevision(prepared.origin, prepared.payer));
 }
 
 export async function submitPhoenixOrder(input: OrderInput & MarketMarkReader & {
   readonly intentStartedAtMs: number;
   readonly plan: PhoenixOrderPlan;
+  readonly prepared?: PhoenixPreparedOrder | undefined;
 }): Promise<PhoenixOrderSubmission> {
   const { plan } = input;
-  const signature = await submit(input, () => orderInstructions(input), plan.clientOrderId, plan.traceId,
-    plan.expiresAtMs, plan.networkFeeLamports, {
+  const result = await submit(input, () => orderInstructions(input), plan.clientOrderId, plan.traceId,
+    plan.expiresAtMs, plan.networkFeeLamports, { plan, prepared: input.prepared, readMarketMark: input.readMarketMark, timing: {
       provider: 'phoenix', action: plan.action, intentStartedAtMs: input.intentStartedAtMs, traceId: plan.traceId,
-    });
-  // A confirmation lands the IOC instruction. The venue history remains authoritative about fills.
-  return { orderId: signature, orderStatus: 'accepted', traceId: plan.traceId };
+    } });
+  return { orderId: result.signature, orderStatus: result.status === 'confirmed' ? 'accepted' : 'submitted', traceId: plan.traceId };
 }
 
 async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPortfolio?: PhoenixPortfolioSnapshot) {
@@ -300,31 +318,40 @@ async function submit(
   traceId: string,
   expiresAtMs: number,
   reviewedFeeLamports?: bigint,
-  tradeTiming?: TradeTimingContext,
-): Promise<string> {
+  order?: {
+    readonly plan: PhoenixOrderPlan;
+    readonly prepared?: PhoenixPreparedOrder | undefined;
+    readonly readMarketMark?: MarketMarkReader['readMarketMark'];
+    readonly timing: TradeTimingContext;
+  },
+) {
   const config = readAppConfig();
   if (!config.ok) throw new Error('Trading configuration is unavailable.');
   return withPhoenixAction(input.account, async () => {
     try {
       const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
-      const preparation = Promise.all([
-        prepare(),
-        phoenixBlockhash(rpc),
-        input.publicSigner(),
-      ]);
+      const prepared = order?.prepared;
+      const fresh = () => Promise.all([prepare(), phoenixBlockhashLifetime(rpc)]);
+      const usable = prepared !== undefined && order?.plan === prepared.plan &&
+        prepared.payer === input.feePayer && input.account === input.feePayer &&
+        order.readMarketMark !== undefined && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark());
+      const preparation = usable ? Promise.resolve(null) : fresh();
+      const signer = input.publicSigner();
       // These are read-only, but recovery can settle a stored signature and must finish under this lock.
       void preparation.catch(() => undefined);
+      void signer.catch(() => undefined);
       const recovery = await reconcilePendingTradeAction({ ...rpc, owner: input.account, provider: 'phoenix' });
       if (recovery === 'pending' || recovery === 'indexing') {
         throw new Error('A previous Phoenix action is still settling.');
       }
-      const [prepared, recentBlockhash, publicSigner] = await preparation;
-      // A recovered fill can change collateral and risk while the parallel reads are in progress.
-      const { instructions, reviewedRent } = recovery === 'confirmed' ? await prepare() : prepared;
-
-      const { unsignedTransaction, feeLamports } = await quoteOrder(
-        input, instructions, expiresAtMs, reviewedRent, false, recentBlockhash,
-      );
+      const [built, publicSigner] = await Promise.all([preparation, signer]);
+      const reuse = usable && recovery !== 'confirmed' && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!());
+      const transaction = reuse ? prepared : await (async () => {
+        const [{ instructions, reviewedRent }, lifetime] = built !== null && recovery !== 'confirmed' ? built : await fresh();
+        const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, reviewedRent, false, lifetime.blockhash);
+        return { ...quote, ...lifetime };
+      })();
+      const { unsignedTransaction, feeLamports, instructions, blockhash, lastValidBlockHeight } = transaction;
       if (reviewedFeeLamports !== undefined && feeLamports > reviewedFeeLamports) {
         throw new Error('The network fee changed. Review the order again.');
       }
@@ -336,16 +363,23 @@ async function submit(
         publicSigner,
         requestSigner: input.signer,
         rpcUrl: rpc.rpcUrl,
-        ...(tradeTiming === undefined ? {} : { tradeTiming }),
+        ...(order === undefined ? {} : { tradeTiming: order.timing, waitForConfirmation: false }),
+        ...(order !== undefined && input.account === input.feePayer ? { skipBroadcastPreflight: true } : {}),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         unsignedTransaction,
         verifyTransaction: (tx) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
+          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!())) {
+            throw new Error('The quote changed. Review it again.');
+          }
+          if (input.account === input.feePayer && tx.recentBlockhash !== blockhash) {
+            throw new Error('The order blockhash changed.');
+          }
           assertReviewedInstructions(tx, input.feePayer, instructions);
         },
-        onSigned: (signature, signedTransactionBase64) => {
+        onSigned: async (signature, signedTransactionBase64) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
-          return writePendingTradeAction({
+          await writePendingTradeAction({
             amountBaseUnits: '0',
             expiresAtMs,
             idempotencyKey,
@@ -354,16 +388,22 @@ async function submit(
             provider: 'phoenix',
             signature,
             signedTransactionBase64,
+            ...(input.account === input.feePayer ? { lastValidBlockHeight } : {}),
+            ...(order === undefined ? {} : { orderMarket: order.plan.symbol }),
             updatedAtMs: Date.now(),
             version: 1,
+          });
+          if (order !== undefined) watchPhoenixOrder({
+            ...rpc, signature, clientOrderId: order.plan.clientOrderId, symbol: order.plan.symbol,
           });
         },
         onSubmissionRejected: () => removePendingTradeAction(input.account, 'phoenix'),
       });
       if (result.status === 'confirmed') {
         await removePendingTradeAction(input.account, 'phoenix');
-        return result.signature;
+        return result;
       }
+      if (order !== undefined && result.status === 'submitted') return result;
       throw new PhoenixCommandPendingError('The Phoenix transaction was submitted. Check its status before trying again.', traceId);
     } catch (cause) {
       if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') {
@@ -379,50 +419,9 @@ async function submit(
   });
 }
 
-async function quoteOrder(
-  input: Omit<OrderInput, 'publicSigner'>,
-  instructions: readonly TransactionInstruction[],
-  expiresAtMs: number,
-  reviewedRent?: { readonly address: string; readonly maxLamports: bigint },
-  combined = false,
-  recentBlockhash?: string,
-) {
-  if (Date.now() >= expiresAtMs || input.signal?.aborted) throw new Error('The quote expired. Review it again.');
-  const config = readAppConfig();
-  if (!config.ok) throw new Error('Trading configuration is unavailable.');
-  const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
-  verifyPhoenixInstructions(instructions, [input.account, input.feePayer]);
-  const transaction = new Transaction({
-    feePayer: new PublicKey(input.feePayer), recentBlockhash: recentBlockhash ?? await phoenixBlockhash(rpc),
-  }).add(...instructions);
-  let unsignedTransaction: Uint8Array;
-  try {
-    unsignedTransaction = unsignedBytes(transaction);
-  } catch (cause) {
-    if (combined && cause instanceof Error && /too large|overruns/i.test(cause.message)) {
-      throw new Error('Order exceeds Solana limits.');
-    }
-    throw cause;
-  }
-  const { feeLamports, accountLamports } = await quotePhoenixTransaction(
-    transaction, rpc, reviewedRent === undefined ? [] : [reviewedRent.address],
-  ).catch((cause: unknown) => {
-    if (combined && cause instanceof PhoenixTransactionSimulationError && cause.exceedsComputeBudget) {
-      throw new Error('Order exceeds Solana limits.');
-    }
-    throw cause;
-  });
-  if (reviewedRent !== undefined && (accountLamports[0] == null || accountLamports[0] > reviewedRent.maxLamports)) {
-    throw new Error('The Phoenix account rent changed. Review the order again.');
-  }
-  if (feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS || Date.now() >= expiresAtMs || input.signal?.aborted) {
-    throw new Error('The Solana fee or quote changed. Review the order again.');
-  }
-  return { unsignedTransaction, feeLamports };
-}
-
 export async function recoverPhoenixSubmission(input: PhoenixRpc & {
   readonly account: string;
+  readonly apiOrigin: string;
 }): Promise<{
   readonly clientOrderId: string;
   readonly signature: string;
@@ -432,6 +431,9 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
   const pending = await readPendingTradeAction(input.account, 'phoenix');
   if ((pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-registration') ||
       isPhoenixActionInProgress(input.account)) return null;
+  if (pending.orderMarket !== undefined) watchPhoenixOrder({
+    ...input, signature: pending.signature, clientOrderId: pending.idempotencyKey, symbol: pending.orderMarket,
+  });
   return withPhoenixAction(input.account, async () => {
     const result: { order?: { clientOrderId: string; signature: string } } = {};
     const status = await reconcilePendingTradeAction({

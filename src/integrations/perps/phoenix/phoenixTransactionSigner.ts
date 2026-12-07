@@ -6,6 +6,7 @@ import { signAndSubmitMultiAuthorityLegacyTransaction } from '@/integrations/sol
 export function signAndSubmitPhoenixTransaction(
   input: Parameters<typeof signAndSubmitMultiAuthorityLegacyTransaction>[0] & {
     readonly tradeTiming?: TradeTimingContext;
+    readonly skipBroadcastPreflight?: true;
   },
 ) {
   const orderConfirmation = input.operation === 'phoenix_order'

@@ -59,6 +59,9 @@ export async function signAndSubmitLegacyTransaction(input: {
   readonly refreshBlockhashBeforeSigning?: boolean;
   readonly signal?: AbortSignal;
   readonly submissionTimeoutMs?: number;
+  readonly waitForConfirmation?: boolean;
+  /** The caller simulated the exact verified message with this blockhash. */
+  readonly skipBroadcastPreflight?: true;
   readonly tradeTiming?: TradeTimingContext;
   readonly validateBeforeSigning?: () => Promise<void>;
   /** Independently verifies the final message, including after a blockhash refresh. */
@@ -165,7 +168,7 @@ export async function signAndSubmitLegacyTransaction(input: {
           encoding: 'base64',
           maxRetries: SEND_TRANSACTION_MAX_RETRIES,
           preflightCommitment: 'confirmed',
-          skipPreflight: false,
+          skipPreflight: input.skipBroadcastPreflight === true,
         },
       ],
       rpcUrl: input.rpcUrl,
@@ -196,7 +199,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     }
   } catch (cause) {
     if (cause instanceof SolanaRpcError) {
-      if (cause.code.startsWith('rpc_-')) {
+      if (cause.code.startsWith('rpc_-') && input.skipBroadcastPreflight !== true) {
         await input.onSubmissionRejected?.();
         throw new TransactionSigningError(
           'Solana rejected the signed transaction before submission.',
@@ -227,6 +230,7 @@ export async function signAndSubmitLegacyTransaction(input: {
   }
 
   const acknowledgedAtMs = performance.now();
+  if (input.waitForConfirmation === false) return { signature: expectedSignature, status: 'submitted' };
   const status = await confirmSignature({
     fastConfirmation: input.fastConfirmation === true,
     failureMessage: 'The transaction failed on-chain.',

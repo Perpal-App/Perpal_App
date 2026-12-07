@@ -44,6 +44,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
   readonly submissionTimeoutMs?: number;
+  readonly waitForConfirmation?: boolean;
   readonly tradingOwnerAddress: string;
   readonly unsignedTransaction: Uint8Array;
   readonly validateBeforeSigning?: () => Promise<void>;
@@ -176,7 +177,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
 
   return {
     signature: expectedSignature,
-    status: await confirmSignature({
+    status: input.waitForConfirmation === false ? 'submitted' : await confirmSignature({
       fastConfirmation: operation === 'withdrawal' || operation === 'phoenix_order',
       ...(input.confirmationWindowMs === undefined ? {} : { confirmationWindowMs: input.confirmationWindowMs }),
       failureMessage: `${label} failed on-chain.`,

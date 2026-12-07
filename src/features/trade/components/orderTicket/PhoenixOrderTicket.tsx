@@ -40,6 +40,7 @@ import type {
   PhoenixMarginMode,
   PhoenixOrderSide,
 } from '@/integrations/perps/phoenix/phoenixOrder';
+import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { motion, spacing } from '@/theme/tokens';
 
 /**
@@ -245,6 +246,9 @@ export function PhoenixOrderTicket(props: {
                   screenReaderLabel="Position size at the live mark"
                   value={size === '--' ? '—' : `${size} at ${markText}`}
                 />
+                {portfolio.initialized ? (
+                  <TicketFigure label="Network fee up to" value={PHOENIX_NETWORK_FEE_CAP_TEXT} />
+                ) : null}
               </View>
             </Collapsible>
             <Collapsible collapsed={cannotFund || editor !== null} spaceAfter={spacing.sm}>

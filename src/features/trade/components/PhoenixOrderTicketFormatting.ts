@@ -109,6 +109,10 @@ export function orderSubmissionNotification(
   baseAsset: string,
   status: PhoenixOrderSubmission['orderStatus'],
 ): Pick<InAppNotificationInput, 'kind' | 'message' | 'outcome' | 'status' | 'title' | 'toast'> {
+  if (status === 'submitted') return {
+    kind: 'trade', message: 'Solana received your order.', outcome: 'info',
+    status: 'submitted', title: 'Order submitted', toast: 'Order submitted',
+  };
   const accepted = status === 'accepted';
   const side = plan.side === 'long' ? 'Long' : 'Short';
   return {

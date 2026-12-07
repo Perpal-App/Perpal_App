@@ -6,6 +6,7 @@ import {
   reviewFirstPhoenixOrder, reviewPhoenixActivation,
 } from '@/features/trade/components/orderTicket/phoenixFirstTradeReview';
 import { buildInstantPhoenixOrderPlan } from '@/features/trade/buildInstantOrderPlan';
+import { usePreparedPhoenixOrder } from '@/features/trade/hooks/usePreparedPhoenixOrder';
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
 import { logTradeError } from '@/integrations/observability/tradeError';
@@ -17,7 +18,7 @@ import {
   PhoenixCommandPendingError,
   PhoenixOrderValidationError,
   submitPhoenixOrder,
-  previewFundedPhoenixOrder,
+  preparePhoenixOrderExecution,
   validatePhoenixOrderDraft,
   type PhoenixMarginMode,
   type PhoenixOrderAction,
@@ -25,6 +26,7 @@ import {
   type PhoenixOrderSide,
   type PhoenixOrderSubmission,
   type PhoenixOrderType,
+  type PhoenixPreparedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import {
@@ -134,6 +136,13 @@ export function usePhoenixOrderFlow(input: {
   const awaitingFirstOrder = account !== null && account === firstOrderOwner;
   const activationRequested = !awaitingFirstOrder && input.portfolioState.portfolio?.initialized === false;
   const reviewRequested = awaitingFirstOrder || activationRequested;
+  const warm = usePreparedPhoenixOrder({
+    ...input, account,
+    enabled: (phase === 'idle' || phase === 'indexing') && placed === null &&
+      input.recovery.checked && !input.recovery.pending,
+    portfolio: input.portfolioState.portfolio,
+    signer: session.signer,
+  });
 
   const reset = () => {
     controller.current?.abort();
@@ -157,6 +166,7 @@ export function usePhoenixOrderFlow(input: {
   /** Validates and prices the draft. Returns the plan to sign, or `null` when it was refused or superseded. */
   const price = async (): Promise<{
     readonly plan: PhoenixOrderPlan;
+    readonly prepared?: PhoenixPreparedOrder;
     readonly firstOrderSignal?: AbortSignal;
   } | null> => {
     const { draft, market, venue } = input;
@@ -186,6 +196,14 @@ export function usePhoenixOrderFlow(input: {
         message: toastReason(cause, 'Check the order.'),
       });
       return null;
+    }
+
+    const prepared = warm.takeOrder();
+    if (prepared !== null) {
+      const abort = new AbortController();
+      controller.current?.abort();
+      controller.current = abort;
+      return { plan: prepared.plan, prepared, ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
     }
 
     // Priced on the device from reads already in hand, when they are current enough, so the order goes at
@@ -253,7 +271,7 @@ export function usePhoenixOrderFlow(input: {
         if (draft.action !== 'open') throw new Error('Phoenix account unavailable.');
         if (activationConfirmedOwner.current !== account) {
           const activationInput = { ...rpc, owner: account };
-          const quote = await quotePhoenixActivation(activationInput);
+          const quote = warm.activationQuote() ?? await quotePhoenixActivation(activationInput);
           stopPreparing();
           if (!await reviewPhoenixActivation(quote, abort.signal)) return null;
           // A loader toast for as long as the activation is signing and landing, then one line saying
@@ -285,7 +303,7 @@ export function usePhoenixOrderFlow(input: {
       }
       if (portfolio !== cached) input.portfolioState.update(portfolio);
       if (reviewRequested) snapshot = readMarketMark();
-      let nextPlan = await preparePhoenixOrder({
+      const nextPlan = await preparePhoenixOrder({
         account,
         action: draft.action,
         apiOrigin: venue.apiOrigin,
@@ -306,13 +324,15 @@ export function usePhoenixOrderFlow(input: {
           : {}),
         triggerPrice: draft.triggerPrice,
       });
+      let execution: PhoenixPreparedOrder | undefined;
       if (nextPlan.walletFunding !== undefined || reviewRequested) {
-        nextPlan = await previewFundedPhoenixOrder({
+        execution = await preparePhoenixOrderExecution({
           ...rpc, account, feePayer: account, plan: nextPlan, portfolio, readMarketMark,
         });
       }
       if (abort.signal.aborted) return null;
-      return { plan: nextPlan, ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
+      return { plan: execution?.plan ?? nextPlan, ...(execution === undefined ? {} : { prepared: execution }),
+        ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
     } catch (cause) {
       if (!abort.signal.aborted) {
         if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
@@ -333,7 +353,7 @@ export function usePhoenixOrderFlow(input: {
     }
   };
 
-  const submit = async (confirmed: PhoenixOrderPlan, intentStartedAtMs: number) => {
+  const submit = async (confirmed: PhoenixOrderPlan, intentStartedAtMs: number, prepared?: PhoenixPreparedOrder) => {
     if (account === null || session.signer === null) return;
     const abort = new AbortController();
     controller.current = abort;
@@ -351,6 +371,7 @@ export function usePhoenixOrderFlow(input: {
         feePayer: account,
         publicSigner: session.phoenixSigner,
         plan: confirmed,
+        prepared,
         readMarketMark,
         signal: abort.signal,
         signer: session.signer,
@@ -363,12 +384,15 @@ export function usePhoenixOrderFlow(input: {
       // through this branch rather than as a thrown error — the request succeeded, the order did not —
       // and a green tick over either would be the screen telling the reader something untrue. Those two
       // are already reported honestly by the notification below, which reads `rejected` as an error.
-      if (result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') {
+      if (result.orderStatus !== 'submitted' && result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') {
         setPlaced({ orderId: result.orderId, orderStatus: result.orderStatus, plan: confirmed });
       }
-      input.portfolioState.refresh();
+      if (result.orderStatus !== 'submitted') input.portfolioState.refresh();
       publishInAppNotification({
-        correlations: [{ namespace: 'phoenix-order', value: confirmed.clientOrderId }],
+        correlations: [
+          { namespace: 'phoenix-order', value: confirmed.clientOrderId },
+          { namespace: 'solana-transaction', value: result.orderId },
+        ],
         ...orderSubmissionNotification(confirmed, input.market.baseAsset, result.orderStatus),
         scopeToken,
       });
@@ -414,7 +438,7 @@ export function usePhoenixOrderFlow(input: {
           return;
         }
       }
-      await submit(plan, firstOrderSignal === undefined ? placedAtMs : performance.now());
+      await submit(plan, firstOrderSignal === undefined ? placedAtMs : performance.now(), result.prepared);
     } finally {
       placing.current = false;
       setPhase((current) => current === 'indexing' ? current : 'idle');

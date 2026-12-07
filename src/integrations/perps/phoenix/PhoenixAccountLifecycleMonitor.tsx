@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { readAppConfig } from '@/config/appConfig';
-import { recoverPhoenixSubmission } from '@/integrations/perps/phoenix/phoenixOrderLifecycle';
+import { usePhoenixOrderSettlement } from '@/integrations/perps/phoenix/usePhoenixOrderSettlement';
 import {
   isPhoenixRateLimited,
   phoenixRetryDelay,
@@ -66,6 +66,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
   const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : '';
   const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
   const network = config.ok ? config.value.cluster : null;
+  usePhoenixOrderSettlement({ account, apiOrigin, rpcUrl, signer });
 
   useEffect(() => {
     if (
@@ -112,24 +113,6 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
 
       try {
         const mode = needsBackfill ? 'backfill' : 'latest';
-        const recovery = recoverPhoenixSubmission({ account, rpcUrl, signer, signal: request.signal })
-          .then((result) => {
-            if (result === null || request.signal.aborted) return;
-            const confirmed = result.status === 'confirmed';
-            publishInAppNotification({
-              correlations: [
-                { namespace: 'phoenix-order', value: result.clientOrderId },
-                { namespace: 'solana-transaction', value: result.signature },
-              ],
-              kind: 'trade',
-              message: confirmed ? 'Solana confirmed the transaction. Check History for fills.'
-                : result.status === 'failed' ? 'The transaction failed on-chain.' : 'The transaction expired.',
-              outcome: confirmed ? 'info' : 'error',
-              scopeToken: notificationScope,
-              status: confirmed ? 'confirmed' : 'failed',
-              title: confirmed ? 'Phoenix confirmed' : 'Phoenix transaction failed',
-            });
-          }).catch(() => undefined);
         const [portfolioResult, activityResult] = await Promise.allSettled([
           refreshPhoenixPortfolioSnapshot({
             account,
@@ -150,7 +133,6 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
               throw cause;
             },
           ),
-          recovery,
         ]);
         if (disposed || request.signal.aborted || controller !== request) return;
         if (portfolioResult.status === 'rejected') throw portfolioResult.reason;

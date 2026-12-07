@@ -349,10 +349,12 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
 export {
   cancelPhoenixOrder,
   PhoenixCommandPendingError,
-  previewFundedPhoenixOrder,
+  isPhoenixPreparedOrderCurrent,
+  preparePhoenixOrderExecution,
   submitPhoenixOrder,
   type PhoenixCancellationResult,
   type PhoenixOrderSubmission,
+  type PhoenixPreparedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrderLifecycle';
 
 function triggerOrder(

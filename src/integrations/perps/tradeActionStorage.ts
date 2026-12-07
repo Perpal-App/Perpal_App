@@ -11,8 +11,9 @@ export type PendingTradeAction = {
   readonly amountBaseUnits: string;
   readonly expiresAtMs: number;
   readonly idempotencyKey: string;
-  /** The RPC-provided expiry height for recoverable swaps and Phoenix activation. */
+  /** The RPC-provided expiry height for recoverable swaps and Phoenix transactions. */
   readonly lastValidBlockHeight?: number;
+  readonly orderMarket?: string;
   /**
    * `setup` is a migration reader and nothing writes it any more — it belonged to the removed Velocity
    * provider-setup step. It stays in the union and in `valid` below on purpose: a device that abandoned
@@ -99,9 +100,11 @@ function valid(
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
     (record.lastValidBlockHeight === undefined ||
-      ((record.provider === 'wallet' || record.kind === 'phoenix-registration') &&
+      ((record.provider === 'wallet' || record.kind === 'phoenix-registration' || record.kind === 'phoenix-order') &&
         typeof record.lastValidBlockHeight === 'number' &&
         Number.isSafeInteger(record.lastValidBlockHeight) && record.lastValidBlockHeight > 0)) &&
+    (record.orderMarket === undefined || (record.kind === 'phoenix-order' &&
+      typeof record.orderMarket === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/u.test(record.orderMarket))) &&
     typeof record.amountBaseUnits === 'string' &&
     /^\d+$/u.test(record.amountBaseUnits) &&
     typeof record.signature === 'string' && record.signature.length > 0 &&

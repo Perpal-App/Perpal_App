@@ -62,6 +62,7 @@ export async function reconcilePendingTradeAction(input: {
   readonly signer: GatewayRequestSigner;
   readonly onRecord?: (record: PendingTradeAction) => void;
   readonly isSending?: () => boolean;
+  readonly observePhoenixOrder?: boolean;
 }): Promise<TradeActionRecoveryStatus> {
   const record = await readPendingTradeAction(input.owner, input.provider);
   if (record === null) return 'none';
@@ -69,6 +70,7 @@ export async function reconcilePendingTradeAction(input: {
   const walletSwap = record.provider === 'wallet' && record.kind === 'conversion';
   const registration = record.kind === 'phoenix-registration';
   const phoenixOrder = record.kind === 'phoenix-order';
+  if (phoenixOrder && input.observePhoenixOrder) return 'pending';
   let priceMoved = false;
 
   const statusInput = {
@@ -113,7 +115,7 @@ export async function reconcilePendingTradeAction(input: {
   const multipleAuthorities = record.kind === 'fast-collateral' || record.kind === 'withdraw-with-fee-payer' ||
     ((record.kind === 'collateral' || record.kind === 'phoenix-order') &&
       Transaction.from(base64.decode(record.signedTransactionBase64)).signatures.length > 1);
-  const expirySlot = (walletSwap || registration) && record.lastValidBlockHeight !== undefined
+  const expirySlot = (walletSwap || registration || phoenixOrder) && record.lastValidBlockHeight !== undefined
     ? await finalizedTransactionExpirySlot(input, record.lastValidBlockHeight)
     : undefined;
   const current = expirySlot !== undefined
@@ -149,6 +151,11 @@ export async function reconcilePendingTradeAction(input: {
 
   if (registration || input.signal?.aborted) return 'pending';
 
+  // The gateway caches each relay attempt. A new attempt ID keeps the exact signed transaction intact.
+  const idempotencyKey = phoenixOrder
+    ? `phoenix_${record.signature}_${Math.floor(Date.now() / 5_000)}`
+    : record.idempotencyKey;
+
   // The original submission already asks each provider for bounded rebroadcasts. This resend covers
   // app/network interruption and carries the record's idempotency key, so it is the same request and
   // exact signed bytes rather than a second financial action.
@@ -170,7 +177,7 @@ export async function reconcilePendingTradeAction(input: {
       : multipleAuthorities
         ? await submitSignedMultiAuthorityLegacyTransaction({
             expectedSignature: record.signature,
-            idempotencyKey: record.idempotencyKey,
+            idempotencyKey,
             owner: record.owner,
             requestSigner: input.signer,
             rpcUrl: input.rpcUrl,
@@ -179,7 +186,7 @@ export async function reconcilePendingTradeAction(input: {
           })
         : await submitSignedLegacyTransaction({
           expectedSignature: record.signature,
-          idempotencyKey: record.idempotencyKey,
+          idempotencyKey,
           owner: record.owner,
           rpcUrl: input.rpcUrl,
           signedTransactionBase64: record.signedTransactionBase64,

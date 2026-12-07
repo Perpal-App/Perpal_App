@@ -1,0 +1,104 @@
+import { useEffect, useLayoutEffect, useRef } from 'react';
+
+import { parseAmount } from '@/domain/money/amount';
+import { quotePhoenixActivation, type PhoenixActivationQuote } from '@/integrations/perps/phoenix/phoenixActivation';
+import { phoenixRetryDelay } from '@/integrations/perps/phoenix/phoenixApi';
+import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import {
+  isPhoenixPreparedOrderCurrent, preparePhoenixOrder, preparePhoenixOrderExecution, validatePhoenixOrderDraft,
+  type PhoenixPreparedOrder,
+} from '@/integrations/perps/phoenix/phoenixOrder';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+
+import type { PhoenixOrderDraft, PhoenixOrderVenue } from './usePhoenixOrderFlow';
+
+type Input = {
+  readonly account: string | null;
+  readonly draft: PhoenixOrderDraft;
+  readonly enabled: boolean;
+  readonly market: PhoenixMarket;
+  readonly portfolio: PhoenixPortfolioSnapshot | null;
+  readonly snapshot: PhoenixMarketSnapshot;
+  readonly signer: GatewayRequestSigner | null;
+  readonly venue: PhoenixOrderVenue;
+};
+
+/** Keep at most one unsigned order and one in-flight build for the current ticket. */
+export function usePreparedPhoenixOrder(input: Input) {
+  const latest = useRef(input);
+  const order = useRef<{ key: string; execution: PhoenixPreparedOrder } | null>(null);
+  const activation = useRef<{ owner: string; quote: PhoenixActivationQuote; expiresAtMs: number } | null>(null);
+  const key = JSON.stringify([input.account, input.venue.apiOrigin, input.venue.rpcUrl, input.market.venueRef, input.draft]);
+  const initialized = input.portfolio?.initialized;
+  useLayoutEffect(() => { latest.current = input; }, [input]);
+
+  useEffect(() => {
+    const { account, signer, venue } = latest.current;
+    if (!input.enabled || initialized !== false || account === null || signer === null) return;
+    const abort = new AbortController();
+    void quotePhoenixActivation({ ...venue, owner: account, signer, signal: abort.signal }).then((quote) => {
+      if (!abort.signal.aborted) activation.current = { owner: account, quote, expiresAtMs: Date.now() + 15_000 };
+    }).catch(() => undefined);
+    return () => { abort.abort(); activation.current = null; };
+  }, [input.account, input.enabled, input.signer, input.venue.apiOrigin, input.venue.rpcUrl, initialized]);
+
+  useEffect(() => {
+    if (!input.enabled || !initialized || input.signer === null || input.account === null) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
+    const warm = async () => {
+      const { account, draft, market, portfolio, signer, snapshot, venue } = latest.current;
+      if (account === null || signer === null || portfolio === null || !portfolio.initialized) return;
+      try {
+        validatePhoenixOrderDraft({
+          ...draft, market, orderPrice: draft.limitPrice, snapshot,
+          stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit,
+        });
+      } catch {
+        return;
+      }
+      try {
+        const rpc = { ...venue, account, feePayer: account, signer, signal: abort.signal };
+        const plan = await preparePhoenixOrder({
+          ...draft, ...rpc, market, portfolio, snapshot, orderPrice: draft.limitPrice,
+          collateralBaseUnits: parseAmount(draft.collateral, 6).baseUnits,
+          leverage: Number(draft.leverage), walletFundingAddress: account,
+          transactionQuote: rpc,
+          ...(draft.tpSlEnabled ? { stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit } : {}),
+        });
+        const execution = await preparePhoenixOrderExecution({
+          ...rpc, plan, readMarketMark: () => latest.current.snapshot,
+          ...(Date.now() - portfolio.fetchedAtMs < 4_000 ? { portfolio } : {}),
+        });
+        if (!abort.signal.aborted) {
+          failures = 0;
+          order.current = { key, execution };
+          timer = setTimeout(() => void warm(), Math.max(500, execution.validUntilMs - Date.now() - 2_000));
+        }
+      } catch (cause) {
+        if (!abort.signal.aborted) {
+          order.current = null;
+          timer = setTimeout(() => void warm(), phoenixRetryDelay(cause, ++failures, 4_000, 30_000));
+        }
+      }
+    };
+    timer = setTimeout(() => void warm(), 220);
+    return () => { abort.abort(); clearTimeout(timer); order.current = null; };
+  }, [key, input.enabled, input.signer, initialized]);
+
+  return {
+    takeOrder() {
+      const candidate = order.current;
+      if (candidate?.key !== key || !isPhoenixPreparedOrderCurrent(candidate.execution, latest.current.snapshot)) return null;
+      order.current = null;
+      return candidate.execution;
+    },
+    activationQuote() {
+      const candidate = activation.current;
+      return candidate !== null && candidate.owner === input.account && Date.now() < candidate.expiresAtMs
+        ? candidate.quote : null;
+    },
+  };
+}

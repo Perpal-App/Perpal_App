@@ -90,6 +90,24 @@ it('returns a submitted order after the foreground budget without signing or bro
   }
 });
 
+it('returns at acknowledgement on the live path and skips duplicate preflight', async () => {
+  const input = {
+    ...request(transaction(7n)),
+    waitForConfirmation: false,
+    skipBroadcastPreflight: true as const,
+  };
+  rpc.mockResolvedValueOnce({ value: true });
+  rpc.mockImplementationOnce(async () => input.onSigned.mock.calls[0]?.[0]);
+
+  await expect(signAndSubmitPhoenixTransaction(input)).resolves.toMatchObject({ status: 'submitted' });
+  expect(input.publicSigner.signTransaction).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({
+    method: 'sendTransaction',
+    params: [expect.any(String), expect.objectContaining({ skipPreflight: true })],
+  }));
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
 it('hands an acknowledgement timeout to recovery with the original signed transaction', async () => {
   const input = request(transaction(7n));
   rpc.mockResolvedValueOnce({ value: true })
@@ -106,6 +124,14 @@ it('hands an acknowledgement timeout to recovery with the original signed transa
   expect(rpc).toHaveBeenCalledTimes(2);
 });
 
+it('keeps an already preflighted order recoverable when a broadcast node rejects the request', async () => {
+  const input = { ...request(transaction(7n)), skipBroadcastPreflight: true as const, onSubmissionRejected: jest.fn() };
+  rpc.mockResolvedValueOnce({ value: true })
+    .mockRejectedValueOnce(new SolanaRpcError('RPC unhealthy', 'rpc_-32005'));
+  await expect(signAndSubmitPhoenixTransaction(input)).resolves.toMatchObject({ status: 'unknown' });
+  expect(input.onSubmissionRejected).not.toHaveBeenCalled();
+});
+
 it('rejects a different amount and an aborted approval before prompting the wallet', async () => {
   const controller = new AbortController();
   controller.abort();
@@ -118,7 +144,7 @@ it('rejects a different amount and an aborted approval before prompting the wall
   expect(aborted.publicSigner.signTransaction).not.toHaveBeenCalled();
 });
 
-it('replays a pending main-wallet order with the saved signature and idempotency key', async () => {
+it('rebroadcasts the original bytes with a separate idempotent relay attempt', async () => {
   const tx = transaction(7n);
   tx.sign(main);
   const signature = base58.encode(tx.signature!);
@@ -131,8 +157,29 @@ it('replays a pending main-wallet order with the saved signature and idempotency
   await expect(reconcilePendingTradeAction({ owner, provider: 'phoenix', rpcUrl,
     signer: request(tx).requestSigner })).resolves.toBe('pending');
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'sendTransaction',
-    idempotencyKey, params: [signedTransactionBase64, expect.anything()] }));
+    idempotencyKey: expect.stringMatching(new RegExp(`^phoenix_${signature}_[0-9]+$`)),
+    params: [signedTransactionBase64, expect.anything()] }));
   expect(removePendingTradeAction).not.toHaveBeenCalled();
+});
+
+it('checks finalized block height and a sufficiently recent status before expiring an order', async () => {
+  const tx = transaction(7n);
+  tx.sign(main);
+  readPending.mockResolvedValue({
+    owner, provider: 'phoenix', kind: 'phoenix-order', amountBaseUnits: '0', lastValidBlockHeight: 22,
+    expiresAtMs: 1, updatedAtMs: 0, version: 1, signature: base58.encode(tx.signature!),
+    signedTransactionBase64: base64.encode(tx.serialize()), idempotencyKey,
+  });
+  rpc.mockResolvedValueOnce({ value: [null] })
+    .mockResolvedValueOnce({ blockHeight: 23, absoluteSlot: 37 })
+    .mockResolvedValueOnce({ context: { slot: 37 }, value: [null] });
+
+  await expect(reconcilePendingTradeAction({ owner, provider: 'phoenix', rpcUrl,
+    signer: request(tx).requestSigner })).resolves.toBe('expired');
+  expect(rpc.mock.calls.map(([call]) => call.method)).toEqual([
+    'getSignatureStatuses', 'getEpochInfo', 'getSignatureStatuses',
+  ]);
+  expect(removePendingTradeAction).toHaveBeenCalledWith(owner, 'phoenix');
 });
 
 it('keeps tracking a processed order without rebroadcasting it', async () => {

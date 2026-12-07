@@ -24,6 +24,7 @@ export function useTradeActionRecovery(input: {
         provider: input.provider,
         rpcUrl: input.rpcUrl,
         signer: input.signer,
+        observePhoenixOrder: true,
         ...(signal === undefined ? {} : { signal }),
       });
       setPending(status === 'pending' || status === 'indexing');

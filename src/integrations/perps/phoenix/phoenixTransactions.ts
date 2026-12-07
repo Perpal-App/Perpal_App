@@ -122,10 +122,17 @@ export function verifyPhoenixInstructions(
 }
 
 export async function phoenixBlockhash(input: PhoenixRpc): Promise<string> {
-  const result = await rpc<{ value: { blockhash: string } }>(
+  return (await phoenixBlockhashLifetime(input)).blockhash;
+}
+
+export async function phoenixBlockhashLifetime(input: PhoenixRpc) {
+  const { value } = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(
     input, 'getLatestBlockhash', [{ commitment: 'confirmed' }],
   );
-  return result.value.blockhash;
+  if (!value?.blockhash || !Number.isSafeInteger(value.lastValidBlockHeight) || value.lastValidBlockHeight <= 0) {
+    throw new Error('Solana blockhash unavailable.');
+  }
+  return value;
 }
 
 export function unsignedBytes(transaction: Transaction): Uint8Array {
