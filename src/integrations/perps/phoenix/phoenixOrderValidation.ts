@@ -15,6 +15,13 @@ export class PhoenixOrderValidationError extends Error {
   }
 }
 
+export class PhoenixInsufficientSolError extends PhoenixOrderValidationError {
+  constructor() {
+    super('Add SOL for fees and rent.');
+    this.name = 'PhoenixInsufficientSolError';
+  }
+}
+
 export function validatePhoenixOrderDraft(input: {
   readonly action: PhoenixOrderAction;
   readonly collateral: string;

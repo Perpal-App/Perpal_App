@@ -12,6 +12,7 @@ import {
 } from '@/integrations/api/signedSolanaRpc';
 
 import { phoenixClient } from './phoenixClient';
+import { PhoenixInsufficientSolError } from './phoenixOrderValidation';
 
 // Perpal's approval ceiling for these two-signature transactions. Solana quotes the actual fee.
 export const PHOENIX_NETWORK_FEE_CAP_LAMPORTS = 10_000n;
@@ -161,6 +162,14 @@ export async function phoenixNetworkFee(transaction: Transaction, input: Phoenix
   return verifiedNetworkFee(value);
 }
 
+export async function readPhoenixTraderRent(input: PhoenixRpc, maxPositions: number): Promise<bigint> {
+  // Phoenix's trader header, position-map header, and one 40-byte entry for each position slot.
+  const bytes = 224 + 16 + maxPositions * 40;
+  const lamports = await rpc<number>(input, 'getMinimumBalanceForRentExemption', [bytes, { commitment: 'confirmed' }]);
+  if (!Number.isSafeInteger(lamports) || lamports <= 0) throw new Error('Phoenix account rent unavailable.');
+  return BigInt(lamports);
+}
+
 function verifiedNetworkFee(value: unknown): bigint {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new Error('The Solana network fee is unavailable.');
@@ -182,6 +191,7 @@ export async function quotePhoenixTransaction(
   type Simulation = {
     readonly err: unknown;
     readonly accounts?: readonly (null | { readonly lamports: number })[];
+    readonly logs?: unknown;
   };
   const [fee, simulation] = await signedSolanaRpcBatch<{ readonly value: number | Simulation | null }>({
     ...input,
@@ -204,13 +214,18 @@ export async function quotePhoenixTransaction(
     throw new Error('Transaction simulation unavailable.');
   }
   if (simulated.err !== null) {
-    const diagnostic = createSolanaSimulationDiagnostic({ value: simulated });
-    if (diagnostic !== null) console.error('[Perpal RPC simulation]', JSON.stringify({ event: 'rejected', ...diagnostic }));
     const error = simulated.err;
     if (error === 'InsufficientFundsForFee' || (typeof error === 'object' && 'InsufficientFundsForRent' in error)) {
-      throw new Error('Add SOL for fees and rent.');
+      throw new PhoenixInsufficientSolError();
     }
     const detail = typeof error === 'object' && 'InstructionError' in error ? error.InstructionError : null;
+    if (Array.isArray(detail) && typeof detail[1] === 'object' && detail[1]?.Custom === 1 &&
+        Array.isArray(simulated.logs) && simulated.logs.some((line: unknown) =>
+          typeof line === 'string' && /^(?:Program log: )?Transfer: insufficient lamports \d+, need \d+$/u.test(line))) {
+      throw new PhoenixInsufficientSolError();
+    }
+    const diagnostic = createSolanaSimulationDiagnostic({ value: simulated });
+    if (diagnostic !== null) console.error('[Perpal RPC simulation]', JSON.stringify({ event: 'rejected', ...diagnostic }));
     throw new PhoenixTransactionSimulationError(Array.isArray(detail) && detail[1] === 'ComputationalBudgetExceeded');
   }
   const accountLamports = (simulated.accounts ?? []).map((account) =>

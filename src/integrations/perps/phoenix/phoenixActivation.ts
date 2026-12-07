@@ -15,14 +15,12 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 
 import {
   PHOENIX_NETWORK_FEE_CAP_LAMPORTS, assertReviewedInstructions, phoenixInstruction, phoenixNetworkFee,
-  quotePhoenixTransaction, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
+  quotePhoenixTransaction, readPhoenixTraderRent, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
 } from './phoenixTransactions';
 
 const MAX_POSITIONS = 32;
 const TRADER_PDA_INDEX = 0;
 const TRADER_SUBACCOUNT_INDEX = 0;
-// Phoenix trader header, position map header, and one 40-byte entry per slot.
-const TRADER_ACCOUNT_BYTES = 224 + 16 + MAX_POSITIONS * 40;
 const REQUEST_TIMEOUT_MS = 8_000;
 
 type ActivationInput = PhoenixRpc & { readonly apiOrigin: string; readonly owner: string };
@@ -176,11 +174,9 @@ async function prepareActivation(input: ActivationInput) {
     throw new Error('Activation quote unavailable.');
   }
   const transaction = new Transaction({ feePayer: owner, recentBlockhash }).add(...instructions);
-  const [feeLamports, rent, balance, permission] = await Promise.all([
+  const [feeLamports, rentLamports, balance, permission] = await Promise.all([
     phoenixNetworkFee(transaction, input),
-    built.includeRegisterTrader ? signedSolanaRpc<number>({
-      ...input, method: 'getMinimumBalanceForRentExemption', params: [TRADER_ACCOUNT_BYTES, { commitment: 'confirmed' }],
-    }) : 0,
+    built.includeRegisterTrader ? readPhoenixTraderRent(input, MAX_POSITIONS) : 0n,
     signedSolanaRpc<{ readonly value: number }>({
       ...input, method: 'getBalance', params: [input.owner, { commitment: 'confirmed' }],
     }),
@@ -189,13 +185,11 @@ async function prepareActivation(input: ActivationInput) {
       params: [permissionAccount, { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 } }],
     }),
   ]);
-  if (!Number.isSafeInteger(rent) || rent < (built.includeRegisterTrader ? 1 : 0) ||
-      !Number.isSafeInteger(balance.value) || balance.value < 0 ||
+  if (!Number.isSafeInteger(balance.value) || balance.value < 0 ||
       permission.value?.owner !== exchange.phoenixProgramAddress ||
       feeLamports <= 0n || feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS || input.signal?.aborted) {
     throw new Error('Activation quote unavailable.');
   }
-  const rentLamports = BigInt(rent);
   const quote = {
     owner: input.owner, rentLamports, feeLamports, canPay: BigInt(balance.value) >= rentLamports + feeLamports,
   } satisfies PhoenixActivationQuote;

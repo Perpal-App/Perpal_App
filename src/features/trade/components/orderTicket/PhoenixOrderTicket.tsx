@@ -18,7 +18,7 @@ import { LeverageEditor } from '@/features/trade/components/orderTicket/Leverage
 import { OptionCard } from '@/features/trade/components/orderTicket/OptionCard';
 import { OrderPlacedCard } from '@/features/trade/components/orderTicket/OrderPlacedCard';
 import { PercentPresets } from '@/features/trade/components/orderTicket/PercentPresets';
-import { ProtectionPriceFields } from '@/features/trade/components/orderTicket/ProtectionPriceFields';
+import { ProtectionEditor } from '@/features/trade/components/orderTicket/ProtectionEditor';
 import { TradingWalletTicketState } from '@/features/trade/components/orderTicket/TradingWalletTicketState';
 import { entryBaseUnits, orderBlock } from '@/features/trade/components/orderTicket/orderBlock';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
@@ -89,6 +89,7 @@ export function PhoenixOrderTicket(props: {
     portfolioState: account.portfolioState,
     recovery: account.recovery,
     snapshot: props.snapshot,
+    walletSolLamports: account.walletSolLamports,
     venue: {
       apiOrigin: props.apiOrigin,
       centralState: props.centralState,
@@ -220,18 +221,31 @@ export function PhoenixOrderTicket(props: {
               />
             </OptionCard>
             <OptionCard
-              accessibilityHint="Edit take-profit and stop-loss prices"
+              accessibilityHint={draft.protection.takeProfit || draft.protection.stopLoss
+                ? 'Edit your take-profit and stop-loss prices' : 'Set take-profit and stop-loss prices'}
               expanded={protectionOpen}
-              icon={({ size }) => <Icon3D name="target" size={size} />}
+              icon={({ size }) => <Icon3D name="bullseye" size={size} />}
               onToggle={() => {
                 editing.close();
                 if (protectionOpen) Keyboard.dismiss();
                 setProtectionOpen(!protectionOpen);
               }}
               title="Take profit / stop loss"
-              value={draft.protection.takeProfit || draft.protection.stopLoss ? 'Set' : undefined}
+              // Once set, the row says which: `TP · SL`, `TP` or `SL`, and its hint offers to edit them.
+              value={[draft.protection.takeProfit ? 'TP' : null, draft.protection.stopLoss ? 'SL' : null]
+                .filter(Boolean).join(' · ') || undefined}
             >
-              <ProtectionPriceFields onChange={(prices) => { reset(); ticket.setProtection(prices); }} prices={draft.protection} surface="card" />
+              <ProtectionEditor
+                basis={{
+                  collateral,
+                  leverage: draft.leverage,
+                  mark: props.snapshot.price,
+                  side: props.side,
+                  tickSize: props.market.tickSize,
+                }}
+                onChange={(prices) => { reset(); ticket.setProtection(prices); }}
+                prices={draft.protection}
+              />
             </OptionCard>
           </MorphView>
 

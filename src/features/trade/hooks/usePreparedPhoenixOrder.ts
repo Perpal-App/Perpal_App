@@ -9,6 +9,7 @@ import {
   type PhoenixPreparedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { PhoenixInsufficientSolError } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 
 import type { PhoenixOrderDraft, PhoenixOrderVenue } from './usePhoenixOrderFlow';
@@ -22,6 +23,7 @@ type Input = {
   readonly snapshot: PhoenixMarketSnapshot;
   readonly signer: GatewayRequestSigner | null;
   readonly venue: PhoenixOrderVenue;
+  readonly walletSolLamports: bigint | null;
 };
 
 /** Keep at most one unsigned order and one in-flight build for the current ticket. */
@@ -80,13 +82,15 @@ export function usePreparedPhoenixOrder(input: Input) {
       } catch (cause) {
         if (!abort.signal.aborted) {
           order.current = null;
-          timer = setTimeout(() => void warm(), phoenixRetryDelay(cause, ++failures, 4_000, 30_000));
+          if (!(cause instanceof PhoenixInsufficientSolError)) {
+            timer = setTimeout(() => void warm(), phoenixRetryDelay(cause, ++failures, 4_000, 30_000));
+          }
         }
       }
     };
     timer = setTimeout(() => void warm(), 220);
     return () => { abort.abort(); clearTimeout(timer); order.current = null; };
-  }, [key, input.enabled, input.signer, initialized]);
+  }, [key, input.enabled, input.signer, initialized, input.walletSolLamports]);
 
   return {
     takeOrder() {

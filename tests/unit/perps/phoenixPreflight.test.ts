@@ -2,7 +2,8 @@
 import { base64 } from '@scure/base';
 import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 
-import { signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
+import { signedSolanaRpc, signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
+import { quotePhoenixIsolatedRent } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import { toPhoenixSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   isPhoenixPreflightCurrent, phoenixPriorityMicroLamports, verifyPhoenixSignedClose,
@@ -10,13 +11,18 @@ import {
 import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { phoenixTraderRevision } from '@/integrations/perps/phoenix/phoenixTraderLive';
 import { quotePhoenixTransaction, unsignedBytes } from '@/integrations/perps/phoenix/phoenixTransactions';
+import { PhoenixInsufficientSolError } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 
-jest.mock('@ellipsis-labs/rise', () => ({}));
+jest.mock('@ellipsis-labs/rise', () => ({
+  MarginType: { Isolated: 'isolated' },
+  toMaxPositions: () => 1,
+}));
 jest.mock('@/integrations/perps/phoenix/phoenixClient', () => ({}));
 jest.mock('@/integrations/perps/phoenix/phoenixPortfolio', () => ({ fetchFreshPhoenixPortfolio: jest.fn() }));
 jest.mock('@/integrations/perps/phoenix/phoenixTraderLive', () => ({ phoenixTraderRevision: jest.fn() }));
 jest.mock('@/integrations/api/signedSolanaRpc', () => ({
   createSolanaSimulationDiagnostic: () => null,
+  signedSolanaRpc: jest.fn(),
   signedSolanaRpcBatch: jest.fn(),
 }));
 
@@ -29,6 +35,29 @@ function transaction() {
   return new Transaction({ feePayer: owner, recentBlockhash: to.toBase58() })
     .add(SystemProgram.transfer({ fromPubkey: owner, toPubkey: to, lamports: 7n }));
 }
+
+it('quotes live isolated account rent without simulating an underfunded registration', async () => {
+  const read = jest.mocked(signedSolanaRpc);
+  read.mockResolvedValueOnce(2_072_640).mockResolvedValueOnce({ value: 2_001_712 });
+
+  await expect(quotePhoenixIsolatedRent({ ...rpc, feePayer: owner.toBase58() })).rejects.toBeInstanceOf(PhoenixInsufficientSolError);
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({
+    method: 'getMinimumBalanceForRentExemption', params: [280, { commitment: 'confirmed' }],
+  }));
+  expect(batch).not.toHaveBeenCalled();
+});
+
+it('recognizes a system transfer shortfall during full Phoenix preflight', async () => {
+  batch.mockResolvedValueOnce([
+    { ok: true, value: { value: 5_000 } },
+    { ok: true, value: { value: {
+      err: { InstructionError: [0, { Custom: 1 }] },
+      logs: ['Transfer: insufficient lamports 1996712, need 2072640'],
+    } } },
+  ]);
+
+  await expect(quotePhoenixTransaction(transaction(), rpc)).rejects.toBeInstanceOf(PhoenixInsufficientSolError);
+});
 
 it('uses a recent priority fee median and caps the total under the reviewed network ceiling', () => {
   expect(phoenixPriorityMicroLamports([0, 400, 1_000, Number.NaN, -10])).toBe(400n);

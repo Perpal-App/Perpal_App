@@ -2,13 +2,13 @@ import {
   buildRegisterTraderIxResolved, decodeTrader, MarginType, MAX_SUBACCOUNTS, toMaxPositions, type Authority, type PhoenixClient,
 } from '@ellipsis-labs/rise';
 import { base64 } from '@scure/base';
-import { PublicKey, Transaction } from '@solana/web3.js';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { readNativeSolBalance } from '@/integrations/solana/stablecoinSwapBalances';
 
 import type { PhoenixIsolatedAccount, PhoenixPortfolioSnapshot } from './phoenixPortfolio';
-import { PhoenixOrderValidationError } from './phoenixOrderValidation';
+import { PhoenixInsufficientSolError, PhoenixOrderValidationError } from './phoenixOrderValidation';
 import {
-  phoenixBlockhash, phoenixInstruction, quotePhoenixTransaction, verifiedPhoenixClient, verifyPhoenixInstructions,
+  phoenixInstruction, readPhoenixTraderRent, verifiedPhoenixClient,
   type PhoenixRpc,
 } from './phoenixTransactions';
 
@@ -114,21 +114,11 @@ export async function buildPhoenixIsolatedSetup(input: {
   return { childAddress, instructions: [phoenixInstruction(registration), phoenixInstruction(sync)] };
 }
 
-export async function quotePhoenixIsolatedRent(input: PhoenixRpc & {
-  readonly account: string;
-  readonly apiOrigin: string;
-  readonly feePayer: string;
-  readonly subaccountIndex: number;
-}): Promise<bigint> {
-  const [{ client }, blockhash] = await Promise.all([
-    verifiedPhoenixClient(input.apiOrigin), phoenixBlockhash(input),
+export async function quotePhoenixIsolatedRent(input: PhoenixRpc & { readonly feePayer: string }): Promise<bigint> {
+  const [rent, balance] = await Promise.all([
+    readPhoenixTraderRent(input, toMaxPositions(MarginType.Isolated)),
+    readNativeSolBalance({ ...input, owner: input.feePayer }),
   ]);
-  const setup = await buildPhoenixIsolatedSetup({ ...input, client });
-  verifyPhoenixInstructions(setup.instructions, [input.account, input.feePayer]);
-  const tx = new Transaction({ feePayer: new PublicKey(input.feePayer), recentBlockhash: blockhash })
-    .add(...setup.instructions);
-  const { accountLamports } = await quotePhoenixTransaction(tx, input, [setup.childAddress]);
-  const rent = accountLamports[0];
-  if (rent == null || rent <= 0n) throw new Error('Phoenix could not quote the isolated account rent.');
+  if (balance < rent) throw new PhoenixInsufficientSolError();
   return rent;
 }

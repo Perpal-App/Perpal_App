@@ -49,5 +49,6 @@ export function usePhoenixTicketAccount(input: {
     recovery,
     session,
     settled: portfolio !== null,
+    walletSolLamports: wallet != null && wallet.ownerAddress === owner ? wallet.solLamports : null,
   };
 }

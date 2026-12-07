@@ -133,8 +133,7 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
           apiOrigin: input.apiOrigin, mint: quote.usdcMint, amountBaseUnits: walletFunding.amountBaseUnits })
       : undefined,
     isolated?.needsRegistration && quote !== undefined
-      ? quotePhoenixIsolatedRent({ ...quote, ...cancellation, account: input.account,
-          apiOrigin: input.apiOrigin, subaccountIndex: isolated.subaccountIndex })
+      ? quotePhoenixIsolatedRent({ ...quote, ...cancellation })
       : undefined,
   ]);
   if (walletFunding !== undefined && terms !== undefined) {

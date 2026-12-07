@@ -120,6 +120,7 @@ export function usePhoenixOrderFlow(input: {
   readonly recovery: ReturnType<typeof useTradeActionRecovery>;
   readonly snapshot: PhoenixMarketSnapshot;
   readonly venue: PhoenixOrderVenue;
+  readonly walletSolLamports: bigint | null;
 }) {
   const session = useTradingSession();
   const [phase, setPhase] = useState<PhoenixOrderPhase>('idle');
