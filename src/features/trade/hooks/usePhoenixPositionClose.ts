@@ -163,7 +163,10 @@ export function usePhoenixPositionClose(input: {
       });
       stopClosing();
       publishInAppNotification({
-        correlations: [{ namespace: 'phoenix-order', value: plan.clientOrderId }],
+        correlations: [
+          { namespace: 'phoenix-order', value: plan.clientOrderId },
+          { namespace: 'solana-transaction', value: result.orderId },
+        ],
         ...orderSubmissionNotification(plan, baseAsset, result.orderStatus),
         scopeToken,
       });

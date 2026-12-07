@@ -2,6 +2,8 @@ import { get } from '@ellipsis-labs/rise';
 
 import { fetchPhoenixActivity } from '@/integrations/perps/phoenix/phoenixActivity';
 
+const mockLegacyHistory = jest.fn();
+
 jest.mock('@ellipsis-labs/rise', () => ({
   get: jest.fn(),
   PhoenixHttpError: class extends Error {},
@@ -10,6 +12,7 @@ jest.mock('@ellipsis-labs/rise', () => ({
 jest.mock('@/integrations/perps/phoenix/phoenixClient', () => ({
   phoenixClient: () => ({
     api: {
+      trades: () => ({ getTraderTradesHistory: mockLegacyHistory }),
       orders: () => ({
         getTraderOrderHistory: async () => { throw new Error('Orders unavailable'); },
       }),
@@ -48,4 +51,14 @@ it('loads an isolated fill from wallet history when order history is unavailable
     tradesComplete: true,
     trades: [{ historyId: 'fill-1', symbol: 'SOL', side: 'close_long', amount: '0.03', pnl: '0.02' }],
   });
+});
+
+it('falls back to Phoenix authority history when the wallet history read fails', async () => {
+  jest.mocked(get).mockRejectedValueOnce(new SyntaxError('Invalid history response'));
+  mockLegacyHistory.mockResolvedValueOnce({ data: [], hasMore: false });
+
+  const activity = await fetchPhoenixActivity('https://example.test', 'wallet');
+
+  expect(mockLegacyHistory).toHaveBeenCalledWith('wallet', { pdaIndex: 0, limit: 25 });
+  expect(activity.tradesComplete).toBe(true);
 });

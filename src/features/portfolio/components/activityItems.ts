@@ -154,6 +154,7 @@ function authoritativeCorrelationKeys(
 ): ReadonlySet<string> {
   const keys = new Set<string>();
   for (const trade of remote?.trades ?? []) {
+    if (trade.transactionKey !== undefined) keys.add(trade.transactionKey);
     keys.add(correlationKey('phoenix-trade', String(trade.historyId)));
     if (trade.orderId !== null) keys.add(correlationKey('phoenix-order', phoenixOrderKey(trade)));
     if (trade.clientOrderId !== null) {
@@ -173,6 +174,25 @@ function authoritativeCorrelationKeys(
     ));
   }
   return keys;
+}
+
+/** Perps rows independently recorded on this device or verified on Solana. */
+export function fallbackTradeHistory(
+  remote: PhoenixActivity | null,
+  local: readonly InAppNotification[],
+  wallet: readonly SolanaWalletActivity[],
+): readonly ActivityItem[] {
+  const authoritative = authoritativeCorrelationKeys(remote);
+  const recorded = local.filter((item) => item.kind === 'trade' &&
+    item.status !== 'info' && !IN_FLIGHT.has(item.status) &&
+    !item.correlationKeys.some((key) => authoritative.has(key)));
+  const known = new Set(recorded.flatMap((item) => item.correlationKeys));
+  return [
+    ...recorded.map((item) => localTradeItem(item, false)),
+    ...wallet.filter((item) => item.action.type === 'perps' && item.action.marketOrder === true &&
+      !authoritative.has(item.correlationKey) && !known.has(item.correlationKey))
+      .map((item) => ({ ...walletItem(item), title: 'Perps order confirmed', value: null })),
+  ];
 }
 
 function correlationKey(

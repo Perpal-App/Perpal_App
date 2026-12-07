@@ -7,7 +7,9 @@ import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { Loader } from '@/components/feedback/Loader';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
+import { readAppConfig } from '@/config/appConfig';
 import { formatAmountWithCommas, parseAmount } from '@/domain/money/amount';
+import { fallbackTradeHistory, useSolanaWalletActivity, type ActivityItem } from '@/features/portfolio/public';
 import {
   mergePhoenixActivity,
   type PhoenixActivity,
@@ -30,6 +32,7 @@ import { PositionCard } from '@/features/trade/components/PositionCard';
 import { useLivePositions } from '@/features/trade/hooks/useLivePositions';
 import { usePhoenixAccountSnapshot } from '@/features/trade/hooks/usePhoenixAccountSnapshot';
 import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePhoenixPositionClose';
+import { readInAppNotifications, subscribeInAppNotifications } from '@/storage/inAppNotifications';
 import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -67,28 +70,43 @@ export function PhoenixTradeAccountPanel({
   readonly wsOrigin: string;
 }) {
   const session = useTradingSession();
+  const config = readAppConfig();
   const reduceMotion = useReducedMotion();
+  const [tab, setTab] = useState<AccountTab>('positions');
   const account = session.status === 'ready' ? session.mainWalletAddress : null;
   const previousAccount = account !== null && session.address !== account ? session.address : null;
   const accountData = useTradeAccountData(apiOrigin, account);
   const previousPortfolio = usePhoenixAccountSnapshot(apiOrigin, previousAccount);
   const currentActivity = useTradeActivity(apiOrigin, account);
   const previousActivity = useTradeActivity(apiOrigin, previousAccount);
-  const history = useMemo(() => {
+  const localActivity = useSyncExternalStore(subscribeInAppNotifications, readInAppNotifications, readInAppNotifications);
+  const activity = useMemo(() => {
     const current = currentActivity.data;
     const previous = previousActivity.data;
-    const combined = current === null || previous === null ? current ?? previous : mergePhoenixActivity(previous, current);
-    return historyItems(combined, [
-      ...(accountData.data?.orders ?? []),
-      ...(previousPortfolio.data?.orders ?? []),
-    ]);
-  }, [accountData.data?.orders, currentActivity.data, previousActivity.data, previousPortfolio.data?.orders]);
-  const historyLoading = currentActivity.status === 'loading' ||
-    (previousAccount !== null && previousActivity.status === 'loading');
+    return current === null || previous === null ? current ?? previous : mergePhoenixActivity(previous, current);
+  }, [currentActivity.data, previousActivity.data]);
   const historyUnavailable = currentActivity.data?.tradesComplete !== true ||
     (previousAccount !== null && previousActivity.data?.tradesComplete !== true);
+  const readWalletHistory = tab === 'history' && config.ok && (historyUnavailable || !activity?.trades.length);
+  const walletActivity = useSolanaWalletActivity({
+    mainAddress: readWalletHistory ? account : null,
+    tradingAddress: previousAccount ?? '',
+    signer: session.signer,
+    rpcUrl: config.ok ? config.value.api.rpcUrl : '',
+    phoenixProgramId: config.ok ? config.value.perps.phoenixProgramId : '',
+    usdcMint: config.ok ? config.value.perps.usdcMint : '',
+    usdtMint: config.ok ? config.value.perps.usdtMint : '',
+  });
+  const history = useMemo(() => {
+    return historyItems(activity, [
+      ...(accountData.data?.orders ?? []),
+      ...(previousPortfolio.data?.orders ?? []),
+    ], fallbackTradeHistory(activity, localActivity, walletActivity.data));
+  }, [accountData.data?.orders, activity, localActivity, previousPortfolio.data?.orders, walletActivity.data]);
+  const historyLoading = currentActivity.status === 'loading' ||
+    (previousAccount !== null && previousActivity.status === 'loading') ||
+    (readWalletHistory && walletActivity.status === 'loading');
   const stale = useSteadyFlag(accountData.status === 'stale', { hideAfterMs: 10_000, showAfterMs: 15_000 });
-  const [tab, setTab] = useState<AccountTab>('positions');
   const portfolio = accountData.data;
   const dim = useSharedValue(1);
   useEffect(() => {
@@ -231,10 +249,15 @@ function OpenOrders({ orders }: { readonly orders: readonly PhoenixOpenOrder[] }
 
 type HistoryItem =
   | { readonly kind: 'fill'; readonly time: number; readonly trade: PhoenixTradeActivity }
-  | { readonly kind: 'order'; readonly time: number; readonly order: PhoenixOrderActivity };
+  | { readonly kind: 'order'; readonly time: number; readonly order: PhoenixOrderActivity }
+  | { readonly kind: 'record'; readonly time: number; readonly record: ActivityItem };
 
 /** The latest twelve fills and orders, newest first; an order that filled shows as its fill. */
-function historyItems(activity: PhoenixActivity | null, active: readonly PhoenixOpenOrder[]): readonly HistoryItem[] {
+function historyItems(
+  activity: PhoenixActivity | null,
+  active: readonly PhoenixOpenOrder[],
+  fallback: readonly ActivityItem[],
+): readonly HistoryItem[] {
   const fillOrderIds = new Set(activity?.trades.map(phoenixOrderKey) ?? []);
   const activeOrderIds = new Set(active.map(phoenixOrderKey));
   return [
@@ -244,6 +267,7 @@ function historyItems(activity: PhoenixActivity | null, active: readonly Phoenix
         (order.orderStatus !== 'partially_filled' || !activeOrderIds.has(phoenixOrderKey(order))) &&
         (order.orderStatus !== 'filled' || !fillOrderIds.has(phoenixOrderKey(order))))
       .map((order): HistoryItem => ({ kind: 'order', order, time: order.updatedAtMs })) ?? []),
+    ...fallback.map((record): HistoryItem => ({ kind: 'record', record, time: record.createdAtMs })),
   ].sort((left, right) => right.time - left.time).slice(0, 12);
 }
 
@@ -253,10 +277,30 @@ function TradeHistory({ history, unavailable }: { readonly history: readonly His
       {history.length === 0 ? (
         <EmptyResult icon="clock" style={styles.empty} title={unavailable ? 'Trade history unavailable' : 'No trades yet'} />
       ) : history.map((item, index) => (
-        <View key={item.kind === 'fill' ? `fill:${item.trade.historyId}` : `order:${phoenixOrderKey(item.order)}`} style={index > 0 && styles.divided}>
-          {item.kind === 'fill' ? <TradeRow trade={item.trade} /> : <OrderHistoryRow order={item.order} />}
+        <View
+          key={item.kind === 'fill' ? `fill:${item.trade.historyId}`
+            : item.kind === 'order' ? `order:${phoenixOrderKey(item.order)}` : item.record.id}
+          style={index > 0 && styles.divided}
+        >
+          {item.kind === 'fill' ? <TradeRow trade={item.trade} />
+            : item.kind === 'order' ? <OrderHistoryRow order={item.order} /> : <RecordedTradeRow record={item.record} />}
         </View>
       ))}
+    </View>
+  );
+}
+
+function RecordedTradeRow({ record }: { readonly record: ActivityItem }) {
+  return (
+    <View style={styles.historyRow}>
+      <View style={styles.historyText}>
+        <Text style={styles.itemTitle}>{record.title}</Text>
+        {record.detail === null ? null : <Text style={styles.detail}>{record.detail}</Text>}
+      </View>
+      <View style={styles.historyValue}>
+        {record.value === null ? null : <Text style={styles.detail}>{record.value}</Text>}
+        <Text style={styles.detail}>{new Date(record.createdAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
+      </View>
     </View>
   );
 }

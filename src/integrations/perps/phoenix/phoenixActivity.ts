@@ -1,5 +1,8 @@
 import { get, PhoenixHttpError, Side, TradeHistoryV2ResponseSchema } from '@ellipsis-labs/rise';
 
+import { privateIdentifier } from '@/storage/privateIdentifier';
+
+import { isPhoenixRateLimited } from './phoenixApi';
 import { phoenixClient } from './phoenixClient';
 import { fetchPhoenixMarketCatalog, phoenixFormatLots } from './phoenixMarketData';
 import { phoenixOrderKey } from './phoenixOrderReconciliation';
@@ -16,6 +19,7 @@ export type PhoenixTradeActivity = {
   readonly price: string;
   readonly side: 'open_long' | 'open_short' | 'close_long' | 'close_short';
   readonly symbol: string;
+  readonly transactionKey?: string;
 };
 
 export type PhoenixOrderActivity = {
@@ -64,6 +68,9 @@ export async function fetchPhoenixActivity(
     get(api, `/v1/users/${encodeURIComponent(account)}/trades_v2`, TradeHistoryV2ResponseSchema, {
       params: { trader_pda_index: 0, limit },
       ...(signal === undefined ? {} : { signal }),
+    }).catch((cause: unknown) => {
+      if (signal?.aborted || isPhoenixRateLimited(cause)) throw cause;
+      return api.trades().getTraderTradesHistory(account, { pdaIndex: 0, limit });
     }),
     api.orders().getTraderOrderHistory(account, { traderPdaIndex: 0, limit }),
     api.collateral().getTraderCollateralHistory(account, { pdaIndex: 0, limit }),
@@ -105,6 +112,7 @@ export async function fetchPhoenixActivity(
       price: fill.price,
       side: delta < 0n ? (reducing ? 'close_long' : 'open_short') : (reducing ? 'close_short' : 'open_long'),
       symbol: market.symbol,
+      ...(fill.signature ? { transactionKey: `solana-transaction:${privateIdentifier('solana-transaction', fill.signature)}` } : {}),
     }];
   });
   return {

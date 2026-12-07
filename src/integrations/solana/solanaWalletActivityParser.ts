@@ -1,3 +1,5 @@
+import { identifyInstruction } from '@ellipsis-labs/rise';
+import { base58 } from '@scure/base';
 import { NATIVE_MINT } from '@solana/spl-token';
 
 import { JUPITER_SWAP_PROGRAM_ID } from '@/integrations/solana/programIds';
@@ -41,6 +43,7 @@ export type SolanaWalletAction =
        * wallet's net USDC move in it, or null when only SOL (fees, rent) moved.
        */
       readonly type: 'perps';
+      readonly marketOrder?: true;
       readonly usdc: (WalletAssetAmount & { readonly direction: 'in' | 'out' }) | null;
       readonly wallet: WalletScope;
     }
@@ -77,6 +80,7 @@ type TokenBalance = {
 };
 
 type ParsedInstruction = {
+  readonly data?: unknown;
   readonly parsed?: {
     readonly info?: Record<string, unknown>;
     readonly type?: unknown;
@@ -143,7 +147,11 @@ export function parseSolanaWalletAction(input: {
 
   if (transfer !== null) return transfer;
 
-  const programs = instructionProgramIds(message.instructions, meta.innerInstructions);
+  const instructions = [
+    ...(message.instructions ?? []),
+    ...(meta.innerInstructions ?? []).flatMap((group) => group.instructions ?? []),
+  ];
+  const programs = new Set(instructions.map((instruction) => instruction.programId));
   const candidates: readonly {
     readonly address: string;
     readonly deltas: readonly Delta[];
@@ -163,6 +171,8 @@ export function parseSolanaWalletAction(input: {
     if (candidate.wallet === 'main' && programs.has(input.phoenixProgramId)) {
       return {
         type: 'perps',
+        ...(hasPhoenixMarketOrder(input.phoenixProgramId, instructions)
+          ? { marketOrder: true as const } : {}),
         usdc: usdc === undefined || usdc.delta === 0n
           ? null
           : { ...magnitude(usdc), direction: usdc.delta < 0n ? 'out' : 'in' },
@@ -381,20 +391,16 @@ function magnitude(delta: Delta): WalletAssetAmount {
   };
 }
 
-function instructionProgramIds(
-  instructions: readonly ParsedInstruction[] | undefined,
-  inner: NonNullable<ParsedWalletTransaction['meta']>['innerInstructions'],
-): ReadonlySet<string> {
-  const ids = new Set<string>();
-
-  for (const instruction of [
-    ...(instructions ?? []),
-    ...(inner ?? []).flatMap((group) => group.instructions ?? []),
-  ]) {
-    if (typeof instruction.programId === 'string') ids.add(instruction.programId);
-  }
-
-  return ids;
+function hasPhoenixMarketOrder(programId: string, instructions: readonly ParsedInstruction[]): boolean {
+  return instructions.some((instruction) => {
+    if (instruction.programId !== programId || typeof instruction.data !== 'string' || instruction.data.length > 2_048) return false;
+    try {
+      const programAddress = programId as Parameters<typeof identifyInstruction>[0]['programAddress'];
+      return identifyInstruction({ programAddress, data: base58.decode(instruction.data) }).instructionName === 'PlaceMarketOrder';
+    } catch {
+      return false;
+    }
+  });
 }
 
 function hasSystemTransfer(
