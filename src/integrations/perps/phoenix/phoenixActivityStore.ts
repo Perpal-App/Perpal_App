@@ -66,6 +66,7 @@ export function markPhoenixActivityUnavailable(input: {
   const previous = snapshots.get(key) ?? EMPTY_SNAPSHOT;
   write(key, {
     ...previous,
+    data: previous.data === null ? null : { ...previous.data, tradesComplete: false },
     status: previous.data !== null
       ? 'stale'
       : input.rateLimited ? 'loading' : 'error',

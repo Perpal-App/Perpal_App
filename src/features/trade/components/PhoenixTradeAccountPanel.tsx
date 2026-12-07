@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -8,10 +8,11 @@ import { Loader } from '@/components/feedback/Loader';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
 import { formatAmountWithCommas, parseAmount } from '@/domain/money/amount';
-import type {
-  PhoenixActivity,
-  PhoenixOrderActivity,
-  PhoenixTradeActivity,
+import {
+  mergePhoenixActivity,
+  type PhoenixActivity,
+  type PhoenixOrderActivity,
+  type PhoenixTradeActivity,
 } from '@/integrations/perps/phoenix/phoenixActivity';
 import {
   readPhoenixActivitySnapshot,
@@ -33,12 +34,6 @@ import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 type AccountTab = 'positions' | 'orders' | 'history';
-type AccountState = {
-  readonly activity: PhoenixActivity | null;
-  readonly portfolio: PhoenixPortfolioSnapshot | null;
-  readonly status: 'error' | 'loading' | 'ready' | 'stale';
-};
-
 const EMPTY_ACTIVITY: PhoenixActivitySnapshot = {
   data: null,
   status: 'loading',
@@ -74,19 +69,36 @@ export function PhoenixTradeAccountPanel({
   const session = useTradingSession();
   const reduceMotion = useReducedMotion();
   const account = session.status === 'ready' ? session.mainWalletAddress : null;
+  const previousAccount = account !== null && session.address !== account ? session.address : null;
   const accountData = useTradeAccountData(apiOrigin, account);
-  const stale = useSteadyFlag(accountData.state.status === 'stale', { hideAfterMs: 10_000, showAfterMs: 15_000 });
+  const previousPortfolio = usePhoenixAccountSnapshot(apiOrigin, previousAccount);
+  const currentActivity = useTradeActivity(apiOrigin, account);
+  const previousActivity = useTradeActivity(apiOrigin, previousAccount);
+  const history = useMemo(() => {
+    const current = currentActivity.data;
+    const previous = previousActivity.data;
+    const combined = current === null || previous === null ? current ?? previous : mergePhoenixActivity(previous, current);
+    return historyItems(combined, [
+      ...(accountData.data?.orders ?? []),
+      ...(previousPortfolio.data?.orders ?? []),
+    ]);
+  }, [accountData.data?.orders, currentActivity.data, previousActivity.data, previousPortfolio.data?.orders]);
+  const historyLoading = currentActivity.status === 'loading' ||
+    (previousAccount !== null && previousActivity.status === 'loading');
+  const historyUnavailable = currentActivity.data?.tradesComplete !== true ||
+    (previousAccount !== null && previousActivity.data?.tradesComplete !== true);
+  const stale = useSteadyFlag(accountData.status === 'stale', { hideAfterMs: 10_000, showAfterMs: 15_000 });
   const [tab, setTab] = useState<AccountTab>('positions');
-  const portfolio = accountData.state.portfolio;
-  const history = historyItems(accountData.state.activity, portfolio?.orders ?? []);
+  const portfolio = accountData.data;
   const dim = useSharedValue(1);
   useEffect(() => {
     dim.set(withTiming(stale ? 0.55 : 1, { duration: motion.chart.fadeInMs }));
   }, [dim, stale]);
   const dimStyle = useAnimatedStyle(() => ({ opacity: dim.get() }));
   const state = account === null ? 'preparing'
-    : accountData.state.status === 'loading' ? 'loading'
-      : portfolio === null ? 'failed' : 'ready';
+    : tab === 'history' ? (history.length === 0 && historyLoading ? 'loading' : 'ready')
+      : accountData.status === 'loading' ? 'loading'
+        : portfolio === null ? 'failed' : 'ready';
   // One key per thing shown, so a change of view fades the new content in rather than swapping it.
   const contentKey = state === 'ready' ? tab : state;
 
@@ -102,7 +114,12 @@ export function PhoenixTradeAccountPanel({
       >
         <Animated.View key={contentKey} {...(reduceMotion ? {} : { entering: SWAP })}>
           {state === 'preparing' || state === 'loading' ? (
-            <View accessibilityLabel={state === 'preparing' ? 'Preparing trading wallet' : 'Loading trading account'} accessible style={[styles.panel, styles.centred]}>
+            <View
+              accessibilityLabel={state === 'preparing' ? 'Preparing trading wallet'
+                : tab === 'history' ? 'Loading trade history' : 'Loading trading account'}
+              accessible
+              style={[styles.panel, styles.centred]}
+            >
               <Loader />
             </View>
           ) : state === 'failed' ? (
@@ -126,7 +143,7 @@ export function PhoenixTradeAccountPanel({
           ) : tab === 'orders' && portfolio !== null ? (
             <OpenOrders orders={portfolio.orders} />
           ) : (
-            <TradeHistory history={history} />
+            <TradeHistory history={history} unavailable={historyUnavailable} />
           )}
         </Animated.View>
       </Animated.View>
@@ -230,11 +247,11 @@ function historyItems(activity: PhoenixActivity | null, active: readonly Phoenix
   ].sort((left, right) => right.time - left.time).slice(0, 12);
 }
 
-function TradeHistory({ history }: { readonly history: readonly HistoryItem[] }) {
+function TradeHistory({ history, unavailable }: { readonly history: readonly HistoryItem[]; readonly unavailable: boolean }) {
   return (
     <View style={styles.panel}>
       {history.length === 0 ? (
-        <EmptyResult icon="clock" style={styles.empty} title="No trades yet" />
+        <EmptyResult icon="clock" style={styles.empty} title={unavailable ? 'Trade history unavailable' : 'No trades yet'} />
       ) : history.map((item, index) => (
         <View key={item.kind === 'fill' ? `fill:${item.trade.historyId}` : `order:${phoenixOrderKey(item.order)}`} style={index > 0 && styles.divided}>
           {item.kind === 'fill' ? <TradeRow trade={item.trade} /> : <OrderHistoryRow order={item.order} />}
@@ -289,16 +306,18 @@ function OrderHistoryRow({ order }: { readonly order: PhoenixOrderActivity }) {
   );
 }
 
-function useTradeAccountData(apiOrigin: string, account: string | null) {
-  const portfolio = usePhoenixAccountSnapshot(apiOrigin, account);
-
+function useTradeActivity(apiOrigin: string, account: string | null) {
   const subscribeActivity = useCallback((listener: () => void) => (
     account === null ? () => undefined : subscribePhoenixActivitySnapshot(apiOrigin, account, listener)
   ), [account, apiOrigin]);
   const readActivity = useCallback(() => (
     account === null ? EMPTY_ACTIVITY : readPhoenixActivitySnapshot(apiOrigin, account)
   ), [account, apiOrigin]);
-  const activity = useSyncExternalStore(subscribeActivity, readActivity, readActivity);
+  return useSyncExternalStore(subscribeActivity, readActivity, readActivity);
+}
+
+function useTradeAccountData(apiOrigin: string, account: string | null) {
+  const portfolio = usePhoenixAccountSnapshot(apiOrigin, account);
 
   // The root lifecycle monitor owns polling/backfill. This panel only subscribes, eliminating a second
   // six-endpoint five-second loop while a market is open. Explicit Retry refreshes the account snapshot;
@@ -312,14 +331,7 @@ function useTradeAccountData(apiOrigin: string, account: string | null) {
     }).catch(() => undefined);
   }, [account, apiOrigin]);
 
-  return {
-    refresh,
-    state: {
-      activity: activity.data,
-      portfolio: portfolio.data,
-      status: portfolio.status,
-    } satisfies AccountState,
-  };
+  return { ...portfolio, refresh };
 }
 
 function decimal(value: string): string {

@@ -1,4 +1,4 @@
-import { PhoenixHttpError, Side } from '@ellipsis-labs/rise';
+import { get, PhoenixHttpError, Side, TradeHistoryV2ResponseSchema } from '@ellipsis-labs/rise';
 
 import { phoenixClient } from './phoenixClient';
 import { fetchPhoenixMarketCatalog, phoenixFormatLots } from './phoenixMarketData';
@@ -47,6 +47,7 @@ export type PhoenixActivity = {
   readonly incomplete: boolean;
   readonly orders: readonly PhoenixOrderActivity[];
   readonly trades: readonly PhoenixTradeActivity[];
+  readonly tradesComplete?: boolean;
   readonly truncated: boolean;
 };
 
@@ -60,7 +61,10 @@ export async function fetchPhoenixActivity(
   const api = phoenixClient(apiOrigin).api;
   const limit = mode === 'backfill' ? 100 : 25;
   const settled = await Promise.allSettled([
-    api.trades().getTraderTradesHistory(account, { pdaIndex: 0, limit }),
+    get(api, `/v1/users/${encodeURIComponent(account)}/trades_v2`, TradeHistoryV2ResponseSchema, {
+      params: { trader_pda_index: 0, limit },
+      ...(signal === undefined ? {} : { signal }),
+    }),
     api.orders().getTraderOrderHistory(account, { traderPdaIndex: 0, limit }),
     api.collateral().getTraderCollateralHistory(account, { pdaIndex: 0, limit }),
     fetchPhoenixMarketCatalog(apiOrigin),
@@ -75,12 +79,12 @@ export async function fetchPhoenixActivity(
     throw histories.find((item) => item.status === 'rejected' && !missing(item))?.reason;
   }
 
-  let invalidFill = false;
+  let tradesComplete = trades.status === 'fulfilled' || missing(trades);
   const decodedTrades = trades.status !== 'fulfilled' ? [] : trades.value.data.flatMap((fill): PhoenixTradeActivity[] => {
-    const market = configs?.get(fill.marketSymbol);
-    if (market === undefined) return [];
-    if (![fill.baseLotsDelta, fill.baseLotsBefore, fill.baseLotsAfter].every((value) => /^-?\d+$/u.test(value))) {
-      invalidFill = true;
+    const market = configs?.get(fill.marketSymbol) ?? configs?.get(fill.marketSymbol.replace(/-PERP$/u, ''));
+    if (market === undefined ||
+        ![fill.baseLotsDelta, fill.baseLotsBefore, fill.baseLotsAfter].every((value) => /^-?\d+$/u.test(value))) {
+      tradesComplete = false;
       return [];
     }
     const delta = BigInt(fill.baseLotsDelta);
@@ -100,14 +104,14 @@ export async function fetchPhoenixActivity(
       pnl: fill.realizedPnl,
       price: fill.price,
       side: delta < 0n ? (reducing ? 'close_long' : 'open_short') : (reducing ? 'close_short' : 'open_long'),
-      symbol: fill.marketSymbol,
+      symbol: market.symbol,
     }];
   });
   return {
-    incomplete: invalidFill || histories.some((item) => item.status === 'rejected' && !missing(item)) ||
-      (trades.status === 'fulfilled' && trades.value.data.some((fill) => !configs?.has(fill.marketSymbol))),
+    incomplete: !tradesComplete || histories.some((item) => item.status === 'rejected' && !missing(item)),
     truncated: mode === 'backfill' && histories.some((item) => item.status === 'fulfilled' && item.value.hasMore),
     trades: decodedTrades,
+    tradesComplete,
     orders: orders.status !== 'fulfilled' ? [] : orders.value.data.flatMap((order) => {
       const createdAt = order.placedAt ?? order.completedAt;
       if (createdAt === null) return [];
@@ -145,8 +149,9 @@ export function mergePhoenixActivity(previous: PhoenixActivity, latest: PhoenixA
   const truncated = previous.truncated || latest.truncated;
   // An unchanged poll should not rebuild the screen's search and row models.
   if (balances === previous.balances && orders === previous.orders && trades === previous.trades &&
-      incomplete === previous.incomplete && truncated === previous.truncated) return previous;
-  return { incomplete, truncated, balances, orders, trades };
+      incomplete === previous.incomplete && latest.tradesComplete === previous.tradesComplete &&
+      truncated === previous.truncated) return previous;
+  return { ...latest, incomplete, truncated, balances, orders, trades };
 }
 
 function merge<T extends { readonly createdAtMs: number }>(
