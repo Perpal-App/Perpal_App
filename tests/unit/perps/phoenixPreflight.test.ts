@@ -4,11 +4,17 @@ import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 
 import { signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
 import { toPhoenixSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
-import { isPhoenixPreflightCurrent, phoenixPriorityMicroLamports } from '@/integrations/perps/phoenix/phoenixOrderPreflight';
+import {
+  isPhoenixPreflightCurrent, phoenixPriorityMicroLamports, verifyPhoenixSignedClose,
+} from '@/integrations/perps/phoenix/phoenixOrderPreflight';
+import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { phoenixTraderRevision } from '@/integrations/perps/phoenix/phoenixTraderLive';
 import { quotePhoenixTransaction, unsignedBytes } from '@/integrations/perps/phoenix/phoenixTransactions';
 
 jest.mock('@ellipsis-labs/rise', () => ({}));
 jest.mock('@/integrations/perps/phoenix/phoenixClient', () => ({}));
+jest.mock('@/integrations/perps/phoenix/phoenixPortfolio', () => ({ fetchFreshPhoenixPortfolio: jest.fn() }));
+jest.mock('@/integrations/perps/phoenix/phoenixTraderLive', () => ({ phoenixTraderRevision: jest.fn() }));
 jest.mock('@/integrations/api/signedSolanaRpc', () => ({
   createSolanaSimulationDiagnostic: () => null,
   signedSolanaRpcBatch: jest.fn(),
@@ -59,6 +65,32 @@ it('discards a prebuilt order when collateral state, market, price bound, or exp
   const close = { ...execution, plan: { ...execution.plan, reduceOnly: true } };
   expect(isPhoenixPreflightCurrent(close, mark('SOL', 100), close.revision, now)).toBe(true);
   expect(isPhoenixPreflightCurrent({ ...close, revision: null }, mark('SOL', 100), null, now)).toBe(false);
+});
+
+it('allows a signed close after the prebuild expires within its approved price and deadline', async () => {
+  const now = Date.now();
+  const signatureDelayMs = 13_400;
+  const startedAtMs = now - signatureDelayMs;
+  const revision = 'unchanged-position';
+  const plan = {
+    symbol: 'SOL', side: 'long', orderType: 'market', amount: '0.1', isolated: null,
+    positionSequenceNumber: '1', slippagePercent: '0.5', markPrice: '100', signedSide: 'ask',
+    reduceOnly: true, expiresAtMs: startedAtMs + 30_000,
+  } as const;
+  const mark = (price: number) => toPhoenixSnapshot('SOL', {
+    timestamp: BigInt(now), markPrice: price, oraclePrice: price, prevDayMarkPrice: price,
+    dayVolumeUsd: 0, openInterest: 0, currentFundingRate: 0,
+  });
+  jest.mocked(phoenixTraderRevision).mockReturnValue(revision);
+  expect(isPhoenixPreflightCurrent({ plan, revision, validUntilMs: startedAtMs + 8_000 }, mark(99.8), revision, now))
+    .toBe(false);
+  const input = { account: 'owner', apiOrigin: 'https://example.test', plan, revision, readMarketMark: () => mark(99.8) };
+  await expect(verifyPhoenixSignedClose(input)).resolves.toBeUndefined();
+  expect(fetchFreshPhoenixPortfolio).not.toHaveBeenCalled();
+  await expect(verifyPhoenixSignedClose({ ...input, readMarketMark: () => mark(99.49) }))
+    .rejects.toThrow('beyond the reviewed limit');
+  await expect(verifyPhoenixSignedClose({ ...input, plan: { ...plan, expiresAtMs: now } }))
+    .rejects.toThrow('The quote expired');
 });
 
 it('prices and simulates the same reviewed transaction in one signed batch', async () => {

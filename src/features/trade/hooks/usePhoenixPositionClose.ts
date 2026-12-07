@@ -69,6 +69,7 @@ export function usePhoenixPositionClose(input: {
     controller.current = abort;
     const scopeToken = captureInAppNotificationScope();
     let plan: PhoenixOrderPlan | null = null;
+    let intentStartedAtMs = tappedAtMs;
     // The loader toast while the close signs and lands; a no-op until it is shown.
     let stopClosing: () => void = () => {};
     let baseAsset = shown.symbol;
@@ -96,6 +97,8 @@ export function usePhoenixPositionClose(input: {
       }
     });
     try {
+      const signerReady = (legacy ? session.feePayerSigner : session.phoenixSigner)();
+      void signerReady.catch(() => undefined);
       const prepared = await prepareClose({ account, apiOrigin, position: shown, signal: abort.signal });
       if (abort.signal.aborted) return;
       if (prepared === null) {
@@ -141,7 +144,7 @@ export function usePhoenixPositionClose(input: {
         if (Date.now() >= expiresAtMs) throw new Error('The chart quote expired. Review the close again.');
         plan = { ...prepared.plan, markPrice: chartQuote.markPrice, expiresAtMs };
       }
-      const intentStartedAtMs = chartQuote === undefined ? performance.now() : tappedAtMs;
+      if (chartQuote === undefined) intentStartedAtMs = performance.now();
       stopClosing = showAppProgressToast(`Closing ${shown.side} ${baseAsset}…`);
       const transaction = await execution;
       if (abort.signal.aborted) return;
@@ -150,7 +153,7 @@ export function usePhoenixPositionClose(input: {
         apiOrigin,
         intentStartedAtMs,
         feePayer,
-        publicSigner: legacy ? session.feePayerSigner : session.phoenixSigner,
+        publicSigner: () => signerReady,
         signal: abort.signal,
         plan: transaction?.plan ?? plan,
         portfolio: refreshedPortfolio,
@@ -169,7 +172,7 @@ export function usePhoenixPositionClose(input: {
       if (abort.signal.aborted) return;
       if (plan === null) {
         // Nothing was sent: the close could not be priced.
-        logTradeError('phoenix', 'preparation', cause);
+        logTradeError('phoenix', 'preparation', cause, performance.now() - tappedAtMs);
         showAppToast({
           outcome: 'error',
           message: toastReason(cause, `Couldn’t close ${baseAsset}.`),
@@ -177,7 +180,7 @@ export function usePhoenixPositionClose(input: {
         return;
       }
       const pending = cause instanceof PhoenixCommandPendingError;
-      if (!pending) logTradeError('phoenix', 'submission', cause);
+      if (!pending) logTradeError('phoenix', 'submission', cause, performance.now() - intentStartedAtMs);
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: plan.clientOrderId }],
         kind: 'trade',
@@ -254,9 +257,11 @@ async function prepareClose(input: {
       positionKey(row) === positionKey(position) && row.positionSequenceNumber === position.positionSequenceNumber)
     ? stored.data : null;
   const cachedMarket = venue.status === 'ready' ? venue.markets.find((row) => row.venueRef === position.symbol) : undefined;
+  const mark = readCloseMark(apiOrigin, position.symbol);
   const [market, snapshot, portfolio] = await Promise.all([
     cachedMarket ?? fetchPhoenixMarket(apiOrigin, position.symbol, signal),
-    readCloseMark(apiOrigin, position.symbol) ?? fetchPhoenixPrice(apiOrigin, position.symbol, signal),
+    mark !== null && Date.now() - mark.pricePublishedAtMs < 8_000
+      ? mark : fetchPhoenixPrice(apiOrigin, position.symbol, signal),
     current ?? refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true, signal }),
   ]);
   if (signal.aborted) return null;
@@ -288,6 +293,6 @@ async function prepareClose(input: {
 
 function readCloseMark(apiOrigin: string, symbol: string): PhoenixMarketSnapshot | null {
   const mark = readPhoenixVenueSnapshot(apiOrigin).snapshots.find((row) => row.venueRef === symbol);
-  return mark !== undefined && isPhoenixPriceCurrent(mark) && Date.now() - mark.pricePublishedAtMs < 8_000 ? mark : null;
+  return mark !== undefined && isPhoenixPriceCurrent(mark) ? mark : null;
 }
 

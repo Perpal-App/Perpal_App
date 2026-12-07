@@ -126,7 +126,17 @@ export async function signAndSubmitLegacyTransaction(input: {
   });
   const message = transaction.serializeMessage();
   if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
-  const signed = await authority.signTransaction(Transaction.from(refreshedUnsigned));
+  const walletSignStartedAtMs = performance.now();
+  let signed: Transaction;
+  let walletSignOutcome: 'ok' | 'error' = 'error';
+  try {
+    signed = await authority.signTransaction(Transaction.from(refreshedUnsigned));
+    walletSignOutcome = 'ok';
+  } finally {
+    if (input.tradeTiming !== undefined) {
+      logTradeTiming(input.tradeTiming, 'wallet_sign', walletSignStartedAtMs, walletSignOutcome);
+    }
+  }
   const ownerSignature = signed.signatures.find((entry) => entry.publicKey.equals(owner));
   const signature = ownerSignature?.signature;
 

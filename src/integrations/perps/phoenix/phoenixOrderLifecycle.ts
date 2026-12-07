@@ -31,7 +31,9 @@ import { projectPhoenixOpeningRisk } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
-import { isPhoenixPreflightCurrent, quotePhoenixOrderTransaction, type PhoenixRentAccount } from './phoenixOrderPreflight';
+import {
+  assertReviewedClosePosition, isPhoenixPreflightCurrent, quotePhoenixOrderTransaction, verifyPhoenixSignedClose, type PhoenixRentAccount,
+} from './phoenixOrderPreflight';
 import { buildPhoenixProtectionInstructions, phoenixProtectionPrices, readPhoenixProtection } from './phoenixProtectionInstructions';
 import { watchPhoenixOrder } from './phoenixOrderTracking';
 import { phoenixTraderRevision } from './phoenixTraderLive';
@@ -95,8 +97,8 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
   };
 }
 
-export function isPhoenixPreparedOrderCurrent(prepared: PhoenixPreparedOrder, live: PhoenixMarketSnapshot) {
-  return isPhoenixPreflightCurrent(prepared, live, phoenixTraderRevision(prepared.origin, prepared.payer));
+export function isPhoenixPreparedOrderCurrent(prepared: PhoenixPreparedOrder, live: PhoenixMarketSnapshot, validUntilMs = prepared.validUntilMs) {
+  return isPhoenixPreflightCurrent({ ...prepared, validUntilMs }, live, phoenixTraderRevision(prepared.origin, prepared.payer));
 }
 
 export async function submitPhoenixOrder(input: OrderInput & MarketMarkReader & {
@@ -157,13 +159,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   }
   if (!plan.reduceOnly) assertPhoenixOpeningDestination(portfolio, isolated);
   if (plan.reduceOnly) {
-    const current = portfolio.positions.find((position) =>
-      position.symbol === plan.symbol && position.side === plan.side &&
-      position.subaccountIndex === (isolated?.subaccountIndex ?? 0));
-    if (!current || current.positionSequenceNumber !== plan.positionSequenceNumber ||
-        parseDecimal(current.amount, PRICE_DECIMALS) !== parseDecimal(plan.amount, PRICE_DECIMALS)) {
-      throw new Error('Your position changed. Review the close again.');
-    }
+    assertReviewedClosePosition(plan, portfolio);
   } else if (isolated !== null) {
     if (isolated.rentLamports === null || isolated.transferBaseUnits !== plan.collateralBaseUnits ||
         isolated.transferBaseUnits > parseDecimal(portfolio.availableToIsolate, 6) + topUp) {
@@ -346,8 +342,9 @@ export async function submitPhoenixCommand(
       const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
       const prepared = order?.prepared;
       const opening = order?.plan.action === 'open' ? order.plan : null;
+      const closing = order?.plan.action === 'close' && order.plan.reduceOnly ? order.plan : null;
       const readRevision = () => phoenixTraderRevision(input.apiOrigin, input.account);
-      const revision = opening === null ? null : readRevision();
+      const revision = order === undefined ? null : readRevision();
       const fresh = (forceFresh: boolean) => Promise.all([prepare(forceFresh), phoenixBlockhashLifetime(rpc)]);
       const usable = prepared !== undefined && order?.plan === prepared.plan &&
         prepared.revision !== null &&
@@ -394,7 +391,7 @@ export async function submitPhoenixCommand(
         unsignedTransaction,
         verifyTransaction: (tx) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
-          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!())) {
+          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!(), closing === null ? undefined : expiresAtMs)) {
             throw new Error('The quote changed. Review it again.');
           }
           if (input.account === input.feePayer && tx.recentBlockhash !== blockhash) {
@@ -404,7 +401,10 @@ export async function submitPhoenixCommand(
         },
         onSigned: async (signature, signedTransactionBase64) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
-          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!())) {
+          if (closing !== null) {
+            await verifyPhoenixSignedClose({ ...input, plan: closing, revision: reuse ? prepared.revision : revision,
+              readMarketMark: order?.readMarketMark });
+          } else if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!())) {
             throw new Error('The quote changed while signing. Review it again.');
           }
           if (!reuse && opening !== null) {
