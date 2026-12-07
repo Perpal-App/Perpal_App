@@ -1,3 +1,6 @@
+import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
+import { riseEntering } from '@/components/motion/riseEntering';
+import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -6,7 +9,7 @@ import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { ActionButton } from '@/components/ui/ActionButton';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { readAppConfig } from '@/config/appConfig';
 import { parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
@@ -38,7 +41,7 @@ import {
 import { showAppProgressToast, showAppToast } from '@/storage/appToast';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { resumePhoenixCollateralWithdrawalToWallet } from '@/integrations/perps/phoenix/phoenixWithdrawal';
-import { colors, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 
@@ -64,10 +67,11 @@ export function PhoenixPortfolioContent({
   const pendingLegacyRelease = usePendingPhoenixRelease(session.address);
   const legacyWallet = balances?.tradingWallet;
   useResumeSavedReturn(pendingRelease, onPhoenixRefresh);
-  const returnCollateral = useReturnPhoenixCollateral(onPhoenixRefresh);
+  const transferCollateral = useReturnPhoenixCollateral(onPhoenixRefresh);
   const showLegacyReturn = pendingLegacyRelease || hasWithdrawableCollateral(legacySnapshot) ||
     (legacyWallet?.solLamports ?? 0n) > 0n || legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const [section, setSection] = useState<PortfolioSection>('assets');
   // Consume each incoming card request once, even if the route param outlives this focus.
   const { funds, at } = useLocalSearchParams<{ funds?: string; at?: string }>();
@@ -141,7 +145,7 @@ export function PhoenixPortfolioContent({
               message: result.status === 'cancelled'
                 ? `${order.symbol} order was cancelled.`
                 : result.status === 'pending'
-                  ? 'Phoenix may have received the cancellation. Do not submit it again.'
+                  ? 'The cancellation may have landed. Do not submit it again.'
                   : result.status === 'not_cancelled'
                     ? `${order.symbol} order remains open. Refresh and retry the cancellation.`
                     : `${order.symbol} order is already ${result.orderStatus?.replace('_', ' ')}.`,
@@ -197,7 +201,10 @@ export function PhoenixPortfolioContent({
 
   return (
     <AppScreen contentContainerStyle={styles.container}>
-      <View style={styles.header}>
+      {/* Arrives as the profile does: header, card and sections rise in a short stagger, started
+          natively as they mount. Everything after glides on the card curve when something above it
+          comes or goes (the return actions, a resized list). */}
+      <Animated.View {...(reduceMotion ? {} : { entering: riseEntering(0) })} style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Portfolio</Text>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Icon3D name="pie" size={TITLE_ICON} />
@@ -217,27 +224,30 @@ export function PhoenixPortfolioContent({
           </View>
           <Text style={styles.historyLabel}>History</Text>
         </PressableScale>
-      </View>
-      <PortfolioSummaryCard
-        balances={balances}
-        portfolio={snapshot}
-        legacyPortfolio={legacySnapshot}
-      />
+      </Animated.View>
+      <Animated.View {...(reduceMotion ? {} : { entering: riseEntering(motion.rise.stagger) })}>
+        <PortfolioSummaryCard
+          balances={balances}
+          portfolio={snapshot}
+          legacyPortfolio={legacySnapshot}
+          onTransfer={transferCollateral}
+          transferPending={pendingRelease}
+        />
+      </Animated.View>
       {showLegacyReturn ? (
-        <View style={styles.returnActions}>
-          <ActionButton
+        <Animated.View {...(reduceMotion ? {} : { entering: FADE_IN, exiting: FADE_OUT, layout: CARD_RESIZE })} style={styles.returnActions}>
+          <ChunkyButton
             label="Return previous funds"
-            labelStyle={interfaceType.control}
             onPress={() => openActionCard('return-legacy')}
-            style={styles.returnAction}
-            tone="neutral"
+            size="compact"
+            variant="neutral"
           />
-        </View>
+        </Animated.View>
       ) : null}
-
+      <Animated.View {...(reduceMotion ? {} : { entering: riseEntering(motion.rise.stagger * 2), layout: CARD_RESIZE })} style={styles.sections}>
       <PortfolioSections
-        assets={<AssetList balances={balances} legacySnapshot={legacySnapshot} onReturnCollateral={returnCollateral}
-          returnPending={pendingRelease} snapshot={snapshot} />}
+        assets={<AssetList balances={balances} legacySnapshot={legacySnapshot}
+          transferPending={pendingRelease} snapshot={snapshot} />}
         onSectionChange={setSection}
         positionCount={positionCount}
         positions={positionCount === 0 && !snapshot?.orders.length && !legacySnapshot?.orders.length ? null : (
@@ -248,7 +258,7 @@ export function PhoenixPortfolioContent({
         )}
         section={section}
       />
-
+      </Animated.View>
     </AppScreen>
   );
 }
@@ -276,7 +286,7 @@ function useResumeSavedReturn(pending: boolean, onSettled: () => void) {
       try {
         await resumePhoenixCollateralWithdrawalToWallet({ account, apiOrigin, mint, rpcUrl, signal: abort.signal, signer });
         if (abort.signal.aborted) return;
-        showAppToast({ outcome: 'success', message: 'USDC back in wallet' });
+        showAppToast({ outcome: 'success', message: 'USDC transferred to Main wallet' });
         requestWalletBalanceRefresh(account);
         settled.current();
       } catch {
@@ -300,24 +310,29 @@ function hasWithdrawableCollateral(snapshot: PhoenixPortfolioSnapshot | null): b
 const TITLE_ICON = 28;
 const HISTORY_ICON = 22;
 
+const FADE_IN = FadeIn.duration(motion.valueFadeMs);
+const FADE_OUT = FadeOut.duration(motion.swapCheck.exitMs);
+
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     width: '100%',
     maxWidth: layout.maxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: layout.screenPadding,
-    paddingTop: spacing.lg,
+    paddingHorizontal: layout.screenPaddingDense,
+    paddingTop: spacing.sm,
     paddingBottom: TAB_BAR_CLEARANCE,
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   headerSpacer: { flex: 1 },
   // The same title treatment as Markets: the brand face, with the tab's 3D mark beside it.
   title: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary, includeFontPadding: false },
-  // A raised white pill with a soft layered shadow, the clock and a dark label (16.86:1).
+  // A white key on its grey lip, flat on the page (no shadow), the clock and a dark label (16.86:1).
   historyChip: {
     height: 44,
+    borderBottomWidth: 3,
+    borderBottomColor: light.neutralLip,
     minWidth: 120,
     flexDirection: 'row',
     alignItems: 'center',
@@ -327,15 +342,11 @@ const styles = StyleSheet.create({
     paddingRight: spacing.md,
     borderRadius: radii.pill,
     backgroundColor: light.sheet,
-    boxShadow: [
-      { offsetX: 0, offsetY: 1, blurRadius: 2, color: 'rgba(29, 29, 29, 0.10)' },
-      { offsetX: 0, offsetY: 6, blurRadius: 16, color: 'rgba(29, 29, 29, 0.08)' },
-    ],
   },
   historyLabel: { ...typography.label, color: colors.textPrimary },
   returnActions: { gap: spacing.xs },
-  returnAction: { minHeight: layout.minTouchTarget },
-  open: { gap: spacing.lg },
+  open: { gap: spacing.md },
+  sections: { flexGrow: 1 },
   section: { gap: spacing.sm },
   heading: { ...interfaceType.headline, color: colors.textPrimary },
 });

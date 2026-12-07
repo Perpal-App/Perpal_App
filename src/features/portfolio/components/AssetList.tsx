@@ -1,13 +1,12 @@
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { NATIVE_MINT } from '@solana/spl-token';
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { PressableScale } from '@/components/ui/PressableScale';
 import { RollingText } from '@/components/motion/RollingText';
 import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatDetailedUsd, parseAmount } from '@/domain/money/amount';
@@ -31,12 +30,10 @@ const EMPTY_ICON = 48;
 type Asset = {
   readonly id: string;
   readonly symbol: string;
-  /** Where it is held: "Wallet", "$0.47 in trade", "Previous wallet". */
+  /** Where it is held, including any share on Phoenix for combined USDC. */
   readonly source: string;
   readonly mint: string | null;
   readonly baseUnits: bigint;
-  /** Trading USDC with nothing left open: a tap returns it, for when the automatic return could not. */
-  readonly returnable: boolean;
   readonly amount: string;
   readonly usd: string | null;
   readonly usdBaseUnits: bigint | null;
@@ -48,28 +45,23 @@ type Asset = {
  * token metadata read, never bundled), its symbol and where it is held, and on the right its dollar
  * value over the token amount, largest first; a token without a price sits after the priced ones.
  *
- * USDC is one row: what the wallet holds plus what is in trades, with the share in trades named under
- * it. Trading USDC goes back to the wallet on its own when the last trade closes; if that could not run,
- * the row says so and a tap returns it.
+ * USDC combines main wallet holdings and Phoenix equity in one row.
  */
 export function AssetList({
   balances,
   legacySnapshot,
-  onReturnCollateral,
-  returnPending = false,
+  transferPending,
   snapshot,
 }: {
   readonly balances: WalletBalances | null;
   readonly legacySnapshot: PhoenixPortfolioSnapshot | null;
-  readonly onReturnCollateral: () => void;
-  /** A return to the wallet is signed and still landing. */
-  readonly returnPending?: boolean;
+  readonly transferPending: boolean;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const reduceMotion = useReducedMotion();
   const assets = useMemo(
-    () => buildAssets(balances, snapshot, legacySnapshot, returnPending),
-    [balances, legacySnapshot, returnPending, snapshot],
+    () => buildAssets(balances, snapshot, legacySnapshot, transferPending),
+    [balances, legacySnapshot, snapshot, transferPending],
   );
 
   if (balances === null) {
@@ -100,7 +92,11 @@ export function AssetList({
           key={asset.id}
           {...(reduceMotion ? {} : { entering: FADE_IN, exiting: FADE_OUT, layout: CARD_RESIZE })}
         >
-          <AssetCard asset={asset} onReturnCollateral={onReturnCollateral}>
+          <View
+            accessibilityLabel={[asset.symbol, asset.source, asset.amount, asset.usd].filter(Boolean).join(', ')}
+            accessible
+            style={styles.card}
+          >
             <TokenLogo size={LOGO_SIZE} url={asset.logoUrl} />
             <View style={styles.body}>
               <View style={styles.line}>
@@ -116,34 +112,10 @@ export function AssetList({
                 <RollingText style={styles.amount} text={asset.amount} />
               </View>
             </View>
-          </AssetCard>
+          </View>
         </Animated.View>
       ))}
     </View>
-  );
-}
-
-/** The card, pressable only when it has something to do. */
-function AssetCard({ asset, children, onReturnCollateral }: {
-  readonly asset: Asset;
-  readonly children: ReactNode;
-  readonly onReturnCollateral: () => void;
-}) {
-  const label = [asset.symbol, asset.source, asset.amount, asset.usd].filter(Boolean).join(', ');
-  if (!asset.returnable) {
-    return <View accessibilityLabel={label} accessible style={styles.card}>{children}</View>;
-  }
-  return (
-    <PressableScale
-      accessibilityHint="Reviews the USDC you can return to your wallet"
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={onReturnCollateral}
-      pressedScale={0.98}
-      style={styles.card}
-    >
-      {children}
-    </PressableScale>
   );
 }
 
@@ -169,7 +141,7 @@ function buildAssets(
   balances: WalletBalances | null,
   snapshot: PhoenixPortfolioSnapshot | null,
   legacySnapshot: PhoenixPortfolioSnapshot | null,
-  returnPending: boolean,
+  transferPending: boolean,
 ): readonly Asset[] {
   if (balances === null) return [];
   const config = readAppConfig();
@@ -195,7 +167,6 @@ function buildAssets(
         source,
         mint,
         baseUnits: token.baseUnits,
-        returnable: false,
         amount: `${toastAmount(token.baseUnits, token.asset.decimals)} ${known?.symbol ?? token.asset.symbol}`,
         usd: usdBaseUnits === null ? null : formatDetailedUsd(amountFromBaseUnits(usdBaseUnits, USD_DECIMALS)),
         usdBaseUnits,
@@ -218,7 +189,6 @@ function buildAssets(
       source,
       mint: usdcMint,
       baseUnits: equity,
-      returnable: false,
       amount: `${toastAmount(equity, USD_DECIMALS)} USDC`,
       usd: formatDetailedUsd(amountFromBaseUnits(equity, USD_DECIMALS)),
       usdBaseUnits: equity,
@@ -227,7 +197,7 @@ function buildAssets(
   };
 
   return [
-    ...withTradingUsdc(fromWallet(balances.mainWallet, 'Wallet', 'main'), fromPhoenix(snapshot, '', 'trading')[0], snapshot, returnPending),
+    ...withTradingUsdc(fromWallet(balances.mainWallet, 'Wallet', 'main'), fromPhoenix(snapshot, 'Phoenix wallet', 'trading')[0], snapshot, transferPending),
     ...fromWallet(balances.tradingWallet, 'Previous wallet', 'previous'),
     ...fromPhoenix(legacySnapshot, 'Previous trading', 'phoenix-previous'),
   ].sort((left, right) => {
@@ -238,25 +208,23 @@ function buildAssets(
 }
 
 /**
- * The USDC total includes wallet holdings and Phoenix equity. Only the part unavailable to new
- * cross-margin orders is tied up in trades. With no exposure, show the actual amount due back.
+ * The USDC total includes wallet holdings and Phoenix equity. Show reserved margin when there
+ * is exposure, and show where the Phoenix share is held when the account is flat.
  */
 function withTradingUsdc(
   wallet: readonly Asset[],
   trading: Asset | undefined,
   snapshot: PhoenixPortfolioSnapshot | null,
-  returnPending: boolean,
+  transferPending: boolean,
 ): Asset[] {
   if (trading === undefined) return [...wallet];
   const flat = snapshot !== null && snapshot.positions.length === 0 && snapshot.orders.every((order) => order.reduceOnly);
-  const withdrawable = snapshot === null ? 0n : parseAmount(snapshot.availableToWithdraw, USD_DECIMALS).baseUnits;
   const spendable = snapshot === null ? 0n : parseAmount(snapshot.availableToSpend, USD_DECIMALS).baseUnits;
-  const returnable = flat && !returnPending && withdrawable > 0n;
   const reserved = trading.baseUnits > spendable ? trading.baseUnits - spendable : 0n;
   const shareAmount = (value: bigint) => formatDetailedUsd(amountFromBaseUnits(value, USD_DECIMALS));
-  const share = returnPending ? 'Returning to wallet'
-    : returnable ? `${shareAmount(withdrawable)} to return`
-      : !flat && reserved > 0n ? `${shareAmount(reserved)} in trade` : 'On Phoenix';
+  const share = transferPending ? 'Transfer confirming'
+    : !flat && reserved > 0n ? `${shareAmount(reserved)} in trade`
+      : `${shareAmount(trading.baseUnits)} in Phoenix wallet`;
   const index = wallet.findIndex((asset) => asset.mint !== null && asset.mint === trading.mint);
   const held = index < 0 ? null : wallet[index] ?? null;
   const total = trading.baseUnits + (held?.baseUnits ?? 0n);
@@ -270,7 +238,6 @@ function withTradingUsdc(
     amount: `${toastAmount(total, USD_DECIMALS)} ${held?.symbol ?? trading.symbol}`,
     usd: usdBaseUnits === null ? null : formatDetailedUsd(amountFromBaseUnits(usdBaseUnits, USD_DECIMALS)),
     usdBaseUnits,
-    returnable,
   };
   return index < 0 ? [...wallet, merged] : wallet.map((asset, at) => (at === index ? merged : asset));
 }

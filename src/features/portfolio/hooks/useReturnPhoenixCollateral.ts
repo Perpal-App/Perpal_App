@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { askConfirm } from '@/components/ui/ConfirmQuestion';
+import { openConfirm } from '@/components/ui/ConfirmQuestion';
 import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
@@ -14,14 +14,19 @@ import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solan
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-/** Reviews the free collateral left on Phoenix when it could not return after a close. */
+const TRANSFER_ROUTE = [
+  { label: 'From', value: 'Phoenix wallet' },
+  { label: 'To', value: 'Main wallet' },
+] as const;
+
+/** Reviews and transfers the USDC that Phoenix currently allows the user to withdraw. */
 export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
   const session = useTradingSession();
   const account = session.status === 'ready' ? session.mainWalletAddress : null;
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => { request.current?.abort(); request.current = null; }, [account]);
 
-  const reviewAndReturn = async () => {
+  const reviewAndTransfer = async () => {
     const config = readAppConfig();
     const signer = session.signer;
     if (!config.ok || account === null || signer === null || request.current !== null) return;
@@ -30,7 +35,21 @@ export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
     const { signal } = abort;
     const { phoenixApiOrigin: apiOrigin, usdcMint: mint } = config.value.perps;
     const rpc = { rpcUrl: config.value.api.rpcUrl, signer, signal };
-    let stopReturning: (() => void) | undefined;
+    const question = openConfirm({
+      title: 'Transfer USDC',
+      rows: [
+        ...TRANSFER_ROUTE,
+        { label: 'Amount', value: null },
+        { label: 'Phoenix fee', value: null },
+        { label: 'You receive', value: null },
+      ],
+      confirm: { label: 'Transfer', enabled: false },
+      busy: true,
+    }, signal);
+    void question.answer.then((approved) => {
+      if (!approved) abort.abort();
+    });
+    let stopTransferring: (() => void) | undefined;
     try {
       const [portfolio, terms, wallet] = await Promise.all([
         fetchFreshPhoenixPortfolio(apiOrigin, account, signal),
@@ -39,58 +58,61 @@ export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
       ]);
       if (signal.aborted) return;
       const gross = parseAmount(portfolio.availableToWithdraw, 6).baseUnits;
-      if (portfolio.positions.length > 0 || portfolio.orders.some((order) => !order.reduceOnly)) {
-        throw new Error('USDC is still held for trades.');
-      }
+      if (gross <= 0n) throw new Error('No USDC is available to transfer from Phoenix.');
       if (terms.queued) throw new Error('Phoenix withdrawals are queued.');
-      if (gross <= terms.feeBaseUnits) throw new Error('Available USDC is below the withdrawal fee.');
+      if (gross <= terms.feeBaseUnits) {
+        throw new Error(`Transferable balance must exceed the ${formatUsdc(terms.feeBaseUnits)} Phoenix fee.`);
+      }
       const rent = wallet.exists ? 0n : await readTokenAccountRent(rpc);
+      if (signal.aborted) return;
       const expiresAtMs = Date.now() + 45_000;
-      const approved = await askConfirm({
-        title: 'Return USDC to wallet',
+      question.update({
         rows: [
+          ...TRANSFER_ROUTE,
+          { label: 'Amount', value: formatUsdc(gross) },
+          { label: 'Phoenix fee', value: formatUsdc(terms.feeBaseUnits) },
           { label: 'You receive', value: formatUsdc(gross - terms.feeBaseUnits) },
-          { label: 'Withdrawal fee', value: formatUsdc(terms.feeBaseUnits) },
           { label: 'Max network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
           ...(rent === 0n ? [] : [{ label: 'Account rent', value: `${formatAmount(amountFromBaseUnits(rent, 9))} SOL` }]),
-          { label: 'To wallet', value: account, stacked: true },
         ],
-        confirm: { label: 'Return USDC', enabled: true },
-      }, signal);
-      if (!approved || signal.aborted) return;
-      stopReturning = showAppProgressToast('Returning USDC…');
+        confirm: { label: 'Transfer', enabled: true },
+        busy: false,
+      });
+      if (!(await question.answer) || signal.aborted) return;
+      stopTransferring = showAppProgressToast('Transferring USDC…');
       const receipt = await withPhoenixAction(account, async () => {
         const previous = await reconcilePendingTradeAction({ ...rpc, owner: account, provider: 'phoenix' });
         if (previous === 'pending' || previous === 'indexing') throw new Error('A Phoenix action is still confirming.');
         return ensurePhoenixCollateralInWallet(null, {
-          ...rpc, account, apiOrigin, feePayer: account, mint, onlyIdle: true, publicSigner: session.phoenixSigner,
+          ...rpc, account, apiOrigin, feePayer: account, mint, publicSigner: session.phoenixSigner,
           reviewedGross: gross, reviewedFeeBaseUnits: terms.feeBaseUnits, destinationRentLamports: rent,
           reviewedUntilMs: expiresAtMs,
         });
       });
-      stopReturning();
+      stopTransferring();
       if (!signal.aborted) {
         showAppToast(receipt === null
-          ? { outcome: 'info', message: 'USDC is still held for trades.' }
-          : { outcome: 'success', message: 'USDC back in wallet' });
+          ? { outcome: 'info', message: 'No USDC was transferred.' }
+          : { outcome: 'success', message: 'USDC transferred to Main wallet' });
       }
     } catch (cause) {
-      stopReturning?.();
+      stopTransferring?.();
       if (!signal.aborted) {
         showAppToast(cause instanceof PhoenixReleasePendingError
-          ? { outcome: 'info', message: 'USDC return confirming…' }
-          : { outcome: 'error', message: toastReason(cause, 'Couldn’t return USDC.') });
+          ? { outcome: 'info', message: 'USDC transfer confirming…' }
+          : { outcome: 'error', message: toastReason(cause, 'Couldn’t transfer USDC.') });
       }
     } finally {
       if (request.current === abort) request.current = null;
-      if (!signal.aborted && stopReturning !== undefined) {
+      question.dismiss();
+      if (!signal.aborted && stopTransferring !== undefined) {
         requestWalletBalanceRefresh(account);
         onSettled();
       }
     }
   };
 
-  return () => void reviewAndReturn();
+  return () => void reviewAndTransfer();
 }
 
 function formatUsdc(baseUnits: bigint): string {

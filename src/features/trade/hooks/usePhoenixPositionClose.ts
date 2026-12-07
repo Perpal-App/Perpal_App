@@ -1,5 +1,4 @@
 import { openConfirm } from '@/components/ui/ConfirmQuestion';
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
@@ -27,13 +26,8 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { closeLeavesAccountFlat, returnFundsAfterClose, returnRowValue } from '@/features/trade/hooks/returnAfterClose';
-import { fetchPhoenixWithdrawalTerms } from '@/integrations/perps/phoenix/phoenixWithdrawal';
-import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-/** How long the withdrawal fee shown on the close confirm stays good for the automatic return. */
-const RETURN_REVIEW_MS = 60_000;
 /** Sizes are compared at the venue's ten places. */
 const SIZE_DECIMALS = 10;
 
@@ -55,30 +49,6 @@ export function usePhoenixPositionClose(input: {
   const { apiOrigin, legacy, onSettled } = input;
   const [closing, setClosing] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
-  const returnQuote = useRef<{ owner: string; origin: string; fee: bigint; atMs: number } | null>(null);
-  const config = readAppConfig();
-  const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
-  const mainOwner = session.status === 'ready' && !legacy ? session.mainWalletAddress : null;
-  const requestSigner = session.signer;
-
-  useFocusEffect(useCallback(() => {
-    if (mainOwner === null || requestSigner === null || !apiOrigin || !rpcUrl) return undefined;
-    const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      try {
-        const terms = await fetchPhoenixWithdrawalTerms(apiOrigin, { rpcUrl, signer: requestSigner, signal: abort.signal });
-        if (!abort.signal.aborted) {
-          returnQuote.current = terms.queued ? null
-            : { owner: mainOwner, origin: apiOrigin, fee: terms.feeBaseUnits, atMs: Date.now() };
-        }
-      } finally {
-        if (!abort.signal.aborted) timer = setTimeout(() => void refresh().catch(() => undefined), RETURN_REVIEW_MS - 15_000);
-      }
-    };
-    void refresh().catch(() => undefined);
-    return () => { abort.abort(); clearTimeout(timer); returnQuote.current = null; };
-  }, [apiOrigin, mainOwner, requestSigner, rpcUrl]));
 
   useEffect(() => {
     setClosing(null);
@@ -103,16 +73,6 @@ export function usePhoenixPositionClose(input: {
     let stopClosing: () => void = () => {};
     let baseAsset = shown.symbol;
     const config = readAppConfig();
-    let returnApproval: { fee: bigint; expiresAtMs: number } | null = null;
-    const startReturn = (closeOrderId: string, closeSignature?: string) => {
-      if (returnApproval === null || !config.ok || abort.signal.aborted || captureInAppNotificationScope() !== scopeToken) return;
-      returnFundsAfterClose({
-        account, apiOrigin, closeOrderId, mint: config.value.perps.usdcMint,
-        publicSigner: session.phoenixSigner, reviewedFeeBaseUnits: returnApproval.fee,
-        reviewedUntilMs: returnApproval.expiresAtMs, rpcUrl: config.value.api.rpcUrl, signer,
-        ...(closeSignature === undefined ? {} : { closeSignature }),
-      });
-    };
 
     // From the position's own card, the question opens on the tap with what the card shows, and the
     // close is priced behind it: the fee and the mark fill in and Close lights up when the quote lands.
@@ -152,10 +112,6 @@ export function usePhoenixPositionClose(input: {
       }
 
       const { snapshot, refreshedPortfolio } = prepared;
-      const terms = returnQuote.current;
-      const returnFee = !legacy && config.ok && terms?.owner === account && terms.origin === apiOrigin &&
-        Date.now() - terms.atMs < RETURN_REVIEW_MS && closeLeavesAccountFlat(prepared.portfolio, shown, positionKey)
-        ? terms.fee : null;
       const readMarketMark = () => selectCurrentPhoenixSnapshot(shown.symbol, readCloseMark(apiOrigin, shown.symbol), snapshot) ?? snapshot;
       const execution = chartQuote === undefined && !legacy && config.ok && phoenixTraderRevision(apiOrigin, account) !== null
         ? preparePhoenixOrderExecution({
@@ -173,20 +129,13 @@ export function usePhoenixPositionClose(input: {
             { label: 'Size', value: `${prepared.plan.amount} ${baseAsset}` },
             { label: 'Mark price', value: `$${prepared.plan.markPrice}` },
             { label: 'Trading fee', value: `${formatAmount(amountFromBaseUnits(prepared.plan.estimatedFeeBaseUnits, 6))} USDC` },
-            ...(returnFee === null ? [] : [
-              { label: 'Amount', value: 'All free USDC', section: 'Back to wallet' },
-              { label: 'Fee', value: returnRowValue(returnFee), section: 'Back to wallet' },
-              { label: 'Network fee', value: `Up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}`, section: 'Back to wallet' },
-            ]),
           ],
-          // One short word; the return is spelled out in its own section above, and still runs after.
           confirm: { label: 'Close', enabled: true },
           busy: false,
         });
         const approved = await question.answer;
         if (!approved || abort.signal.aborted) return;
         plan = prepared.plan;
-        if (returnFee !== null) returnApproval = { fee: returnFee, expiresAtMs: Date.now() + RETURN_REVIEW_MS };
       } else {
         const expiresAtMs = Math.min(prepared.plan.expiresAtMs, chartQuote.publishedAtMs + 30_000);
         if (Date.now() >= expiresAtMs) throw new Error('The chart quote expired. Review the close again.');
@@ -215,7 +164,6 @@ export function usePhoenixPositionClose(input: {
         ...orderSubmissionNotification(plan, baseAsset, result.orderStatus),
         scopeToken,
       });
-      if (result.orderStatus === 'submitted' || result.orderStatus === 'accepted') startReturn(plan.clientOrderId, result.orderId);
     } catch (cause) {
       stopClosing();
       if (abort.signal.aborted) return;
@@ -229,7 +177,6 @@ export function usePhoenixPositionClose(input: {
         return;
       }
       const pending = cause instanceof PhoenixCommandPendingError;
-      if (pending) startReturn(plan.clientOrderId);
       if (!pending) logTradeError('phoenix', 'submission', cause);
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: plan.clientOrderId }],
@@ -336,7 +283,7 @@ async function prepareClose(input: {
     snapshot,
     triggerPrice: undefined,
   });
-  return { baseAsset: market.baseAsset, plan, portfolio, snapshot, refreshedPortfolio: current === null ? portfolio : undefined };
+  return { baseAsset: market.baseAsset, plan, snapshot, refreshedPortfolio: current === null ? portfolio : undefined };
 }
 
 function readCloseMark(apiOrigin: string, symbol: string): PhoenixMarketSnapshot | null {

@@ -98,7 +98,6 @@ export async function ensurePhoenixCollateralInWallet(
     readonly publicSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
     readonly reviewedGross: bigint;
     readonly reviewedFeeBaseUnits: bigint;
-    readonly onlyIdle?: true;
     readonly destinationRentLamports?: bigint;
     readonly reviewedUntilMs?: number;
   },
@@ -124,7 +123,6 @@ export async function ensurePhoenixCollateralInWallet(
       exchangeRequest.then((verified) => readWithdrawalTerms(verified, input)),
       destinationRentCap > 0n ? readTokenAccountRent(input) : null,
     ]);
-    if (input.onlyIdle === true && (portfolio.positions.length > 0 || portfolio.orders.some((order) => !order.reduceOnly))) return null;
     if (targetBalance !== null && targetBalance <= usdc.amountBaseUnits) return null;
     if (targetBalance === null && input.account !== input.feePayer) throw new Error('Withdrawal wallet changed.');
     const fee = terms.feeBaseUnits;

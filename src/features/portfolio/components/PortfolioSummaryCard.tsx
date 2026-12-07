@@ -1,6 +1,6 @@
-import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { EyeIcon } from '@/assets/svg/EyeIcon';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton } from '@/components/feedback/Skeleton';
@@ -9,37 +9,52 @@ import { GOOEY_PRESS_EFFECT, PressableScale } from '@/components/ui/PressableSca
 import { money, totalFunds } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { BalanceFigure } from '@/features/portfolio/components/BalanceFigure';
+import { DollarBrickBand } from '@/features/portfolio/components/DollarBrickBand';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { openActionCard } from '@/storage/actionCard';
-import { light, radii, spacing, typography } from '@/theme/tokens';
+import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /** Icons in the compact pills: 20, beside a 15pt label on a 44 face, as on the home card. */
 const ACTION_ICON_SIZE = 20;
 const EYE_SIZE = 18;
+/** The eye's raised key, and its lip. */
+const EYE_KEY = 36;
+const EYE_KEY_LIP = 2;
+/**
+ * Where the balance and the buttons sit, from the layout's own numbers (not measured, so the first frame
+ * is right), for the frosted blur behind them: the face's top padding, the figure's line and its top
+ * inset, the gap, and the compact raised buttons (a 44 face on a 4 lip).
+ */
+const FIGURE_HEIGHT = spacing.xs + (typography.balanceRounded.lineHeight ?? 50);
+const WALL_FOCUS = {
+  figureTop: spacing.xl,
+  figureHeight: FIGURE_HEIGHT,
+  buttonsTop: spacing.xl + FIGURE_HEIGHT + spacing.lg,
+  buttonsHeight: 2 * 48 + spacing.sm,
+} as const;
 /** Brings the eye's 18pt glyph up to a 44pt target. */
-const EYE_HIT_SLOP = 13;
+const EYE_HIT_SLOP = 4;
 const PENDING_WIDTH = 168;
 /** The card's dropped side: thin, so it reads as an edge, not as the card lifting off the page. */
 const CARD_LIP = 3;
-
 /**
- * The account's total and the two ways to move money, on a raised dark grey slab lit like the 3D
- * icons (`light.balanceCard*`): a face shaded from the upper left with a faint sheen and rim, on a
- * thin darker lip, with no drop shadow so it sits on the page. The label and the hide toggle sit on top, the figure is
- * centred under them (masked by big asterisks when hidden, `BalanceFigure`), and the white Deposit
- * and Send pills close it. Setup states are the Portfolio screen's own. This is the app's only
- * balance card; Home no longer has one.
+ * Combined portfolio balance and the Deposit, Send, and Transfer actions.
  */
 export function PortfolioSummaryCard({
   balances,
   legacyPortfolio,
+  onTransfer,
   portfolio,
+  transferPending,
 }: {
   readonly balances: WalletBalances | null;
   readonly legacyPortfolio: PhoenixPortfolioSnapshot | null;
+  readonly onTransfer: () => void;
   readonly portfolio: PhoenixPortfolioSnapshot | null;
+  readonly transferPending: boolean;
 }) {
   const [hidden, setHidden] = useState(false);
+  const reduceMotion = useReducedMotion();
   const amount = totalFunds(balances, portfolio, legacyPortfolio);
   const hasUnpricedAssets = (balances?.mainWallet?.valuation?.unpricedAssetCount ?? 0) > 0 ||
     (balances?.tradingWallet?.valuation?.unpricedAssetCount ?? 0) > 0;
@@ -50,36 +65,28 @@ export function PortfolioSummaryCard({
       {/* The dropped side. No shadow: the card sits on the page. */}
       <View pointerEvents="none" style={styles.lip} />
       <View style={styles.face}>
-        {/* Light from the upper left, like the 3D icons: the face shades toward the lower right, a
-            faint sheen clears the top, and a hairline rim catches the edge. */}
-        <LinearGradient
-          colors={[light.balanceCard, light.balanceCardDeep]}
-          end={{ x: 1, y: 1 }}
-          pointerEvents="none"
-          start={{ x: 0, y: 0 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <LinearGradient
-          colors={light.balanceCardSheen}
-          end={{ x: 0.5, y: 0.5 }}
-          pointerEvents="none"
-          start={{ x: 0.2, y: 0 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <View pointerEvents="none" style={styles.rim} />
-        <View style={styles.figure}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>{balanceLabel}</Text>
-            <PressableScale
-              accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}
-              accessibilityRole="button"
-              hitSlop={EYE_HIT_SLOP}
-              onPress={() => setHidden((value) => !value)}
-              {...GOOEY_PRESS_EFFECT}
-            >
-              <EyeIcon color={light.balanceLabel} hidden={hidden} size={EYE_SIZE} />
-            </PressableScale>
-          </View>
+        {/* The card's wallpaper: bright green dollar notes laid like bricks across the whole card, as its
+            bottom layer, with nothing cut out of it. The balance and label are solid white over a soft
+            graphite glow, so they hold on the notes; the buttons are solid. */}
+        <DollarBrickBand focus={WALL_FOCUS} />
+        {/* The hide toggle at the top right: a white eye on a small raised graphite key, the card's own
+            material, so it stands clear of the notes without a label beside it. */}
+        <PressableScale
+          accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}
+          accessibilityRole="button"
+          hitSlop={EYE_HIT_SLOP}
+          onPress={() => setHidden((value) => !value)}
+          style={styles.eyeKey}
+          {...GOOEY_PRESS_EFFECT}
+        >
+          <EyeIcon color={light.textOnSolid} hidden={hidden} size={EYE_SIZE} />
+        </PressableScale>
+        {/* No visible label: the figure is the card's subject. Screen readers still hear what it is. */}
+        <View
+          accessibilityLabel={hidden ? `${balanceLabel} hidden` : `${balanceLabel}, ${total ?? 'loading'}`}
+          accessible
+          style={styles.figure}
+        >
           {total === null ? (
             <View style={styles.pending}>
               <Skeleton
@@ -90,24 +97,38 @@ export function PortfolioSummaryCard({
               />
             </View>
           ) : (
-            <BalanceFigure hidden={hidden} text={total} />
+            // Fades in where the placeholder was, on the line it held; later changes roll in place.
+            <Animated.View {...(reduceMotion ? {} : { entering: FIGURE_IN })}>
+              <BalanceFigure hidden={hidden} text={total} />
+            </Animated.View>
           )}
         </View>
         <View style={styles.actions}>
+          <View style={styles.actionRow}>
+            <ChunkyButton
+              icon={<ActionIcon name="deposit" />}
+              label="Deposit"
+              onPress={() => openActionCard('receive')}
+              size="compact"
+              style={styles.action}
+              variant="onSolid"
+            />
+            <ChunkyButton
+              icon={<ActionIcon name="withdraw" />}
+              label="Send"
+              onPress={() => openActionCard('withdraw')}
+              size="compact"
+              style={styles.action}
+              variant="onSolid"
+            />
+          </View>
           <ChunkyButton
-            icon={<ActionIcon name="deposit" />}
-            label="Deposit"
-            onPress={() => openActionCard('receive')}
+            accessibilityHint="Review a transfer from Phoenix wallet to Main wallet"
+            disabled={transferPending}
+            icon={<ActionIcon name="swap" />}
+            label="Transfer"
+            onPress={onTransfer}
             size="compact"
-            style={styles.action}
-            variant="onSolid"
-          />
-          <ChunkyButton
-            icon={<ActionIcon name="withdraw" />}
-            label="Send"
-            onPress={() => openActionCard('withdraw')}
-            size="compact"
-            style={styles.action}
             variant="onSolid"
           />
         </View>
@@ -117,13 +138,15 @@ export function PortfolioSummaryCard({
 }
 
 /** Decorative: the pill's label names the action. */
-function ActionIcon({ name }: { readonly name: 'deposit' | 'withdraw' }) {
+function ActionIcon({ name }: { readonly name: 'deposit' | 'withdraw' | 'swap' }) {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Icon3D name={name} size={ACTION_ICON_SIZE} />
     </View>
   );
 }
+
+const FIGURE_IN = FadeIn.duration(motion.valueFadeMs);
 
 const styles = StyleSheet.create({
   // Room under the face for the lip, as the raised buttons do.
@@ -139,29 +162,41 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: light.balanceCardLip,
   },
-  // 24 in, 24 between the figure and the pills, the 32 panel corner.
+  // One solid graphite face (no gradient, no sheen) on its lip, clipping its wall of notes to the 32 panel
+  // corner: 24 above and below, 20 at the sides, 20 between the figure and the pills.
   face: {
     overflow: 'hidden',
-    gap: spacing.xl,
-    padding: spacing.xl,
+    gap: spacing.lg,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.lg,
     borderRadius: radii.panel,
     borderCurve: 'continuous',
-    backgroundColor: light.balanceCardDeep,
+    backgroundColor: light.balanceCard,
   },
-  rim: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: radii.panel,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: light.balanceCardRim,
-  },
-  figure: { alignItems: 'center', gap: spacing.xxs },
+  // The label and the figure, read on the graphite the wall fades into behind them (label 5.2:1, figure
+  // 10.4:1 at its centre).
+  // Kept clear of the eye key on both sides, so a long balance never runs under it.
+  figure: { alignItems: 'center', marginHorizontal: EYE_KEY, paddingTop: spacing.xs },
   // Holds the figure's line, so nothing below moves when the number lands.
-  pending: { height: typography.balance.lineHeight, justifyContent: 'center', alignItems: 'center' },
+  pending: { height: typography.balanceRounded.lineHeight, justifyContent: 'center', alignItems: 'center' },
   skeleton: { backgroundColor: light.balanceSkeleton },
-  labelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  // 5.23:1 at the face's lightest point.
-  label: { ...typography.bodyCompact, color: light.balanceLabel },
-  actions: { flexDirection: 'row', gap: spacing.md },
+  // 36 round plus 4 of slop each side: a 44 target. Graphite face on its darker lip, white eye 10.4:1.
+  eyeKey: {
+    position: 'absolute',
+    top: spacing.md,
+    right: spacing.md,
+    zIndex: 1,
+    width: EYE_KEY,
+    height: EYE_KEY,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: EYE_KEY_LIP / 2,
+    borderBottomWidth: EYE_KEY_LIP,
+    borderBottomColor: light.balanceCardLip,
+    borderRadius: EYE_KEY / 2,
+    backgroundColor: light.balanceCard,
+  },
+  actions: { gap: spacing.sm },
+  actionRow: { flexDirection: 'row', gap: spacing.sm },
   action: { flex: 1 },
 });
