@@ -153,8 +153,7 @@ export function PhoenixTradeAccountPanel({
             <Positions
               apiOrigin={apiOrigin}
               assetOrigin={assetOrigin}
-              closing={closer.closing}
-              onClose={closer.close}
+              closer={closer}
               positions={portfolio.positions}
               wsOrigin={wsOrigin}
             />
@@ -177,16 +176,13 @@ export function PhoenixTradeAccountPanel({
 function Positions({
   apiOrigin,
   assetOrigin,
-  closing,
-  onClose,
+  closer,
   positions,
   wsOrigin,
 }: {
   readonly apiOrigin: string;
   readonly assetOrigin: string;
-  /** The position a close is under way for, by `positionKey`, which disables every Close until it ends. */
-  readonly closing: string | null;
-  readonly onClose: (position: PhoenixPosition) => void;
+  readonly closer: PositionCloser;
   readonly positions: readonly PhoenixPosition[];
   readonly wsOrigin: string;
 }) {
@@ -201,15 +197,16 @@ function Positions({
   return (
     <View style={styles.list}>
       {positions.map((position) => {
-        const key = positionKey(position);
+        const facts = live(position);
+        const frozen = closer.frozen(position);
         return (
           <PositionCard
-            key={key}
-            {...live(position)}
-            closeDisabled={closing !== null}
-            closing={closing === key}
-            onClose={() => onClose(position)}
-            position={position}
+            key={positionKey(position)}
+            {...(frozen?.facts ?? facts)}
+            closeDisabled={closer.closing !== null}
+            closing={frozen !== null}
+            onClose={() => closer.close(position, facts)}
+            position={frozen?.position ?? position}
           />
         );
       })}

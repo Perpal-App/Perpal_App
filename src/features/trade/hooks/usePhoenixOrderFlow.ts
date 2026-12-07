@@ -107,6 +107,7 @@ export type PhoenixOrderVenue = {
 export function usePhoenixOrderFlow(input: {
   readonly draft: PhoenixOrderDraft;
   readonly market: PhoenixMarket;
+  readonly onOrderSubmitted: () => void;
   readonly portfolioState: ReturnType<typeof usePhoenixTicketPortfolio>;
   readonly recovery: ReturnType<typeof useTradeActionRecovery>;
   readonly snapshot: PhoenixMarketSnapshot;
@@ -232,6 +233,7 @@ export function usePhoenixOrderFlow(input: {
       });
       stopPlacing();
       if (abort.signal.aborted) return;
+      if (result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') input.onOrderSubmitted();
       if (result.orderStatus === 'submitted') {
         input.recovery.setPending(true);
         setPhase('indexing');
@@ -262,7 +264,13 @@ export function usePhoenixOrderFlow(input: {
       }
       const pending = cause instanceof PhoenixCommandPendingError;
       const rateLimited = isPhoenixRateLimited(cause);
-      setPhase('idle');
+      if (pending) {
+        input.onOrderSubmitted();
+        input.recovery.setPending(true);
+        setPhase('indexing');
+      } else {
+        setPhase('idle');
+      }
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: confirmed.clientOrderId }],
         kind: 'trade',

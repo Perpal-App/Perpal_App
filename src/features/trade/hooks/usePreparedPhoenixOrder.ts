@@ -39,6 +39,7 @@ export function usePreparedPhoenixOrder(input: Input) {
   const key = JSON.stringify([input.account, input.venue.apiOrigin, input.venue.rpcUrl, input.market.venueRef, input.draft,
     position?.side, position?.amount, position?.subaccountIndex, position?.positionSequenceNumber]);
   const initialized = input.portfolio?.initialized;
+  const hasCollateral = input.draft.collateral.length > 0;
   useLayoutEffect(() => { latest.current = input; }, [input]);
 
   useEffect(() => {
@@ -52,7 +53,7 @@ export function usePreparedPhoenixOrder(input: Input) {
   }, [input.account, input.enabled, input.signer, input.venue.apiOrigin, input.venue.rpcUrl, initialized]);
 
   useEffect(() => {
-    if (!input.enabled || !initialized || input.signer === null || input.account === null) return;
+    if (!input.enabled || !initialized || !hasCollateral || input.signer === null || input.account === null) return;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
@@ -102,7 +103,7 @@ export function usePreparedPhoenixOrder(input: Input) {
     };
     timer = setTimeout(() => void warm(), 220);
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [key, input.enabled, input.signer, initialized, input.walletSolLamports]);
+  }, [key, hasCollateral, input.enabled, input.signer, initialized, input.walletSolLamports]);
 
   const current = quote?.key === key ? quote : null;
   const candidate = current?.execution ?? null;

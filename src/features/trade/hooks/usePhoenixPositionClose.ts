@@ -1,9 +1,13 @@
 import { openConfirm } from '@/components/ui/ConfirmQuestion';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import { readAppConfig } from '@/config/appConfig';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
+import {
+  freezePosition, keepFrozenUntilSettled, readClosingPosition, samePosition, subscribeToClosingPositions,
+} from '@/features/trade/hooks/phoenixCloseDisplay';
+import type { LivePositionFacts } from '@/features/trade/hooks/useLivePositions';
 import { readPhoenixVenueSnapshot } from '@/features/trade/hooks/usePhoenixMarkets';
 import { logTradeError } from '@/integrations/observability/tradeError';
 import { logTradeTiming } from '@/integrations/observability/tradeTiming';
@@ -19,7 +23,9 @@ import {
   type PhoenixOrderPlan,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import { readPhoenixPortfolioSnapshot, refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
+import {
+  readPhoenixPortfolioSnapshot, refreshPhoenixPortfolioSnapshot,
+} from '@/integrations/perps/phoenix/phoenixPortfolioStore';
 import { phoenixTraderRevision } from '@/integrations/perps/phoenix/phoenixTraderLive';
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import {
@@ -31,9 +37,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 /** Sizes are compared at the venue's ten places. */
 const SIZE_DECIMALS = 10;
 
-export function positionKey(position: PhoenixPosition): string {
-  return `${position.subaccountIndex}:${position.symbol}:${position.side}`;
-}
+export { positionKey } from './phoenixCloseDisplay';
 
 type ChartCloseQuote = { readonly markPrice: string; readonly publishedAtMs: number };
 
@@ -47,28 +51,33 @@ export function usePhoenixPositionClose(input: {
 }) {
   const session = useTradingSession();
   const { apiOrigin, legacy, onSettled } = input;
-  const [closing, setClosing] = useState<string | null>(null);
+  const account = session.status === 'ready' ? (legacy ? session.address : session.mainWalletAddress) : null;
+  const scope = account === null ? null : `${apiOrigin}\u0000${account}`;
+  const readClosing = useCallback(() => readClosingPosition(scope), [scope]);
+  const closing = useSyncExternalStore(subscribeToClosingPositions, readClosing, readClosing);
   const controller = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    setClosing(null);
-    return () => {
-      controller.current?.abort();
-      controller.current = null;
-    };
-  }, [apiOrigin, legacy, session.address, session.mainWalletAddress]);
+  useEffect(() => () => {
+    controller.current?.abort();
+    controller.current = null;
+  }, [scope, session.mainWalletAddress]);
 
-  const close = useCallback(async (shown: PhoenixPosition, chartQuote?: ChartCloseQuote) => {
-    const account = session.status === 'ready' ? (legacy ? session.address : session.mainWalletAddress) : null;
+  const close = useCallback(async (shown: PhoenixPosition, facts: LivePositionFacts, chartQuote?: ChartCloseQuote) => {
     const signer = session.signer;
     const feePayer = session.mainWalletAddress;
-    if (account === null || feePayer === null || signer === null || controller.current !== null) return;
+    if (account === null || scope === null || feePayer === null || signer === null ||
+        controller.current !== null || readClosingPosition(scope) !== null) return;
     const tappedAtMs = performance.now();
-    setClosing(positionKey(shown));
+    const release = freezePosition(scope, { position: shown, facts });
     const abort = new AbortController();
     controller.current = abort;
     const scopeToken = captureInAppNotificationScope();
     let plan: PhoenixOrderPlan | null = null;
+    let trackingSettlement = false;
+    const trackSettlement = (clientOrderId: string) => {
+      trackingSettlement = true;
+      keepFrozenUntilSettled({ account, apiOrigin, clientOrderId, position: shown, release, scopeToken });
+    };
     let intentStartedAtMs = tappedAtMs;
     // The loader toast while the close signs and lands; a no-op until it is shown.
     let stopClosing: () => void = () => {};
@@ -93,7 +102,7 @@ export function usePhoenixPositionClose(input: {
       if (!approved && controller.current === abort) {
         controller.current = null;
         abort.abort();
-        setClosing(null);
+        release();
       }
     });
     try {
@@ -162,6 +171,8 @@ export function usePhoenixPositionClose(input: {
         signer,
       });
       stopClosing();
+      if (result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') trackSettlement(plan.clientOrderId);
+      if (abort.signal.aborted) return;
       publishInAppNotification({
         correlations: [
           { namespace: 'phoenix-order', value: plan.clientOrderId },
@@ -172,6 +183,8 @@ export function usePhoenixPositionClose(input: {
       });
     } catch (cause) {
       stopClosing();
+      const pending = cause instanceof PhoenixCommandPendingError;
+      if (pending && plan !== null && !trackingSettlement) trackSettlement(plan.clientOrderId);
       if (abort.signal.aborted) return;
       if (plan === null) {
         // Nothing was sent: the close could not be priced.
@@ -182,7 +195,6 @@ export function usePhoenixPositionClose(input: {
         });
         return;
       }
-      const pending = cause instanceof PhoenixCommandPendingError;
       if (!pending) logTradeError('phoenix', 'submission', cause, performance.now() - intentStartedAtMs);
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: plan.clientOrderId }],
@@ -197,19 +209,19 @@ export function usePhoenixPositionClose(input: {
     } finally {
       // Whatever ended it (already closed, changed, a failed quote), the question does not outlive it.
       question?.dismiss();
+      if (!trackingSettlement) release();
       if (controller.current === abort) {
         controller.current = null;
-        setClosing(null);
         if (!abort.signal.aborted && plan !== null) onSettled?.();
       }
       abort.abort();
     }
-  }, [apiOrigin, legacy, onSettled, session]);
+  }, [account, apiOrigin, legacy, onSettled, scope, session]);
 
   return {
-    close: (position: PhoenixPosition, quote?: ChartCloseQuote) => void close(position, quote),
-    /** The key of the position being closed, from `positionKey`, or `null`. */
+    close: (position: PhoenixPosition, facts: LivePositionFacts, quote?: ChartCloseQuote) => void close(position, facts, quote),
     closing,
+    frozen: (position: PhoenixPosition) => closing !== null && samePosition(closing.position, position) ? closing : null,
   };
 }
 
@@ -256,8 +268,7 @@ async function prepareClose(input: {
   const venue = readPhoenixVenueSnapshot(apiOrigin);
   const stored = readPhoenixPortfolioSnapshot(apiOrigin, account);
   const current = stored.status === 'ready' && stored.data !== null &&
-    Date.now() - stored.data.fetchedAtMs < 5_000 && stored.data.positions.some((row) =>
-      positionKey(row) === positionKey(position) && row.positionSequenceNumber === position.positionSequenceNumber)
+    Date.now() - stored.data.fetchedAtMs < 5_000 && stored.data.positions.some((row) => samePosition(row, position))
     ? stored.data : null;
   const cachedMarket = venue.status === 'ready' ? venue.markets.find((row) => row.venueRef === position.symbol) : undefined;
   const mark = readCloseMark(apiOrigin, position.symbol);

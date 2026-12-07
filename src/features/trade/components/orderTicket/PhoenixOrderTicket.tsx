@@ -87,6 +87,7 @@ export function PhoenixOrderTicket(props: {
   const flow = usePhoenixOrderFlow({
     draft: marketOrderDraft(draft, props.side),
     market: props.market,
+    onOrderSubmitted: clearAfterOrder,
     portfolioState: account.portfolioState,
     recovery: account.recovery,
     snapshot: props.snapshot,
@@ -310,14 +311,10 @@ export function PhoenixOrderTicket(props: {
         </Animated.View>
       </LayoutAnimationConfig>
 
-      {/* Last, so it covers the form. Dismissing it clears the entry: it was for the order that just
-          landed, and the next one starts from its own. */}
+      {/* The receipt clears independently of the draft, which resets on submission. */}
       <OrderPlacedCard
         baseAsset={props.market.baseAsset}
-        onDismissed={() => {
-          flow.dismissPlaced();
-          clearAfterOrder();
-        }}
+        onDismissed={flow.dismissPlaced}
         placed={placed}
       />
     </Animated.View>

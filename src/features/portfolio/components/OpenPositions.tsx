@@ -48,21 +48,22 @@ export function OpenPositions({
   return (
     <View style={styles.list}>
       {positions.map((position) => {
-        const key = positionKey(position);
+        const facts = live(position);
+        const frozen = positionClose.frozen(position);
         return (
-          <View key={key}>
+          <View key={positionKey(position)}>
             <PositionCard
-              {...live(position)}
+              {...(frozen?.facts ?? facts)}
               closeDisabled={positionClose.closing !== null}
               editableProtection={!legacy}
-              closing={positionClose.closing === key}
-              onClose={() => positionClose.close(position)}
+              closing={frozen !== null}
+              onClose={() => positionClose.close(position, facts)}
               // Only here: the market screen's own cards already sit on a market.
               {...(legacy ? {} : { onOpen: () => router.push({
                 pathname: '/market/[venueRef]',
                 params: { venueRef: position.symbol },
               }) })}
-              position={position}
+              position={frozen?.position ?? position}
             />
           </View>
         );

@@ -42,7 +42,7 @@ export function useOrderTicketDraft(maxLeverage: number) {
   const [draft, setDraft] = useState(() => initialDraft(maxLeverage));
 
   const actions = useMemo(() => ({
-    /** Clear the amount after an order lands while keeping the selected leverage. */
+    /** Clear order-specific inputs as soon as the order is submitted. */
     clearAfterOrder: () => setDraft((current) => ({
       ...current,
       entry: '',
