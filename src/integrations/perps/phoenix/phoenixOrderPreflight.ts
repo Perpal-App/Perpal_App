@@ -3,7 +3,9 @@ import { ComputeBudgetProgram, PublicKey, Transaction, type TransactionInstructi
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 
 import { fetchPhoenixPrice, isPhoenixPriceCurrent, type PhoenixMarketSnapshot } from './phoenixMarketData';
+import { assertPhoenixOpeningDestination } from './phoenixIsolatedMargin';
 import type { PhoenixOrderPlan } from './phoenixOrder';
+import { assertPhoenixEntryPosition } from './phoenixPositionEntry';
 import { parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { phoenixTraderRevision } from './phoenixTraderLive';
@@ -13,6 +15,12 @@ import {
 } from './phoenixTransactions';
 
 export type PhoenixRentAccount = { readonly address: string; readonly maxLamports?: bigint };
+
+export function assertReviewedOpenPosition(plan: PhoenixOrderPlan, portfolio: PhoenixPortfolioSnapshot): void {
+  if (!portfolio.initialized) throw new Error('Phoenix account unavailable.');
+  assertPhoenixEntryPosition(portfolio, plan.symbol, plan.positionChange, plan.isolated?.subaccountIndex ?? 0);
+  if (plan.isolated !== null && plan.positionChange === null) assertPhoenixOpeningDestination(portfolio, plan.isolated);
+}
 
 type ReviewedPrice = Pick<PhoenixOrderPlan, 'symbol' | 'orderType' | 'slippagePercent' | 'markPrice' | 'signedSide'> &
   Partial<Pick<PhoenixOrderPlan, 'takeProfit' | 'stopLoss'>>;

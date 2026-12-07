@@ -85,7 +85,6 @@ export function marketOrderDraft(
     collateral: entryAmount(draft.entry),
     leverage: String(draft.leverage),
     limitPrice: '',
-    marginMode: 'isolated',
     orderType: 'market',
     side,
     stopLoss: entryAmount(draft.protection.stopLoss),

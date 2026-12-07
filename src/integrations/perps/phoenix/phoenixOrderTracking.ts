@@ -14,14 +14,15 @@ export type PhoenixTrackedOrder = {
   readonly clientOrderId: string;
   readonly signature: string;
   readonly symbol: string;
-  /** What the order does, when known, so its fill toast says it in words: opened or closed. */
-  readonly action?: 'open' | 'close';
+  /** What the order does, when known, so the fill toast can describe the position. */
+  readonly action?: 'open' | 'close' | 'update';
   readonly side?: 'long' | 'short';
 };
 
 /** The fill's one-line toast: the position opened or closed, or plainly filled when that is not known. */
 export function phoenixFillToast(order: Pick<PhoenixTrackedOrder, 'action' | 'side' | 'symbol'>): string {
   if (order.action === 'close') return `${order.symbol} position closed`;
+  if (order.action === 'update') return `${order.symbol} position updated`;
   if (order.action === 'open') return `${order.side === 'short' ? 'Short' : 'Long'} ${order.symbol} opened`;
   return `${order.symbol} filled`;
 }

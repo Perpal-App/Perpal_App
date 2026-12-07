@@ -24,6 +24,7 @@ export function TicketPrimaryAction({
   onRequestFunding,
   phase,
   recoveryPending,
+  review,
   side,
 }: {
   /** Why the order cannot be placed, as the button's label, or `null` when it can. */
@@ -35,6 +36,7 @@ export function TicketPrimaryAction({
   readonly phase: PhoenixOrderPhase;
   /** Phoenix is still settling a transaction. */
   readonly recoveryPending: boolean;
+  readonly review: boolean;
   readonly side: PhoenixOrderSide;
 }) {
   const variant = side === 'long' ? 'green' : 'red';
@@ -55,12 +57,13 @@ export function TicketPrimaryAction({
   }
 
   const busy = phase === 'preparing' || phase === 'submitting';
+  const reviewing = firstTradeAction === 'review' || review;
   const label = firstTradeAction === 'activate' ? 'Activate Phoenix'
-    : firstTradeAction === 'review' ? 'Review order' : side === 'long' ? 'Long' : 'Short';
+    : reviewing ? 'Review order' : side === 'long' ? 'Long' : 'Short';
   return (
     <ChunkyButton
-      {...(block === null && firstTradeAction === undefined ? { accessibilityHint: 'Places this order' } : {})}
-      accessibilityLabel={block ?? (firstTradeAction === undefined ? `Place ${side}` : label)}
+      {...(block === null && firstTradeAction === undefined && !reviewing ? { accessibilityHint: 'Places this order' } : {})}
+      accessibilityLabel={block ?? (firstTradeAction === undefined && !reviewing ? `Place ${side}` : label)}
       disabled={block !== null}
       label={block ?? label}
       loading={busy}

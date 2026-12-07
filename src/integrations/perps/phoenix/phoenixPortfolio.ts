@@ -60,6 +60,8 @@ export type PhoenixPortfolioSnapshot = {
     readonly markets: ReadonlyMap<string, ExchangeMarketConfig>;
     readonly makerFeeMultiplier: number;
     readonly takerFeeMultiplier: number;
+    readonly crossAccount: SubaccountMarginInputs;
+    readonly crossInitialMarginBaseUnits: bigint;
     readonly isolatedAccounts: readonly PhoenixIsolatedAccount[];
   };
   readonly positions: readonly PhoenixPosition[];
@@ -210,6 +212,14 @@ export async function fetchPhoenixPortfolio(
         markets: configs,
         makerFeeMultiplier: snapshot.makerFeeOverrideMultiplier,
         takerFeeMultiplier: snapshot.takerFeeOverrideMultiplier,
+        crossAccount: buildSubaccountMarginInputsFromSnapshot({
+          ...main,
+          orders: main.orders.map((group) => ({
+            ...group,
+            orders: group.orders.filter((order) => order.change !== 'closed' && BigInt(order.sizeRemainingLots) > 0n),
+          })),
+        }),
+        crossInitialMarginBaseUnits: quoteUnits(margin.initialMargin),
         isolatedAccounts,
       },
       stopOrdersCount: snapshot.subaccounts.reduce((count, row) => count + row.triggers.length, 0),

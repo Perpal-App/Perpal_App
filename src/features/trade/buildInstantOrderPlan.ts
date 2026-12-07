@@ -6,7 +6,6 @@ import type {
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { buildPhoenixOrderPlan, type PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import { collateralShortfall } from '@/integrations/perps/tradeCollateralMath';
 
 const PORTFOLIO_MAX_AGE_MS = 10_000;
 
@@ -20,24 +19,15 @@ export function buildInstantPhoenixOrderPlan(input: {
   readonly snapshot: PhoenixMarketSnapshot;
 }): PhoenixOrderPlan | null {
   const { account, draft, market, portfolio, recoveryClear, snapshot } = input;
-  if (draft.action !== 'open' || draft.marginMode !== 'isolated' || !recoveryClear || !portfolio?.initialized || account === null) return null;
+  if (draft.action !== 'open' || !market.isolatedOnly || !recoveryClear || !portfolio?.initialized || account === null) return null;
   if (draft.tpSlEnabled) return null;
   if (Date.now() - portfolio.fetchedAtMs > PORTFOLIO_MAX_AGE_MS) return null;
 
   const collateral = parseAmount(draft.collateral, 6).baseUnits;
-  let available: bigint;
-  try {
-    available = parseAmount(portfolio.availableToIsolate, 6).baseUnits;
-  } catch {
-    return null;
-  }
-  if (collateralShortfall(collateral, available) > 0n) return null;
-
   const plan = buildPhoenixOrderPlan({
     action: draft.action,
     collateralBaseUnits: collateral,
     leverage: Number(draft.leverage),
-    marginMode: draft.marginMode,
     market,
     orderPrice: draft.limitPrice,
     orderType: draft.orderType,
@@ -48,5 +38,5 @@ export function buildInstantPhoenixOrderPlan(input: {
     snapshot,
     triggerPrice: draft.triggerPrice,
   });
-  return plan.isolated?.needsRegistration || plan.walletFunding !== undefined ? null : plan;
+  return plan.positionChange !== null || plan.isolated?.needsRegistration || plan.walletFunding !== undefined ? null : plan;
 }

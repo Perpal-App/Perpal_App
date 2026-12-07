@@ -19,7 +19,7 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 
 import { getPhoenixDepositInstructions } from './phoenixCollateralInstructions';
 import { readPhoenixWalletCollateral } from './phoenixDeposit';
-import { assertPhoenixOpeningAccount, assertPhoenixOpeningDestination, buildPhoenixIsolatedSetup } from './phoenixIsolatedMargin';
+import { assertPhoenixOpeningAccount, buildPhoenixIsolatedSetup } from './phoenixIsolatedMargin';
 import {
   fetchPhoenixMarketConfig, fetchPhoenixPrice, isPhoenixPriceCurrent,
   phoenixFormatTicks, phoenixMarketAcceptsOrders,
@@ -27,12 +27,13 @@ import {
 } from './phoenixMarketData';
 import type { PhoenixOrderPlan } from './phoenixOrder';
 import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
-import { projectPhoenixOpeningRisk } from './phoenixOrderRisk';
+import { projectPhoenixOpeningRisk, readPhoenixCrossMarks } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
-  assertReviewedClosePosition, isPhoenixPreflightCurrent, quotePhoenixOrderTransaction, verifyPhoenixSignedClose, type PhoenixRentAccount,
+  assertReviewedClosePosition, assertReviewedOpenPosition, isPhoenixPreflightCurrent,
+  quotePhoenixOrderTransaction, verifyPhoenixSignedClose, type PhoenixRentAccount,
 } from './phoenixOrderPreflight';
 import { buildPhoenixProtectionInstructions, phoenixProtectionPrices, readPhoenixProtection } from './phoenixProtectionInstructions';
 import { watchPhoenixOrder } from './phoenixOrderTracking';
@@ -91,7 +92,7 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
     input.plan.expiresAtMs, order.rentAccounts, !input.plan.reduceOnly, lifetime.blockhash);
   return {
     ...quote, ...lifetime, payer: input.feePayer, origin: input.apiOrigin, revision,
-    plan: { ...input.plan, networkFeeLamports: quote.feeLamports, setupRentLamports: quote.rentLamports,
+    plan: { ...input.plan, risk: order.risk, networkFeeLamports: quote.feeLamports, setupRentLamports: quote.rentLamports,
       ...(order.stopLossLimit === null ? {} : { stopLossLimit: order.stopLossLimit }) },
     validUntilMs: Math.min(Date.now() + 8_000, input.plan.expiresAtMs),
   };
@@ -157,17 +158,18 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   if (fee > plan.estimatedFeeBaseUnits) {
     throw new Error('The Phoenix trading fee changed. Review the order again.');
   }
-  if (!plan.reduceOnly) assertPhoenixOpeningDestination(portfolio, isolated);
+  const reducing = plan.positionChange?.kind === 'reduce' || plan.positionChange?.kind === 'close';
+  if (!plan.reduceOnly) assertReviewedOpenPosition(plan, portfolio);
   if (plan.reduceOnly) {
     assertReviewedClosePosition(plan, portfolio);
   } else if (isolated !== null) {
-    if (isolated.rentLamports === null || isolated.transferBaseUnits !== plan.collateralBaseUnits ||
+    if (isolated.rentLamports === null || isolated.transferBaseUnits !== (reducing ? 0n : plan.collateralBaseUnits) ||
         isolated.transferBaseUnits > parseDecimal(portfolio.availableToIsolate, 6) + topUp) {
       throw new Error('The Phoenix isolated balance or account changed. Review the order again.');
     }
-  } else {
+  } else if (!reducing) {
     const available = parseDecimal(portfolio.availableToSpend, 6) + topUp;
-    if (available < plan.collateralBaseUnits + fee) {
+    if (available < plan.collateralBaseUnits) {
       throw new Error('The available balance changed. Review the order again.');
     }
   }
@@ -191,13 +193,12 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
       orderPrice <= 0n || orderPrice % tick !== 0n) {
     throw new Error('The Phoenix size or price rules changed. Review the order again.');
   }
-  if (!plan.reduceOnly && isolated !== null) {
-    projectPhoenixOpeningRisk({
-      amountBaseUnits: amount, estimatedFeeBaseUnits: fee, isolated, portfolio,
-      side: plan.side, sizingPriceBaseUnits: plan.orderType === 'market' ? fresh.price.baseUnits : orderPrice,
-      snapshot: fresh, symbol: plan.symbol,
-    });
-  }
+  const risk = plan.reduceOnly ? null : projectPhoenixOpeningRisk({
+    amountBaseUnits: amount, estimatedFeeBaseUnits: fee, isolated, portfolio, reducing,
+    side: plan.side, sizingPriceBaseUnits: orderPrice, snapshot: fresh, symbol: plan.symbol,
+    walletTopUpBaseUnits: topUp,
+    ...(isolated === null ? { otherMarks: await readPhoenixCrossMarks(input.apiOrigin, portfolio, plan.symbol, input.signal) } : {}),
+  });
   const clientOrderId = BigInt(`0x${plan.clientOrderId.replaceAll('-', '')}`);
   const authority = input.account as Authority;
   const subaccountIndex = isolated?.subaccountIndex ?? 0;
@@ -217,14 +218,14 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
           minBaseUnitsToFill: plan.amount,
           priceLimitUsd: formatDecimal(priceLimit, PRICE_DECIMALS),
           clientOrderId,
-          orderFlags: plan.reduceOnly ? OrderFlags.ReduceOnly : OrderFlags.None,
+          orderFlags: plan.reduceOnly || reducing ? OrderFlags.ReduceOnly : OrderFlags.None,
         }, market)),
       })
     : await client.ixs.buildPlaceLimitOrder({
         ...inputs,
         orderPacket: checkedPacket(buildLimitOrderPacketFromMarketParams({
           side, baseUnits: plan.amount,
-          priceUsd: plan.orderPrice!, clientOrderId,
+          priceUsd: plan.orderPrice!, clientOrderId, orderFlags: reducing ? OrderFlags.ReduceOnly : OrderFlags.None,
         }, market)),
       });
 
@@ -243,7 +244,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
       getPhoenixDepositInstructions({ ...input, owner: input.account, payer: input.feePayer, mint: usdcMint, amount: topUp }),
     ]);
     const available = parseDecimal(isolated === null ? portfolio.availableToSpend : portfolio.availableToIsolate, 6);
-    const required = plan.collateralBaseUnits + (isolated === null ? plan.estimatedFeeBaseUnits : 0n);
+    const required = plan.collateralBaseUnits;
     if (wallet.amountBaseUnits < topUp || required > available + topUp ||
         (!collateral.exists && await readTokenAccountRent(rpc) > plan.walletFunding.rentLamports)) {
       throw new Error('Funding changed. Review the order again.');
@@ -254,7 +255,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
     const setup = await buildPhoenixIsolatedSetup({ ...input, client, subaccountIndex });
     instructions.push(...setup.instructions);
   }
-  if (isolated !== null && !plan.reduceOnly) {
+  if (isolated !== null && isolated.transferBaseUnits > 0n) {
     const transfer = await client.ixs.buildTransferCollateral({
       authority, traderPdaIndex: 0, srcSubaccountIndex: 0, dstSubaccountIndex: subaccountIndex,
       amount: isolated.transferBaseUnits,
@@ -270,8 +271,10 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
     const config = readAppConfig();
     if (!config.ok) throw new Error('Trading configuration is unavailable.');
     const protection = { ...input, rpcUrl: config.value.api.rpcUrl, client, market, subaccountIndex, side: plan.side };
-    const state = await readPhoenixProtection(protection);
-    if (state.current !== undefined) throw new Error('TP/SL account is already in use.');
+    const state = await readPhoenixProtection(protection, plan.positionChange?.previous.positionSequenceNumber);
+    if (state.current !== undefined && plan.positionChange?.kind !== 'increase') {
+      throw new Error('Edit TP/SL after the trade.');
+    }
     const prices = phoenixProtectionPrices({ takeProfit: plan.takeProfit?.stopPrice ?? '', stopLoss: plan.stopLoss?.stopPrice ?? '' }, market, plan.side, fresh);
     const bracket = await buildPhoenixProtectionInstructions({ ...protection, state, prices });
     stopLossLimit = bracket.stopLossLimit;
@@ -279,13 +282,13 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
     instructions.push(...bracket.instructions);
     if (bracket.rentAddress !== null) rentAccounts.push({ address: bracket.rentAddress });
   }
-  if (isolated !== null && plan.reduceOnly) {
+  if (isolated !== null && (plan.reduceOnly || plan.positionChange?.kind === 'close')) {
     const release = await client.ixs.buildTransferCollateralChildToParent({
       authority, traderPdaIndex: 0, childSubaccountIndex: subaccountIndex,
     });
     instructions.push(phoenixInstruction(release));
   }
-  return { instructions, rentAccounts, stopLossLimit };
+  return { instructions, rentAccounts, risk, stopLossLimit };
 }
 
 export async function cancelPhoenixOrder(input: OrderInput & {
@@ -321,7 +324,7 @@ export async function submitPhoenixCommand(
   prepare: (forceFresh: boolean) => {
     readonly instructions: readonly TransactionInstruction[];
     readonly rentAccounts?: readonly PhoenixRentAccount[];
-  } | ReturnType<typeof orderInstructions>,
+  } | Promise<{ readonly instructions: readonly TransactionInstruction[]; readonly rentAccounts?: readonly PhoenixRentAccount[] }>,
   idempotencyKey: string,
   traceId: string,
   expiresAtMs: number,
@@ -413,10 +416,10 @@ export async function submitPhoenixCommand(
             }
             if (revision === null) {
               const current = await fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal);
-              assertPhoenixOpeningDestination(current, opening.isolated);
+              assertReviewedOpenPosition(opening, current);
             }
           }
-          if (opening?.isolated != null && !opening.isolated.needsRegistration) {
+          if (opening?.isolated != null && opening.positionChange === null && !opening.isolated.needsRegistration) {
             await assertPhoenixOpeningAccount({ ...rpc, isolated: opening.isolated });
           }
           await checkBeforeBroadcast?.();
@@ -439,7 +442,9 @@ export async function submitPhoenixCommand(
             logTradeTiming(order.timing, 'sign_and_checkpoint', signingStartedAt, 'ok');
             watchPhoenixOrder({
               ...rpc, signature, clientOrderId: order.plan.clientOrderId, symbol: order.plan.symbol, timing: order.timing,
-              action: order.plan.action, side: order.plan.side,
+              action: order.plan.positionChange?.kind === 'close' ? 'close'
+                : order.plan.positionChange === null ? order.plan.action : 'update',
+              side: order.plan.side,
             });
           }
         },

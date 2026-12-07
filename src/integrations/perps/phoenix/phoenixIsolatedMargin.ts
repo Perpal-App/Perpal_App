@@ -21,10 +21,9 @@ export type PhoenixIsolatedOrder = {
 
 export function assertPhoenixOpeningDestination(
   portfolio: PhoenixPortfolioSnapshot,
-  isolated: PhoenixIsolatedOrder | null,
+  isolated: PhoenixIsolatedOrder,
 ): void {
   if (!portfolio.initialized) throw new PhoenixOrderValidationError('Phoenix account unavailable.');
-  if (isolated === null) throw new PhoenixOrderValidationError('New positions use isolated margin.');
   const accounts = portfolio.riskContext?.isolatedAccounts;
   if (accounts === undefined) throw new PhoenixOrderValidationError('Isolated accounts unavailable.');
   const account = accounts.find((row) => row.subaccount.subaccountIndex === isolated.subaccountIndex);

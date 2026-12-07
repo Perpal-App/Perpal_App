@@ -53,6 +53,11 @@ const marketConfigReads = new Map<string, {
   readonly request: Promise<ExchangeMarketConfig>;
   expiresAt: number;
 }>();
+let marketStatsRead: {
+  readonly origin: string;
+  readonly request: Promise<readonly PhoenixMarketSnapshot[]>;
+  expiresAt: number;
+} | undefined;
 
 export function fetchPhoenixMarketCatalog(origin: string): Promise<Catalog> {
   if (catalog?.origin === origin && Date.now() - catalog.receivedAt < CATALOG_MAX_AGE_MS) {
@@ -159,15 +164,23 @@ function toPhoenixMarket(market: ExchangeMarketConfig): PhoenixMarket | null {
   };
 }
 
-export async function fetchPhoenixMarketSnapshots(apiOrigin: string): Promise<readonly PhoenixMarketSnapshot[]> {
-  const result = await phoenixClient(apiOrigin).api.markets().getLatestMarketsStats();
-  return result.markets.flatMap((stats) => {
+export function fetchPhoenixMarketSnapshots(apiOrigin: string): Promise<readonly PhoenixMarketSnapshot[]> {
+  if (marketStatsRead?.origin === apiOrigin && Date.now() < marketStatsRead.expiresAt) return marketStatsRead.request;
+  const request = phoenixClient(apiOrigin).api.markets().getLatestMarketsStats().then((result) => result.markets.flatMap((stats) => {
     try {
       return [fromRestMarketStats(stats)];
     } catch {
       return [];
     }
+  }));
+  const entry = { origin: apiOrigin, request, expiresAt: Number.POSITIVE_INFINITY };
+  marketStatsRead = entry;
+  void request.then(() => {
+    entry.expiresAt = Date.now() + 2_000;
+  }, () => {
+    if (marketStatsRead === entry) marketStatsRead = undefined;
   });
+  return request;
 }
 
 export async function fetchPhoenixPrice(

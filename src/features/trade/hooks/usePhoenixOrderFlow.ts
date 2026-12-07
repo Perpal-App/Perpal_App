@@ -21,7 +21,6 @@ import {
   submitPhoenixOrder,
   preparePhoenixOrderExecution,
   validatePhoenixOrderDraft,
-  type PhoenixMarginMode,
   type PhoenixOrderAction,
   type PhoenixOrderPlan,
   type PhoenixOrderSide,
@@ -76,7 +75,6 @@ export type PhoenixOrderDraft = {
   readonly collateral: string;
   readonly leverage: string;
   readonly limitPrice: string;
-  readonly marginMode: PhoenixMarginMode;
   readonly orderType: PhoenixOrderType;
   readonly side: PhoenixOrderSide;
   readonly stopLoss: string;
@@ -312,7 +310,6 @@ export function usePhoenixOrderFlow(input: {
         apiOrigin: venue.apiOrigin,
         collateralBaseUnits,
         leverage: draft.action === 'open' ? Number(draft.leverage) : 1,
-        marginMode: draft.marginMode,
         market,
         orderPrice: draft.limitPrice,
         orderType: draft.orderType,
@@ -366,7 +363,8 @@ export function usePhoenixOrderFlow(input: {
     const startedAt = performance.now();
     setPhase('submitting');
     // The loader toast covers signing and landing; the notification below replaces it with the result.
-    const stopPlacing = showAppProgressToast(`Opening ${confirmed.side} ${input.market.baseAsset}…`);
+    const stopPlacing = showAppProgressToast(confirmed.positionChange === null
+      ? `Opening ${confirmed.side} ${input.market.baseAsset}…` : `Updating ${input.market.baseAsset}…`);
     abort.signal.addEventListener('abort', stopPlacing, { once: true });
     try {
       const result = await submitPhoenixOrder({
@@ -466,7 +464,8 @@ export function usePhoenixOrderFlow(input: {
 }
 
 function requiresOrderReview(plan: PhoenixOrderPlan): boolean {
-  return plan.takeProfit !== null || plan.stopLoss !== null || plan.isolated?.needsRegistration === true ||
+  return plan.positionChange !== null || plan.marginMode === 'cross' ||
+    plan.takeProfit !== null || plan.stopLoss !== null || plan.isolated?.needsRegistration === true ||
     (plan.walletFunding?.rentLamports ?? 0n) > 0n;
 }
 

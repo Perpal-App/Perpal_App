@@ -6,7 +6,7 @@ import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react
 import { Collapsible } from '@/components/motion/Collapsible';
 import { MorphView } from '@/components/motion/MorphView';
 import { useActionCardLock } from '@/components/ui/ActionCard';
-import { formatPerpPrice } from '@/domain/money/amount';
+import { formatPerpPrice, parseAmount } from '@/domain/money/amount';
 import {
   positionSizeEstimate,
   usdCentsText,
@@ -78,6 +78,7 @@ export function PhoenixOrderTicket(props: {
   const [protectionOpen, setProtectionOpen] = useState(false);
   const account = usePhoenixTicketAccount({
     apiOrigin: props.apiOrigin,
+    market: props.market,
     rpcUrl: props.rpcUrl,
   });
   const { session } = account;
@@ -138,15 +139,19 @@ export function PhoenixOrderTicket(props: {
     );
   }
 
-  const { availableBaseUnits: available, cannotFund, portfolio } = account;
+  const { availableBaseUnits: available, marginMode, portfolio, position } = account;
   const { editor } = editing;
   const mark = props.snapshot.price;
   const markText = formatPerpPrice(mark);
   const collateral = entryAmount(draft.entry);
   const size = positionSizeEstimate(collateral, draft.leverage);
   const committed = entryBaseUnits(draft.entry);
+  const opposite = position !== undefined && position.side !== props.side;
+  const reducing = opposite && committed !== null &&
+    committed * BigInt(draft.leverage) * 10n ** 14n <= parseAmount(position.amount, 10).baseUnits * mark.baseUnits;
+  const cannotFund = account.cannotFund && !opposite;
   const block = orderBlock({
-    availableBaseUnits: available,
+    availableBaseUnits: reducing ? null : available,
     entry: draft.entry,
     minimum: {
       baseUnits: minimumPhoenixOrderNotional(props.market, props.snapshot.price),
@@ -199,7 +204,7 @@ export function PhoenixOrderTicket(props: {
                 entry={draft.entry}
                 label="Collateral"
                 onPress={editor === null ? undefined : editing.close}
-                over={available !== null && committed !== null && committed > available}
+                over={!reducing && available !== null && committed !== null && committed > available}
                 rejectSignal={editing.rejectSignal}
               />
             )}
@@ -213,7 +218,7 @@ export function PhoenixOrderTicket(props: {
             >
               <LeverageEditor
                 collateral={collateral}
-                marginMode="isolated"
+                marginMode={marginMode}
                 max={props.market.maxLeverage}
                 onChange={editing.changeLeverage}
                 tone={tone}
@@ -258,8 +263,8 @@ export function PhoenixOrderTicket(props: {
             <Collapsible collapsed={editor !== null} spaceAfter={spacing.sm}>
               <View style={styles.figures}>
                 <TicketFigure
-                  label="Position size"
-                  screenReaderLabel="Position size at the live mark"
+                  label={position === undefined ? 'Position size' : 'Order size'}
+                  screenReaderLabel={position === undefined ? 'Position size at the live mark' : 'Order size at the live mark'}
                   value={size === '--' ? '—' : `${size} at ${markText}`}
                 />
                 {portfolio.initialized ? (
@@ -285,6 +290,7 @@ export function PhoenixOrderTicket(props: {
                   onRequestFunding={props.onRequestFunding}
                   phase={phase}
                   recoveryPending={account.recovery.pending}
+                  review={position !== undefined || marginMode === 'cross'}
                   side={props.side}
                   firstTradeAction={flow.awaitingFirstOrder ? 'review' : portfolio.initialized ? undefined : 'activate'}
                 />

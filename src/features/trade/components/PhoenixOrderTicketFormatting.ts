@@ -93,14 +93,16 @@ export function orderSubmissionNotification(
   baseAsset: string,
   status: PhoenixOrderSubmission['orderStatus'],
 ): Pick<InAppNotificationInput, 'amount' | 'kind' | 'message' | 'outcome' | 'status' | 'title' | 'toast' | 'tokens' | 'trade'> {
-  // What the bell's details show for this trade: its market, side, open or close, and the price it went at.
+  const change = plan.positionChange;
+  const closing = plan.action === 'close' || change?.kind === 'close';
+  const reducing = closing || change?.kind === 'reduce';
   const trade = {
     symbol: plan.symbol,
-    side: plan.side,
-    action: plan.action,
+    side: reducing && change !== null ? change.previous.side : plan.side,
+    ...(closing ? { action: 'close' as const } : change === null ? { action: plan.action } : {}),
     price: `$${plan.orderType === 'limit' && plan.orderPrice !== null ? plan.orderPrice : plan.markPrice}`,
     // What it put up and at what multiple, for the history row's value and its details.
-    ...(plan.action === 'open' && plan.collateralBaseUnits > 0n
+    ...(!reducing && plan.collateralBaseUnits > 0n
       ? { collateral: formatDetailedUsd(amountFromBaseUnits(plan.collateralBaseUnits, 6)), leverage: plan.leverage }
       : {}),
   };
@@ -118,8 +120,9 @@ export function orderSubmissionNotification(
     // One short line for the bar, under its 30-character limit: what happened, to which market.
     toast: status === 'rejected' ? `${baseAsset} order rejected`
       : status === 'cancelled' ? `${baseAsset} order cancelled`
-        : accepted ? (plan.action === 'close' ? `${baseAsset} close sent` : `${baseAsset} order sent`)
-          : plan.action === 'open' ? `${side} ${baseAsset} opened` : `${baseAsset} position closed`,
+        : accepted ? (closing ? `${baseAsset} close sent` : `${baseAsset} order sent`)
+          : closing ? `${baseAsset} position closed`
+            : change !== null ? `${baseAsset} position updated` : `${side} ${baseAsset} opened`,
     kind: 'trade',
     outcome: status === 'rejected' ? 'error' : accepted || status === 'cancelled' ? 'info' : 'success',
     status: status === 'rejected'
@@ -133,7 +136,8 @@ export function orderSubmissionNotification(
         ? 'Order already cancelled'
         : accepted
           ? 'Order request accepted'
-          : `${plan.action === 'open' ? 'Open' : 'Close'} order confirmed`,
+          : closing ? 'Close order confirmed'
+            : change !== null ? 'Position update confirmed' : 'Open order confirmed',
     message: accepted
       ? `Solana confirmed the ${baseAsset} transaction. Check History for fills.`
       : `${baseAsset} ${plan.side} order is ${status.replace('_', ' ')}.`,

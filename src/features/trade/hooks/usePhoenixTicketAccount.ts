@@ -2,6 +2,8 @@ import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
 import { parseDecimal } from '@/integrations/perps/phoenix/phoenixOrderValidation';
+import { phoenixEntryMarginMode } from '@/integrations/perps/phoenix/phoenixPositionEntry';
+import type { PhoenixMarket } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /**
@@ -13,6 +15,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
  */
 export function usePhoenixTicketAccount(input: {
   readonly apiOrigin: string;
+  readonly market: PhoenixMarket;
   readonly rpcUrl: string;
 }) {
   const session = useTradingSession();
@@ -35,15 +38,19 @@ export function usePhoenixTicketAccount(input: {
     enabled: session.status === 'ready',
   });
   const portfolio = portfolioState.portfolio;
+  const position = portfolio?.positions.find((row) => row.symbol === input.market.venueRef);
+  const marginMode = phoenixEntryMarginMode(input.market.isolatedOnly, position);
 
   const wallet = walletBalances.balances?.mainWallet;
   const availableBaseUnits = portfolio === null || wallet == null || wallet.ownerAddress !== owner
     ? null
-    : wallet.usdcBaseUnits + parseDecimal(portfolio.availableToIsolate, 6);
+    : wallet.usdcBaseUnits + parseDecimal(marginMode === 'cross' ? portfolio.availableToSpend : portfolio.availableToIsolate, 6);
 
   return {
     availableBaseUnits,
     cannotFund: availableBaseUnits === 0n,
+    marginMode,
+    position,
     portfolio,
     portfolioState,
     recovery,
