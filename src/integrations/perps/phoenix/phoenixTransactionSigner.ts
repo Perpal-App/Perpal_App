@@ -17,6 +17,7 @@ export function signAndSubmitPhoenixTransaction(
   return signAndSubmitLegacyTransaction({
     ...input,
     ...orderConfirmation,
+    ...(input.operation === 'phoenix_release' ? { fastConfirmation: true } as const : {}),
     owner: input.tradingOwnerAddress,
     signer: input.requestSigner,
     transactionAuthority: input.publicSigner,

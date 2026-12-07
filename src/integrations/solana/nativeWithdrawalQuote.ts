@@ -1,9 +1,7 @@
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 
 import {
-  latestBlockhash,
-  minimumRent,
-  readSolBalance,
+  readNativeWithdrawalQuoteInputs,
   transactionFee,
   type WithdrawalRpcInput,
 } from '@/integrations/solana/directWithdrawalRpc';
@@ -13,11 +11,8 @@ export async function quoteNativeWithdrawalMaximum(
   owner: string,
   rpc: WithdrawalRpcInput,
 ): Promise<bigint> {
-  const [recentBlockhash, balanceLamports, rentMinimumLamports] = await Promise.all([
-    latestBlockhash(rpc),
-    readSolBalance(owner, rpc),
-    minimumRent(0, rpc),
-  ]);
+  const { blockhash: recentBlockhash, solBalance: balanceLamports, nativeRentMinimum: rentMinimumLamports } =
+    await readNativeWithdrawalQuoteInputs(owner, rpc);
   const feePayer = new PublicKey(owner);
   // A fee-only message works before a recipient is entered. The actual transfer is built at review.
   const message = new Transaction({ feePayer, recentBlockhash }).add(SystemProgram.transfer({

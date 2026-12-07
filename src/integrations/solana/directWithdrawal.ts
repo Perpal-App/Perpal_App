@@ -26,9 +26,9 @@ import {
   latestBlockhash,
   minimumRent,
   publicKey,
-  readAccount,
+  readNativeWithdrawalQuoteInputs,
   readSolBalance,
-  readTokenBalance,
+  readSplWithdrawalBalances,
   readWithdrawalTokenDetails,
   simulate,
   transactionFee,
@@ -62,9 +62,12 @@ const PLAN_LIFETIME_MS = 45_000;
  * the case where neither can be asked.
  */
 const SUBMISSION_RECORD_LIFETIME_MS = 120_000;
+const SEND_ACKNOWLEDGEMENT_TIMEOUT_MS = 5_000;
+const SEND_CONFIRMATION_WINDOW_MS = 2_500;
 
 export type DirectWithdrawalPlan = {
   readonly amountBaseUnits: bigint;
+  readonly createsDestinationTokenAccount: boolean;
   readonly destinationAddress: string;
   readonly destinationTokenAccount: string | null;
   readonly decimals: number;
@@ -82,7 +85,7 @@ export type DirectWithdrawalPlan = {
     readonly amountBaseUnits: bigint;
   }[];
   readonly symbol: string;
-  readonly tokenAccountRentLamports: bigint;
+  readonly tokenAccountBytes: number;
   readonly tokenProgramId: string | null;
   readonly unsignedTransaction: Uint8Array;
 };
@@ -115,20 +118,24 @@ export async function prepareDirectWithdrawal(input: {
   }
 
   const mint = input.kind === 'spl' ? publicKey(input.mint, 'Token mint') : null;
-  const [blockhash, solBalance, nativeRentMinimum, tokenDetails] = await Promise.all([
-    latestBlockhash(input),
-    readSolBalance(feePayer.toBase58(), input),
-    mint === null ? minimumRent(0, input) : null,
-    mint === null ? null : readWithdrawalTokenDetails({ ...input, mint, owner, destination }),
-  ]);
+  const [blockhash, solBalance, nativeRentMinimum, tokenDetails] = mint === null
+    ? await readNativeWithdrawalQuoteInputs(feePayer.toBase58(), input)
+        .then((state) => [state.blockhash, state.solBalance, state.nativeRentMinimum, null] as const)
+    : await Promise.all([
+        latestBlockhash(input),
+        readSolBalance(feePayer.toBase58(), input),
+        null,
+        readWithdrawalTokenDetails({ ...input, mint, owner, destination }),
+      ]);
   const transaction = new Transaction({ feePayer, recentBlockhash: blockhash });
   let amountBaseUnits = input.amountBaseUnits === 'max'
     ? solBalance
     : input.amountBaseUnits;
   let destinationTokenAccount: string | null = null;
+  let createsDestinationTokenAccount = false;
   let rentLamports = 0n;
   let sourceTokenAccounts: DirectWithdrawalPlan['sourceTokenAccounts'] = [];
-  let tokenAccountRentLamports = 0n;
+  let tokenAccountBytes = 0;
   let tokenProgramId: string | null = null;
 
   if (mint === null || tokenDetails === null) {
@@ -141,7 +148,7 @@ export async function prepareDirectWithdrawal(input: {
       toPubkey: destination,
     }));
   } else {
-    const { accountRent, destinationAccount, ownedAccounts, programId, targetAccount } = tokenDetails;
+    const { accountBytes, destinationAccount, ownedAccounts, programId, targetAccount } = tokenDetails;
     tokenProgramId = programId.toBase58();
     const usableAccounts = ownedAccounts.filter((account) => account.amount > 0n);
     if (usableAccounts.some(
@@ -167,17 +174,16 @@ export async function prepareDirectWithdrawal(input: {
       );
     }
 
-    tokenAccountRentLamports = accountRent;
-    rentLamports = targetAccount === null ? accountRent : 0n;
+    tokenAccountBytes = accountBytes;
+    rentLamports = tokenDetails.rentLamports;
     sourceTokenAccounts = allocateTokenSources(usableAccounts, amountBaseUnits);
     destinationTokenAccount = destinationAccount.toBase58();
-    transaction.add(createAssociatedTokenAccountIdempotentInstruction(
-      feePayer,
-      destinationAccount,
-      destination,
-      mint,
-      programId,
-    ));
+    createsDestinationTokenAccount = targetAccount === null;
+    if (createsDestinationTokenAccount) {
+      transaction.add(createAssociatedTokenAccountIdempotentInstruction(
+        feePayer, destinationAccount, destination, mint, programId,
+      ));
+    }
     for (const source of sourceTokenAccounts) {
       transaction.add(createTransferCheckedInstruction(
         new PublicKey(source.address),
@@ -233,6 +239,7 @@ export async function prepareDirectWithdrawal(input: {
   }
   return {
     amountBaseUnits,
+    createsDestinationTokenAccount,
     destinationAddress: destination.toBase58(),
     destinationTokenAccount,
     decimals: input.decimals,
@@ -247,7 +254,7 @@ export async function prepareDirectWithdrawal(input: {
     rentLamports,
     sourceTokenAccounts,
     symbol: input.symbol,
-    tokenAccountRentLamports,
+    tokenAccountBytes,
     tokenProgramId,
     unsignedTransaction: serializeWithdrawal(transaction, sourceTokenAccounts.length > 1),
   };
@@ -276,9 +283,7 @@ export async function submitDirectWithdrawal(input: {
   readonly signer: GatewayRequestSigner;
   readonly transactionAuthority?: LegacyTransactionAuthority;
 }): Promise<SubmittedTransactionResult> {
-  if (Date.now() >= input.plan.expiresAtMs) {
-    throw new DirectWithdrawalError('Review expired. Try again.', 'plan_expired');
-  }
+  assertCurrentReview(input.plan);
   assertReviewedTransaction(input.plan);
   const separateFeePayer = input.plan.feePayer !== input.plan.owner;
   if (
@@ -290,27 +295,35 @@ export async function submitDirectWithdrawal(input: {
 
   try {
     const submission = {
+      confirmationWindowMs: SEND_CONFIRMATION_WINDOW_MS,
       idempotencyKey: input.plan.idempotencyKey,
-      onSigned: (signature: string, signedTransactionBase64: string) => writePendingTradeAction({
-        amountBaseUnits: input.plan.amountBaseUnits.toString(),
-        expiresAtMs: Date.now() + SUBMISSION_RECORD_LIFETIME_MS,
-        idempotencyKey: input.plan.idempotencyKey,
-        kind: separateFeePayer ? 'withdraw-with-fee-payer' : 'withdraw',
-        owner: input.plan.owner,
-        provider: 'wallet-withdrawal',
-        signature,
-        signedTransactionBase64,
-        updatedAtMs: Date.now(),
-        version: 1,
-      }),
+      onSigned: (signature: string, signedTransactionBase64: string) => {
+        assertCurrentReview(input.plan);
+        return writePendingTradeAction({
+          amountBaseUnits: input.plan.amountBaseUnits.toString(),
+          expiresAtMs: Date.now() + SUBMISSION_RECORD_LIFETIME_MS,
+          idempotencyKey: input.plan.idempotencyKey,
+          kind: separateFeePayer ? 'withdraw-with-fee-payer' : 'withdraw',
+          owner: input.plan.owner,
+          provider: 'wallet-withdrawal',
+          signature,
+          signedTransactionBase64,
+          updatedAtMs: Date.now(),
+          version: 1,
+        });
+      },
       onSubmissionRejected: () => removePendingTradeAction(
         input.plan.owner,
         'wallet-withdrawal',
       ),
       rpcUrl: input.rpcUrl,
+      submissionTimeoutMs: SEND_ACKNOWLEDGEMENT_TIMEOUT_MS,
       unsignedTransaction: input.plan.unsignedTransaction,
       validateBeforeSigning: () => verifyWithdrawalBalances(input.plan, input),
-      verifyTransaction: (transaction: Transaction) => assertReviewedTransaction(input.plan, transaction),
+      verifyTransaction: (transaction: Transaction) => {
+        assertCurrentReview(input.plan);
+        assertReviewedTransaction(input.plan, transaction);
+      },
     };
     const result = input.feePayerAuthority === undefined
       ? await signAndSubmitLegacyTransaction({
@@ -344,36 +357,55 @@ export async function submitDirectWithdrawal(input: {
   }
 }
 
+function assertCurrentReview(plan: DirectWithdrawalPlan): void {
+  if (Date.now() >= plan.expiresAtMs) {
+    throw new DirectWithdrawalError('Review expired. Try again.', 'plan_expired');
+  }
+}
+
 async function verifyWithdrawalBalances(
   plan: DirectWithdrawalPlan,
   input: WithdrawalRpcInput,
 ): Promise<void> {
-  const [destination, solBalance, tokenBalances, nativeRentMinimum] = await Promise.all([
-    plan.destinationTokenAccount === null ? null : readAccount(plan.destinationTokenAccount, input),
-    readSolBalance(plan.feePayer, input),
-    Promise.all(plan.sourceTokenAccounts.map((source) => readTokenBalance(source.address, input))),
-    plan.kind === 'native' ? minimumRent(0, input) : null,
-  ]);
-  const currentRent = plan.destinationTokenAccount !== null && destination === null
-    ? plan.tokenAccountRentLamports : 0n;
-  if (currentRent > plan.rentLamports) {
-    throw new DirectWithdrawalError('Rent changed. Try again.', 'balance_changed');
-  }
-  const requiredSol = plan.feeLamports + currentRent + (plan.kind === 'native' ? plan.amountBaseUnits : 0n);
-  if (solBalance < requiredSol || (plan.nativeAmountIsMax && solBalance !== requiredSol)) {
-    throw new DirectWithdrawalError('SOL balance changed.', 'balance_changed');
-  }
-  if (nativeRentMinimum !== null) {
+  if (plan.kind === 'native') {
+    const [solBalance, nativeRentMinimum] = await Promise.all([
+      readSolBalance(plan.feePayer, input), minimumRent(0, input),
+    ]);
+    const requiredSol = plan.feeLamports + plan.amountBaseUnits;
+    if (solBalance < requiredSol || (plan.nativeAmountIsMax && solBalance !== requiredSol)) {
+      throw new DirectWithdrawalError('SOL balance changed.', 'balance_changed');
+    }
     resolveNativeWithdrawalAmount({
       amount: plan.amountBaseUnits,
       balanceLamports: solBalance,
       feeLamports: plan.feeLamports,
       rentMinimumLamports: nativeRentMinimum,
     });
+    return;
   }
-  if (tokenBalances.some((balance, index) => (
-    balance.amount < plan.sourceTokenAccounts[index]!.amountBaseUnits || balance.decimals !== plan.decimals
-  ))) {
+  if (plan.destinationTokenAccount === null || plan.tokenProgramId === null) {
+    throw new DirectWithdrawalError('Send transaction invalid.', 'transaction_invalid');
+  }
+  const [{ destinationExists, solBalance, tokenBalances }, rent] = await Promise.all([
+    readSplWithdrawalBalances({
+      ...input,
+      destinationAccount: plan.destinationTokenAccount,
+      feePayer: plan.feePayer,
+      mint: plan.mint,
+      owner: plan.owner,
+      sources: plan.sourceTokenAccounts.map((source) => source.address),
+      tokenProgramId: plan.tokenProgramId,
+    }),
+    plan.rentLamports > 0n ? minimumRent(plan.tokenAccountBytes, input) : null,
+  ]);
+  const currentRent = destinationExists ? 0n : rent;
+  if (currentRent === null || currentRent > plan.rentLamports) {
+    throw new DirectWithdrawalError('Rent changed. Try again.', 'balance_changed');
+  }
+  if (solBalance < plan.feeLamports + currentRent) {
+    throw new DirectWithdrawalError('SOL balance changed.', 'balance_changed');
+  }
+  if (tokenBalances.some((balance, index) => balance < plan.sourceTokenAccounts[index]!.amountBaseUnits)) {
     throw new DirectWithdrawalError(`${plan.symbol} balance changed.`, 'balance_changed');
   }
 }
@@ -408,13 +440,11 @@ function assertReviewedTransaction(
     const mint = new PublicKey(plan.mint);
     const programId = new PublicKey(plan.tokenProgramId);
     const destinationAccount = new PublicKey(plan.destinationTokenAccount);
-    expected.add(createAssociatedTokenAccountIdempotentInstruction(
-      feePayer,
-      destinationAccount,
-      destination,
-      mint,
-      programId,
-    ));
+    if (plan.createsDestinationTokenAccount) {
+      expected.add(createAssociatedTokenAccountIdempotentInstruction(
+        feePayer, destinationAccount, destination, mint, programId,
+      ));
+    }
     for (const source of plan.sourceTokenAccounts) {
       expected.add(createTransferCheckedInstruction(
         new PublicKey(source.address),

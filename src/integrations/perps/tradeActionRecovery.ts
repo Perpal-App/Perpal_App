@@ -37,6 +37,8 @@ export type TradeActionRecoveryStatus =
   | 'confirmed'
   | 'expired';
 
+const WITHDRAWAL_RECOVERY_RPC_TIMEOUT_MS = 2_500;
+
 /**
  * What became of a signed transaction this device submitted, and a rebroadcast if it can still land.
  *
@@ -54,7 +56,7 @@ export type TradeActionRecoveryStatus =
  * a dead blockhash is a definitive answer rather than a guess, and it is what makes "funds unmoved" true
  * when the panel says it.
  */
-export async function reconcilePendingTradeAction(input: {
+type TradeActionRecoveryInput = {
   readonly owner: string;
   readonly provider: TradeActionScope;
   readonly rpcUrl: string;
@@ -63,11 +65,28 @@ export async function reconcilePendingTradeAction(input: {
   readonly onRecord?: (record: PendingTradeAction) => void;
   readonly isSending?: () => boolean;
   readonly observePhoenixOrder?: boolean;
-}): Promise<TradeActionRecoveryStatus> {
+};
+
+export async function reconcilePendingTradeAction(input: TradeActionRecoveryInput): Promise<TradeActionRecoveryStatus> {
+  try {
+    return await reconcileStoredTradeAction(input);
+  } catch (cause) {
+    // A relay or RPC outage cannot tell us what happened to the original signature.
+    if (input.provider === 'wallet-withdrawal' && cause instanceof SolanaRpcError) return 'pending';
+    throw cause;
+  }
+}
+
+async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Promise<TradeActionRecoveryStatus> {
   const record = await readPendingTradeAction(input.owner, input.provider);
   if (record === null) return 'none';
   input.onRecord?.(record);
   const walletSwap = record.provider === 'wallet' && record.kind === 'conversion';
+  const withdrawal = record.provider === 'wallet-withdrawal';
+  const withdrawalRpcOptions = withdrawal ? {
+    timeoutMs: WITHDRAWAL_RECOVERY_RPC_TIMEOUT_MS,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  } : {};
   const registration = record.kind === 'phoenix-registration';
   const phoenixOrder = record.kind === 'phoenix-order';
   if (phoenixOrder && input.observePhoenixOrder) return 'pending';
@@ -86,6 +105,9 @@ export async function reconcilePendingTradeAction(input: {
     } : {}),
     ...(registration ? { operation: 'phoenix_registration', requireConfirmedFailure: true } : {}),
     ...(phoenixOrder ? { operation: 'phoenix_order', requireConfirmedFailure: true } : {}),
+    ...(withdrawal ? {
+      operation: 'wallet_withdrawal', recentOnly: true, requireConfirmedFailure: true, ...withdrawalRpcOptions,
+    } : {}),
     ...(record.kind === 'fast-collateral'
       ? {
           instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
@@ -99,7 +121,7 @@ export async function reconcilePendingTradeAction(input: {
   if (settled !== null) return settled;
   // Observe immediately after checkpointing, but let the original relay own the first send.
   if (walletSwap && (status === 'processed' || input.isSending?.())) return 'pending';
-  if (phoenixOrder && status === 'processed') return 'pending';
+  if ((phoenixOrder || withdrawal) && status === 'processed') return 'pending';
 
   // Nothing stored to inspect or resend, so the clock is the only bound there is — and here it is only
   // that: a limit on how long an untrackable record may linger, not a verdict on the transfer.
@@ -130,15 +152,17 @@ export async function reconcilePendingTradeAction(input: {
         rpcUrl: input.rpcUrl,
         signedTransactionBase64: record.signedTransactionBase64,
         signer: input.signer,
+        ...withdrawalRpcOptions,
       });
   if (!current) {
     // `processed` means a node has already observed execution. A dead recent blockhash prevents a new
     // landing, but it does not erase that observation; keep tracking until the cluster resolves it.
     if (status === 'processed') return 'pending';
-    if (walletSwap || registration || phoenixOrder) {
+    if (walletSwap || registration || phoenixOrder || withdrawal) {
       // A transaction can land between the first status read and the expiry check.
       const latest = await readSubmittedTransactionStatus({
         ...statusInput,
+        recentOnly: false,
         ...(expirySlot === undefined || expirySlot === null ? {} : { minimumContextSlot: expirySlot }),
       });
       const settledAfterExpiry = await settleObservedStatus(record, latest, priceMoved);
@@ -183,6 +207,7 @@ export async function reconcilePendingTradeAction(input: {
             rpcUrl: input.rpcUrl,
             signedTransactionBase64: record.signedTransactionBase64,
             waitForConfirmation: false,
+            ...withdrawalRpcOptions,
           })
         : await submitSignedLegacyTransaction({
           expectedSignature: record.signature,
@@ -192,6 +217,7 @@ export async function reconcilePendingTradeAction(input: {
           signedTransactionBase64: record.signedTransactionBase64,
           signer: input.signer,
           waitForConfirmation: false,
+          ...withdrawalRpcOptions,
         });
     if (result.status === 'confirmed') {
       if (tracksPhoenixCredit(record)) return 'indexing';
@@ -200,7 +226,7 @@ export async function reconcilePendingTradeAction(input: {
     }
     return 'pending';
   } catch (cause) {
-    if ((walletSwap || phoenixOrder) && cause instanceof SolanaRpcError) return 'pending';
+    if ((walletSwap || phoenixOrder || withdrawal) && cause instanceof SolanaRpcError) return 'pending';
     if (cause instanceof SolanaRpcError && cause.code.startsWith('rpc_-')) {
       await removePendingTradeAction(input.owner, input.provider);
       throw new TransactionSigningError(

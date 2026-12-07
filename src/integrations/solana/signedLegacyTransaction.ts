@@ -253,7 +253,9 @@ export async function submitSignedLegacyTransaction(input: {
   readonly owner: string;
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
+  readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly timeoutMs?: number;
   /** Recovery owners already poll status; false avoids nesting a 20-second confirmation loop. */
   readonly waitForConfirmation?: boolean;
 }): Promise<SubmittedTransactionResult> {
@@ -294,7 +296,8 @@ export async function submitSignedLegacyTransaction(input: {
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     idempotencyKey: input.idempotencyKey,
-    timeoutMs: 12_000,
+    timeoutMs: input.timeoutMs ?? 12_000,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
 
   return {
@@ -333,7 +336,9 @@ function localAuthority(signer: GatewayRequestSigner): LegacyTransactionAuthorit
 export async function storedLegacyTransactionIsCurrent(input: {
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
+  readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly timeoutMs?: number;
 }): Promise<boolean> {
   const transaction = Transaction.from(base64.decode(input.signedTransactionBase64));
   if (transaction.recentBlockhash === undefined) return false;
@@ -342,6 +347,8 @@ export async function storedLegacyTransactionIsCurrent(input: {
     params: [transaction.recentBlockhash, { commitment: 'confirmed' }],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   return result.value;
 }
