@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -27,7 +26,7 @@ export function MarketNewsSection({ data, gutter, status }: MarketBriefingState 
     <View style={styles.section}>
       <View style={[styles.header, { paddingHorizontal: gutter }]}>
         <Text accessibilityRole="header" style={styles.title}>Market news</Text>
-        {/* A flat white pill, as the filter pills are, with a forward arrow: it leads to the full list. */}
+        {/* A flat white pill, as the filter pills are: it leads to the full list. */}
         <PressableScale
           accessibilityLabel="All news"
           accessibilityRole="link"
@@ -37,7 +36,6 @@ export function MarketNewsSection({ data, gutter, status }: MarketBriefingState 
           style={styles.all}
         >
           <Text style={styles.link}>All news</Text>
-          <Ionicons color={colors.textPrimary} name="arrow-forward" size={16} />
         </PressableScale>
       </View>
       {stories.length > 0 ? (
@@ -67,9 +65,7 @@ const styles = StyleSheet.create({
   // 36 tall (44 to touch with its slop), 16 in, fully round, white on the grey page.
   all: {
     minHeight: 36,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs + 2,
+    justifyContent: 'center',
     paddingHorizontal: spacing.md,
     borderRadius: radii.pill,
     backgroundColor: light.pillOff,

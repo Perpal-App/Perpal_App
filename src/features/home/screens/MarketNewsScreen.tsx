@@ -4,7 +4,7 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
-import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
+import { PillFilters, type PillOption } from '@/components/ui/PillFilters';
 import { readAppConfig } from '@/config/appConfig';
 import { EventsPanel } from '@/features/home/components/EventsPanel';
 import { NewsArticleCard, NewsDataCredit } from '@/features/home/components/NewsArticleCard';
@@ -14,7 +14,7 @@ import { hasCoinGeckoNewsData, type NewsCategory } from '@/integrations/market-d
 import { interfaceType, layout, light, spacing } from '@/theme/tokens';
 
 type Filter = 'all' | NewsCategory | 'events';
-const FILTERS: readonly UnderlineTabOption<Filter>[] = [
+const FILTERS: readonly PillOption<Filter>[] = [
   { id: 'all', label: 'All' },
   { id: 'crypto', label: 'Crypto' },
   { id: 'perps', label: 'Perps' },
@@ -24,6 +24,11 @@ const FILTERS: readonly UnderlineTabOption<Filter>[] = [
   { id: 'events', label: 'Events' },
 ];
 
+/**
+ * All market news: the round back key and the title, the filter pills (only for categories the feed has),
+ * then the stories as flat white cards 8 apart, and the data credit at the foot when CoinGecko data is
+ * shown. `Events` swaps the stories for the events timeline and its Bitcoin chart (`EventsPanel`).
+ */
 export function MarketNewsScreen() {
   const config = readAppConfig();
   const gutter = useContentGutter();
@@ -51,10 +56,10 @@ export function MarketNewsScreen() {
         ListHeaderComponent={(
           <View style={styles.header}>
             <NewsScreenHeader fallback="/home" title="Market news" />
-            {options.length > 1 ? <UnderlineTabs options={options} selectedId={active} onSelect={setFilter} /> : null}
-            {articles.some(hasCoinGeckoNewsData) ? <NewsDataCredit /> : null}
+            {options.length > 1 ? <PillFilters inset={0} onSelect={setFilter} options={options} selected={active} /> : null}
           </View>
         )}
+        ListFooterComponent={active !== 'events' && articles.some(hasCoinGeckoNewsData) ? <NewsDataCredit /> : null}
         ListEmptyComponent={active === 'events' ? <EventsPanel data={data} /> : status === 'error' || !config.ok
           ? <Text style={styles.note}>News is temporarily unavailable.</Text>
           : <SkeletonText role="label" width="85%" />}
@@ -70,7 +75,8 @@ function NewsSeparator() {
 const styles = StyleSheet.create({
   list: { flex: 1 },
   content: { width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center', paddingBottom: spacing.xl },
-  header: { gap: spacing.xs, paddingBottom: spacing.md },
-  separator: { height: spacing.sm },
+  // 16 between the header and the pills, 16 under the pills before the first story.
+  header: { gap: spacing.md, paddingTop: spacing.xs, paddingBottom: spacing.md },
+  separator: { height: spacing.xs },
   note: { ...interfaceType.body, color: light.textSecondary },
 });

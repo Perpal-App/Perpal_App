@@ -118,7 +118,6 @@ export function AuthNavigationGate() {
               <Stack.Screen name="order-book/[venueRef]" />
               <Stack.Screen name="history" />
               <Stack.Screen name="news/index" />
-              <Stack.Screen name="news/article" />
             </Stack.Protected>
           </Stack>
           </View>

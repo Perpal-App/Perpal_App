@@ -1,35 +1,28 @@
-import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
-import { NewsArticleImage, formatArticleDate, presentNewsTokens } from '@/features/home/components/NewsArticleCard';
+import {
+  NewsArticleImage, NewsTokenRow, formatArticleDate, openNewsLink, presentNewsTokens,
+} from '@/features/home/components/NewsArticleCard';
 import type { MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
-
-/** Chips that fit one row on a phone; the rest are counted in a last chip. */
-const MAX_CHIPS = 3;
 
 /**
  * One story on Home's news carousel, flat like the banners: a white face with the big 32 corner, the
  * picture inset in it with the corner nested (24), the headline and its source and time, and the tokens it
- * names at the foot, in one row, each a flat grey key with its ticker and its 24h move in green or red.
- * With one or two tokens the price is shown too; with more there is room only for the move. The tokens
- * always sit at the card's foot, so every card in the row lines them up.
+ * names in one row at the foot (`NewsTokenRow`, shared with the news list), so every card in the row lines
+ * them up.
  */
 export function NewsSlide({ article, onOpen }: { readonly article: MarketNewsArticle; readonly onOpen: () => void }) {
-  const router = useRouter();
   const tokens = presentNewsTokens(article.relatedTokens);
-  const shown = tokens.slice(0, MAX_CHIPS);
-  const more = tokens.length - shown.length;
-  const withPrice = tokens.length <= 2;
   return (
     <PressableScale
-      accessibilityHint="Opens the story"
+      accessibilityHint="Opens the full story"
       accessibilityLabel={[article.headline, article.source, ...tokens.map(({ label }) => label)].join(', ')}
       accessibilityRole="button"
       onPress={() => {
         onOpen();
-        router.push({ pathname: '/news/article', params: { story: article.url } });
+        void openNewsLink(article.url);
       }}
       pressedScale={0.98}
       style={styles.card}
@@ -40,20 +33,7 @@ export function NewsSlide({ article, onOpen }: { readonly article: MarketNewsArt
           <Text numberOfLines={3} style={styles.title}>{article.headline}</Text>
           <Text numberOfLines={1} style={styles.meta}>{`${article.source} · ${formatArticleDate(article.publishedAtMs)}`}</Text>
         </View>
-        {shown.length === 0 ? null : (
-          <View style={styles.tokens}>
-            {shown.map((token) => (
-              <View key={token.id} style={styles.chip}>
-                <Text style={styles.ticker}>{token.symbol}</Text>
-                {withPrice && token.price !== null ? <Text style={styles.price}>{token.price}</Text> : null}
-                {token.move === null ? null : (
-                  <Text style={[styles.move, token.change !== null && token.change < 0 ? styles.down : styles.up]}>{token.move}</Text>
-                )}
-              </View>
-            ))}
-            {more > 0 ? <View style={styles.chip}><Text style={styles.price}>{`+${more}`}</Text></View> : null}
-          </View>
-        )}
+        <NewsTokenRow tokens={tokens} />
       </View>
     </PressableScale>
   );
@@ -76,24 +56,4 @@ const styles = StyleSheet.create({
   // Poppins SemiBold 17, 16.9:1 on white; the source and time in the secondary ink, 7.9:1.
   title: { ...typography.newsTitle, color: colors.textPrimary },
   meta: { ...typography.newsMeta, color: colors.textSecondary },
-  // One row, never wrapping, 8 between the keys.
-  tokens: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, overflow: 'hidden' },
-  // A flat grey key on the white card.
-  chip: {
-    flexShrink: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs + 2,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: light.newsChip,
-  },
-  // The ticker in the primary ink (15.2:1 on the key), the price in the secondary (7.0:1), the move in
-  // green or red (6.3:1, 6.8:1), signed, so it never relies on colour.
-  ticker: { ...typography.tileChip, color: colors.textPrimary },
-  price: { ...typography.tileChip, color: colors.textSecondary },
-  move: typography.tileChip,
-  up: { color: light.tileGain },
-  down: { color: light.tileLoss },
 });
