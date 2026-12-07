@@ -1,3 +1,4 @@
+import { raisedCardSurface } from '@/components/ui/RaisedCard';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
@@ -68,7 +69,7 @@ export function NewsArticleImage({ imageUrl, thumbnail = false, style }: {
   );
 }
 
-function presentNewsTokens(tokens: readonly NewsToken[]) {
+export function presentNewsTokens(tokens: readonly NewsToken[]) {
   const now = Date.now();
   return tokens.map((token) => {
     const fresh = token.observedAtMs !== null && now - token.observedAtMs < NEWS_PRICE_MAX_AGE_MS;
@@ -122,7 +123,8 @@ export async function openNewsLink(url: string): Promise<void> {
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: light.sheet, borderRadius: radii.panel, overflow: 'hidden' },
+  // The app's raised card (white face, grey edge, deeper lip), its image running to the edges.
+  card: { ...raisedCardSurface, overflow: 'hidden' },
   body: { padding: spacing.md, gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   copy: { flex: 1, minWidth: 0, gap: spacing.xs },

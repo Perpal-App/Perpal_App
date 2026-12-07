@@ -26,6 +26,7 @@ import { positionFigures, type LiquidationLevel } from '@/domain/portfolio/posit
 import { BalloonFigure } from '@/components/ui/BalloonFigure';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { useEditPhoenixProtection } from '@/features/trade/components/PhoenixProtectionHost';
+import { PositionProtectionRow } from '@/features/trade/components/PositionProtectionRow';
 import { formatPositionPrice, tickPlaces } from '@/features/trade/components/positionText';
 import type { PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
@@ -243,8 +244,13 @@ export function PositionCard({
         </View>
       </View>
       {editableProtection && editProtection !== null ? (
-        <ChunkyButton accessibilityLabel={`Edit TP/SL for ${position.symbol} ${side}, ${positionLabel}`}
-          disabled={closeDisabled} label="TP / SL" onPress={() => editProtection(position)} size="small" variant="neutral" />
+        <PositionProtectionRow
+          disabled={closeDisabled}
+          onEdit={() => editProtection(position, { leverage, mark: snapshot?.price ?? null, tickSize: market?.tickSize ?? '' })}
+          places={places}
+          position={position}
+          spoken={`${position.symbol} ${side}, ${positionLabel}`}
+        />
       ) : null}
     </View>
   );

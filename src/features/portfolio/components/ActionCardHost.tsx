@@ -4,7 +4,9 @@ import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { readAppConfig } from '@/config/appConfig';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
+import { MarketMoodPanel } from '@/features/home/public';
 import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
+import { PortfolioAnalysisPanel } from '@/features/portfolio/components/PortfolioAnalysisPanel';
 import { ReceivePanel } from '@/features/portfolio/components/ReceivePanel';
 import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
@@ -23,6 +25,8 @@ const TITLES: Record<ActionCardKind, string> = {
   swap: 'Swap',
   withdraw: 'Send',
   'return-legacy': 'Return previous funds',
+  analysis: 'Portfolio analysis',
+  'market-mood': 'Fear & Greed',
 };
 
 /**
@@ -53,13 +57,16 @@ export function ActionCardHost() {
       onClose={closeActionCard}
       visible={kind !== null}
     >
-      {shown === null ? null : <ActionCardBody kind={shown} swapRecovery={swapRecovery} />}
+      {shown === null ? null : shown === 'market-mood' ? <MarketMoodPanel />
+        : <ActionCardBody closing={kind === null} kind={shown} swapRecovery={swapRecovery} />}
     </ActionCard>
   );
 }
 
 /** Mounted only while a card is shown, so balances load only for an open card. */
-function ActionCardBody({ kind, swapRecovery }: {
+function ActionCardBody({ closing, kind, swapRecovery }: {
+  /** The card is on its way out (its content is kept through the exit). */
+  readonly closing: boolean;
   readonly kind: ActionCardKind;
   readonly swapRecovery: WalletSwapRecovery;
 }) {
@@ -78,6 +85,7 @@ function ActionCardBody({ kind, swapRecovery }: {
   });
 
   if (kind === 'receive') return <ReceivePanel />;
+  if (kind === 'analysis') return <PortfolioAnalysisPanel balances={wallet.balances} closing={closing} />;
   if (kind === 'swap') {
     return <WalletSwapPanel balances={wallet.balances} recovery={swapRecovery} />;
   }

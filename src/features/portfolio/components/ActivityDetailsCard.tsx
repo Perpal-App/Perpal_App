@@ -3,6 +3,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { ACTION_CARD_INNER_RADIUS, ActionCard } from '@/components/ui/ActionCard';
+import { InfoDialog } from '@/components/ui/InfoDialog';
+import type { DialogOrigin } from '@/components/motion/useDialogMorph';
+import { friendlyNotificationMessage } from '@/storage/notificationText';
 import { DetailRows, type DetailRow } from '@/features/portfolio/components/cardForm/DetailRows';
 import {
   activityDateTime,
@@ -47,6 +50,32 @@ export function ActivityDetailsCard({
   );
 }
 
+/**
+ * The same event in full in a card that grows from where it was tapped and closes on its X, for a screen
+ * that has no floating card of its own (the market screen's history).
+ */
+export function ActivityDetailsDialog({ item, onClose, origin }: {
+  readonly item: ActivityItem | null;
+  readonly onClose: () => void;
+  readonly origin: DialogOrigin | null;
+}) {
+  const shown = useRetainedValue(item);
+  const state = shown === null ? null : activityState(shown);
+  return (
+    <InfoDialog onClose={onClose} origin={origin} title={shown?.kind === 'trade' ? 'Trade details' : 'Details'} visible={item !== null}>
+      {shown === null || state === null ? null : <Details item={shown} state={state} />}
+    </InfoDialog>
+  );
+}
+
+/**
+ * A fact's value as the reader sees it: never a diagnostic. A protocol or network failure that reached a
+ * fact (a URL, an HTTP status, a JSON body, a stack) reads as one short plain reason instead.
+ */
+function cleanFact(row: DetailRow): DetailRow {
+  return row.value === null ? row : { ...row, value: friendlyNotificationMessage(row.value).replace(/\.$/u, '') };
+}
+
 function Details({
   item,
   state,
@@ -58,7 +87,7 @@ function Details({
   const rows: readonly DetailRow[] = [
     { label: 'Status', value: state.failed ? 'Failed' : state.pending ? 'Pending' : 'Confirmed' },
     { label: 'Date', value: activityDateTime(item.createdAtMs) },
-    ...item.facts,
+    ...item.facts.map(cleanFact),
   ];
 
   return (

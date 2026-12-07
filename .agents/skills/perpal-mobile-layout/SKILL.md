@@ -41,6 +41,12 @@ Keep the same visual hierarchy, base component sizes, reading order, and availab
 - Keep amounts, units, fees, leverage, liquidation, and confirmation details legible at full displayed precision. Stack labels and values or give long values their own rows. Keep all required details and the confirmation reachable through the intended flow at narrow widths and large text sizes. A layout change must preserve signing semantics.
 - Give charts, mascot animations, and images measured or capped bounds and preserve their aspect ratio. Reclaim space from decorative content on short screens before constraining forms. Animate transforms or opacity within the resulting layout. Review the settled layout, reduced motion, and fallback artwork.
 
+## Action rows
+
+- Two actions side by side: `ChunkyButton size="compact"`, the icon beside its label, equal halves.
+- Three actions share one row, never two over one: `ChunkyButton size="third"`, an 18pt 3D icon beside a one-word label on a 40 face, each `flex: 1` with an 8–12pt gap, so every label and icon fits a third of a 320pt window. Keep labels to one word ("Deposit", "Send", "Transfer").
+- Four or more actions are not a button row; use a quick-action menu or a list.
+
 ## Review and verification
 
 Check the changed surface against the applicable rows. Window dimensions are reproduction examples in logical units. Product support and component breakpoints come from the app and its actual content.

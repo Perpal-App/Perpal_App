@@ -27,7 +27,7 @@ const CARD_RADIUS = LOGO_SIZE / 2 + CARD_PADDING; // 32
 const USD_DECIMALS = 6;
 const EMPTY_ICON = 48;
 
-type Asset = {
+export type Asset = {
   readonly id: string;
   readonly symbol: string;
   /** Where it is held, including any share on Phoenix for combined USDC. */
@@ -137,13 +137,43 @@ function AssetSkeleton() {
   );
 }
 
+/** Everything held, unmerged and where it is held: the wallet's tokens, the Trading Account, the previous wallet. */
+export type Holdings = {
+  readonly wallet: readonly Asset[];
+  readonly trading: Asset | undefined;
+  readonly previous: readonly Asset[];
+  readonly previousTrading: readonly Asset[];
+};
+
 function buildAssets(
   balances: WalletBalances | null,
   snapshot: PhoenixPortfolioSnapshot | null,
   legacySnapshot: PhoenixPortfolioSnapshot | null,
   transferPending: boolean,
 ): readonly Asset[] {
-  if (balances === null) return [];
+  const held = listHoldings(balances, snapshot, legacySnapshot);
+  if (held === null) return [];
+  return [
+    ...withTradingUsdc(held.wallet, held.trading, snapshot, transferPending),
+    ...held.previous,
+    ...held.previousTrading,
+  ].sort((left, right) => {
+    if (left.usdBaseUnits === null) return right.usdBaseUnits === null ? 0 : 1;
+    if (right.usdBaseUnits === null) return -1;
+    return left.usdBaseUnits === right.usdBaseUnits ? 0 : left.usdBaseUnits > right.usdBaseUnits ? -1 : 1;
+  });
+}
+
+/**
+ * What the account holds, each holding where it is held and valued in USD: the list the asset rows merge
+ * and the portfolio analysis divides. `null` until the balances have loaded.
+ */
+export function listHoldings(
+  balances: WalletBalances | null,
+  snapshot: PhoenixPortfolioSnapshot | null,
+  legacySnapshot: PhoenixPortfolioSnapshot | null,
+): Holdings | null {
+  if (balances === null) return null;
   const config = readAppConfig();
   const configured = config.ok
     ? listTradingCollateralOptions(config.value.perps.usdcMint, config.value.perps.usdtMint)
@@ -196,15 +226,12 @@ function buildAssets(
     }];
   };
 
-  return [
-    ...withTradingUsdc(fromWallet(balances.mainWallet, 'Wallet', 'main'), fromPhoenix(snapshot, 'Phoenix wallet', 'trading')[0], snapshot, transferPending),
-    ...fromWallet(balances.tradingWallet, 'Previous wallet', 'previous'),
-    ...fromPhoenix(legacySnapshot, 'Previous trading', 'phoenix-previous'),
-  ].sort((left, right) => {
-    if (left.usdBaseUnits === null) return right.usdBaseUnits === null ? 0 : 1;
-    if (right.usdBaseUnits === null) return -1;
-    return left.usdBaseUnits === right.usdBaseUnits ? 0 : left.usdBaseUnits > right.usdBaseUnits ? -1 : 1;
-  });
+  return {
+    wallet: fromWallet(balances.mainWallet, 'Wallet', 'main'),
+    trading: fromPhoenix(snapshot, 'Trading Account', 'trading')[0],
+    previous: fromWallet(balances.tradingWallet, 'Previous wallet', 'previous'),
+    previousTrading: fromPhoenix(legacySnapshot, 'Previous trading', 'phoenix-previous'),
+  };
 }
 
 /**
@@ -224,7 +251,7 @@ function withTradingUsdc(
   const shareAmount = (value: bigint) => formatDetailedUsd(amountFromBaseUnits(value, USD_DECIMALS));
   const share = transferPending ? 'Transfer confirming'
     : !flat && reserved > 0n ? `${shareAmount(reserved)} in trade`
-      : `${shareAmount(trading.baseUnits)} in Phoenix wallet`;
+      : `${shareAmount(trading.baseUnits)} in Trading Account`;
   const index = wallet.findIndex((asset) => asset.mint !== null && asset.mint === trading.mint);
   const held = index < 0 ? null : wallet[index] ?? null;
   const total = trading.baseUnits + (held?.baseUnits ?? 0n);

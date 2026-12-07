@@ -8,19 +8,17 @@ import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
-import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
-import { FearGreedCard } from '@/features/home/components/FearGreedCard';
-import {
-  MarketMoversSection,
-  type MoverEntry,
-} from '@/features/home/components/MarketMoversSection';
+import { MarketMoodRow, hasMarketMood } from '@/features/home/components/MarketMoodRow';
+import { usePublishMarketMood } from '@/features/home/hooks/marketMoodStore';
+import { HomeBanners } from '@/features/home/components/HomeBanners';
+import { MarketTilesSection, type MoverEntry } from '@/features/home/components/MarketTilesSection';
 import { MarketNewsSection } from '@/features/home/components/MarketNewsSection';
 import { NotificationsPanel } from '@/features/home/components/NotificationsPanel';
-import { LessonProgress } from '@/features/home/components/LessonProgress';
 import { useFearGreed } from '@/features/home/hooks/useFearGreed';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
+import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
@@ -36,15 +34,19 @@ export function HomeScreen() {
   const { width } = useWindowDimensions();
   // A narrow window buys width back from the margin, not from the content (`layout.compactWidth`).
   const gutter = width < layout.compactWidth ? layout.screenPaddingCompact : layout.screenPadding;
+  const inset = useMemo(() => ({ paddingHorizontal: gutter }), [gutter]);
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
   const Avatar = avatarForAddress(mainWallet.embeddedWalletAddress);
+  const name = usePrivyAuth().profile.name?.trim() || null;
   const venue = usePhoenixMarkets(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
     config.ok ? config.value.perps.phoenixAssetOrigin : '',
     config.ok ? config.value.perps.phoenixWsOrigin : '',
   );
   const fearGreed = useFearGreed(config.ok ? config.value.api.fearGreedUrl : '');
+  // Shared with the full card, which rises in the tab shell's card host.
+  usePublishMarketMood(fearGreed);
   const briefing = useMarketBriefing(
     config.ok ? config.value.api.marketBriefingUrl : '',
   );
@@ -88,8 +90,10 @@ export function HomeScreen() {
   );
 
   return (
-    <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
-      <RiseInView style={styles.header}>
+    // The gutter is each section's own, not the column's, so the banners can run to the screen's edges
+    // and use it (no negative margins anywhere).
+    <AppScreen contentContainerStyle={styles.content}>
+      <RiseInView style={[styles.header, inset]}>
         <View style={styles.identity}>
           {/* Assigned from the wallet address, so a given wallet always wears the same face. */}
           <View accessibilityElementsHidden style={styles.avatar}>
@@ -99,8 +103,8 @@ export function HomeScreen() {
             <Text accessibilityRole="header" style={styles.greeting}>
               {greeting()}
             </Text>
-            {/* Placeholder until lessons exist; wire to the lesson store then. */}
-            <LessonProgress percent={LESSON_PROGRESS_PLACEHOLDER} />
+            {/* The reader's name under the greeting, as on Profile; left out while there is none. */}
+            {name === null ? null : <Text numberOfLines={1} style={styles.name}>{name}</Text>}
             {/* Shown only when there is something to do: the address itself is not. */}
             {mainWallet.embeddedWalletAddress === null && !mainWalletPending ? (
               <PressableScale
@@ -122,8 +126,24 @@ export function HomeScreen() {
         />
       </RiseInView>
 
+      {/* The banners first under the header: the upcoming lessons, then what the app can do. */}
       <RiseInView delay={motion.rise.stagger} layout={layoutMorph()}>
-        <MarketNewsSection {...briefing} />
+        <HomeBanners gutter={gutter} />
+      </RiseInView>
+      {/* A minimal row that opens into the full reading. Left out, gap and all, when there is no reading
+          and none coming, so Home never shows a failure. */}
+      {hasMarketMood(fearGreed) ? (
+        <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()} style={inset}>
+          <MarketMoodRow {...fearGreed} />
+        </RiseInView>
+      ) : null}
+      {/* Runs to the screen's edges: the tiles pad themselves onto the gutter. */}
+      <RiseInView delay={motion.rise.stagger * 3} layout={layoutMorph()}>
+        <MarketTilesSection entries={ranked} gutter={gutter} onSelect={openMarket} pending={pending} />
+      </RiseInView>
+      {/* Runs to the screen's edges, as the banners do: the carousel pads itself onto the gutter. */}
+      <RiseInView delay={motion.rise.stagger * 4} layout={layoutMorph()}>
+        <MarketNewsSection {...briefing} gutter={gutter} />
       </RiseInView>
 
       {/* Every section below the header carries the same layout spring, and it has to be every one
@@ -133,18 +153,8 @@ export function HomeScreen() {
           was the rough shift: the movers list grew smoothly while the news below it jumped. Shared
           physics matters for the same reason; two springs at different rates visibly come apart. */}
 
-      {/* Extra air either side of the sentiment block, which has no container of its own. */}
-      <RiseInView
-        delay={motion.rise.stagger}
-        layout={layoutMorph()}
-        style={styles.sentiment}
-      >
-        <FearGreedCard {...fearGreed} />
-      </RiseInView>
+      {/* Each section rises a beat after the one above: one short cascade down the screen. */}
 
-      <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()}>
-        <MarketMoversSection entries={ranked} onSelect={openMarket} pending={pending} />
-      </RiseInView>
 
     </AppScreen>
   );
@@ -163,7 +173,8 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     // The floating bar draws over this screen, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
-    gap: spacing.lg,
+    // 24 between the screen's sections, on the 8pt grid.
+    gap: spacing.xl,
   },
   header: {
     flexDirection: 'row',
@@ -187,6 +198,7 @@ const styles = StyleSheet.create({
   headingCopy: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'flex-start', gap: 2 },
   // The screen's title: the brand face, bold, one line on any phone at default text size.
   greeting: { ...typography.greeting, flexShrink: 1, color: colors.textPrimary },
+  // Poppins Medium 13 in the secondary ink, 6.8:1 on the page.
+  name: { ...typography.progressLabel, flexShrink: 1, color: colors.textSecondary },
   walletAction: { ...typography.label, color: colors.accentSoft },
-  sentiment: { marginTop: spacing.xs, marginBottom: spacing.xs },
 });

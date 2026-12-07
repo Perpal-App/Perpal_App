@@ -3,8 +3,10 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { colors, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { BalloonFigure } from '@/components/ui/BalloonFigure';
+import { ConfirmDialog, type DialogOrigin } from '@/components/ui/ConfirmDialog';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { colors, light, neutral, spacing, typography } from '@/theme/tokens';
 
 /** A label and its figure; `null` while the figure is still being worked out (a placeholder holds it). */
 export type ConfirmRow = {
@@ -14,8 +16,28 @@ export type ConfirmRow = {
   /** Rows sharing a section sit together on their own panel under its name (`Back to wallet`). */
   readonly section?: string;
 };
+/** Where the money goes: two of the app's accounts, each with its 3D object. */
+export type ConfirmRoute = {
+  readonly from: { readonly label: string; readonly icon: Icon3DName };
+  readonly to: { readonly label: string; readonly icon: Icon3DName };
+};
 export type ConfirmQuestion = {
   readonly title: string;
+  /** Shown first: from one account to the other, with the transfer mark between. */
+  readonly route?: ConfirmRoute;
+  /**
+   * The one figure the question is about (`You receive`), drawn as the trade cards' 3D balloon figure;
+   * `null` while it is worked out. `unit` sits beside it (`USDC`); `credit` adds the 3D plus before it, for
+   * money arriving.
+   */
+  readonly hero?: {
+    readonly label: string;
+    readonly value: string | null;
+    readonly unit?: string;
+    readonly credit?: boolean;
+  };
+  /** The control the question was asked from, in window coordinates: the card grows out of it and back. */
+  readonly origin?: DialogOrigin;
   readonly rows: readonly ConfirmRow[];
   /** The action's label, or the reason it cannot go (shown greyed). */
   readonly confirm: { readonly label: string; readonly enabled: boolean };
@@ -100,11 +122,31 @@ export function ConfirmQuestionHost() {
       confirmLoading={shown.busy === true}
       onCancel={() => question?.answer(false)}
       onConfirm={() => question?.answer(true)}
+      origin={shown.origin ?? null}
       title={shown.title}
       tone={shown.tone ?? 'accent'}
       visible={question !== null}
     >
       <ScrollView contentContainerStyle={styles.groups} style={styles.scroll}>
+        {shown.route === undefined ? null : <Route route={shown.route} />}
+        {shown.hero === undefined ? null : (
+          <View accessibilityLabel={`${shown.hero.label}, ${shown.hero.value ?? 'loading'}`} accessible style={styles.hero}>
+            <Text style={styles.heroLabel}>{shown.hero.label}</Text>
+            {shown.hero.value === null ? (
+              <SkeletonText metrics={typography.heroFigure} width={160} />
+            ) : (
+              <View style={styles.heroLine}>
+                {shown.hero.credit === true ? (
+                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <Icon3D name="deposit" size={HERO_ICON} />
+                  </View>
+                ) : null}
+                <BalloonFigure size={HERO_SIZE} text={shown.hero.value} tone="up" />
+                {shown.hero.unit === undefined ? null : <Text style={styles.heroUnit}>{shown.hero.unit}</Text>}
+              </View>
+            )}
+          </View>
+        )}
         {sections(shown.rows).map((group) => (
           <View key={group.name ?? 'main'} style={styles.group}>
             {group.name === undefined ? null : (
@@ -135,6 +177,38 @@ export function ConfirmQuestionHost() {
   );
 }
 
+/**
+ * From one account to the other, straight on the card: each end its 3D object, large, with no plate, its
+ * side (`From`, `To`) and its name centred under it; the transfer mark between, centred on the objects.
+ * Both ends are the same column shape and start at the same top, so names of any length stay aligned.
+ */
+function Route({ route }: { readonly route: ConfirmRoute }) {
+  const end = (side: 'From' | 'To', account: ConfirmRoute['from']) => (
+    <View accessibilityLabel={`${side} ${account.label}`} accessible style={styles.end}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={account.icon} size={ROUTE_ICON} />
+      </View>
+      <Text style={styles.endSide}>{side}</Text>
+      <Text style={styles.endName}>{account.label}</Text>
+    </View>
+  );
+  return (
+    <View style={styles.route}>
+      {end('From', route.from)}
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.via}>
+        <Icon3D name="transfer" size={VIA_ICON} />
+      </View>
+      {end('To', route.to)}
+    </View>
+  );
+}
+
+/** The hero's balloon figure and the 3D plus beside a credit. */
+const HERO_SIZE = 34;
+const HERO_ICON = 30;
+const ROUTE_ICON = 56;
+const VIA_ICON = 28;
+
 /** The rows in order, grouped by section: the unnamed rows first as the summary, then each named group. */
 function sections(rows: readonly ConfirmRow[]): readonly { readonly name: string | undefined; readonly rows: readonly ConfirmRow[] }[] {
   const groups: { name: string | undefined; rows: ConfirmRow[] }[] = [];
@@ -148,30 +222,40 @@ function sections(rows: readonly ConfirmRow[]): readonly { readonly name: string
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
-  groups: { gap: spacing.md },
+  // Everything on the 8pt grid: 24 between the card's blocks, 8 or 16 inside them, 4 only between a
+  // label and the line it names.
+  groups: { gap: spacing.xl },
+  // The route: two equal columns from the same top, the mark between them on the objects' centre line.
+  route: { flexDirection: 'row', alignItems: 'flex-start' },
+  end: { flex: 1, minWidth: 0, alignItems: 'center', gap: spacing.xxs },
+  // 12 secondary, 7.9:1 on white, a little room under the object; the name Poppins SemiBold 14, 16.9:1.
+  endSide: { ...typography.positionStatLabel, marginTop: spacing.xs, color: colors.textSecondary },
+  endName: { ...typography.chipLabel, textAlign: 'center', color: colors.textPrimary },
+  via: { width: spacing.xxxl, height: ROUTE_ICON, alignItems: 'center', justifyContent: 'center' },
+  // The figure the question is about, centred and large: Inter Bold 26, 16.9:1 on white.
+  hero: { alignItems: 'center', gap: spacing.xs },
+  heroLabel: { ...typography.positionStatLabel, color: colors.textSecondary },
+  heroLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  // The unit beside the balloon, in the same green it is lit in, a step down so the number leads.
+  heroUnit: { ...typography.assetTicker, color: light.balloon.up.deep },
   group: { gap: spacing.xs },
-  // A small group name over its panel: 13 semibold, 7.9:1 on white.
-  sectionName: { ...typography.caption, fontSize: 13, color: colors.textSecondary, paddingHorizontal: spacing.xxs },
-  // Light grey on the white card (neutral 3), the 16 corner inside the card's 24.
-  panel: {
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
-    borderCurve: 'continuous',
-    backgroundColor: neutral[3],
-  },
+  // A small group name over its rows: 13 semibold, 7.9:1 on white.
+  sectionName: { ...typography.caption, fontSize: 13, color: colors.textSecondary },
+  // The rows straight on the white card, like the analysis legend: no panel, no box, an even 8pt rhythm.
+  panel: { gap: spacing.xs },
   row: {
-    minHeight: 44,
+    minHeight: spacing.xxl,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
-    paddingVertical: spacing.xs,
   },
-  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: neutral[6] },
+  // A faint rule above every row but the first, the only thing that groups them.
+  divided: { paddingTop: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: neutral[5] },
   stacked: { flexDirection: 'column', alignItems: 'stretch', gap: spacing.xxs },
-  // 14, 7.0:1 on the panel.
+  // 14, 7.9:1 on white.
   label: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
-  // Inter SemiBold 15 tabular, 15.2:1 on the panel.
+  // Inter SemiBold 15 tabular, 16.9:1 on white.
   value: { ...typography.rowFigure, flexShrink: 1, minWidth: 0, color: colors.textPrimary, textAlign: 'right' },
   stackedValue: { textAlign: 'left' },
 });

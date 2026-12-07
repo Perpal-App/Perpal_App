@@ -1,26 +1,18 @@
-import { Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { amountFromBaseUnits, formatAmount, formatPerpPrice, parseAmount } from '@/domain/money/amount';
 import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
-import { light, typography } from '@/theme/tokens';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { TicketFigure } from './TicketFigure';
-
 const price = (value: string) => formatPerpPrice(parseAmount(value, 10));
 const sol = (value: bigint) => `${formatAmount(amountFromBaseUnits(value, 9))} SOL`;
-const detail = { ...typography.bodyCompact, color: light.textSecondary };
-
-export function TicketOrderQuote({ asset, plan }: { readonly asset: string; readonly plan: PhoenixOrderPlan }) {
-  const change = plan.positionChange;
+export function TicketOrderQuote({ plan }: { readonly plan: PhoenixOrderPlan }) {
   const rent = (plan.setupRentLamports ?? 0n) + (plan.walletFunding?.rentLamports ?? 0n);
-  const hasProtection = plan.takeProfit !== null || plan.stopLoss !== null;
   const cross = plan.marginMode === 'cross';
   return (
     <>
-      {change === null ? null : (
-        <Text accessibilityLiveRegion="polite" style={detail}>
-          {positionUpdateNote(change, plan.side, asset)}
-        </Text>
-      )}
       {plan.risk?.liquidationPrice == null ? null : (
         <TicketFigure
           label={cross ? 'Est. cross liq.' : 'Est. liquidation'}
@@ -31,25 +23,114 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
       )}
       {plan.takeProfit === null ? null : <TicketFigure label="Take profit" value={price(plan.takeProfit.stopPrice)} wrap />}
       {plan.stopLoss === null ? null : <TicketFigure label="Stop loss" value={price(plan.stopLoss.stopPrice)} wrap />}
-      {hasProtection && change !== null ? (
-        <Text style={detail}>These triggers replace any existing TP/SL.</Text>
-      ) : null}
-      {change?.kind === 'reverse' && !hasProtection ? (
-        <Text style={detail}>Set TP/SL for the new side after the fill.</Text>
-      ) : null}
       {rent === 0n ? null : <TicketFigure label="Account rent" value={sol(rent)} wrap />}
     </>
   );
 }
 
+/**
+ * The notes for an order on a market the reader already holds, under the figures and across the ticket's
+ * full width, the way its chips and keypad are: the card's edge on theirs, its icon on the figures' labels.
+ * `null` when there is nothing to say.
+ */
+export function TicketOrderNotices({ asset, plan }: { readonly asset: string; readonly plan: PhoenixOrderPlan }) {
+  const change = plan.positionChange;
+  const hasProtection = plan.takeProfit !== null || plan.stopLoss !== null;
+  const replaces = hasProtection && change !== null;
+  const reverseHint = change?.kind === 'reverse' && !hasProtection;
+  if (change === null && !replaces && !reverseHint) return null;
+  return (
+    <View style={styles.notices}>
+      {change === null ? null : (
+        <TicketNotice icon="warning" live {...positionUpdateNote(change, plan.side, asset)} tone="gold" />
+      )}
+      {replaces ? <TicketNotice icon="bullseye" text="Replaces your current TP/SL" tone="sky" /> : null}
+      {reverseHint ? <TicketNotice icon="bullseye" text="Set TP/SL after it fills" tone="sky" /> : null}
+    </View>
+  );
+}
+
+/**
+ * A note about a trade on a market the reader already holds, set apart from the figures as its own small
+ * solid card: a 3D mark, then the line, on a filter key's fill with a 2pt lip in the same hue. Gold for what
+ * the order does to the open position, sky for what it does to its TP/SL. Fades in where it lands.
+ */
+function TicketNotice({ icon, live = false, text, tone, value }: {
+  readonly icon: Icon3DName;
+  readonly live?: boolean;
+  readonly text: string;
+  readonly tone: 'gold' | 'sky';
+  /** A figure set at the card's right edge, like the rows above: the position's size after the order. */
+  readonly value?: string;
+}) {
+  const reduceMotion = useReducedMotion();
+  const key = light.filterKey[tone];
+  return (
+    <Animated.View
+      {...(reduceMotion ? {} : { entering: FadeIn.duration(motion.valueFadeMs) })}
+      style={[styles.notice, { backgroundColor: key.fill, borderBottomColor: key.lip }]}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={icon} size={NOTICE_ICON} />
+      </View>
+      <Text
+        {...(live ? { accessibilityLiveRegion: 'polite' as const } : {})}
+        accessibilityLabel={value === undefined ? text : `${text}, ${value}`}
+        numberOfLines={1}
+        style={styles.noticeText}
+      >
+        {text}
+      </Text>
+      {value === undefined ? null : (
+        <Text
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+          numberOfLines={1}
+          style={[styles.noticeValue, { color: key.ink }]}
+        >
+          {value}
+        </Text>
+      )}
+    </Animated.View>
+  );
+}
+
+const NOTICE_ICON = 24;
+
+const styles = StyleSheet.create({
+  // The notes as one group: 12 clear of the last figure, 8 between them.
+  notices: { marginTop: spacing.sm, gap: spacing.xs },
+  // Its own card across the ticket's width. 8 in at the sides, the figures' own inset, so the icon starts on
+  // the labels' edge and the size ends on the values'; 12 top and bottom; the 16 corner; the hue's lip.
+  notice: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
+    borderBottomWidth: 2,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+  },
+  // 14 in the hue's ink: gold 5.5:1, sky 5.6:1 on the fill.
+  // One line, bold 14 in the primary ink (14.8:1 on gold, 13.7:1 on sky): read before the order. The
+  // text takes the width and gives way first; the figure keeps its whole width at the right.
+  noticeText: { ...typography.noticeLabel, flex: 1, minWidth: 0, color: colors.textPrimary },
+  // Inter SemiBold 15 tabular, the figures' face; gold 5.5:1, sky 5.6:1.
+  noticeValue: { ...typography.positionStatValue, flexShrink: 0, includeFontPadding: false },
+});
+
 function positionUpdateNote(
   change: NonNullable<PhoenixOrderPlan['positionChange']>,
   side: PhoenixOrderPlan['side'],
   asset: string,
-): string {
-  if (change.kind === 'close') return `Closes your ${asset} ${change.previous.side}.`;
-  const size = `${change.projectedAmount}\u00a0${asset}`;
-  if (change.kind === 'reverse') return `Reverses to a ${size} ${side}.`;
-  const action = change.kind === 'increase' ? 'Increases' : 'Reduces';
-  return `${action} your ${change.previous.side} to ${size}.`;
+): { readonly text: string; readonly value?: string } {
+  // One line, said against the trade already open on this market ("your open short"), so it is clear the
+  // order changes that one rather than opening another. The size it comes to sits at the right.
+  const open = `your open ${change.previous.side}`;
+  if (change.kind === 'close') return { text: `Closes ${open}` };
+  const value = `${change.projectedAmount}\u00a0${asset}`;
+  if (change.kind === 'reverse') return { text: `Flips ${open} to ${side}`, value };
+  return { text: `${change.kind === 'increase' ? 'Adds to' : 'Reduces'} ${open}`, value };
 }

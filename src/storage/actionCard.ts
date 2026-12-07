@@ -2,7 +2,7 @@
  * Which quick-action card is open, if any: receive, swap, or withdraw. One card host is mounted in
  * the tab shell; any screen opens a card here instead of navigating to a separate screen.
  */
-export type ActionCardKind = 'receive' | 'swap' | 'withdraw' | 'return-legacy';
+export type ActionCardKind = 'receive' | 'swap' | 'withdraw' | 'return-legacy' | 'analysis' | 'market-mood';
 
 let current: ActionCardKind | null = null;
 const listeners = new Set<() => void>();

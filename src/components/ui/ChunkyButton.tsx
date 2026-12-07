@@ -21,6 +21,8 @@ const FACE_HEIGHT = 52;
 const COMPACT_FACE_HEIGHT = 44;
 /** Small face: a 32 key plus its lip, for the one action in a card's header; `hitSlop` makes up the target. */
 const SMALL_FACE_HEIGHT = 32;
+/** A third of a row: a 40 face with the icon beside a one-word label, for three actions sharing one row. */
+const THIRD_FACE_HEIGHT = 40;
 const PRESS_IN = { duration: 70, easing: Easing.out(Easing.quad) } as const;
 
 export type ChunkyButtonVariant = 'primary' | 'soft' | 'grey' | 'orange' | 'green' | 'red' | 'blue' | 'neutral' | 'onSolid';
@@ -67,9 +69,10 @@ type ChunkyButtonProps = Naming & {
   variant?: ChunkyButtonVariant;
   /**
    * `compact` for a pair of actions inside a card: a 44 face, 20 icon slot, smaller label. `small` for
-   * a card's one header action: a 32 face and the chip label; give it `hitSlop` to reach 44.
+   * a card's one header action: a 32 face and the chip label; give it `hitSlop` to reach 44. `third` for
+ * three actions in one row: the icon beside a one-word label on a 40 face.
    */
-  size?: 'regular' | 'compact' | 'small';
+  size?: 'regular' | 'compact' | 'small' | 'third';
   /** Extends the touch target past a small face. */
   hitSlop?: Insets;
 };
@@ -146,7 +149,8 @@ export function ChunkyButton({
     opacity: dim.get(),
     transform: [{ scale: reduceMotion ? 1 : 1 - pressed.get() * motion.buttonSquash }],
   }));
-  const faceHeight = size === 'small' ? SMALL_FACE_HEIGHT : size === 'compact' ? COMPACT_FACE_HEIGHT : FACE_HEIGHT;
+  const faceHeight = size === 'small' ? SMALL_FACE_HEIGHT : size === 'third' ? THIRD_FACE_HEIGHT
+    : size === 'compact' ? COMPACT_FACE_HEIGHT : FACE_HEIGHT;
 
   return (
     <AnimatedPressable
@@ -181,6 +185,7 @@ export function ChunkyButton({
           // One solid, plain fill: the depth is the lip under it, never a gradient or a sheen on it.
           { minHeight: faceHeight, borderColor: tone.lip, backgroundColor: tone.face },
           size === 'small' && styles.smallFace,
+          size === 'third' && styles.thirdFace,
           faceStyle,
         ]}
       >
@@ -197,6 +202,7 @@ export function ChunkyButton({
                   styles.label,
                   size === 'compact' && styles.compactLabel,
                   size === 'small' && styles.smallLabel,
+                  size === 'third' && styles.thirdLabel,
                   { color: tone.label },
                 ]}
               >
@@ -240,4 +246,7 @@ const styles = StyleSheet.create({
   compactLabel: typography.buttonCompact,
   smallFace: { paddingHorizontal: spacing.md },
   smallLabel: typography.chipLabel,
+  // The icon beside its label, centred, tight at the sides so a one-word label fits a third of a row.
+  thirdFace: { gap: spacing.xxs, paddingHorizontal: spacing.xxs },
+  thirdLabel: typography.chipLabel,
 });

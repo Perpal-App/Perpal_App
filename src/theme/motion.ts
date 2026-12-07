@@ -407,6 +407,20 @@ export const motion = {
    * `restMs`, and crosses again, for as long as the card is on screen. Transform only, on the UI thread.
    */
   balanceShine: { sweepMs: 1400, restMs: 3600 },
+  /**
+   * The portfolio analysis, opening like an iOS widget: the ring's arcs grow round from the top on
+   * `open`, the legend's rows rise `rowRise` points into place `rowStaggerMs` apart on `row`, and on
+   * close it all winds back in `closeMs`, eased in. Dash props of a few SVG circles, transform and opacity,
+   * on the UI thread.
+   */
+  analysis: {
+    /** The arcs growing round: a duration-based spring that just overshoots, then settles. */
+    open: { duration: 720, dampingRatio: 0.72 },
+    closeMs: 180,
+    row: { duration: 420, dampingRatio: 0.8 },
+    rowStaggerMs: 55,
+    rowRise: 10,
+  },
   positionCard: {
     nudge: 3,
     outMs: 100,
@@ -523,5 +537,58 @@ export const motion = {
     enter: { duration: 520, dampingRatio: 0.7 },
     enterDelayMs: 70,
     fadeMs: 160,
+  },
+  /**
+   * Home's banners: the carousel moves on by itself every `autoplayMs` while Home is in front and nobody
+   * is touching it (never under reduce motion), and waits `resumeMs` after a swipe before it carries on.
+   * The page dot's pill slides with the scroll itself, transform only.
+   */
+  // `glideMs`: the autoplay's move to the next banner, UIKit's ease-in-out on the UI thread, a page's
+  // paging pace (iOS pages in about 0.35 to 0.45 s).
+  banner: { autoplayMs: 4000, resumeMs: 5000, glideMs: 420 },
+  /**
+   * Fear & Greed's card (it rises like the swap card, `ActionCard`): the gauge's knob sweeps from the
+   * scale's start to the reading on `knob`, a soft spring with a little give, and pops on `markerPop`.
+   */
+  mood: {
+    knob: { duration: 620, dampingRatio: 0.78 },
+    markerPop: { duration: 420, dampingRatio: 0.6 },
+    markerFrom: 0.4,
+    /**
+     * The 30-day line draws in left to right over `chartDrawMs` on an ease-out (a window sliding open over
+     * it, transform only), each time the card opens or the history changes; the end dot pops on
+     * `markerPop` as the line reaches it, `chartDotDelayMs` in.
+     */
+    chartDrawMs: 340,
+    chartDotDelayMs: 260,
+    /**
+     * Home's Fear & Greed row: two rings ripple out of the reading's key, one after the other, to say it
+     * can be tapped and that the reading is live. Each grows to `rippleScale` and fades from
+     * `rippleOpacity` over `rippleMs`, the second `rippleMs / 2` behind, then rests `rippleRestMs`.
+     * Transform and opacity only; only while Home is in front; a single still ring under reduce motion.
+     */
+    rippleMs: 1600,
+    rippleRestMs: 900,
+    rippleScale: 1.7,
+    rippleOpacity: 0.45,
+  },
+  /**
+   * Home's market tiles: the chosen pill's dark fill fades in over `pillMs`, in place (on the UI thread); the old tiles
+   * are hidden on the tap and the new ones fade in over `tilesInMs`, drifting `drift` points in from the
+   * right, from the frame they are first drawn. The row itself is a plain native scroll,
+   * so it moves at the display's rate under the finger.
+   */
+  tiles: { pillMs: 180, tilesInMs: 240, drift: 16 },
+  /**
+   * A market tile's favourite star: keeping one dips it to 72% over `dipMs` and springs it back on `pop`
+   * (bouncy, so it overshoots and settles) with a turn, while gold sparks travel `sparkReach` points out and
+   * fade over `burstMs`; letting one go dips to 82% and settles on `settle`.
+   */
+  star: {
+    dipMs: 90,
+    pop: { duration: 460, dampingRatio: 0.42 },
+    settle: { duration: 280, dampingRatio: 0.8 },
+    burstMs: 460,
+    sparkReach: 22,
   },
 } as const;

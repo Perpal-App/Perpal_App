@@ -1,6 +1,7 @@
 import { Circle, G, Path, Rect } from 'react-native-svg';
 import { Object3D, type Object3DProps } from '@/assets/svg/icons3d/Object3D';
 import { XTile3D } from '@/assets/svg/icons3d/XTile3D';
+import { ACCOUNT_ICONS } from '@/assets/svg/icons3d/accountIcons3d';
 import { light } from '@/theme/tokens';
 
 type Spec = Omit<Object3DProps, 'size'>;
@@ -142,6 +143,42 @@ const ICONS = {
     tone: light.object3dRed,
     extruded: (paint: string) => (
       <Path d="M14.3 16.4h5.2v-5.2" fill="none" stroke={paint} strokeWidth={3.4} {...round} />
+    ),
+  },
+  // Transfer between the app's own accounts: two flat arrows, one over the other, the top pointing right
+  // and the bottom pointing left, line-built like the trend so they extrude the same way, in sky. Never
+  // the swap's circling arrows: nothing is exchanged, it only moves.
+  // The two arrows sit 11 apart with heads 2.8 deep, so a clear gap stays between them after the side
+  // drops: they read as two moves, never one shape.
+  transfer: {
+    shape: 'M4.6 6.2h13.6M19.4 17.4H5.8',
+    strokeWidth: 2.8,
+    tone: light.object3dSky,
+    extruded: (paint: string) => (
+      <Path d="M15.4 3.4 18.2 6.2l-2.8 2.8M8.6 14.6 5.8 17.4l2.8 2.8" fill="none" stroke={paint} strokeWidth={2.8} {...round} />
+    ),
+  },
+  // Portfolio analysis: a white pie with one slice pulled out, in a paler step, so it reads as a chart
+  // that splits the balance and holds on the graphite balance card (the tab's own pie stays blue).
+  analysis: {
+    shape: 'M10.6 4.2v8.6h8.6a8.6 8.6 0 1 1-8.6-8.6Z',
+    tone: light.object3dWhite,
+    details: () => (
+      <Path d="M13 2.6a8.4 8.4 0 0 1 8.4 8.4H13Z" fill={light.object3dWhite.deep} />
+    ),
+  },
+  // Take profit / stop loss: a bullseye, the trade's targets. A red board with a white ring and a white
+  // bull, and a short blue dart with gold flights struck in its centre from the upper right.
+  bullseye: {
+    shape: 'M11 3.2a8.6 8.6 0 1 1 0 17.2 8.6 8.6 0 0 1 0-17.2Z',
+    tone: light.object3dRed,
+    details: () => (
+      <G>
+        <Circle cx={11} cy={11.8} fill="none" r={5.2} stroke={WHITE} strokeWidth={1.9} />
+        <Circle cx={11} cy={11.8} fill={WHITE} r={1.9} />
+        <Path d="M11.4 11.4 18.6 4.2" fill="none" stroke={light.object3dBlue.deep} strokeWidth={2.2} {...round} />
+        <Path d="M17.2 3.2l1.6 1.6 1.9-.4-.4 1.9 1.6 1.6-3.4.3Z" fill={light.object3dGold.base} />
+      </G>
     ),
   },
   // A position's size: the same stack of three rounded slabs as `coins`, with the same white rim marks,
@@ -372,8 +409,9 @@ const ICONS = {
     ),
   },
 } satisfies Record<string, Spec>;
-
-export type Icon3DName = keyof typeof ICONS | 'x';
+/** The whole set: these, and the app's accounts (`accountIcons3d`), kept in their own file. */
+const ALL = { ...ICONS, ...ACCOUNT_ICONS };
+export type Icon3DName = keyof typeof ALL | 'x';
 
 /**
  * A named 3D icon at its full size: no plate, no padding taken from the slot. The X mark is the one
@@ -382,5 +420,5 @@ export type Icon3DName = keyof typeof ICONS | 'x';
  */
 export function Icon3D({ name, size = 28 }: { readonly name: Icon3DName; readonly size?: number }) {
   if (name === 'x') return <XTile3D size={size} />;
-  return <Object3D {...ICONS[name]} size={size} />;
+  return <Object3D {...ALL[name]} size={size} />;
 }

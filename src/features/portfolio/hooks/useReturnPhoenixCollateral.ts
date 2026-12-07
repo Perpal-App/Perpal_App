@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import type { DialogOrigin } from '@/components/ui/ConfirmDialog';
 import { openConfirm } from '@/components/ui/ConfirmQuestion';
 import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
@@ -14,19 +15,20 @@ import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solan
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-const TRANSFER_ROUTE = [
-  { label: 'From', value: 'Phoenix wallet' },
-  { label: 'To', value: 'Main wallet' },
-] as const;
+/** From the Trading Account to the main wallet, each as its own 3D object. */
+const TRANSFER_ROUTE = {
+  from: { label: 'Trading Account', icon: 'tradingAccount' },
+  to: { label: 'Main wallet', icon: 'wallet' },
+} as const;
 
 /** Reviews and transfers the USDC that Phoenix currently allows the user to withdraw. */
-export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
+export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: DialogOrigin) => void {
   const session = useTradingSession();
   const account = session.status === 'ready' ? session.mainWalletAddress : null;
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => { request.current?.abort(); request.current = null; }, [account]);
 
-  const reviewAndTransfer = async () => {
+  const reviewAndTransfer = async (origin?: DialogOrigin) => {
     const config = readAppConfig();
     const signer = session.signer;
     if (!config.ok || account === null || signer === null || request.current !== null) return;
@@ -37,11 +39,14 @@ export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
     const rpc = { rpcUrl: config.value.api.rpcUrl, signer, signal };
     const question = openConfirm({
       title: 'Transfer USDC',
+      route: TRANSFER_ROUTE,
+      hero: { label: 'You receive', value: null, unit: 'USDC', credit: true },
+      // Grows out of the Transfer button and goes back into it, as the notifications grow from the bell.
+      ...(origin === undefined ? {} : { origin }),
       rows: [
-        ...TRANSFER_ROUTE,
         { label: 'Amount', value: null },
-        { label: 'Phoenix fee', value: null },
-        { label: 'You receive', value: null },
+        { label: 'Transfer fee', value: null },
+        { label: 'Max network fee', value: null },
       ],
       confirm: { label: 'Transfer', enabled: false },
       busy: true,
@@ -58,20 +63,19 @@ export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
       ]);
       if (signal.aborted) return;
       const gross = parseAmount(portfolio.availableToWithdraw, 6).baseUnits;
-      if (gross <= 0n) throw new Error('No USDC is available to transfer from Phoenix.');
-      if (terms.queued) throw new Error('Phoenix withdrawals are queued.');
+      if (gross <= 0n) throw new Error('No USDC is available to transfer.');
+      if (terms.queued) throw new Error('Transfers are queued. Try again shortly.');
       if (gross <= terms.feeBaseUnits) {
-        throw new Error(`Transferable balance must exceed the ${formatUsdc(terms.feeBaseUnits)} Phoenix fee.`);
+        throw new Error(`The balance must be above the ${formatUsdc(terms.feeBaseUnits)} transfer fee.`);
       }
       const rent = wallet.exists ? 0n : await readTokenAccountRent(rpc);
       if (signal.aborted) return;
       const expiresAtMs = Date.now() + 45_000;
       question.update({
+        hero: { label: 'You receive', value: formatUsdcFigure(gross - terms.feeBaseUnits), unit: 'USDC', credit: true },
         rows: [
-          ...TRANSFER_ROUTE,
           { label: 'Amount', value: formatUsdc(gross) },
-          { label: 'Phoenix fee', value: formatUsdc(terms.feeBaseUnits) },
-          { label: 'You receive', value: formatUsdc(gross - terms.feeBaseUnits) },
+          { label: 'Transfer fee', value: formatUsdc(terms.feeBaseUnits) },
           { label: 'Max network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
           ...(rent === 0n ? [] : [{ label: 'Account rent', value: `${formatAmount(amountFromBaseUnits(rent, 9))} SOL` }]),
         ],
@@ -82,7 +86,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
       stopTransferring = showAppProgressToast('Transferring USDC…');
       const receipt = await withPhoenixAction(account, async () => {
         const previous = await reconcilePendingTradeAction({ ...rpc, owner: account, provider: 'phoenix' });
-        if (previous === 'pending' || previous === 'indexing') throw new Error('A Phoenix action is still confirming.');
+        if (previous === 'pending' || previous === 'indexing') throw new Error('A trade action is still confirming.');
         return ensurePhoenixCollateralInWallet(null, {
           ...rpc, account, apiOrigin, feePayer: account, mint, publicSigner: session.phoenixSigner,
           reviewedGross: gross, reviewedFeeBaseUnits: terms.feeBaseUnits, destinationRentLamports: rent,
@@ -112,9 +116,14 @@ export function useReturnPhoenixCollateral(onSettled: () => void): () => void {
     }
   };
 
-  return () => void reviewAndTransfer();
+  return (origin?: DialogOrigin) => void reviewAndTransfer(origin);
 }
 
 function formatUsdc(baseUnits: bigint): string {
   return `${formatAmount(amountFromBaseUnits(baseUnits, 6))} USDC`;
+}
+
+/** The amount alone, without its unit, for the balloon figure (the unit is set beside it). */
+function formatUsdcFigure(baseUnits: bigint): string {
+  return formatAmount(amountFromBaseUnits(baseUnits, 6));
 }

@@ -9,7 +9,15 @@ import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
 import { readAppConfig } from '@/config/appConfig';
 import { formatAmountWithCommas, parseAmount } from '@/domain/money/amount';
-import { fallbackTradeHistory, useSolanaWalletActivity, type ActivityItem } from '@/features/portfolio/public';
+import {
+  ActivityDetailsDialog,
+  ActivityRow,
+  fallbackTradeHistory,
+  orderActivityItem,
+  tradeActivityItem,
+  useSolanaWalletActivity,
+  type ActivityItem,
+} from '@/features/portfolio/public';
 import {
   mergePhoenixActivity,
   type PhoenixActivity,
@@ -268,81 +276,30 @@ function historyItems(
   ].sort((left, right) => right.time - left.time).slice(0, 12);
 }
 
+/**
+ * The market's recent trades as the History screen draws them: one white rounded row each, the trade's 3D
+ * mark with its outcome, what happened, its status where it failed or waits, and its figure (the size an
+ * open bought, the PnL a close made, the collateral a noted trade put up). Rows sit apart on the page,
+ * never ruled together.
+ */
 function TradeHistory({ history, unavailable }: { readonly history: readonly HistoryItem[]; readonly unavailable: boolean }) {
+  // The trade tapped and where, so its details grow out of the row and close back into it.
+  const [opened, setOpened] = useState<{ readonly item: ActivityItem; readonly origin: { readonly x: number; readonly y: number } } | null>(null);
+  const open = useCallback((item: ActivityItem, origin: { readonly x: number; readonly y: number }) => setOpened({ item, origin }), []);
   return (
     <View style={styles.panel}>
+      <ActivityDetailsDialog item={opened?.item ?? null} onClose={() => setOpened(null)} origin={opened?.origin ?? null} />
       {history.length === 0 ? (
         <EmptyResult icon="clock" style={styles.empty} title={unavailable ? 'Trade history unavailable' : 'No trades yet'} />
-      ) : history.map((item, index) => (
-        <View
-          key={item.kind === 'fill' ? `fill:${item.trade.historyId}`
-            : item.kind === 'order' ? `order:${phoenixOrderKey(item.order)}` : item.record.id}
-          style={index > 0 && styles.divided}
-        >
-          {item.kind === 'fill' ? <TradeRow trade={item.trade} />
-            : item.kind === 'order' ? <OrderHistoryRow order={item.order} /> : <RecordedTradeRow record={item.record} />}
+      ) : (
+        <View style={styles.rows}>
+          {history.map((item) => {
+            const row = item.kind === 'fill' ? tradeActivityItem(item.trade)
+              : item.kind === 'order' ? orderActivityItem(item.order) : item.record;
+            return <ActivityRow item={row} key={row.id} onPress={open} />;
+          })}
         </View>
-      ))}
-    </View>
-  );
-}
-
-function RecordedTradeRow({ record }: { readonly record: ActivityItem }) {
-  return (
-    <View style={styles.historyRow}>
-      <View style={styles.historyText}>
-        <Text style={styles.itemTitle}>{record.title}</Text>
-        {record.detail === null ? null : <Text style={styles.detail}>{record.detail}</Text>}
-      </View>
-      <View style={styles.historyValue}>
-        {record.value === null ? null : <Text style={styles.detail}>{record.value}</Text>}
-        <Text style={styles.detail}>{new Date(record.createdAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
-      </View>
-    </View>
-  );
-}
-
-function TradeRow({ trade }: { readonly trade: PhoenixTradeActivity }) {
-  const positive = !trade.pnl.startsWith('-');
-  return (
-    <View style={styles.historyRow}>
-      <View style={styles.historyText}>
-        <Text numberOfLines={1} style={styles.itemTitle}>{trade.symbol} · {sentence(trade.side.split('_').join(' '))}</Text>
-        <Text selectable style={styles.detail}>{decimal(trade.amount)} at ${decimal(trade.price)} · Fee ${decimal(trade.fee)}</Text>
-      </View>
-      <View style={styles.historyValue}>
-        <Text selectable style={positive ? styles.long : styles.short}>{positive ? '+' : ''}${decimal(trade.pnl)}</Text>
-        <Text style={styles.detail}>{new Date(trade.createdAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
-      </View>
-    </View>
-  );
-}
-
-function OrderHistoryRow({ order }: { readonly order: PhoenixOrderActivity }) {
-  const price = !zero(order.averageFilledPrice)
-    ? order.averageFilledPrice
-    : !zero(order.initialPrice) ? order.initialPrice : null;
-  const statusStyle = order.orderStatus === 'rejected'
-    ? styles.short
-    : order.orderStatus === 'filled' ? styles.long : styles.detail;
-  return (
-    <View style={styles.historyRow}>
-      <View style={styles.historyText}>
-        <Text numberOfLines={1} style={styles.itemTitle}>
-          {order.symbol} · {order.side === 'bid' ? 'Buy' : 'Sell'} {order.orderType.split('_').join(' ')}
-        </Text>
-        <Text selectable style={styles.detail}>
-          {decimal(order.filledAmount)} / {decimal(order.amount)} filled
-          {price === null ? '' : ` at $${decimal(price)}`}
-          {order.reduceOnly ? ' · Reduce only' : ''}
-        </Text>
-      </View>
-      <View style={styles.historyValue}>
-        <Text style={statusStyle}>{sentence(order.orderStatus.split('_').join(' '))}</Text>
-        <Text style={styles.detail}>
-          {new Date(order.updatedAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-        </Text>
-      </View>
+      )}
     </View>
   );
 }
@@ -379,14 +336,6 @@ function decimal(value: string): string {
   try { return formatAmountWithCommas(parseAmount(value, 10)); } catch { return value; }
 }
 
-function sentence(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function zero(value: string): boolean {
-  return /^-?0+(?:\.0+)?$/u.test(value);
-}
-
 const styles = StyleSheet.create({
   section: { gap: spacing.sm },
   // The floor the views share; positions grow it, nothing shrinks it below.
@@ -396,15 +345,14 @@ const styles = StyleSheet.create({
   // The shared empty view, straight on the page, tightened to sit in the section.
   empty: { flexGrow: 1, paddingTop: spacing.lg, paddingBottom: spacing.lg, paddingHorizontal: spacing.md },
   list: { gap: spacing.sm },
+  // History rows apart, as on the History screen.
+  rows: { gap: spacing.xs },
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   historyRow: { minHeight: 64, paddingHorizontal: spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingVertical: spacing.sm },
   historyText: { flex: 1, minWidth: 0, gap: 2 },
   historyValue: { alignItems: 'flex-end', gap: 2 },
   // 16.8:1 on the page.
   itemTitle: { ...interfaceType.cardTitle, color: colors.textPrimary },
-  // The outcome in the price inks (4.9:1 / 5.8:1), tabular.
-  long: { ...interfaceType.figure, color: colors.positive },
-  short: { ...interfaceType.figure, color: colors.negative },
   // 5.9:1 on the page.
   detail: { ...interfaceType.figureCaption, color: colors.textSecondary },
 });

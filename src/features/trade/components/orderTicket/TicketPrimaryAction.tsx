@@ -11,7 +11,7 @@ const noop = () => undefined;
 /**
  * The ticket's one action, and the reader's explicit confirmation: pressing it places the order.
  *
- * It names the side — `Buy / Long` or `Sell / Short`, in the side's raised green or red. The leverage is
+ * It names the side, `Buy` or `Sell`, in the side's raised green or red. The leverage is
  * the ticket's own row above it. While the ticket cannot place, its label says why (`Enter an amount`,
  * `Minimum position $10`) at the exact spot the reader reaches for, greyed out. While the order is being
  * priced and signed it holds its place and shows the loader.
@@ -55,7 +55,7 @@ export function TicketPrimaryAction({
   }
 
   const busy = phase === 'preparing' || phase === 'submitting';
-  const label = needsActivation ? 'Activate Phoenix' : side === 'long' ? 'Buy / Long' : 'Sell / Short';
+  const label = needsActivation ? 'Activate Phoenix' : side === 'long' ? 'Buy' : 'Sell';
   return (
     <ChunkyButton
       {...(block === null && !needsActivation ? { accessibilityHint: 'Places this order' } : {})}

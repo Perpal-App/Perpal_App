@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import Svg, { Path } from 'react-native-svg';
 import { StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
@@ -92,18 +92,6 @@ export const NotificationsSheet = memo(function NotificationsSheet({
     <View accessibilityViewIsModal style={styles.panel}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Notifications</Text>
-        {unread > 0 ? (
-          <PressableScale
-            accessibilityHint={`Marks all ${unread} unread as read`}
-            accessibilityLabel="Read all"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={markAllInAppNotificationsRead}
-            style={styles.readAll}
-          >
-            <Text style={styles.readAllText}>Read all</Text>
-          </PressableScale>
-        ) : null}
         {/* A flat X on a solid white disc: the same close every card in the app has. */}
         <PressableScale
           accessibilityLabel="Close notifications"
@@ -118,7 +106,27 @@ export const NotificationsSheet = memo(function NotificationsSheet({
           </Svg>
         </PressableScale>
       </View>
-      <FilterChips chips={chips} inset={spacing.md} onSelect={setFilter} selected={filter} />
+      {/* The chips on the left and Read all at the right of the same row: it acts on what the chips
+          filter, so it sits with them rather than beside the close. */}
+      <View style={styles.filters}>
+        <View style={styles.chips}>
+          <FilterChips chips={chips} inset={spacing.md} onSelect={setFilter} selected={filter} />
+        </View>
+        {unread > 0 ? (
+          <Animated.View {...(reduceMotion ? {} : { entering: FadeIn.duration(motion.valueFadeMs), exiting: FadeOut.duration(motion.valueFadeMs) })}>
+            <PressableScale
+              accessibilityHint={`Marks all ${unread} unread as read`}
+              accessibilityLabel="Read all"
+              accessibilityRole="button"
+              hitSlop={4}
+              onPress={markAllInAppNotificationsRead}
+              style={styles.readAll}
+            >
+              <Text style={styles.readAllText}>Read all</Text>
+            </PressableScale>
+          </Animated.View>
+        ) : null}
+      </View>
       {empty ? (
         // A fixed resting size, so an emptied panel glides down to one height rather than collapsing.
         <Animated.View key={`empty:${filter}`} {...(reduceMotion ? {} : { entering: LIST_IN })} style={styles.emptyBox}>
@@ -254,7 +262,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
   },
-  // Poppins Bold 20, 15.9:1 on the grey card. It takes the room, so Read all and the X sit at the right.
+  // Poppins Bold 20, 15.9:1 on the grey card. It takes the room, so the X sits at the right.
   title: { ...typography.navTitle, flex: 1, minWidth: 0, color: colors.textPrimary },
   close: {
     width: CLOSE_SIZE,
@@ -264,9 +272,12 @@ const styles = StyleSheet.create({
     borderRadius: CLOSE_SIZE / 2,
     backgroundColor: light.sheet,
   },
-  // A solid white pill on the grey card, the label in violet ink (6.6:1).
+  // The chips' row: they scroll in the room left of Read all, which ends on the header's 16 edge.
+  filters: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.md },
+  chips: { flex: 1, minWidth: 0 },
+  // A solid white pill on the grey card at the chips' 36 height, the label in violet ink (6.6:1).
   readAll: {
-    minHeight: 32,
+    minHeight: 36,
     justifyContent: 'center',
     paddingHorizontal: spacing.sm,
     borderRadius: radii.pill,

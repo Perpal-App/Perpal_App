@@ -202,7 +202,8 @@ function correlationKey(
   return `${namespace}:${privateIdentifier(namespace, value)}`;
 }
 
-function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
+/** A venue fill as a history row: also used by the market screen's own history. */
+export function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
   const direction = trade.side.endsWith('long') ? 'long' : 'short';
   const opening = trade.side.startsWith('open');
   const title = trade.cause === 'market_liquidation'
@@ -234,7 +235,8 @@ function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
   };
 }
 
-function orderItem(order: PhoenixOrderActivity): ActivityItem {
+/** A venue order as a history row: also used by the market screen's own history. */
+export function orderItem(order: PhoenixOrderActivity): ActivityItem {
   const side = order.side === 'bid' ? 'Buy' : 'Sell';
   const status = words(order.orderStatus).toLowerCase();
   const price = nonZero(order.averageFilledPrice)

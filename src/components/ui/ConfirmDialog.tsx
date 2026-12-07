@@ -15,6 +15,8 @@ export type { DialogOrigin } from '@/components/motion/useDialogMorph';
 
 /** The card's resting corner, which the morph eases into from a full round. */
 const CARD_RADIUS = radii.lg;
+/** The card's lip, as on the position card and the raised buttons. */
+const CARD_LIP = 4;
 
 /**
  * The app's confirmation, in the app's own materials.
@@ -207,13 +209,18 @@ const styles = StyleSheet.create({
     maxWidth: 360,
     maxHeight: '100%',
     flexShrink: 1,
-    padding: spacing.lg,
+    padding: spacing.xl,
+    // Raised like the app's other cards: a grey edge and a deeper lip along its foot, never a flat box.
+    borderWidth: 1,
+    borderBottomWidth: CARD_LIP,
+    borderColor: light.button.neutral.lip,
     borderRadius: CARD_RADIUS,
     borderCurve: 'continuous',
     // Solid white, never a grey that sinks into the dimmed screen behind it.
     backgroundColor: light.sheet,
   },
-  body: { flexShrink: 1, gap: spacing.sm },
+  // 8pt grid: 16 between the title, the content and the actions.
+  body: { flexShrink: 1, gap: spacing.md },
   titleRow: {
     minHeight: 36,
     flexDirection: 'row',
@@ -234,7 +241,7 @@ const styles = StyleSheet.create({
   content: { flexShrink: 1 },
   message: { ...typography.bodyCompact, color: colors.textSecondary },
   // Full-width actions survive small screens and large text without shortening a consequential label.
-  actions: { gap: spacing.sm, marginTop: spacing.xs },
+  actions: { gap: spacing.xs, marginTop: spacing.xs },
   action: { width: '100%' },
   // Backing out on the left and going ahead on the right, in equal halves, so neither answer is the
   // bigger target.

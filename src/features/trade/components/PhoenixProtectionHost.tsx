@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { readAppConfig } from '@/config/appConfig';
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { ActionCard, useActionCardLock } from '@/components/ui/ActionCard';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { askConfirm } from '@/components/ui/ConfirmQuestion';
-import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
-import { ProtectionPriceFields } from '@/features/trade/components/orderTicket/ProtectionPriceFields';
+import { amountFromBaseUnits, formatAmount, type Amount } from '@/domain/money/amount';
+import { ProtectionEditor } from '@/features/trade/components/orderTicket/ProtectionEditor';
+import type { PositionBasis } from '@/features/trade/components/orderTicket/protectionMath';
 import { PhoenixCommandPendingError } from '@/integrations/perps/phoenix/phoenixOrderLifecycle';
 import {
   quotePhoenixPositionProtection, readPhoenixPositionProtection, submitPhoenixPositionProtection,
@@ -16,36 +16,48 @@ import { refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/ph
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { EMPTY_PHOENIX_PROTECTION, type PhoenixProtectionPrices } from '@/integrations/perps/phoenix/phoenixProtectionInstructions';
 import { showAppToast, toastReason } from '@/storage/appToast';
-import { colors, spacing, typography } from '@/theme/tokens';
+import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import { useHoldTabBar } from '@/navigation/tabs/tabBarHold';
+import { rememberPositionProtection, usePositionProtection } from '@/features/trade/hooks/usePositionProtection';
 import { formatPositionPrice } from '@/features/trade/components/positionText';
 import { positionFigures } from '@/domain/portfolio/positionFigures';
 
-const EditProtection = createContext<((position: PhoenixPosition) => void) | null>(null);
+/** What the card that opened the editor knows about the position's market at that moment. */
+export type ProtectionMarket = {
+  readonly leverage: number | null;
+  readonly mark: Amount | null;
+  /** The market's price step, or empty while the catalog does not have it (no targets then). */
+  readonly tickSize: string;
+};
+type Selected = { readonly account: string; readonly market: ProtectionMarket; readonly position: PhoenixPosition };
+
+const EditProtection = createContext<((position: PhoenixPosition, market: ProtectionMarket) => void) | null>(null);
 export function useEditPhoenixProtection() { return useContext(EditProtection); }
 
 export function PhoenixProtectionHost({ children }: { readonly children: ReactNode }) {
   const { mainWalletAddress } = useTradingSession();
-  const [selected, setSelected] = useState<{ readonly account: string; readonly position: PhoenixPosition } | null>(null);
+  const [selected, setSelected] = useState<Selected | null>(null);
   const retained = useRetainedValue(selected);
-  const position = retained?.account === mainWalletAddress ? retained.position : null;
+  const shown = retained?.account === mainWalletAddress ? retained : null;
   const close = () => setSelected(null);
   // The floating tab bar steps away while the card is up, so it never covers the fields or the action.
   useHoldTabBar(selected !== null);
-  const open = useCallback((next: PhoenixPosition) => {
-    if (mainWalletAddress !== null) setSelected({ account: mainWalletAddress, position: next });
+  const open = useCallback((next: PhoenixPosition, market: ProtectionMarket) => {
+    if (mainWalletAddress !== null) setSelected({ account: mainWalletAddress, market, position: next });
   }, [mainWalletAddress]);
   return (
     <EditProtection.Provider value={open}>
       <View style={styles.host}>
         {children}
         <ActionCard accessibilityLabel="Position TP/SL" onClose={close} visible={selected?.account === mainWalletAddress}>
-          {position === null ? null : (
+          {shown === null ? null : (
             <ProtectionPanel
-              key={`${position.subaccountIndex}:${position.symbol}:${position.positionSequenceNumber}`}
+              key={`${shown.position.subaccountIndex}:${shown.position.symbol}:${shown.position.positionSequenceNumber}`}
+              market={shown.market}
               onClose={close}
-              position={position}
+              position={shown.position}
             />
           )}
         </ActionCard>
@@ -54,13 +66,27 @@ export function PhoenixProtectionHost({ children }: { readonly children: ReactNo
   );
 }
 
-function ProtectionPanel({ onClose, position }: { readonly onClose: () => void; readonly position: PhoenixPosition }) {
+/**
+ * The position's TP/SL, open on the frame of the tap: the editor is drawn at once with what the card
+ * already shows (or empty), and the venue is read behind it. Only the action waits for that read, holding
+ * its place with the loader, so nothing on the card moves when it lands. The editor is the ticket's: one-tap
+ * targets as the return on the position's margin, the exact price under them, and the estimated result
+ * rolling in on a green or red key.
+ */
+function ProtectionPanel({ market, onClose, position }: {
+  readonly market: ProtectionMarket;
+  readonly onClose: () => void;
+  readonly position: PhoenixPosition;
+}) {
+  const cached = usePositionProtection(position);
   const config = readAppConfig();
   const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : '';
   const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
   const { mainWalletAddress: account, signer, phoenixSigner } = useTradingSession();
   const [original, setOriginal] = useState<Awaited<ReturnType<typeof readPhoenixPositionProtection>>['state'] | null>(null);
-  const [prices, setPrices] = useState<PhoenixProtectionPrices>(EMPTY_PHOENIX_PROTECTION);
+  const [prices, setPrices] = useState<PhoenixProtectionPrices>(() => cached ?? EMPTY_PHOENIX_PROTECTION);
+  // Once the reader has typed or tapped, the venue's answer no longer overwrites the fields.
+  const touched = useRef(false);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -71,6 +97,7 @@ function ProtectionPanel({ onClose, position }: { readonly onClose: () => void; 
     setStatus(null);
     if (account === null || signer === null || !apiOrigin || !rpcUrl) {
       setStatus('Wallet unavailable.');
+      showAppToast({ outcome: 'error', message: 'Wallet unavailable.' });
       return;
     }
     const abort = new AbortController();
@@ -78,42 +105,45 @@ function ProtectionPanel({ onClose, position }: { readonly onClose: () => void; 
       .then(({ state }) => {
         if (abort.signal.aborted) return;
         setOriginal(state);
-        setPrices(state.prices);
+        if (!touched.current) setPrices(state.prices);
+        rememberPositionProtection(account, position, state.prices);
       })
       .catch((cause: unknown) => {
-        if (!abort.signal.aborted) setStatus(toastReason(cause, 'TP/SL unavailable.'));
+        if (abort.signal.aborted) return;
+        // Said once, in a toast; the card keeps only the editor and its action.
+        setStatus(toastReason(cause, 'TP/SL unavailable.'));
+        showAppToast({ outcome: 'error', message: toastReason(cause, 'TP/SL unavailable.') });
       });
     return () => { abort.abort(); request.current?.abort(); };
   }, [account, apiOrigin, position, rpcUrl, signer]);
 
-  const name = `${position.symbol} ${position.side}${position.marginMode === 'isolated' ? ` · Position ${position.subaccountIndex}` : ''}`;
-  const changed = original !== null && (prices.takeProfit !== original.prices.takeProfit || prices.stopLoss !== original.prices.stopLoss);
-  const review = async () => {
-    if (original === null || account === null || signer === null || request.current !== null || !changed) return;
+  const baseline = original?.prices ?? cached ?? EMPTY_PHOENIX_PROTECTION;
+  const changed = prices.takeProfit !== baseline.takeProfit || prices.stopLoss !== baseline.stopLoss;
+  const loading = original === null && status === null;
+  // Done saves what is on the card straight away, with no review step: nothing changed just closes it, and
+  // the fee, any failure and the result are all said in toasts.
+  const done = async () => {
+    if (!changed) { onClose(); return; }
+    if (original === null) {
+      if (status !== null) showAppToast({ outcome: 'error', message: status });
+      return;
+    }
+    if (account === null || signer === null || request.current !== null) return;
     const abort = new AbortController();
     request.current = abort;
     const input = { account, apiOrigin, rpcUrl, signer, position, signal: abort.signal };
     setSaving(true);
-    setStatus(null);
     try {
       const quote = await quotePhoenixPositionProtection(input, prices, original.revision);
-      const sol = (lamports: bigint) => `${formatAmount(amountFromBaseUnits(lamports, 9))} SOL`;
       const remove = quote.prices.takeProfit === '' && quote.prices.stopLoss === '';
-      if (!await askConfirm({
-        title: name,
-        rows: [
-          { label: 'Take-profit trigger', value: quote.prices.takeProfit ? `$${quote.prices.takeProfit}` : 'Off' },
-          { label: 'Stop-loss trigger', value: quote.prices.stopLoss ? `$${quote.prices.stopLoss}` : 'Off' },
-          ...(quote.stopLossLimit === null ? [] : [{ label: 'Stop-loss price limit', value: `$${quote.stopLossLimit}` }]),
-          { label: 'Network fee', value: sol(quote.feeLamports) },
-          ...(quote.rentLamports === 0n ? [] : [{ label: 'Account rent', value: sol(quote.rentLamports) }]),
-        ],
-        confirm: { label: remove ? 'Remove TP/SL' : 'Save TP/SL', enabled: true },
-      }, abort.signal)) return;
+      const cost = quote.feeLamports + quote.rentLamports;
+      const fee = `${formatAmount(amountFromBaseUnits(cost, 9))} SOL ${quote.rentLamports === 0n ? 'fee' : 'fee and rent'}`;
       await submitPhoenixPositionProtection({ ...input, expectedRevision: original.revision, publicSigner: phoenixSigner, quote });
       if (!abort.signal.aborted) {
         void refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true }).catch(() => undefined);
-        showAppToast({ outcome: 'success', message: 'TP/SL updated.' });
+        // Every card showing this position switches to what was just set, and its action to Edit.
+        rememberPositionProtection(account, position, quote.prices);
+        showAppToast({ outcome: 'success', message: `${remove ? 'TP/SL removed' : 'TP/SL set'} · ${fee}` });
         onClose();
       }
     } catch (cause) {
@@ -121,7 +151,6 @@ function ProtectionPanel({ onClose, position }: { readonly onClose: () => void; 
         showAppToast({ outcome: 'info', message: 'TP/SL confirming…' });
         onClose();
       } else if (!abort.signal.aborted) {
-        setStatus(toastReason(cause, 'Couldn’t update TP/SL.'));
         showAppToast({ outcome: 'error', message: toastReason(cause, 'Couldn’t update TP/SL.') });
       }
     } finally {
@@ -130,37 +159,82 @@ function ProtectionPanel({ onClose, position }: { readonly onClose: () => void; 
     }
   };
 
-  const entry = positionFigures(position, null, null)?.entryPrice ?? null;
+  const figures = positionFigures(position, market.mark, market.leverage);
+  const basis: PositionBasis | null = figures === null ? null : {
+    kind: 'position',
+    entry: figures.entryPrice,
+    entryValue: figures.entryValue,
+    margin: figures.marginUsed,
+    mark: market.mark,
+    side: position.side,
+    tickSize: market.tickSize,
+  };
+  const key = position.side === 'long' ? light.filterKey.green : light.filterKey.red;
+  const meta = [
+    figures === null || figures.leverage === null ? null : `${figures.leverage}×`,
+    position.marginMode === 'isolated' ? `Position ${position.subaccountIndex}` : null,
+    figures === null ? null : `Entry ${formatPositionPrice(figures.entryPrice, null)}`,
+  ].filter(Boolean).join(' · ');
   return (
     <View style={styles.form}>
-      {/* What is being protected, in one line under the title: the market, the side, and the entry the
-          estimates are measured from. */}
+      {/* What is being protected: the bullseye, the market, and under it the side on its key, the
+          leverage and the entry the targets are measured from. */}
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>Take profit / stop loss</Text>
-        <Text style={styles.subject}>
-          {`${name.charAt(0).toUpperCase()}${name.slice(1)}${entry === null ? '' : ` · Entry ${formatPositionPrice(entry, null)}`}`}
-        </Text>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Icon3D name="bullseye" size={HEADER_ICON} />
+        </View>
+        <View style={styles.headerCopy}>
+          <Text accessibilityRole="header" style={styles.title}>{`${position.symbol} TP & SL`}</Text>
+          <View style={styles.metaRow}>
+            <View style={[styles.sideKey, { backgroundColor: key.fill }]}>
+              <Text style={[styles.sideText, { color: key.ink }]}>{position.side === 'long' ? 'Long' : 'Short'}</Text>
+            </View>
+            {meta === '' ? null : <Text numberOfLines={1} style={styles.meta}>{meta}</Text>}
+          </View>
+        </View>
       </View>
-      {original === null ? (
-        <Text accessibilityLiveRegion="polite" style={styles.detail}>{status ?? 'Loading TP/SL…'}</Text>
-      ) : (
-        <>
-          <ProtectionPriceFields editable={!saving} onChange={setPrices} position={position} prices={prices} />
-          {status === null ? null : <Text accessibilityLiveRegion="polite" style={styles.detail}>{status}</Text>}
-          <ChunkyButton disabled={!changed} label="Review TP/SL" loading={saving} onPress={() => void review()} variant="primary" />
-        </>
+      {basis === null ? null : (
+        <View style={styles.panel}>
+          <ProtectionEditor
+            basis={basis}
+            editable={!saving}
+            onChange={(next) => { touched.current = true; setPrices(next); }}
+            prices={prices}
+          />
+        </View>
       )}
+      <ChunkyButton
+        accessibilityHint={changed ? 'Saves your take-profit and stop-loss prices' : 'Closes this card'}
+        disabled={changed && loading}
+        label="Done"
+        loading={saving || (changed && loading)}
+        onPress={() => void done()}
+        variant="primary"
+      />
     </View>
   );
 }
 
+const HEADER_ICON = 40;
+
 const styles = StyleSheet.create({
   host: { flex: 1 },
   form: { gap: spacing.md },
-  header: { gap: spacing.xxs },
-  // Poppins Bold 20, 16.9:1 on the white card.
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  headerCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
+  // Poppins Bold 20, 16.9:1 on the card.
   title: { ...typography.navTitle, color: colors.textPrimary },
-  // 14 in the secondary ink, 7.9:1.
-  subject: { ...typography.bodyCompact, color: colors.textSecondary },
-  detail: { ...typography.bodyCompact, color: colors.textSecondary },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  // The side on the filter keys' green or red, as on the position card: ink 5.4:1 on its fill.
+  sideKey: { paddingHorizontal: spacing.xs, paddingVertical: 1, borderRadius: radii.pill },
+  sideText: typography.positionStatLabel,
+  // 14 in the secondary ink, 7.9:1 on the card.
+  meta: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
+  // The ticket's open option card: the grey field the editor's white price fields and pills sit on.
+  panel: {
+    padding: spacing.md,
+    borderRadius: ACTION_CARD_INNER_RADIUS,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceElevated,
+  },
 });

@@ -58,12 +58,7 @@ export function ProfileHeader({
         <View style={[styles.identity, { paddingHorizontal: gutter }]}>
           <Text accessibilityRole="header" style={styles.name}>{name}</Text>
           <View style={styles.stats}>
-            <StatCell
-              icon={<Icon3D name="bolt" size={STAT_ICON} />}
-              label="Progress"
-              value={`${stats.progress}%`}
-            />
-            <View style={styles.divider} />
+            {/* Progress is held back for now; the card shows the trades and the join date. */}
             <StatCell
               icon={<Icon3D name="bag" size={STAT_ICON} />}
               label="Trades"
@@ -94,11 +89,15 @@ function StatCell({
 }) {
   return (
     <View accessibilityLabel={`${label}, ${value ?? 'unavailable'}`} accessible style={styles.cell}>
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.cellIcon}>
         {icon}
       </View>
-      <Text style={styles.cellLabel}>{label}</Text>
-      <Text style={styles.cellValue}>{value ?? '–'}</Text>
+      {/* The figure leads and the name sits under it, the way a game's stat row reads. One line each:
+          a long figure (`Aug 2026`) shrinks to fit its column rather than wrapping. */}
+      <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.3} minimumFontScale={0.75} numberOfLines={1} style={styles.cellValue}>
+        {value ?? '–'}
+      </Text>
+      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} style={styles.cellLabel}>{label}</Text>
     </View>
   );
 }
@@ -135,33 +134,40 @@ const styles = StyleSheet.create({
   },
   sheet: {
     flexGrow: 1,
-    gap: spacing.lg,
+    gap: spacing.xl,
     backgroundColor: colors.background,
   },
   identity: {
     alignItems: 'center',
-    gap: spacing.md,
-    paddingTop: spacing.sm,
+    gap: spacing.lg,
+    paddingTop: spacing.xs,
   },
   name: {
     ...typography.profileName,
     color: colors.textPrimary,
     textAlign: 'center',
   },
-  // Three equal columns; icon, label, and value share one centre line in each. Labels wrap
-  // rather than truncate at large text sizes.
+  // The stat card: the brand violet as one solid slab on its deeper violet lip, like the raised buttons,
+  // equal columns on the 8pt grid. Each column is one centred stack (icon, figure, name), every part
+  // in a fixed slot, so the three icons, figures and names each share one line across the card. 16 above
+  // and below the stacks, the same as the 16 between them and the rules.
   stats: {
     alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'stretch',
-    paddingVertical: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 4,
+    borderBottomColor: light.solidLip,
     borderRadius: radii.lg,
     borderCurve: 'continuous',
     backgroundColor: light.statCard,
   },
+  // A rule between columns, the stacks' full height less 8 at each end, so it frames each column evenly
+  // rather than cutting across one part of it.
   divider: {
     width: StyleSheet.hairlineWidth * 2,
-    marginVertical: spacing.xxs,
+    marginVertical: spacing.xs,
+    borderRadius: 1,
     backgroundColor: light.statDivider,
   },
   cell: {
@@ -169,18 +175,21 @@ const styles = StyleSheet.create({
     minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 2,
     paddingHorizontal: spacing.xs,
+  },
+  // The icon's slot, its own size, centred; 8 under it before the figure (6 here, on the stack's 2).
+  cellIcon: { width: STAT_ICON, height: STAT_ICON, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  // White on the violet slab.
+  cellValue: {
+    ...typography.statValue,
+    alignSelf: 'stretch',
+    color: light.textOnSolid,
+    textAlign: 'center',
   },
   cellLabel: {
     ...typography.statLabel,
-    marginTop: spacing.xs,
     color: light.statLabel,
-    textAlign: 'center',
-  },
-  cellValue: {
-    ...typography.statValue,
-    marginTop: spacing.xxs,
-    color: light.textOnSolid,
     textAlign: 'center',
   },
 });

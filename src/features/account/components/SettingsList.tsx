@@ -3,7 +3,8 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { raisedCardSurface } from '@/components/ui/RaisedCard';
+import { colors, neutral, spacing, typography } from '@/theme/tokens';
 
 /**
  * Width reserved for the glyph.
@@ -17,7 +18,7 @@ import { colors, radii, spacing, typography } from '@/theme/tokens';
  * — a bare 22pt glyph floating in the middle of a 34pt box reads as a mark that lost its container.
  */
 /** The row's leading icon. The slot is the icon's own size, so nothing pads or shrinks it. */
-const ROW_ICON = 28;
+const ROW_ICON = 32;
 const GLYPH_SLOT = ROW_ICON;
 
 
@@ -39,7 +40,7 @@ export type SettingsTone = 'accent' | 'negative';
 
 
 /**
- * A grouped run of settings rows: an inset rounded surface, a caps header above it, and hairline
+ * A grouped run of settings rows: the app's raised card, a sentence-case name above it, and hairline
  * separators between rows.
  *
  * The group owns the separators rather than each row declaring one, which is what keeps them
@@ -176,29 +177,26 @@ export function SettingsRow({
 }
 
 const styles = StyleSheet.create({
+  // The group's name in sentence case, small and secondary, 8 over its card.
   groupTitle: {
-    ...typography.eyebrow,
+    ...typography.label,
     marginBottom: spacing.xs,
-    paddingHorizontal: spacing.xs,
-    color: colors.textMuted,
+    paddingHorizontal: spacing.xxs,
+    color: colors.textSecondary,
   },
   // One surface for the whole group, clipped so the first and last rows take its corners. The rows
   // themselves carry no fill, which is what lets the separators between them read as rules on one
   // panel rather than as gaps between several.
-  group: {
-    overflow: 'hidden',
-    borderRadius: radii.md,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceTinted,
-  },
+  // The app's raised card: a white face, a grey edge, a deeper lip along its foot.
+  group: { ...raisedCardSurface, overflow: 'hidden' },
+  // 56 high on the 8pt grid: 16 in, the 32 object, 16 to the label.
   row: {
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
   },
   glyph: {
     width: GLYPH_SLOT,
@@ -259,8 +257,8 @@ const styles = StyleSheet.create({
   // rule running the full width would cut the icons off from their own rows. Derived from the slot, so
   // it followed the tile's removal on its own.
   separator: {
-    marginLeft: spacing.sm + GLYPH_SLOT + spacing.sm,
+    marginLeft: spacing.md + GLYPH_SLOT + spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: neutral[5],
   },
 });

@@ -229,6 +229,59 @@ export const light = {
   statLabel: violet[4],
   statDivider: 'rgba(255, 255, 255, 0.22)',
   /**
+   * Home's banners, flat: a pastel face (the 3D hue at 28% over white, stored opaque) with nothing drawn on
+   * it, and the text in a deep step of the hue. No lip, no border, no gradient, no green. Measured on the
+   * face: title ink violet 9.8, blue 8.8, peach 9.2 · body violet 6.1, blue 5.4, peach 5.6.
+   */
+  banner: {
+    violet: { face: '#DAC9FB', ink: '#2E1466', body: '#503884' },
+    blue: { face: '#C6E5FB', ink: '#0B3A66', body: '#305C84' },
+    peach: { face: '#FCDAC0', ink: '#5C2606', body: '#7C4A2B' },
+  },
+  /**
+   * Fear & Greed, in the source's own scale (Alternative.me runs red through yellow to green), juicy and
+   * bright: `base` draws the gauge and the line, `deep` (the base darkened until white holds 4.6:1 on it)
+   * fills a reading's key under a white figure and colours a band's name on white. Measured, white on deep
+   * and deep on white: extreme fear 4.7 · fear 4.7 · neutral 4.7 · greed 4.7 · extreme greed 4.6. `shade`
+   * (deep 30% darker) is the dropped side when a reading is drawn as a 3D ball.
+   */
+  sentiment: {
+    extremeFear: { base: '#F04438', deep: '#D33C31', shade: '#942A22' },
+    fear: { base: '#F79009', deep: '#AA6306', shade: '#774504' },
+    neutral: { base: '#FAC515', deep: '#8F700C', shade: '#644E08' },
+    greed: { base: '#84CC16', deep: '#53810E', shade: '#3A5A0A' },
+    extremeGreed: { base: '#12B76A', deep: '#0D864D', shade: '#095E36' },
+  },
+  /**
+   * Home's market tiles: flat pastel faces that cycle card to card (the 3D hues at 26%, butter at 34%,
+   * stored opaque), each with its round keys (bookmark, open) in the same hue at 46% (butter 60%) marked
+   * in a deep step of the hue (7.2:1 or more). The tile's words are the neutral inks (primary 11.4:1,
+   * secondary 5.3:1 or more on every face); the move sits on a white chip in `tileGain` / `tileLoss`
+   * (7.1:1, 7.6:1 on white).
+   */
+  marketTile: {
+    violet: { face: '#DDCDFC', key: '#C2A7F9', ink: '#2E1466', body: '#513984' },
+    blue: { face: '#CAE7FB', key: '#A1D5F8', ink: '#0B3A66', body: '#315D84' },
+    peach: { face: '#FCDDC5', key: '#FAC398', ink: '#5C2606', body: '#7C4B2C' },
+    butter: { face: '#F4E6A8', key: '#ECD266', ink: '#4A3A00', body: '#6C5C22' },
+  },
+  tileGain: '#0D6630',
+  tileLoss: '#A31E24',
+  /** A tile's maximum leverage: deep orange, 6.1:1 or more on every tile face. */
+  tileLeverage: '#7A3306',
+  /** A token chip on a white news card: neutral 3, so it reads as a key on the card, never a hole in it. */
+  newsChip: neutral[3],
+  /** A text filter pill: white with the primary ink when off, solid neutral 12 with white (16.9:1) when on. */
+  pillOff: '#FFFFFF',
+  pillOn: neutral[12],
+  /** The page grey (`colors.background`, #EEEEF1) at zero alpha: the clear end of an edge fade into the page. */
+  pageClear: 'rgba(238, 238, 241, 0)',
+  /** The 30-day chart's quarter lines: neutral 5, a quiet guide on white. */
+  chartGrid: neutral[5],
+  /** The banners' page dots: resting neutral 7 on the page, the current one the brand violet. */
+  bannerDot: neutral[7],
+  bannerDotActive: violet[9],
+  /**
    * The faint sign-off at the bottom of a screen: a large tagline in neutral8 and the wordmark in
    * neutral9. Decorative, deliberately quiet; the same words are given to screen readers.
    */
@@ -281,6 +334,16 @@ export const light = {
   },
   dollarNote: { face: '#2BD46F', side: '#15994B', engraving: '#C2F7D6', seal: '#12843F', mark: '#FFFFFF' },
   object3dGreen: { light: '#6EEB9E', base: '#18B25A', deep: '#0E7E3E' },
+  /** A 3D object in white (the analysis pie on the graphite balance card): white face, pale side. */
+  object3dWhite: { light: '#FFFFFF', base: '#EDECF0', deep: '#B4B3B9' },
+  /**
+   * The portfolio analysis's arcs, largest first: soft, friendly mid tones (teal, lavender, peach, sky,
+   * leaf, rose), ordered so neighbours always differ in hue, each clear on the white card as a graphic
+   * beside its labelled legend row, with a grey for everything past the fifth. Never a state colour.
+   */
+  analysisSeries: ['#2FB58E', '#8C7BF2', '#F4A55A', '#4FA8F0', '#7FC35A', '#EF7FA8'] as const,
+  analysisOther: '#8A898E',
+  analysisTrack: '#EEEEF1',
   object3dSky: { light: '#8ED8FF', base: '#33A3F0', deep: '#1F74C2' },
   object3dOrange: { light: '#FFB36B', base: '#F57C1F', deep: '#BF5608' },
   /**

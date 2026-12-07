@@ -15,7 +15,7 @@ import { AmountKeypad } from '@/features/trade/components/orderTicket/AmountKeyp
 import { CollateralCard } from '@/features/trade/components/orderTicket/CollateralCard';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import { LeverageEditor } from '@/features/trade/components/orderTicket/LeverageEditor';
-import { OptionCard } from '@/features/trade/components/orderTicket/OptionCard';
+import { OPTION_TEXT_SCALE, OptionCard } from '@/features/trade/components/orderTicket/OptionCard';
 import { OrderPlacedCard } from '@/features/trade/components/orderTicket/OrderPlacedCard';
 import { PercentPresets } from '@/features/trade/components/orderTicket/PercentPresets';
 import { ProtectionEditor } from '@/features/trade/components/orderTicket/ProtectionEditor';
@@ -24,7 +24,7 @@ import { entryBaseUnits, orderBlock } from '@/features/trade/components/orderTic
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { TicketBalanceState } from '@/features/trade/components/orderTicket/TicketBalanceState';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
-import { TicketOrderQuote } from '@/features/trade/components/orderTicket/TicketOrderQuote';
+import { TicketOrderNotices, TicketOrderQuote } from '@/features/trade/components/orderTicket/TicketOrderQuote';
 import { TicketPrimaryAction } from '@/features/trade/components/orderTicket/TicketPrimaryAction';
 import { ticketTone } from '@/features/trade/components/orderTicket/ticketTone';
 import {
@@ -240,10 +240,10 @@ export function PhoenixOrderTicket(props: {
                 if (protectionOpen) Keyboard.dismiss();
                 setProtectionOpen(!protectionOpen);
               }}
-              title="Take profit / stop loss"
-              // Once set, the row says which: `TP · SL`, `TP` or `SL`, and its hint offers to edit them.
-              value={[draft.protection.takeProfit ? 'TP' : null, draft.protection.stopLoss ? 'SL' : null]
-                .filter(Boolean).join(' · ') || undefined}
+              title="TP & SL"
+              // Once set, the row offers to edit them: `Edit`, in the link ink.
+              value={draft.protection.takeProfit || draft.protection.stopLoss ? <EditValue /> : undefined}
+              valueLabel="Edit"
             >
               <ProtectionEditor
                 basis={{
@@ -274,11 +274,12 @@ export function PhoenixOrderTicket(props: {
                     : size === '--' ? '—' : `${size} at ${markText}`}
                   wrap
                 />
-                {quote !== null ? <TicketOrderQuote asset={props.market.baseAsset} plan={quote} />
+                {quote !== null ? <TicketOrderQuote plan={quote} />
                   : quotePending && quoteError !== null ? (
                     <Text accessibilityLiveRegion="polite" style={styles.quoteNotice}>{quoteError}</Text>
                   ) : null}
               </View>
+              {quote === null ? null : <TicketOrderNotices asset={props.market.baseAsset} plan={quote} />}
             </Collapsible>
             <Collapsible collapsed={cannotFund || editor !== null || protectionOpen} spaceAfter={spacing.sm}>
               <PercentPresets onSelect={pickPreset} selected={draft.preset} tone={tone} />
@@ -342,6 +343,13 @@ const styles = StyleSheet.create({
   // open, or a deposit that cannot be paid — so the action still sits at the bottom.
   bottom: { flexGrow: 1, justifyContent: 'flex-end' },
   fit: { flexGrow: 0 },
-  figures: { paddingTop: spacing.xs, paddingHorizontal: spacing.xs },
+  // 8 between the figure rows, so the column breathes and its notes stand clear of it.
+  figures: { gap: spacing.xs, paddingTop: spacing.xs, paddingHorizontal: spacing.xs },
   quoteNotice: { ...typography.bodyCompact, color: light.textSecondary },
+  editLabel: { ...typography.chipLabel, color: light.link },
 });
+
+/** The TP/SL row's value once something is set: `Edit`, in the link ink. */
+function EditValue() {
+  return <Text maxFontSizeMultiplier={OPTION_TEXT_SCALE} style={styles.editLabel}>Edit</Text>;
+}

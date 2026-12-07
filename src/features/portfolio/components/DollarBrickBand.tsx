@@ -47,14 +47,14 @@ const WALL_BLUR = 1;
  */
 const FOCUS_BLUR = 7;
 const FOCUS_BLEED = 22;
+/** How far the blur's region runs past the card on every side, so no edge is cut. */
+const FILTER_BLEED = 24;
 
-/** Where the balance and the buttons sit on the card, from its top, in points. */
-export type WallFocus = {
-  readonly figureTop: number;
-  readonly figureHeight: number;
-  readonly buttonsTop: number;
-  readonly buttonsHeight: number;
-};
+/** A band of the card, from its top, in points: where something the wall must soften behind sits. */
+export type WallSpan = { readonly y: number; readonly height: number };
+
+/** Where the balance and the buttons sit on the card, as each measured itself; `null` until it has. */
+export type WallFocus = { readonly figure: WallSpan | null; readonly buttons: WallSpan | null };
 /** The sweeping band of light: its width as a share of the card, and its slant. */
 const SWEEP_SHARE = 0.38;
 const SWEEP_SLANT = '18deg';
@@ -89,97 +89,132 @@ export function DollarBrickBand({ focus }: { readonly focus?: WallFocus }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const course = NOTE_HEIGHT + GAP;
   const pitch = NOTE_WIDTH + GAP;
+  // The wall fills whatever size the card has, measured from its own layout: every figure below is in
+  // points of that size, never a percentage a filter or a mask might read against the wrong box.
+  const [size, setSize] = useState<{ readonly width: number; readonly height: number } | null>(null);
+  const measure = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setSize((current) => (current?.width === width && current.height === height ? current : { width, height }));
+  };
+  const figure = focus?.figure ?? null;
+  const buttons = focus?.buttons ?? null;
+  const frosted = size !== null && (figure !== null || buttons !== null);
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
+      onLayout={measure}
       pointerEvents="none"
       style={styles.band}
     >
-      <Svg height="100%" width="100%">
-        <Defs>
-          <Filter height="120%" id={`${uid}soft`} width="120%" x="-10%" y="-10%">
-            <FeGaussianBlur stdDeviation={WALL_BLUR} />
-          </Filter>
-          <Filter height="140%" id={`${uid}frost`} width="140%" x="-20%" y="-20%">
-            <FeGaussianBlur stdDeviation={FOCUS_BLUR} />
-          </Filter>
-          {focus === undefined ? null : (
-            <>
-              <RadialGradient cx="50%" cy="50%" id={`${uid}figureFade`} r="50%">
-                <Stop offset={0} stopColor="#FFFFFF" stopOpacity={1} />
-                <Stop offset={0.6} stopColor="#FFFFFF" stopOpacity={1} />
-                <Stop offset={1} stopColor="#FFFFFF" stopOpacity={0} />
-              </RadialGradient>
-              <SvgLinearGradient
-                gradientUnits="userSpaceOnUse"
-                id={`${uid}buttonsFade`}
-                x1="0"
-                x2="0"
-                y1={focus.buttonsTop - FOCUS_BLEED}
-                y2={focus.buttonsTop + focus.buttonsHeight + FOCUS_BLEED}
-              >
-                <Stop offset={0} stopColor="#FFFFFF" stopOpacity={0} />
-                <Stop offset={0.35} stopColor="#FFFFFF" stopOpacity={1} />
-                <Stop offset={0.8} stopColor="#FFFFFF" stopOpacity={1} />
-                <Stop offset={1} stopColor="#FFFFFF" stopOpacity={0} />
-              </SvgLinearGradient>
-              {/* White shows the frosted copy: an oval behind the balance, a band behind the buttons. */}
-              <Mask height="100%" id={`${uid}focus`} maskUnits="userSpaceOnUse" width="100%" x={0} y={0}>
-                <Ellipse
-                  cx="50%"
-                  cy={focus.figureTop + focus.figureHeight / 2}
-                  fill={`url(#${uid}figureFade)`}
-                  rx="44%"
-                  ry={focus.figureHeight / 2 + FOCUS_BLEED}
-                />
-                <Rect
-                  fill={`url(#${uid}buttonsFade)`}
-                  height={focus.buttonsHeight + FOCUS_BLEED * 2}
-                  width="100%"
-                  x={0}
-                  y={focus.buttonsTop - FOCUS_BLEED}
-                />
-              </Mask>
-            </>
-          )}
-          <Pattern
-            height={course * 2}
-            id={`${uid}wall`}
-            patternUnits="userSpaceOnUse"
-            width={pitch}
-            x={0}
-            y={0}
-          >
-            <Note x={GAP / 2} y={GAP / 2} />
-            {/* The second course, half a note along: its two halves meet across the tile's edge. */}
-            <Note x={GAP / 2 - pitch / 2} y={course + GAP / 2} />
-            <Note x={GAP / 2 + pitch / 2} y={course + GAP / 2} />
-          </Pattern>
-        </Defs>
-        <Rect
-          fill={`url(#${uid}wall)`}
-          filter={`url(#${uid}soft)`}
-          height="100%"
-          opacity={WALL_OPACITY}
-          width="100%"
-          x={0}
-          y={0}
-        />
-        {focus === undefined ? null : (
-          <G mask={`url(#${uid}focus)`}>
-            <Rect
-              fill={`url(#${uid}wall)`}
-              filter={`url(#${uid}frost)`}
-              height="100%"
-              opacity={WALL_OPACITY}
-              width="100%"
+      {size === null ? null : (
+        <Svg height={size.height} width={size.width}>
+          <Defs>
+            {/* Filter regions in the card's own points, a bleed past every edge, so the blur reaches the
+                card's foot whatever its height. */}
+            <Filter
+              filterUnits="userSpaceOnUse"
+              height={size.height + FILTER_BLEED * 2}
+              id={`${uid}soft`}
+              width={size.width + FILTER_BLEED * 2}
+              x={-FILTER_BLEED}
+              y={-FILTER_BLEED}
+            >
+              <FeGaussianBlur stdDeviation={WALL_BLUR} />
+            </Filter>
+            <Filter
+              filterUnits="userSpaceOnUse"
+              height={size.height + FILTER_BLEED * 2}
+              id={`${uid}frost`}
+              width={size.width + FILTER_BLEED * 2}
+              x={-FILTER_BLEED}
+              y={-FILTER_BLEED}
+            >
+              <FeGaussianBlur stdDeviation={FOCUS_BLUR} />
+            </Filter>
+            {!frosted ? null : (
+              <>
+                <RadialGradient cx="50%" cy="50%" id={`${uid}figureFade`} r="50%">
+                  <Stop offset={0} stopColor="#FFFFFF" stopOpacity={1} />
+                  <Stop offset={0.6} stopColor="#FFFFFF" stopOpacity={1} />
+                  <Stop offset={1} stopColor="#FFFFFF" stopOpacity={0} />
+                </RadialGradient>
+                {buttons === null ? null : (
+                  <SvgLinearGradient
+                    gradientUnits="userSpaceOnUse"
+                    id={`${uid}buttonsFade`}
+                    x1="0"
+                    x2="0"
+                    y1={buttons.y - FOCUS_BLEED}
+                    y2={buttons.y + buttons.height + FOCUS_BLEED}
+                  >
+                    <Stop offset={0} stopColor="#FFFFFF" stopOpacity={0} />
+                    <Stop offset={0.35} stopColor="#FFFFFF" stopOpacity={1} />
+                    <Stop offset={0.8} stopColor="#FFFFFF" stopOpacity={1} />
+                    <Stop offset={1} stopColor="#FFFFFF" stopOpacity={0} />
+                  </SvgLinearGradient>
+                )}
+                {/* White shows the frosted copy: an oval behind the balance, a band behind the buttons. */}
+                <Mask height={size.height} id={`${uid}focus`} maskUnits="userSpaceOnUse" width={size.width} x={0} y={0}>
+                  {figure === null ? null : (
+                    <Ellipse
+                      cx={size.width / 2}
+                      cy={figure.y + figure.height / 2}
+                      fill={`url(#${uid}figureFade)`}
+                      rx={size.width * 0.44}
+                      ry={figure.height / 2 + FOCUS_BLEED}
+                    />
+                  )}
+                  {buttons === null ? null : (
+                    <Rect
+                      fill={`url(#${uid}buttonsFade)`}
+                      height={buttons.height + FOCUS_BLEED * 2}
+                      width={size.width}
+                      x={0}
+                      y={buttons.y - FOCUS_BLEED}
+                    />
+                  )}
+                </Mask>
+              </>
+            )}
+            <Pattern
+              height={course * 2}
+              id={`${uid}wall`}
+              patternUnits="userSpaceOnUse"
+              width={pitch}
               x={0}
               y={0}
-            />
-          </G>
-        )}
-      </Svg>
+            >
+              <Note x={GAP / 2} y={GAP / 2} />
+              {/* The second course, half a note along: its two halves meet across the tile's edge. */}
+              <Note x={GAP / 2 - pitch / 2} y={course + GAP / 2} />
+              <Note x={GAP / 2 + pitch / 2} y={course + GAP / 2} />
+            </Pattern>
+          </Defs>
+          <Rect
+            fill={`url(#${uid}wall)`}
+            filter={`url(#${uid}soft)`}
+            height={size.height}
+            opacity={WALL_OPACITY}
+            width={size.width}
+            x={0}
+            y={0}
+          />
+          {!frosted ? null : (
+            <G mask={`url(#${uid}focus)`}>
+              <Rect
+                fill={`url(#${uid}wall)`}
+                filter={`url(#${uid}frost)`}
+                height={size.height}
+                opacity={WALL_OPACITY}
+                width={size.width}
+                x={0}
+                y={0}
+              />
+            </G>
+          )}
+        </Svg>
+      )}
       {/* The shine: a gloss down from the top edge, and a band of light that sweeps across now and then. */}
       <LinearGradient colors={light.cardShine.gloss} end={{ x: 0.5, y: 0.55 }} start={{ x: 0.5, y: 0 }} style={StyleSheet.absoluteFill} />
       <ShineSweep />

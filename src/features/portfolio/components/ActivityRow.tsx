@@ -89,7 +89,8 @@ export const ActivityRow = memo(function ActivityRow({
   onPress,
 }: {
   readonly item: ActivityItem;
-  readonly onPress?: (item: ActivityItem) => void;
+  /** Given the tap's point on screen, so what it opens can grow out of it. */
+  readonly onPress?: (item: ActivityItem, origin: { readonly x: number; readonly y: number }) => void;
 }) {
   const direction = activityDirection(item);
   const value = item.value === null ? null : shortActivityValue(item.value);
@@ -133,7 +134,7 @@ export const ActivityRow = memo(function ActivityRow({
       accessibilityHint="Shows the details"
       accessibilityLabel={label}
       accessibilityRole="button"
-      onPress={() => onPress(item)}
+      onPress={(event) => onPress(item, { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })}
       style={styles.card}
     >
       {content}

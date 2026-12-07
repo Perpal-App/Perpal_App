@@ -23,10 +23,20 @@ export const figureFonts = {
   bold: 'Inter-Bold',
 } as const;
 
+/**
+ * Bundled Plus Jakarta Sans (SIL OFL 1.1, Tokotype): display headlines and the lines under them, where a
+ * modern grotesque with tighter, crisper shapes reads cleaner than Poppins' wide geometric bowls.
+ */
+export const displayFonts = {
+  medium: 'PlusJakartaSans-Medium',
+  semiBold: 'PlusJakartaSans-SemiBold',
+  bold: 'PlusJakartaSans-Bold',
+} as const;
 /** Tabular digits for the figure roles, so a changing value keeps its width. */
 const FIGURE_DIGITS: TextStyle['fontVariant'] = ['tabular-nums'];
 
-export type FontFace = (typeof fonts)[keyof typeof fonts] | (typeof figureFonts)[keyof typeof figureFonts];
+export type FontFace = (typeof fonts)[keyof typeof fonts] | (typeof figureFonts)[keyof typeof figureFonts]
+  | (typeof displayFonts)[keyof typeof displayFonts];
 
 /** Brand display roles and the shared app type scale. See TYPOGRAPHY.md. */
 export const typography = {
@@ -96,6 +106,53 @@ export const typography = {
     lineHeight: 26,
     letterSpacing: -0.1,
   },
+  /**
+   * A Home banner's headline: Plus Jakarta Sans Bold 24 on a 30 line, tracked −0.5 (about −2%), the way
+   * display type is tightened.
+   */
+  bannerTitle: { fontFamily: displayFonts.bold, fontSize: 24, lineHeight: 30, letterSpacing: -0.5 },
+  /**
+   * A market tile's ticker (`BTC`): round and heavy, the system's rounded face on iOS (SF Pro Rounded) and
+   * Poppins Bold elsewhere, whose geometric bowls read round.
+   */
+  tileTicker: Platform.select<TextStyle>({
+    ios: { fontFamily: 'ui-rounded', fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.2 },
+    default: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 24, letterSpacing: -0.2 },
+  }),
+  /** A tile's 24h move (`▲ +4.12%`) and the weight of its leverage: Poppins SemiBold 13, tabular. */
+  tileChip: { fontFamily: fonts.semiBold, fontSize: 13, lineHeight: 18, fontVariant: FIGURE_DIGITS },
+  /** A tile's small line (`40× · Vol $12.4M`): Poppins Medium 12. */
+  tileCaption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
+  /** A tile's price: Poppins SemiBold 17, tabular, so a ticking price keeps its width. */
+  tilePrice: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 22, fontVariant: FIGURE_DIGITS },
+  /** A news card's headline on Home: Poppins SemiBold 17, three lines at most. */
+  newsTitle: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 24, letterSpacing: -0.1 },
+  /** A news card's source and time: Poppins Medium 12. */
+  newsMeta: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
+  /** A text filter pill's label (`Gainers`): Poppins Medium 14. */
+  pillLabel: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
+  /** A Home banner's one supporting line: Plus Jakarta Sans Medium 15 on a 22 line. */
+  bannerBody: { fontFamily: displayFonts.medium, fontSize: 15, lineHeight: 22 },
+  /** A Fear & Greed section's name (`Last 30 days`, `History`): Poppins SemiBold 15. */
+  moodLabel: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 22 },
+  /** Today's band under the gauge (`Extreme fear`): Poppins Bold 20, tracked in a little. */
+  moodBand: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 26, letterSpacing: -0.2 },
+  /** A band's name on a history row: Poppins SemiBold 14. */
+  moodRowBand: { fontFamily: fonts.semiBold, fontSize: 14, lineHeight: 20 },
+  /**
+   * The reading on Home's Fear & Greed ball: the system's rounded face on iOS (SF Pro Rounded, heavy), and
+   * Poppins Bold elsewhere, whose geometric bowls read round. 18, so white on the ball counts as large text.
+   */
+  moodScore: Platform.select<TextStyle>({
+    ios: { fontFamily: 'ui-rounded', fontSize: 19, lineHeight: 22, fontWeight: '800', fontVariant: FIGURE_DIGITS },
+    default: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 22, includeFontPadding: false },
+  }),
+  /** A reading on Fear & Greed's keys and the chart's readout: Poppins SemiBold 15, tabular. */
+  moodFigure: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 20, fontVariant: FIGURE_DIGITS },
+  /** Fear & Greed's small lines (the update time, the axis, the countdown, the source): Poppins Medium 12. */
+  moodCaption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
+  /** A banner's eyebrow (`Lesson 1 · Soon`): Plus Jakarta Sans SemiBold 12 on a flat white tag. */
+  bannerChip: { fontFamily: displayFonts.semiBold, fontSize: 12, lineHeight: 16 },
   /** A small progress line under a greeting, such as `Progress: 40%`. Poppins Medium. */
   progressLabel: {
     fontFamily: fonts.medium,
@@ -140,15 +197,23 @@ export const typography = {
   activityAmountLarge: { fontFamily: fonts.semiBold, fontSize: 28, lineHeight: 36, letterSpacing: -0.3 },
   /** The home balance: the interface face's large figure, bold with tabular digits. */
   balance: { ...interfaceType.amountLarge },
+  /** A stat card's name under its figure (Profile): Poppins Medium 13, the brand's round face. */
   statLabel: {
     fontFamily: fonts.medium,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
+    includeFontPadding: false,
   },
+  /**
+   * A stat card's figure (Profile): Poppins SemiBold 18, the gamified round face the buttons use, so the
+   * card reads as a game's stat row rather than a data table. One step over the name, not three, so the
+   * widest figure (`Aug 2026`) still sits inside its column. No Android font padding, so it centres.
+   */
   statValue: {
-    fontFamily: fonts.bold,
+    fontFamily: fonts.semiBold,
     fontSize: 18,
     lineHeight: 24,
+    includeFontPadding: false,
   },
   /** The large sign-off tagline at the end of a screen. Poppins Bold, tight and heavy. */
   signoff: {
@@ -277,10 +342,26 @@ export const typography = {
    * A compact stat (the position card's Entry, Mark and Liq. price): a small label over its figure, the
    * figure in Inter SemiBold so it leads, both left-aligned on one edge.
    */
+  /** A confirmation's one figure (`You receive`): Inter Bold 26, tabular. */
+  heroFigure: { fontFamily: figureFonts.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4, fontVariant: FIGURE_DIGITS },
+  /** The total in the middle of the portfolio analysis ring: Inter Bold 36, tabular, pulled in as display type is. */
+  analysisTotal: { fontFamily: figureFonts.bold, fontSize: 36, lineHeight: 42, letterSpacing: -1, fontVariant: FIGURE_DIGITS },
   /** A price typed into a field (TP/SL triggers): Inter SemiBold 20, tabular, so digits never shift. */
   priceInput: { fontFamily: figureFonts.semiBold, fontSize: 20, lineHeight: 26, fontVariant: FIGURE_DIGITS },
   /** A figure on a label-and-figure row (a confirmation's Size, Mark price, fees): Inter SemiBold 15. */
   rowFigure: { fontFamily: figureFonts.semiBold, fontSize: 15, lineHeight: 20, fontVariant: FIGURE_DIGITS },
   positionStatLabel: { fontFamily: figureFonts.medium, fontSize: 12, lineHeight: 16 },
   positionStatValue: { fontFamily: figureFonts.semiBold, fontSize: 15, lineHeight: 20, letterSpacing: -0.1, fontVariant: FIGURE_DIGITS },
+  /**
+   * A one-line note on a coloured card beside a 3D mark (the ticket's warnings): the system face, bold 14 on
+   * a 20 line. Bold rather than semibold, which Android's system face can draw as regular. No Android font
+   * padding, so the line is centred on the mark instead of riding above it.
+   */
+  noticeLabel: {
+    ...interfaceType.controlCompact,
+    lineHeight: 20,
+    fontWeight: '700',
+    includeFontPadding: false,
+    textAlignVertical: 'center',
+  },
 } as const;

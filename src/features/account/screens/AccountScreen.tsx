@@ -114,7 +114,7 @@ export function AccountScreen() {
 
         {recoveryAction === null ? null : (
           <RiseInView layout={layoutMorph()} style={gutter}>
-            <SettingsGroup title="NEEDS ATTENTION">
+            <SettingsGroup title="Needs attention">
               <SettingsRow
                 icon="retry"
                 label={recoveryAction.label}
@@ -126,7 +126,7 @@ export function AccountScreen() {
         )}
 
         <RiseInView delay={motion.rise.stagger} layout={layoutMorph()} style={gutter}>
-          <SettingsGroup title="SUPPORT">
+          <SettingsGroup title="Support">
             {/* The address is printed on the row rather than hidden behind the label, so it can be
                 read and typed elsewhere when no mail client is set up on the device. */}
             <SettingsRow
@@ -149,7 +149,7 @@ export function AccountScreen() {
         </RiseInView>
 
         <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()} style={gutter}>
-          <SettingsGroup title="ACCOUNT">
+          <SettingsGroup title="Account">
             <SettingsRow
               accessibilityHint="Ends the Privy session on this device"
               icon="signOut"
@@ -162,7 +162,7 @@ export function AccountScreen() {
         </RiseInView>
 
         <RiseInView delay={motion.rise.stagger * 3} layout={layoutMorph()} style={gutter}>
-          <SettingsGroup title="ABOUT">
+          <SettingsGroup title="About">
             {/* The build, where iOS keeps it: a row with the number on the right. */}
             <SettingsRow icon="info" label="Version" value={version} />
           </SettingsGroup>
