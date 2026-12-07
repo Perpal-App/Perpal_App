@@ -23,20 +23,10 @@ export const figureFonts = {
   bold: 'Inter-Bold',
 } as const;
 
-/**
- * Bundled Plus Jakarta Sans (SIL OFL 1.1, Tokotype): display headlines and the lines under them, where a
- * modern grotesque with tighter, crisper shapes reads cleaner than Poppins' wide geometric bowls.
- */
-export const displayFonts = {
-  medium: 'PlusJakartaSans-Medium',
-  semiBold: 'PlusJakartaSans-SemiBold',
-  bold: 'PlusJakartaSans-Bold',
-} as const;
 /** Tabular digits for the figure roles, so a changing value keeps its width. */
 const FIGURE_DIGITS: TextStyle['fontVariant'] = ['tabular-nums'];
 
-export type FontFace = (typeof fonts)[keyof typeof fonts] | (typeof figureFonts)[keyof typeof figureFonts]
-  | (typeof displayFonts)[keyof typeof displayFonts];
+export type FontFace = (typeof fonts)[keyof typeof fonts] | (typeof figureFonts)[keyof typeof figureFonts];
 
 /** Brand display roles and the shared app type scale. See TYPOGRAPHY.md. */
 export const typography = {
@@ -107,10 +97,10 @@ export const typography = {
     letterSpacing: -0.1,
   },
   /**
-   * A Home banner's headline: Plus Jakarta Sans Bold 24 on a 30 line, tracked −0.5 (about −2%), the way
-   * display type is tightened.
+   * A Home banner's headline: Poppins SemiBold 22 on a 28 line, tracked −0.3, the brand's round face for the
+   * thing the banner is about.
    */
-  bannerTitle: { fontFamily: displayFonts.bold, fontSize: 24, lineHeight: 30, letterSpacing: -0.5 },
+  bannerTitle: { fontFamily: fonts.semiBold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
   /**
    * A market tile's ticker (`BTC`): round and heavy, the system's rounded face on iOS (SF Pro Rounded) and
    * Poppins Bold elsewhere, whose geometric bowls read round.
@@ -133,12 +123,17 @@ export const typography = {
   timelineTitle: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 21 },
   /** A timeline node's number and the chart's event badges: Poppins Bold 11, tabular. */
   timelineBadge: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 14, fontVariant: FIGURE_DIGITS },
+  /** A token key on a news card (`BTC +1.76%`): Poppins SemiBold 12, tabular. */
+  newsToken: { fontFamily: fonts.semiBold, fontSize: 12, lineHeight: 16, fontVariant: FIGURE_DIGITS },
   /** A news card's source and time: Poppins Medium 12. */
   newsMeta: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
   /** A text filter pill's label (`Gainers`): Poppins Medium 14. */
   pillLabel: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
-  /** A Home banner's one supporting line: Plus Jakarta Sans Medium 15 on a 22 line. */
-  bannerBody: { fontFamily: displayFonts.medium, fontSize: 15, lineHeight: 22 },
+  /**
+   * A Home banner's one supporting line: the system face (SF Pro, Roboto) at medium 15, a second family
+   * under the round headline, a touch heavier than body text so it holds on the pastel.
+   */
+  bannerBody: { ...interfaceType.body, fontSize: 15, lineHeight: 21, fontWeight: '500' },
   /** A Fear & Greed section's name (`Last 30 days`, `History`): Poppins SemiBold 15. */
   moodLabel: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 22 },
   /** Today's band under the gauge (`Extreme fear`): Poppins Bold 20, tracked in a little. */
@@ -157,8 +152,8 @@ export const typography = {
   moodFigure: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 20, fontVariant: FIGURE_DIGITS },
   /** Fear & Greed's small lines (the update time, the axis, the countdown, the source): Poppins Medium 12. */
   moodCaption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
-  /** A banner's eyebrow (`Lesson 1 · Soon`): Plus Jakarta Sans SemiBold 12 on a flat white tag. */
-  bannerChip: { fontFamily: displayFonts.semiBold, fontSize: 12, lineHeight: 16 },
+  /** A banner's tags (`Lesson 1`, `Soon`): Poppins SemiBold 12. */
+  bannerChip: { fontFamily: fonts.semiBold, fontSize: 12, lineHeight: 16 },
   /** A small progress line under a greeting, such as `Progress: 40%`. Poppins Medium. */
   progressLabel: {
     fontFamily: fonts.medium,

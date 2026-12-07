@@ -43,11 +43,6 @@ const APP_FONTS = [
   { family: 'Inter-Medium', path: './assets/fonts/inter/Inter-Medium.ttf' },
   { family: 'Inter-SemiBold', path: './assets/fonts/inter/Inter-SemiBold.ttf' },
   { family: 'Inter-Bold', path: './assets/fonts/inter/Inter-Bold.ttf' },
-  // Plus Jakarta Sans for display headlines and their lines (SIL OFL 1.1,
-  // assets/fonts/plus-jakarta-sans/OFL.txt, github.com/tokotype/PlusJakartaSans): Home's banners.
-  { family: 'PlusJakartaSans-Medium', path: './assets/fonts/plus-jakarta-sans/PlusJakartaSans-Medium.ttf' },
-  { family: 'PlusJakartaSans-SemiBold', path: './assets/fonts/plus-jakarta-sans/PlusJakartaSans-SemiBold.ttf' },
-  { family: 'PlusJakartaSans-Bold', path: './assets/fonts/plus-jakarta-sans/PlusJakartaSans-Bold.ttf' },
 ] as const;
 
 export default ({ config }: ConfigContext): ExpoConfig => ({

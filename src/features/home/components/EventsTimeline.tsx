@@ -3,7 +3,6 @@ import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
-  FadeInDown,
   cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
@@ -27,11 +26,11 @@ const RAIL = 2;
  * - Coming up, soonest first: white nodes on a grey rail, each counted down on a violet key (`In 2d 4h`).
  *   The next one is the level you are on: its node is ringed in the brand violet with a ring that breathes
  *   out, and it is marked `Up next`.
- * - Past 30 days, newest first: done nodes in the violet on a violet rail, each carrying its number from
- *   the chart's badges, and what Bitcoin did across it (`BTC ▲ +1.24% 24h`), in green or red.
+ * - Past 30 days, newest first: done nodes (a white check on the violet) on a violet rail, each with what
+ *   Bitcoin did across it (`BTC ▲ +1.24% 24h`), in green or red.
  *
- * Countdowns tick once a minute from one timer for the whole list. The first rows rise in once as the tab
- * opens; nothing else animates but the next node's ring. Rows are memoised, so a minute's tick redraws
+ * Countdowns tick once a minute from one timer for the whole list. Rows do not animate in on their own:
+ * the screen fades the whole tab in as one, so nothing moves twice. Only the next node's ring breathes. Rows are memoised, so a minute's tick redraws
  * only the countdown keys.
  */
 export function EventsTimeline({ ahead, past }: {
@@ -49,7 +48,6 @@ export function EventsTimeline({ ahead, past }: {
               countdown={countdownText(event.scheduledAtMs, now)}
               event={event}
               first={index === 0}
-              index={index}
               key={`${event.scheduledAtMs}:${event.event}`}
               last={index === Math.min(ahead.length, 8) - 1}
               next={index === 0}
@@ -65,7 +63,6 @@ export function EventsTimeline({ ahead, past }: {
               done={event}
               event={event}
               first={index === 0}
-              index={ahead.length + index}
               key={`${event.scheduledAtMs}:${event.event}`}
               last={index === past.length - 1}
             />
@@ -86,36 +83,24 @@ function useMinute(): number {
   return Math.floor(now / 60_000) * 60_000;
 }
 
-const Row = memo(function Row({ countdown, done, event, first, index, last, next = false }: {
+const Row = memo(function Row({ countdown, done, event, first, last, next = false }: {
   readonly countdown?: string;
   readonly done?: PastEvent;
   readonly event: MajorFinanceEvent;
   readonly first: boolean;
-  readonly index: number;
   readonly last: boolean;
   readonly next?: boolean;
 }) {
-  const reduceMotion = useReducedMotion();
   const move = done?.move ?? null;
   const spoken = [
     event.event,
     eventTimeText(event.scheduledAtMs),
     countdown,
-    done === undefined ? undefined : `release ${done.number}`,
+    done === undefined ? undefined : 'done',
     move === null ? undefined : `Bitcoin ${move.bps < 0 ? 'down' : 'up'} ${move.text.replace(/[+\u2212]/u, '')} ${move.span === '24h' ? 'over the next day' : 'since'}`,
   ].filter(Boolean).join(', ');
-  const staggered = !reduceMotion && index < motion.timeline.staggerRows;
   return (
-    <Animated.View
-      {...(staggered ? {
-        entering: FadeInDown.duration(motion.timeline.rowInMs)
-          .delay(index * motion.timeline.rowStaggerMs)
-          .easing(Easing.out(Easing.cubic)),
-      } : {})}
-      accessibilityLabel={spoken}
-      accessible
-      style={styles.row}
-    >
+    <View accessibilityLabel={spoken} accessible style={styles.row}>
       {/* The rail: the line in from the row above (none on the first), this row's node, and the line on
           through the gap to the next row (none after the last). */}
       <View style={styles.rail}>
@@ -123,7 +108,7 @@ const Row = memo(function Row({ countdown, done, event, first, index, last, next
         {next ? <Pulse /> : null}
         <View style={[styles.node, done !== undefined ? styles.nodeDone : next ? styles.nodeNext : styles.nodeAhead]}>
           {done === undefined ? (next ? <View style={styles.nextCore} /> : null) : (
-            <Text style={styles.nodeNumber}>{done.number}</Text>
+            <Ionicons color={light.timeline.onDone} name="checkmark" size={14} />
           )}
         </View>
         {last ? null : <View style={[styles.line, done !== undefined ? styles.lineDone : styles.lineAhead]} />}
@@ -150,7 +135,7 @@ const Row = memo(function Row({ countdown, done, event, first, index, last, next
         )}
       </View>
       </View>
-    </Animated.View>
+    </View>
   );
 });
 
@@ -190,8 +175,6 @@ const styles = StyleSheet.create({
   nodeAhead: { borderWidth: 2, borderColor: light.timeline.ring, backgroundColor: light.timeline.nodeAhead },
   nodeNext: { borderWidth: 3, borderColor: light.timeline.done, backgroundColor: light.timeline.nodeAhead },
   nextCore: { width: 8, height: 8, borderRadius: 4, backgroundColor: light.timeline.done },
-  // White on the violet node, 5.3:1.
-  nodeNumber: { ...typography.timelineBadge, color: light.timeline.onDone },
   pulse: {
     position: 'absolute',
     top: spacing.sm,

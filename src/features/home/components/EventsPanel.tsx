@@ -53,7 +53,6 @@ export function EventsPanel({ data }: Pick<MarketBriefingState, 'data'>) {
       ) : (
         <EventsTimeline ahead={split.ahead} past={split.past} />
       )}
-      {charted ? <Text style={styles.source}>Prices: CoinGecko · Releases: official calendars</Text> : null}
     </View>
   );
 }
@@ -83,6 +82,4 @@ const styles = StyleSheet.create({
     backgroundColor: light.sheet,
   },
   note: { ...typography.bodyCompact, color: colors.textSecondary },
-  // 12 muted, 6.0:1 on the page.
-  source: { ...typography.newsMeta, textAlign: 'center', color: colors.textMuted },
 });

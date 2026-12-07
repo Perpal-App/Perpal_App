@@ -592,9 +592,12 @@ export const motion = {
     sparkReach: 22,
   },
   /**
-   * The events timeline: its first rows rise `rise` points and fade in over `rowInMs`, `rowStaggerMs`
-   * apart, once, as the tab opens; the next release's ring breathes out over `pulseMs` and rests
-   * `pulseRestMs`. The chart draws in over `mood.chartDrawMs` as the Fear & Greed chart does.
+   * The events timeline: the next release's ring breathes out over `pulseMs` and rests `pulseRestMs`. The chart draws in over `mood.chartDrawMs` as the Fear & Greed chart does.
    */
-  timeline: { rowInMs: 260, rowStaggerMs: 40, rise: 10, staggerRows: 8, pulseMs: 1400, pulseRestMs: 1000 },
+  timeline: { pulseMs: 1400, pulseRestMs: 1000 },
+  /**
+   * The news screen's filter switch: the list fades out over `outMs` (ease-in), is swapped while clear, and
+   * fades in over `inMs` on iOS's emphasised ease-out, rising `rise` points.
+   */
+  news: { outMs: 120, inMs: 300, rise: 10 },
 } as const;

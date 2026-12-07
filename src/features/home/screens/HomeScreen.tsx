@@ -9,6 +9,7 @@ import { RiseInView } from '@/components/motion/RiseInView';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
 import { formatSignedBpsPercent } from '@/domain/money/amount';
+import { EventsRow, nextEvent } from '@/features/home/components/EventsRow';
 import { MarketMoodRow, hasMarketMood } from '@/features/home/components/MarketMoodRow';
 import { usePublishMarketMood } from '@/features/home/hooks/marketMoodStore';
 import { HomeBanners } from '@/features/home/components/HomeBanners';
@@ -128,13 +129,15 @@ export function HomeScreen() {
 
       {/* The banners first under the header: the upcoming lessons, then what the app can do. */}
       <RiseInView delay={motion.rise.stagger} layout={layoutMorph()}>
-        <HomeBanners gutter={gutter} />
+        <HomeBanners briefing={briefing.data} gutter={gutter} />
       </RiseInView>
-      {/* A minimal row that opens into the full reading. Left out, gap and all, when there is no reading
-          and none coming, so Home never shows a failure. */}
-      {hasMarketMood(fearGreed) ? (
-        <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()} style={inset}>
-          <MarketMoodRow {...fearGreed} />
+      {/* Two minimal rows held together, 8 apart: Fear & Greed, which opens into the full reading, and the
+          next U.S. release, which opens the events timeline. Each is left out when it has nothing, and the
+          pair (gap and all) when neither has, so Home never shows a failure. */}
+      {hasMarketMood(fearGreed) || nextEvent(briefing.data?.events, Date.now()) !== null ? (
+        <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()} style={[inset, styles.pulse]}>
+          {hasMarketMood(fearGreed) ? <MarketMoodRow {...fearGreed} /> : null}
+          {briefing.data === null ? null : <EventsRow events={briefing.data.events} />}
         </RiseInView>
       ) : null}
       {/* Runs to the screen's edges: the tiles pad themselves onto the gutter. */}
@@ -197,6 +200,8 @@ const styles = StyleSheet.create({
   // Centred on the avatar; wraps rather than truncating at large text sizes.
   headingCopy: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'flex-start', gap: 2 },
   // The screen's title: the brand face, bold, one line on any phone at default text size.
+  // Fear & Greed and the next release, one group.
+  pulse: { gap: spacing.xs },
   greeting: { ...typography.greeting, flexShrink: 1, color: colors.textPrimary },
   // Poppins Medium 13 in the secondary ink, 6.8:1 on the page.
   name: { ...typography.progressLabel, flexShrink: 1, color: colors.textSecondary },

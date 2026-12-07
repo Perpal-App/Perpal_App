@@ -12,37 +12,40 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
 
 import {
-  changeText, dayText, dayTimeText, EVENT_BADGE_SIZE, EVENT_BADGE_STEP, placeEventBadges, priceText, type PastEvent,
+  changeText, dayText, dayTimeText, priceText, sampleAt, type PastEvent,
 } from '@/features/home/components/eventsMath';
 import type { GoalHistoryPoint } from '@/integrations/market-data/goalHistoryProtocol';
-import { colors, fonts, light, motion, neutral, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, neutral, radii, spacing, typography } from '@/theme/tokens';
 
 const HEIGHT = 176;
 /** The band at the top where the event badges sit, above the plot. */
-const BADGES = 28;
 const PAD_Y = 10;
 const STROKE = 2.5;
 const DOT = 12;
 /** A scrubbed point within this of a release names it in the readout. */
 const NEAR_MS = 12 * 3_600_000;
+const DAY_MS = 86_400_000;
+/** The scrub card's width. */
+const TIP_W = 176;
 const DRAW = { duration: motion.mood.chartDrawMs, easing: Easing.out(Easing.cubic) } as const;
 
 /**
- * Bitcoin over the last 30 days with the releases that landed in it, read the way a phone's stock chart
- * reads, on the same build as the Fear & Greed chart.
+ * Bitcoin over the last 30 days with the U.S. releases that landed in it, on the same build as the Fear &
+ * Greed chart: one smooth violet line fitted to the window's range, a small ringed dot on the line at each
+ * release, and today's dot at its end. The key under it says what the ringed dots are.
  *
- * - One smooth line in the brand violet, fitted to the window's range so its shape shows, today's dot at
- *   its end. Each past release is pinned on it: a dashed drop from a numbered violet badge at the top to the
- *   line at that hour. The numbers are the timeline's, so a badge and its row read as one.
- * - Touch and drag to read any moment: a cursor and a dot snap to each sample, and the title row shows the
- *   date, the price, the move since the window began, and the release when one landed within 12 hours.
- *   Each new sample ticks a light haptic; horizontal drags only, so the list still scrolls.
- * - It draws in left to right, badges and all, as it appears (a clipping window sliding open over a still
- *   line: transforms on the UI thread), and today's dot pops as the line reaches it. Still under reduce
- *   motion. Memoised and drawn from plain arrays, so the screen's own updates never redraw it.
+ * Touch and drag to read it: a cursor and a dot snap to each sample, and a dark card rides above the
+ * cursor with the moment, Bitcoin's price then and how far it had moved over the 24 hours before; on a
+ * release (within 12 hours of one) the card names it and shows how far Bitcoin rose or fell across it.
+ * Each new sample ticks a light haptic; horizontal drags only, so the list still scrolls. The card's place
+ * follows the finger on the UI thread; only its words are React's.
+ *
+ * It draws in left to right as it appears (a clipping window sliding open over a still line: transforms
+ * on the UI thread), and today's dot pops as the line reaches it. Still under reduce motion. Memoised and
+ * drawn from plain arrays, so the screen's own updates never redraw it.
  */
 export const EventsChart = memo(function EventsChart({ events, series }: {
   readonly events: readonly PastEvent[];
@@ -57,20 +60,15 @@ export const EventsChart = memo(function EventsChart({ events, series }: {
   const firstMs = series[0]?.atMs ?? 0;
   const lastMs = series[series.length - 1]?.atMs ?? 1;
   const xAt = useMemo(() => (atMs: number) => DOT / 2 + ((atMs - firstMs) / Math.max(1, lastMs - firstMs)) * Math.max(0, width - DOT), [firstMs, lastMs, width]);
-  const pins = useMemo(() => buildPins(events, series, values, xAt), [events, series, values, xAt]);
-  const badges = useMemo(() => placeEventBadges(pins.map((pin) => pin.x), width), [pins, width]);
-  const extraBadgeHeight = (badges.rows - 1) * EVENT_BADGE_STEP;
-  const plotTop = BADGES + extraBadgeHeight;
-  const plotHeight = HEIGHT + extraBadgeHeight;
-  const yAt = useMemo(() => (value: number) => plotTop + PAD_Y +
-    (1 - (value - domain.low) / Math.max(1e-9, domain.high - domain.low)) * (HEIGHT - BADGES - PAD_Y * 2), [domain, plotTop]);
+  const yAt = useMemo(() => (value: number) => PAD_Y +
+    (1 - (value - domain.low) / Math.max(1e-9, domain.high - domain.low)) * (HEIGHT - PAD_Y * 2), [domain]);
   const xs = useMemo(() => series.map((point) => xAt(point.atMs)), [series, xAt]);
   const ys = useMemo(() => values.map(yAt), [values, yAt]);
   const path = useMemo(() => smoothPath(xs, ys), [xs, ys]);
-  const markers = useMemo(() => pins.flatMap((pin, index) => {
-    const badge = badges.points[index];
-    return badge === undefined ? [] : [{ ...pin, badge, lineY: yAt(pin.value) }];
-  }), [badges, pins, yAt]);
+  const markers = useMemo(() => events.flatMap((event) => {
+    const value = valueAt(series, values, event.scheduledAtMs);
+    return value === null ? [] : [{ key: `${event.scheduledAtMs}:${event.event}`, x: xAt(event.scheduledAtMs), y: yAt(value) }];
+  }), [events, series, values, xAt, yAt]);
 
   const progress = useSharedValue(reduceMotion ? 1 : 0);
   const endDot = useSharedValue(reduceMotion ? 1 : 0);
@@ -123,6 +121,12 @@ export const EventsChart = memo(function EventsChart({ events, series }: {
     const index = scrub.get();
     return { opacity: index < 0 ? 0 : shown.get(), transform: [{ translateX: index < 0 ? 0 : xs[index] ?? 0 }] };
   });
+  // The card above the cursor, kept inside the plot: its left edge follows the finger, clamped.
+  const tipStyle = useAnimatedStyle(() => {
+    const index = scrub.get();
+    const x = (xs[index] ?? 0) - TIP_W / 2;
+    return { opacity: index < 0 ? 0 : shown.get(), transform: [{ translateX: Math.min(Math.max(x, 0), Math.max(0, width - TIP_W)) }] };
+  });
   const scrubDotStyle = useAnimatedStyle(() => {
     const index = scrub.get();
     return {
@@ -135,25 +139,20 @@ export const EventsChart = memo(function EventsChart({ events, series }: {
   const last = series[series.length - 1];
   if (first === undefined || last === undefined || series.length < 2) return null;
   const picked = active === null ? null : series[active] ?? null;
-  const pickedChange = picked === null ? null : changeText(first, picked);
   const pickedEvent = picked === null ? null
     : events.find((event) => Math.abs(event.scheduledAtMs - picked.atMs) <= NEAR_MS) ?? null;
+  // Off a release: how far Bitcoin had moved over the day up to this moment.
+  const dayBefore = picked === null ? null : sampleAt(series, picked.atMs - DAY_MS) ?? first;
+  const pickedMove = pickedEvent?.move ?? (picked === null || dayBefore === null ? null : { ...changeText(dayBefore, picked), span: 'day' as const });
   const total = changeText(first, last);
-
   return (
     <View style={styles.root}>
+      {/* The window at a glance: where Bitcoin is, and how far it moved over the 30 days. */}
       <View style={styles.titleRow}>
-        <View style={styles.titleCopy}>
-          <Text style={styles.title}>{picked === null ? 'Bitcoin, 30 days' : dayTimeText(picked.atMs)}</Text>
-          <Text numberOfLines={1} style={styles.sub}>
-            {picked === null ? (events.length === 0 ? ' ' : `${events.length} releases pinned`) : pickedEvent === null ? ' ' : `${pickedEvent.number}. ${pickedEvent.event}`}
-          </Text>
-        </View>
+        <Text style={styles.title}>Bitcoin · 30 days</Text>
         <View style={styles.figures}>
-          <Text style={styles.price}>{priceText(picked ?? last)}</Text>
-          <Text style={[styles.change, (pickedChange ?? total).bps < 0 ? styles.down : styles.up]}>
-            {`${(pickedChange ?? total).bps < 0 ? '▼' : '▲'} ${(pickedChange ?? total).text}`}
-          </Text>
+          <Text style={styles.price}>{priceText(last)}</Text>
+          <Text style={[styles.change, total.bps < 0 ? styles.down : styles.up]}>{`${total.bps < 0 ? '▼' : '▲'} ${total.text}`}</Text>
         </View>
       </View>
       <GestureDetector gesture={gesture}>
@@ -165,78 +164,61 @@ export const EventsChart = memo(function EventsChart({ events, series }: {
             const next = Math.round(event.nativeEvent.layout.width);
             if (next !== width) setWidth(next);
           }}
-          style={[styles.plot, { height: plotHeight }]}
+          style={styles.plot}
         >
           {width === 0 ? null : (
             <>
-              <Svg height={plotHeight} style={StyleSheet.absoluteFill} width={width}>
+              <Svg height={HEIGHT} style={StyleSheet.absoluteFill} width={width}>
                 {[0.25, 0.5, 0.75].map((share) => {
-                  const y = plotTop + PAD_Y + share * (HEIGHT - BADGES - PAD_Y * 2);
+                  const y = PAD_Y + share * (HEIGHT - PAD_Y * 2);
                   return <Line key={share} stroke={light.chartGrid} strokeDasharray="2 6" strokeLinecap="round" strokeWidth={1.5} x1={0} x2={width} y1={y} y2={y} />;
                 })}
               </Svg>
               <Animated.View style={[styles.window, windowStyle]}>
                 <Animated.View style={[styles.window, contentStyle]}>
-                  <Svg height={plotHeight} width={width}>
-                    {markers.map((pin) => (
-                      <Line key={`drop:${pin.number}`} stroke={light.timeline.done} strokeDasharray="2 4" strokeLinecap="round" strokeOpacity={0.5} strokeWidth={1.5} x1={pin.badge.x} x2={pin.x} y1={pin.badge.row * EVENT_BADGE_STEP + EVENT_BADGE_SIZE / 2} y2={pin.lineY} />
-                    ))}
+                  <Svg height={HEIGHT} width={width}>
                     <Path d={path} fill="none" stroke={light.timeline.done} strokeLinecap="round" strokeLinejoin="round" strokeWidth={STROKE} />
-                    {markers.map((pin) => (
-                      <Circle cx={pin.x} cy={pin.lineY} fill={light.sheet} key={`dot:${pin.number}`} r={3.5} stroke={light.timeline.done} strokeWidth={2} />
-                    ))}
-                    {markers.map((pin) => (
-                      <Badge key={`badge:${pin.number}`} number={pin.number} x={pin.badge.x} y={pin.badge.row * EVENT_BADGE_STEP} />
+                    {markers.map((marker) => (
+                      <Circle cx={marker.x} cy={marker.y} fill={light.sheet} key={marker.key} r={4} stroke={light.timeline.done} strokeWidth={2.5} />
                     ))}
                   </Svg>
                 </Animated.View>
               </Animated.View>
-              <Animated.View pointerEvents="none" style={[styles.cursor, { top: plotTop }, cursorStyle]} />
+              <Animated.View pointerEvents="none" style={[styles.cursor, cursorStyle]} />
               <Animated.View pointerEvents="none" style={[styles.dot, { left: xs[xs.length - 1]! - DOT / 2, top: ys[ys.length - 1]! - DOT / 2 }, endDotStyle]} />
               <Animated.View pointerEvents="none" style={[styles.dot, styles.scrubDot, scrubDotStyle]} />
+              <Animated.View pointerEvents="none" style={[styles.tip, tipStyle]}>
+                {picked === null ? null : (
+                  <>
+                    <Text style={styles.tipTime}>{dayTimeText(picked.atMs)}</Text>
+                    {pickedEvent === null ? null : <Text numberOfLines={2} style={styles.tipEvent}>{pickedEvent.event}</Text>}
+                    <Text style={styles.tipPrice}>{`BTC ${priceText(picked)}`}</Text>
+                    {pickedMove === null ? null : (
+                      <Text style={[styles.tipMove, pickedMove.bps < 0 ? styles.tipDown : styles.tipUp]}>
+                        {`${pickedMove.bps < 0 ? '▼ Fell' : '▲ Rose'} ${pickedMove.text.replace(/^[+\u2212]/u, '')} ${
+                          pickedEvent === null ? 'over the day' : pickedMove.span === '24h' ? 'in the 24h after' : 'since'}`}
+                      </Text>
+                    )}
+                  </>
+                )}
+              </Animated.View>
             </>
           )}
         </View>
       </GestureDetector>
       <View style={styles.axis}>
         <Text style={styles.axisText}>{dayText(first.atMs)}</Text>
+        {markers.length === 0 ? null : (
+          <View style={styles.key}>
+            <View style={styles.keyDot} />
+            <Text style={styles.axisText}>U.S. release</Text>
+          </View>
+        )}
         <Text style={styles.axisText}>Today</Text>
       </View>
     </View>
   );
 });
-
-/** A release's numbered badge at the top of the plot. */
-function Badge({ number, x, y }: { readonly number: number; readonly x: number; readonly y: number }) {
-  return (
-    <>
-      <Circle cx={x} cy={y + EVENT_BADGE_SIZE / 2} fill={light.timeline.done} r={EVENT_BADGE_SIZE / 2} />
-      <SvgText
-        fill={light.timeline.onDone}
-        fontFamily={fonts.bold}
-        fontSize={typography.timelineBadge.fontSize}
-        textAnchor="middle"
-        x={x}
-        y={y + EVENT_BADGE_SIZE / 2 + 4}
-      >
-        {String(number)}
-      </SvgText>
-    </>
-  );
-}
-
-/** Find the chart anchor at each release's timestamp. */
-function buildPins(
-  events: readonly PastEvent[],
-  series: readonly GoalHistoryPoint[],
-  values: readonly number[],
-  xAt: (atMs: number) => number,
-) {
-  return [...events].sort((a, b) => a.number - b.number).flatMap((event) => {
-    const value = valueAt(series, values, event.scheduledAtMs);
-    return value === null ? [] : [{ number: event.number, x: xAt(event.scheduledAtMs), value }];
-  });
-}
 
 /** The line's value at `atMs`, read between the two samples around it. */
 function valueAt(series: readonly GoalHistoryPoint[], values: readonly number[], atMs: number): number | null {
@@ -283,17 +265,16 @@ function smoothPath(xs: readonly number[], ys: readonly number[]): string {
 const styles = StyleSheet.create({
   root: { gap: spacing.xs },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
-  titleCopy: { flex: 1, minWidth: 0, gap: 2 },
-  // Poppins SemiBold 15, 16.9:1 on the card; the line under it in the secondary ink, 7.9:1.
+  // Poppins SemiBold 15, 16.9:1 on the card.
   title: { ...typography.moodLabel, color: colors.textPrimary },
-  sub: { ...typography.moodCaption, color: colors.textSecondary },
   figures: { alignItems: 'flex-end', gap: 2 },
   price: { ...typography.tilePrice, color: colors.textPrimary },
   // Gain 7.1:1, loss 7.6:1 on white, with ▲ / ▼.
   change: typography.tileChip,
   up: { color: light.tileGain },
   down: { color: light.tileLoss },
-  plot: { overflow: 'hidden' },
+  // A fixed height, so the plot has room before it is measured and never depends on the window.
+  plot: { height: HEIGHT, overflow: 'hidden' },
   window: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' },
   cursor: { position: 'absolute', bottom: 0, left: 0, width: 1.5, backgroundColor: neutral[9] },
   dot: {
@@ -306,6 +287,30 @@ const styles = StyleSheet.create({
     backgroundColor: light.timeline.done,
   },
   scrubDot: { left: 0, top: 0 },
-  axis: { flexDirection: 'row', justifyContent: 'space-between' },
+  axis: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  // What a ringed dot is: one of them, beside its name.
+  key: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2 },
+  keyDot: { width: 9, height: 9, borderRadius: 4.5, borderWidth: 2.5, borderColor: light.timeline.done, backgroundColor: light.sheet },
+  // The scrub card: dark on the white chart so it never blends, the 16 corner, 10 by 12 inside.
+  tip: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: TIP_W,
+    gap: 2,
+    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    backgroundColor: light.pillOn,
+  },
+  // On the dark card: the time in the muted light ink (8.6:1), the rest white (16.9:1); the move in a light
+  // green or red that holds on the dark (10.2:1, 7.4:1), with ▲ / ▼ and Rose / Fell in words.
+  tipTime: { ...typography.newsMeta, color: light.tipMuted },
+  tipEvent: { ...typography.tileChip, color: light.textOnSolid },
+  tipPrice: { ...typography.tileChip, color: light.textOnSolid },
+  tipMove: typography.tileChip,
+  tipUp: { color: light.tipGain },
+  tipDown: { color: light.tipLoss },
   axisText: { ...typography.moodCaption, color: colors.textSecondary },
 });

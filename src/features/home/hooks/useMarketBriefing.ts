@@ -1,5 +1,5 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
+import { useSettledFocusEffect } from '@/navigation/useSettledFocusEffect';
 
 import {
   fetchMarketBriefing,
@@ -22,7 +22,7 @@ export function useMarketBriefing(url: string): MarketBriefingState {
     ? { data: lastBriefing.data, status: 'ready' }
     : { data: null, status: 'idle' });
 
-  useFocusEffect(useCallback(() => {
+  useSettledFocusEffect(useCallback(() => {
     if (url.length === 0) return undefined;
     let active = true;
     let controller: AbortController | null = null;
@@ -30,7 +30,11 @@ export function useMarketBriefing(url: string): MarketBriefingState {
     let failures = 0;
 
     const cached = lastBriefing?.url === url ? lastBriefing : null;
-    setState(cached === null ? { data: null, status: 'loading' } : { data: cached.data, status: 'ready' });
+    // Unchanged on a return (the same briefing, still ready): keep the same state, so nothing redraws.
+    setState((current) => {
+      if (cached === null) return current.data === null && current.status === 'loading' ? current : { data: null, status: 'loading' };
+      return current.data === cached.data && current.status === 'ready' ? current : { data: cached.data, status: 'ready' };
+    });
 
     const refresh = async () => {
       controller = new AbortController();

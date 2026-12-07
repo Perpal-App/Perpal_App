@@ -1,5 +1,5 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useSyncExternalStore } from 'react';
+import { useSettledFocusEffect } from '@/navigation/useSettledFocusEffect';
 import { AppState } from 'react-native';
 
 import {
@@ -123,7 +123,7 @@ export function usePhoenixMarkets(
   _wsOrigin: string,
   enabled = true,
 ): PhoenixVenueSnapshotState {
-  useFocusEffect(useCallback(
+  useSettledFocusEffect(useCallback(
     () => enabled && apiOrigin.length > 0 ? retain(apiOrigin) : undefined,
     [apiOrigin, enabled],
   ));

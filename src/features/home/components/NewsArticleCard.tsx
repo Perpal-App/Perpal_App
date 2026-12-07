@@ -1,15 +1,14 @@
 import { Image } from 'expo-image';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
 import { formatCompactTokenPrice, formatSignedBpsPercent, parseAmount } from '@/domain/money/amount';
-import { COINGECKO_ATTRIBUTION_URL } from '@/integrations/market-data/goalHistory';
 import type { MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import { NEWS_PRICE_DECIMALS, NEWS_PRICE_MAX_AGE_MS, type NewsToken } from '@/integrations/market-data/newsTokenProtocol';
 import { showAppToast } from '@/storage/appToast';
-import { layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { light, radii, spacing, typography } from '@/theme/tokens';
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -19,7 +18,7 @@ const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'n
  * source and time beside it, and the tokens it names in one row at the foot (`NewsTokenRow`). Tapping it
  * opens the full story in the in-app browser: the card already shows everything the feed has.
  */
-export function NewsArticleCard({ article }: { readonly article: MarketNewsArticle }) {
+export const NewsArticleCard = memo(function NewsArticleCard({ article }: { readonly article: MarketNewsArticle }) {
   const tokens = presentNewsTokens(article.relatedTokens);
   return (
     <PressableScale
@@ -40,7 +39,7 @@ export function NewsArticleCard({ article }: { readonly article: MarketNewsArtic
       <NewsTokenRow tokens={tokens} />
     </PressableScale>
   );
-}
+});
 export function NewsArticleImage({ imageUrl, thumbnail = false, style }: {
   readonly imageUrl: string | null;
   readonly thumbnail?: boolean;
@@ -83,14 +82,15 @@ const MAX_TOKEN_KEYS = 3;
 
 /**
  * The tokens a story names, in one row that never wraps, 8 apart: each a flat grey key with its ticker and
- * its 24h move in green or red, signed so it never relies on colour. With one or two the price shows too;
+ * its 24h move in green or red, signed so it never relies on colour. A single token shows its price too;
  * with more there is room only for the move, and past three a last key counts the rest.
  */
 export function NewsTokenRow({ tokens }: { readonly tokens: ReturnType<typeof presentNewsTokens> }) {
   if (tokens.length === 0) return null;
   const shown = tokens.slice(0, MAX_TOKEN_KEYS);
   const more = tokens.length - shown.length;
-  const withPrice = tokens.length <= 2;
+  // The price only beside a single token: with two or more, the ticker and the move are what fit.
+  const withPrice = tokens.length === 1;
   return (
     <View style={styles.tokens}>
       {shown.map((token) => (
@@ -106,14 +106,6 @@ export function NewsTokenRow({ tokens }: { readonly tokens: ReturnType<typeof pr
     </View>
   );
 }
-export function NewsDataCredit() {
-  return (
-    <PressableScale accessibilityRole="link" onPress={() => void openNewsLink(COINGECKO_ATTRIBUTION_URL)} style={styles.credit}>
-      <Text style={styles.link}>Data provided by CoinGecko</Text>
-    </PressableScale>
-  );
-}
-
 export function formatArticleDate(publishedAtMs: number): string {
   return DATE_FORMAT.format(publishedAtMs);
 }
@@ -145,26 +137,24 @@ const styles = StyleSheet.create({
   // The picture as a square with the card's corner nested in it (24 less the 12 inset is 12; 16 reads
   // rounder at this size).
   thumbnail: { width: 72, aspectRatio: 1, borderRadius: radii.md, borderCurve: 'continuous' },
-  tokens: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, overflow: 'hidden' },
+  tokens: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2, overflow: 'hidden' },
   // A flat grey key on the white card.
+  // Compact: 8 in at the sides, 4 above and below, 4 between its parts.
   token: {
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xxs + 2,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
+    gap: spacing.xxs,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.xxs,
     borderRadius: radii.pill,
     backgroundColor: light.newsChip,
   },
   // The ticker in the primary ink (15.2:1 on the key), the price in the secondary (7.0:1), the move in
   // green or red (6.3:1, 6.8:1).
-  symbol: { ...typography.tileChip, color: light.text },
-  price: { ...typography.tileChip, color: light.textSecondary },
-  move: typography.tileChip,
+  symbol: { ...typography.newsToken, color: light.text },
+  price: { ...typography.newsToken, color: light.textSecondary },
+  move: typography.newsToken,
   up: { color: light.tileGain },
   down: { color: light.tileLoss },
-  // The data credit: a quiet line, a full touch target tall.
-  credit: { alignSelf: 'center', minHeight: layout.minTouchTarget, justifyContent: 'center' },
-  link: { ...typography.newsMeta, color: light.link },
 });

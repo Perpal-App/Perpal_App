@@ -19,6 +19,7 @@ import { Object3D } from '@/assets/svg/icons3d/Object3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { bandTone, sentence } from '@/features/home/components/moodBands';
+import { OpenKey } from '@/features/home/components/OpenKey';
 import type { FearGreedState } from '@/features/home/hooks/useFearGreed';
 import { openActionCard } from '@/storage/actionCard';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
@@ -86,6 +87,7 @@ export function MarketMoodRow({ data }: FearGreedState) {
           <Skeleton height={KEY} radius={KEY / 2} width={KEY} />
         )}
       </View>
+      <OpenKey />
     </PressableScale>
   );
 }

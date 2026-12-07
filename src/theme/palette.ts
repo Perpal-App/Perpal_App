@@ -282,6 +282,13 @@ export const light = {
     nodeAhead: '#FFFFFF',
     onDone: '#FFFFFF',
   },
+  /**
+   * A dark scrub card on a chart (`pillOn`, neutral 12): its quiet line, and a rise and a fall bright enough
+   * to hold on the dark. Measured on neutral 12: muted 8.6 · gain 10.2 · loss 7.4.
+   */
+  tipMuted: '#B9B8BF',
+  tipGain: '#5EE0A8',
+  tipLoss: '#FF8A80',
   /** A token chip on a white news card: neutral 3, so it reads as a key on the card, never a hole in it. */
   newsChip: neutral[3],
   /** A text filter pill: white with the primary ink when off, solid neutral 12 with white (16.9:1) when on. */
