@@ -591,4 +591,10 @@ export const motion = {
     burstMs: 460,
     sparkReach: 22,
   },
+  /**
+   * The events timeline: its first rows rise `rise` points and fade in over `rowInMs`, `rowStaggerMs`
+   * apart, once, as the tab opens; the next release's ring breathes out over `pulseMs` and rests
+   * `pulseRestMs`. The chart draws in over `mood.chartDrawMs` as the Fear & Greed chart does.
+   */
+  timeline: { rowInMs: 260, rowStaggerMs: 40, rise: 10, staggerRows: 8, pulseMs: 1400, pulseRestMs: 1000 },
 } as const;

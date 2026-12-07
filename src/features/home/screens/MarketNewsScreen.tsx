@@ -6,7 +6,7 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { UnderlineTabs, type UnderlineTabOption } from '@/components/ui/UnderlineTabs';
 import { readAppConfig } from '@/config/appConfig';
-import { MajorEventsList } from '@/features/home/components/MajorEventsList';
+import { EventsPanel } from '@/features/home/components/EventsPanel';
 import { NewsArticleCard, NewsDataCredit } from '@/features/home/components/NewsArticleCard';
 import { NewsScreenHeader } from '@/features/home/components/NewsScreenHeader';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
@@ -55,7 +55,7 @@ export function MarketNewsScreen() {
             {articles.some(hasCoinGeckoNewsData) ? <NewsDataCredit /> : null}
           </View>
         )}
-        ListEmptyComponent={active === 'events' ? <MajorEventsList data={data} /> : status === 'error' || !config.ok
+        ListEmptyComponent={active === 'events' ? <EventsPanel data={data} /> : status === 'error' || !config.ok
           ? <Text style={styles.note}>News is temporarily unavailable.</Text>
           : <SkeletonText role="label" width="85%" />}
       />

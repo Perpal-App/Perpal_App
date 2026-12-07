@@ -61,7 +61,20 @@ function parseHistory(value: unknown, expectedAsset: string): GoalHistory {
     week.end.atMs - week.start.atMs === GOAL_HISTORY_WEEK_MS &&
     week.start.atMs >= data.end.atMs - GOAL_HISTORY_DAYS * GOAL_HISTORY_DAY_MS &&
     week.end.atMs <= data.end.atMs && priceBaseUnits(week.end) < priceBaseUnits(week.start) ? week : null;
-  return { asset: data.asset, source: data.source, start: data.start, end: data.end, worstWeek };
+  return { asset: data.asset, source: data.source, start: data.start, end: data.end, worstWeek, series: parseSeries(data.series) };
+}
+
+/** The drawing series, oldest first, inside the window; anything malformed or out of order is dropped. */
+function parseSeries(value: unknown): readonly GoalHistoryPoint[] {
+  if (!Array.isArray(value)) return [];
+  const series: GoalHistoryPoint[] = [];
+  for (const point of value.slice(0, 400) as (GoalHistoryPoint | undefined)[]) {
+    if (!validPoint(point)) continue;
+    const last = series[series.length - 1];
+    if (last !== undefined && point.atMs <= last.atMs) continue;
+    series.push({ atMs: point.atMs, priceUsd: point.priceUsd });
+  }
+  return series;
 }
 
 function priceBaseUnits(point: GoalHistoryPoint): bigint {

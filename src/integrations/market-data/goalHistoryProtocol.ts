@@ -20,4 +20,11 @@ export type GoalHistory = GoalHistoryWindow & {
   readonly asset: string;
   readonly source: 'CoinGecko';
   readonly worstWeek: GoalHistoryWindow | null;
+  /**
+   * The window's prices oldest first, one every `GOAL_HISTORY_SERIES_STEP_MS`, for drawing it. Empty from a
+   * gateway that does not send them.
+   */
+  readonly series: readonly GoalHistoryPoint[];
 };
+/** The series' spacing: every six hours, about 120 points over the thirty days. */
+export const GOAL_HISTORY_SERIES_STEP_MS = 6 * 3_600_000;

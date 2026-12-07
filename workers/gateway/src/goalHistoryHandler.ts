@@ -2,9 +2,11 @@ import {
   GOAL_HISTORY_DAY_MS,
   GOAL_HISTORY_DAYS,
   GOAL_HISTORY_PATH,
+  GOAL_HISTORY_SERIES_STEP_MS,
   GOAL_HISTORY_WEEK_MS,
   isNewsHistoryCoin,
   type GoalHistory,
+  type GoalHistoryPoint,
   type GoalHistoryWindow,
 } from '../../../src/integrations/market-data/goalHistoryProtocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
@@ -16,7 +18,7 @@ import type { WorkerWaitUntilContext } from './marketBriefingHandler';
 import type { PublicDataResult } from './publicDataRouter';
 
 const OPERATION = 'goal_history.read';
-const CACHE_NAME = 'perpal-goal-history-v2';
+const CACHE_NAME = 'perpal-goal-history-v3';
 const CACHE_CONTROL = 'public, max-age=900, s-maxage=1800';
 const MAX_BODY_BYTES = 128 * 1024;
 const UPSTREAM_TIMEOUT_MS = 5_000;
@@ -134,7 +136,25 @@ export function parseGoalHistory(value: unknown, nowMs: number, asset = 'SOL'): 
     start: { atMs: start.atMs, priceUsd: start.price.toFixed(8) },
     end: { atMs: end.atMs, priceUsd: end.price.toFixed(8) },
     worstWeek: worstCompletedWeek(points, targetMs),
+    series: seriesOf(points, start.atMs),
   };
+}
+
+/** The window's prices oldest first, the first sample at or after each six-hour step, and the last one. */
+function seriesOf(points: readonly { atMs: number; price: number }[], fromMs: number): GoalHistoryPoint[] {
+  const sorted = points.filter((point) => point.atMs >= fromMs).sort((a, b) => a.atMs - b.atMs);
+  const series: GoalHistoryPoint[] = [];
+  let next = fromMs;
+  for (const point of sorted) {
+    if (point.atMs < next) continue;
+    series.push({ atMs: point.atMs, priceUsd: point.price.toFixed(8) });
+    next = point.atMs + GOAL_HISTORY_SERIES_STEP_MS;
+  }
+  const last = sorted[sorted.length - 1];
+  if (last !== undefined && series[series.length - 1]?.atMs !== last.atMs) {
+    series.push({ atMs: last.atMs, priceUsd: last.price.toFixed(8) });
+  }
+  return series;
 }
 
 function worstCompletedWeek(

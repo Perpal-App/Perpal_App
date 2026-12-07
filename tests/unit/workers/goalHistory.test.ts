@@ -15,6 +15,12 @@ describe('Goal Check history', () => {
       start: { atMs: start + hour / 2, priceUsd: '102.50000000' },
       end: { atMs: end, priceUsd: '110.00000000' },
       worstWeek: null,
+      // One sample per six hours from the window's start, then the latest.
+      series: [
+        { atMs: start + hour / 2, priceUsd: '102.50000000' },
+        { atMs: end - hour, priceUsd: '109.00000000' },
+        { atMs: end, priceUsd: '110.00000000' },
+      ],
     });
   });
 

@@ -127,6 +127,10 @@ export const typography = {
   tilePrice: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 22, fontVariant: FIGURE_DIGITS },
   /** A news card's headline on Home: Poppins SemiBold 17, three lines at most. */
   newsTitle: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 24, letterSpacing: -0.1 },
+  /** A release's name on the events timeline: Poppins SemiBold 15. */
+  timelineTitle: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 21 },
+  /** A timeline node's number and the chart's event badges: Poppins Bold 11, tabular. */
+  timelineBadge: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 14, fontVariant: FIGURE_DIGITS },
   /** A news card's source and time: Poppins Medium 12. */
   newsMeta: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
   /** A text filter pill's label (`Gainers`): Poppins Medium 14. */

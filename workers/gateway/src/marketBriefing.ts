@@ -85,7 +85,10 @@ export function parsePublicMarketBriefing(
       if (
         event === null ||
         scheduledAtMs === null ||
-        scheduledAtMs < nowMs ||
+        item.time_announced === false ||
+        item.release_time_assumed === true ||
+        // The last thirty days as well as the next, so past releases can be read against the market.
+        scheduledAtMs < nowMs - THIRTY_DAYS_MS ||
         scheduledAtMs > nowMs + THIRTY_DAYS_MS ||
         item.event_importance !== 'high'
       ) {
@@ -102,7 +105,7 @@ export function parsePublicMarketBriefing(
       } satisfies BriefingEvent];
     })
     .sort((left, right) => left.scheduledAtMs - right.scheduledAtMs)
-    .slice(0, 30);
+    .slice(-40);
 
   return {
     events,

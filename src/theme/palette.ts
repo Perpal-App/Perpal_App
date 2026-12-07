@@ -269,6 +269,19 @@ export const light = {
   tileLoss: '#A31E24',
   /** A tile's maximum leverage: deep orange, 6.1:1 or more on every tile face. */
   tileLeverage: '#7A3306',
+  /**
+   * The events timeline and its chart: the brand violet for what has happened (the rail behind now, past
+   * nodes and the chart's event badges, white numbers on them 5.3:1; the price line, 5.3:1 on white), neutral
+   * 6 for the rail still to come, and white nodes ringed in neutral 7 for upcoming releases. The next
+   * release is ringed in the violet and counted down on a violet key (`filterKey.violet`, ink 6.4:1).
+   */
+  timeline: {
+    done: violet[9],
+    ahead: neutral[6],
+    ring: neutral[7],
+    nodeAhead: '#FFFFFF',
+    onDone: '#FFFFFF',
+  },
   /** A token chip on a white news card: neutral 3, so it reads as a key on the card, never a hole in it. */
   newsChip: neutral[3],
   /** A text filter pill: white with the primary ink when off, solid neutral 12 with white (16.9:1) when on. */

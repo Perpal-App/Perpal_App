@@ -1,0 +1,82 @@
+import { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { SkeletonText } from '@/components/feedback/Skeleton';
+import { readAppConfig } from '@/config/appConfig';
+import { EventsChart } from '@/features/home/components/EventsChart';
+import { EventsTimeline } from '@/features/home/components/EventsTimeline';
+import { splitEvents } from '@/features/home/components/eventsMath';
+import type { MarketBriefingState } from '@/features/home/hooks/useMarketBriefing';
+import { fetchNewsCoinHistory } from '@/integrations/market-data/goalHistory';
+import type { GoalHistoryPoint } from '@/integrations/market-data/goalHistoryProtocol';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+
+/**
+ * The news screen's `Events` tab: Bitcoin's last 30 days from CoinGecko with the past releases pinned on it,
+ * then the timeline (coming up, and the past 30 days with what the market did across each).
+ *
+ * Quiet in every state: until the price history arrives the timeline shows on its own, and if it never
+ * does the chart is simply left out (the past releases then have no market to be read against, so only
+ * those still to come are listed). No error is drawn.
+ */
+export function EventsPanel({ data }: Pick<MarketBriefingState, 'data'>) {
+  const series = useBitcoinSeries();
+  // Split once per new data, at the moment it arrived: the minute timer inside the timeline keeps the
+  // countdowns current without redoing this.
+  const split = useMemo(
+    () => (data === null ? null : splitEvents(data.events, series ?? [], Date.now())),
+    [data, series],
+  );
+  if (split === null) {
+    return (
+      <View style={styles.root}>
+        {[0, 1, 2].map((at) => <SkeletonText key={at} role="label" width="75%" />)}
+      </View>
+    );
+  }
+  const charted = series !== null && series.length >= 2;
+  return (
+    <View style={styles.root}>
+      {charted ? (
+        <View style={styles.chartCard}>
+          <EventsChart events={split.past} series={series} />
+        </View>
+      ) : null}
+      {split.ahead.length === 0 && split.past.length === 0 ? (
+        <Text style={styles.note}>No high-impact U.S. releases this month.</Text>
+      ) : (
+        <EventsTimeline ahead={split.ahead} past={charted ? split.past : []} />
+      )}
+      {charted ? <Text style={styles.source}>Prices: CoinGecko · Releases: official calendars</Text> : null}
+    </View>
+  );
+}
+
+/** Bitcoin's 30-day series from the gateway (CoinGecko), or `null` until it arrives or if it cannot. */
+function useBitcoinSeries(): readonly GoalHistoryPoint[] | null {
+  const [series, setSeries] = useState<readonly GoalHistoryPoint[] | null>(null);
+  useEffect(() => {
+    const config = readAppConfig();
+    if (!config.ok) return undefined;
+    const abort = new AbortController();
+    void fetchNewsCoinHistory(config.value.api.origin, abort.signal, 'bitcoin')
+      .then((history) => { if (!abort.signal.aborted) setSeries(history.series); })
+      .catch(() => undefined);
+    return () => abort.abort();
+  }, []);
+  return series;
+}
+
+const styles = StyleSheet.create({
+  root: { gap: spacing.md },
+  // The chart on a flat white card, the 32 corner, 16 inside.
+  chartCard: {
+    padding: spacing.md,
+    borderRadius: radii.panel,
+    borderCurve: 'continuous',
+    backgroundColor: light.sheet,
+  },
+  note: { ...typography.bodyCompact, color: colors.textSecondary },
+  // 12 muted, 6.0:1 on the page.
+  source: { ...typography.newsMeta, textAlign: 'center', color: colors.textMuted },
+});

@@ -1,6 +1,6 @@
 import { parseCoinGeckoNews, parsePublicMarketBriefing } from '../../../workers/gateway/src/marketBriefing';
 
-it('normalizes public RSS news and upcoming high-impact U.S. events', () => {
+it('normalizes public RSS news and keeps timed high-impact U.S. events within 30 days either way', () => {
   const now = Date.parse('2026-08-08T12:00:00Z');
   const rss = (title: string, url: string, description: string) => `
     <rss><channel><item>
@@ -16,6 +16,23 @@ it('normalizes public RSS news and upcoming high-impact U.S. events', () => {
     {
       data_quality: { is_official: true, is_stale: false },
       data: [
+        {
+          announcement_datetime: Date.parse('2026-07-29T18:00:00Z') / 1_000,
+          event_importance: 'high',
+          name: 'Federal Funds Target Range Upper Bound',
+          time_announced: true,
+        },
+        {
+          announcement_datetime: Date.parse('2026-07-08T12:30:00Z') / 1_000,
+          event_importance: 'high',
+          name: 'Outside the history window',
+        },
+        {
+          announcement_datetime: Date.parse('2026-08-07T04:00:00Z') / 1_000,
+          event_importance: 'high',
+          name: 'Date only',
+          time_announced: false,
+        },
         {
           announcement_datetime: Date.parse('2026-08-12T12:30:00Z') / 1_000,
           event_importance: 'high',
@@ -37,6 +54,13 @@ it('normalizes public RSS news and upcoming high-impact U.S. events', () => {
     'fed',
   ]);
   expect(result.events).toEqual([{
+    actual: null,
+    estimate: null,
+    event: 'Federal Funds Target Range Upper Bound',
+    previous: null,
+    scheduledAtMs: Date.parse('2026-07-29T18:00:00Z'),
+    unit: null,
+  }, {
     actual: null,
     estimate: null,
     event: 'CPI Inflation Rate YoY',

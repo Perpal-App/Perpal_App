@@ -11,7 +11,7 @@ import { addNewsTokenMarkets } from './newsTokenMarkets';
 
 export const MARKET_BRIEFING_PATH = '/v1/market-briefing';
 
-const CACHE_NAME = 'perpal-market-briefing-v4';
+const CACHE_NAME = 'perpal-market-briefing-v5';
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 /** Retry the primary feed sooner when the response contains only fallback news. */
@@ -105,7 +105,7 @@ async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv,
       fetchText('CoinDesk news', config.cryptoNewsUrl, 'application/xml', controller.signal),
       fetchText('MarketWatch news', config.marketsNewsUrl, 'application/xml', controller.signal),
       fetchText('Federal Reserve news', config.fedNewsUrl, 'text/xml', controller.signal),
-      fetchJson('FXMacroData calendar', config.economicCalendarUrl, controller.signal),
+      fetchJson('FXMacroData calendar', economicCalendarWindow(config.economicCalendarUrl, nowMs), controller.signal),
     ] as const);
     const failed = settled.flatMap((entry) => entry.status === 'rejected'
       ? [entry.reason instanceof Error ? entry.reason.message : 'unknown']
@@ -131,6 +131,14 @@ async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv,
   } finally {
     clearTimeout(timeout);
   }
+}
+
+function economicCalendarWindow(origin: string, nowMs: number): string {
+  const url = new URL(origin);
+  const windowMs = 30 * 86_400_000;
+  url.searchParams.set('start_date', new Date(nowMs - windowMs).toISOString().slice(0, 10));
+  url.searchParams.set('end_date', new Date(nowMs + windowMs).toISOString().slice(0, 10));
+  return url.toString();
 }
 
 async function fetchCoinGeckoNews(env: WorkerEnv, nowMs: number, signal: AbortSignal) {
