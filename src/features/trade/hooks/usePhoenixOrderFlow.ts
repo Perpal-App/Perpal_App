@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AmountError, parseAmount } from '@/domain/money/amount';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import {
-  reviewFirstPhoenixOrder, reviewPhoenixActivation,
+  reviewPhoenixOrder, reviewPhoenixActivation,
 } from '@/features/trade/components/orderTicket/phoenixFirstTradeReview';
 import { buildInstantPhoenixOrderPlan } from '@/features/trade/buildInstantOrderPlan';
+import { phoenixOpeningBlock } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import { usePreparedPhoenixOrder } from '@/features/trade/hooks/usePreparedPhoenixOrder';
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
@@ -140,7 +141,8 @@ export function usePhoenixOrderFlow(input: {
   const warm = usePreparedPhoenixOrder({
     ...input, account,
     enabled: (phase === 'idle' || phase === 'indexing') && placed === null &&
-      input.recovery.checked && !input.recovery.pending,
+      input.recovery.checked && !input.recovery.pending &&
+      phoenixOpeningBlock(input.portfolioState.portfolio, input.market.venueRef) === null,
     portfolio: input.portfolioState.portfolio,
     signer: session.signer,
   });
@@ -169,7 +171,7 @@ export function usePhoenixOrderFlow(input: {
     readonly plan: PhoenixOrderPlan;
     readonly portfolio?: PhoenixPortfolioSnapshot;
     readonly prepared?: PhoenixPreparedOrder;
-    readonly firstOrderSignal?: AbortSignal;
+    readonly reviewSignal?: AbortSignal;
   } | null> => {
     const { draft, market, venue } = input;
     let snapshot = input.snapshot;
@@ -205,7 +207,8 @@ export function usePhoenixOrderFlow(input: {
       const abort = new AbortController();
       controller.current?.abort();
       controller.current = abort;
-      return { plan: prepared.plan, prepared, ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
+      const reviewSignal = reviewRequested || requiresRentReview(prepared.plan) ? abort.signal : undefined;
+      return { plan: prepared.plan, prepared, ...(reviewSignal === undefined ? {} : { reviewSignal }) };
     }
 
     // Priced on the device from reads already in hand, when they are current enough, so the order goes at
@@ -326,14 +329,15 @@ export function usePhoenixOrderFlow(input: {
         triggerPrice: draft.triggerPrice,
       });
       let execution: PhoenixPreparedOrder | undefined;
-      if (nextPlan.walletFunding !== undefined || reviewRequested) {
+      const needsReview = reviewRequested || requiresRentReview(nextPlan);
+      if (nextPlan.walletFunding !== undefined || needsReview) {
         execution = await preparePhoenixOrderExecution({
           ...rpc, account, feePayer: account, plan: nextPlan, portfolio, readMarketMark,
         });
       }
       if (abort.signal.aborted) return null;
       return { plan: execution?.plan ?? nextPlan, portfolio, ...(execution === undefined ? {} : { prepared: execution }),
-        ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
+        ...(needsReview ? { reviewSignal: abort.signal } : {}) };
     } catch (cause) {
       if (!abort.signal.aborted) {
         if (cause instanceof AmountError || cause instanceof PhoenixOrderValidationError) {
@@ -432,18 +436,18 @@ export function usePhoenixOrderFlow(input: {
     try {
       const result = await price();
       if (result === null) return;
-      const { plan, firstOrderSignal } = result;
+      const { plan, reviewSignal } = result;
       logTradeTiming({ action: plan.action, intentStartedAtMs: placedAtMs, provider: 'phoenix', traceId: plan.traceId },
         'prepare_order', placedAtMs, 'ok');
-      if (firstOrderSignal !== undefined) {
-        if (!await reviewFirstPhoenixOrder(plan, input.market.baseAsset, firstOrderSignal)) return;
-        if (firstOrderSignal.aborted) return;
+      if (reviewSignal !== undefined) {
+        if (!await reviewPhoenixOrder(plan, input.market.baseAsset, reviewSignal)) return;
+        if (reviewSignal.aborted) return;
         if (Date.now() >= plan.expiresAtMs) {
           showAppToast({ outcome: 'error', message: 'Quote expired. Review again.' });
           return;
         }
       }
-      await submit(plan, firstOrderSignal === undefined ? placedAtMs : performance.now(), result.prepared, result.portfolio);
+      await submit(plan, reviewSignal === undefined ? placedAtMs : performance.now(), result.prepared, result.portfolio);
     } finally {
       placing.current = false;
       setPhase((current) => current === 'indexing' ? current : 'idle');
@@ -460,6 +464,10 @@ export function usePhoenixOrderFlow(input: {
     placed,
     reset,
   };
+}
+
+function requiresRentReview(plan: PhoenixOrderPlan): boolean {
+  return plan.isolated?.needsRegistration === true || (plan.walletFunding?.rentLamports ?? 0n) > 0n;
 }
 
 async function waitForActivatedPortfolio(apiOrigin: string, account: string, signal: AbortSignal) {

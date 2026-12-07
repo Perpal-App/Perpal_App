@@ -5,7 +5,6 @@ import type {
   PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { buildPhoenixOrderPlan, type PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
-import { hasOtherPhoenixMarketExposure } from '@/integrations/perps/phoenix/phoenixOrderRisk';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { collateralShortfall } from '@/integrations/perps/tradeCollateralMath';
 
@@ -21,16 +20,13 @@ export function buildInstantPhoenixOrderPlan(input: {
   readonly snapshot: PhoenixMarketSnapshot;
 }): PhoenixOrderPlan | null {
   const { account, draft, market, portfolio, recoveryClear, snapshot } = input;
-  if (draft.action !== 'open' || !recoveryClear || !portfolio?.initialized || account === null) return null;
+  if (draft.action !== 'open' || draft.marginMode !== 'isolated' || !recoveryClear || !portfolio?.initialized || account === null) return null;
   if (Date.now() - portfolio.fetchedAtMs > PORTFOLIO_MAX_AGE_MS) return null;
-  if (draft.marginMode === 'cross' && hasOtherPhoenixMarketExposure(portfolio, market.venueRef)) return null;
 
   const collateral = parseAmount(draft.collateral, 6).baseUnits;
   let available: bigint;
   try {
-    available = parseAmount(
-      draft.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend, 6,
-    ).baseUnits;
+    available = parseAmount(portfolio.availableToIsolate, 6).baseUnits;
   } catch {
     return null;
   }

@@ -1,10 +1,9 @@
 import * as Crypto from 'expo-crypto';
 
 import {
-  quotePhoenixIsolatedRent, selectPhoenixIsolatedAccount, type PhoenixIsolatedOrder,
+  phoenixOpeningBlock, quotePhoenixIsolatedRent, selectPhoenixIsolatedAccount, type PhoenixIsolatedOrder,
 } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import {
-  fetchPhoenixMarketSnapshots,
   isPhoenixPriceCurrent,
   phoenixFormatLots,
   phoenixFormatTicks,
@@ -12,7 +11,6 @@ import {
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
-  hasOtherPhoenixMarketExposure,
   projectPhoenixOpeningRisk,
   type PhoenixProjectedRisk,
 } from '@/integrations/perps/phoenix/phoenixOrderRisk';
@@ -117,12 +115,8 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   readonly signal?: AbortSignal | undefined;
   readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string; readonly usdcMint?: string };
 }): Promise<PhoenixOrderPlan> {
-  const otherSnapshots = input.action === 'open' && input.marginMode === 'cross' &&
-    hasOtherPhoenixMarketExposure(input.portfolio, input.market.venueRef)
-    ? await fetchPhoenixMarketSnapshots(input.apiOrigin)
-    : undefined;
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account, otherSnapshots });
+  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account });
   const quote = input.transactionQuote;
   const cancellation = input.signal === undefined ? {} : { signal: input.signal };
   const { walletFunding, isolated } = plan;
@@ -164,9 +158,7 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
  * owns their freshness. Nothing here is trusted at signing: `submitPhoenixOrder` re-checks the plan's
  * expiry, the live price against its slippage limit, and the current market and account before signing.
  */
-export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
-  readonly otherSnapshots?: readonly PhoenixMarketSnapshot[] | undefined;
-}): PhoenixOrderPlan {
+export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrderPlan {
   if (!isPhoenixPriceCurrent(input.snapshot) || input.snapshot.venueRef !== input.market.venueRef) {
     throw new Error('Phoenix price is stale. Refresh before preparing the order.');
   }
@@ -191,8 +183,10 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   if (input.action === 'open' && input.collateralBaseUnits <= 0n) {
     throw new PhoenixOrderValidationError('Enter an amount above 0.');
   }
-  if (input.market.isolatedOnly && input.marginMode !== 'isolated') {
-    throw new PhoenixOrderValidationError(`${input.market.baseAsset} is isolated only.`);
+  if (input.action === 'open') {
+    const block = phoenixOpeningBlock(input.portfolio, input.market.venueRef);
+    if (block !== null) throw new PhoenixOrderValidationError(block);
+    if (input.marginMode === 'cross') throw new PhoenixOrderValidationError('New positions use isolated margin.');
   }
   if (!input.market.tradingAvailable) throw new PhoenixOrderValidationError('Trading unavailable here.');
   const config = input.portfolio.riskContext?.markets.get(input.market.venueRef);
@@ -202,12 +196,8 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
     throw new PhoenixOrderValidationError('Market changed. Refresh it.');
   }
   const selection = input.marginMode === 'isolated' && input.action === 'open'
-    ? selectPhoenixIsolatedAccount(input.portfolio, input.market.venueRef) : null;
+    ? selectPhoenixIsolatedAccount(input.portfolio) : null;
   const subaccountIndex = selection?.subaccountIndex ?? position?.subaccountIndex ?? 0;
-  if (input.action === 'open' && input.portfolio.positions.some((row) =>
-    row.symbol === input.market.venueRef && row.side !== input.side && row.subaccountIndex === subaccountIndex)) {
-    throw new PhoenixOrderValidationError('Close your position first.');
-  }
   const needsRegistration = selection !== null && selection.account === undefined;
   const isolated: PhoenixIsolatedOrder | null = input.marginMode === 'cross' ? null : {
     subaccountIndex,
@@ -294,22 +284,16 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput & {
   if (shortfall > 0n && input.walletFundingAddress === undefined) {
     throw new PhoenixOrderValidationError('Not enough trading balance.');
   }
-  if (input.action === 'open' && (!input.market.tradingAvailable ||
-      input.marginMode !== (input.market.isolatedOnly ? 'isolated' : 'cross'))) {
-    throw new PhoenixOrderValidationError('Phoenix market is unavailable.');
-  }
-  const risk = input.action === 'open'
+  const risk = input.action === 'open' && isolated !== null
     ? projectPhoenixOpeningRisk({
         amountBaseUnits: roundedAmount,
         estimatedFeeBaseUnits,
         isolated,
         portfolio: input.portfolio,
-        otherSnapshots: input.otherSnapshots,
         side: input.side,
         sizingPriceBaseUnits: sizingPrice,
         snapshot: input.snapshot,
         symbol: input.market.venueRef,
-        walletFundingBaseUnits: shortfall,
       })
     : null;
 

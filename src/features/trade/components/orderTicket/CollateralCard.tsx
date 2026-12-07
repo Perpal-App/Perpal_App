@@ -14,8 +14,8 @@ const TOKEN_MARK = 24;
  * paid in, as a white pill.
  *
  * Display-only — the keypad under it is the input, so nothing ever covers it and the card never moves.
- * The balance is shown to the cent and truncated, never rounded up, and the presets truncate the same
- * way, so `Max` and the balance printed here always agree. It turns to the loss colour when the entry is
+ * The balance preview is truncated to cents. Max enters the available balance at token precision.
+ * The balance turns to the loss colour when the entry is
  * over it, beside the action's own label, which says so in words.
  */
 export function CollateralCard({

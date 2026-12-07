@@ -19,15 +19,15 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 
 import { getPhoenixDepositInstructions } from './phoenixCollateralInstructions';
 import { readPhoenixWalletCollateral } from './phoenixDeposit';
-import { buildPhoenixIsolatedSetup, selectPhoenixIsolatedAccount } from './phoenixIsolatedMargin';
+import { assertPhoenixOpeningDestination, buildPhoenixIsolatedSetup } from './phoenixIsolatedMargin';
 import {
-  fetchPhoenixMarketConfig, fetchPhoenixMarketSnapshots, fetchPhoenixPrice, isPhoenixPriceCurrent,
+  fetchPhoenixMarketConfig, fetchPhoenixPrice, isPhoenixPriceCurrent,
   phoenixFormatTicks, phoenixMarketAcceptsOrders,
   selectCurrentPhoenixSnapshot, type PhoenixMarketSnapshot,
 } from './phoenixMarketData';
 import type { PhoenixOrderPlan } from './phoenixOrder';
 import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
-import { hasOtherPhoenixMarketExposure, projectPhoenixOpeningRisk } from './phoenixOrderRisk';
+import { projectPhoenixOpeningRisk } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
@@ -81,7 +81,7 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
   if (!config.ok) throw new Error('Trading configuration is unavailable.');
   const revision = phoenixTraderRevision(input.apiOrigin, input.account);
   const [order, lifetime] = await Promise.all([
-    orderInstructions(input, input.portfolio),
+    orderInstructions(input, input.plan.reduceOnly ? input.portfolio : undefined),
     phoenixBlockhashLifetime({ ...input, rpcUrl: config.value.api.rpcUrl }),
   ]);
   const quote = await quotePhoenixOrderTransaction({ ...input, rpcUrl: config.value.api.rpcUrl }, order.instructions,
@@ -153,6 +153,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   if (fee > plan.estimatedFeeBaseUnits) {
     throw new Error('The Phoenix trading fee changed. Review the order again.');
   }
+  if (!plan.reduceOnly) assertPhoenixOpeningDestination(portfolio, plan.symbol, isolated);
   if (plan.reduceOnly) {
     const current = portfolio.positions.find((position) =>
       position.symbol === plan.symbol && position.side === plan.side &&
@@ -162,12 +163,8 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
       throw new Error('Your position changed. Review the close again.');
     }
   } else if (isolated !== null) {
-    const next = selectPhoenixIsolatedAccount(portfolio, plan.symbol);
-    if (next.subaccountIndex !== isolated.subaccountIndex || (next.account === undefined) !== isolated.needsRegistration ||
-        isolated.rentLamports === null || isolated.transferBaseUnits !== plan.collateralBaseUnits ||
-        isolated.transferBaseUnits > parseDecimal(portfolio.availableToIsolate, 6) + topUp ||
-        portfolio.positions.some((row) => row.symbol === plan.symbol &&
-          row.subaccountIndex === isolated.subaccountIndex && row.side !== plan.side)) {
+    if (isolated.rentLamports === null || isolated.transferBaseUnits !== plan.collateralBaseUnits ||
+        isolated.transferBaseUnits > parseDecimal(portfolio.availableToIsolate, 6) + topUp) {
       throw new Error('The Phoenix isolated balance or account changed. Review the order again.');
     }
   } else {
@@ -196,15 +193,11 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
       orderPrice <= 0n || orderPrice % tick !== 0n) {
     throw new Error('The Phoenix size or price rules changed. Review the order again.');
   }
-  if (!plan.reduceOnly) {
-    const otherSnapshots = isolated === null && hasOtherPhoenixMarketExposure(portfolio, plan.symbol)
-      ? await fetchPhoenixMarketSnapshots(input.apiOrigin)
-      : undefined;
+  if (!plan.reduceOnly && isolated !== null) {
     projectPhoenixOpeningRisk({
-      amountBaseUnits: amount, estimatedFeeBaseUnits: fee, isolated, otherSnapshots, portfolio,
+      amountBaseUnits: amount, estimatedFeeBaseUnits: fee, isolated, portfolio,
       side: plan.side, sizingPriceBaseUnits: plan.orderType === 'market' ? fresh.price.baseUnits : orderPrice,
       snapshot: fresh, symbol: plan.symbol,
-      walletFundingBaseUnits: topUp,
     });
   }
   const clientOrderId = BigInt(`0x${plan.clientOrderId.replaceAll('-', '')}`);
@@ -253,7 +246,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
     ]);
     const available = parseDecimal(isolated === null ? portfolio.availableToSpend : portfolio.availableToIsolate, 6);
     const required = plan.collateralBaseUnits + (isolated === null ? plan.estimatedFeeBaseUnits : 0n);
-    if (wallet.amountBaseUnits < topUp || required - available !== topUp ||
+    if (wallet.amountBaseUnits < topUp || required > available + topUp ||
         (!collateral.exists && await readTokenAccountRent(rpc) > plan.walletFunding.rentLamports)) {
       throw new Error('Funding changed. Review the order again.');
     }
@@ -335,11 +328,15 @@ async function submit(
       const preparationStartedAt = performance.now();
       const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
       const prepared = order?.prepared;
+      const opening = order?.plan.action === 'open' ? order.plan : null;
+      const readRevision = () => phoenixTraderRevision(input.apiOrigin, input.account);
+      const revision = opening === null ? null : readRevision();
       const fresh = (forceFresh: boolean) => Promise.all([prepare(forceFresh), phoenixBlockhashLifetime(rpc)]);
       const usable = prepared !== undefined && order?.plan === prepared.plan &&
+        prepared.revision !== null &&
         prepared.payer === input.feePayer && input.account === input.feePayer &&
         order.readMarketMark !== undefined && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark());
-      const preparation = usable ? Promise.resolve(null) : fresh(false);
+      const preparation = usable ? Promise.resolve(null) : fresh(opening !== null);
       const signer = input.publicSigner();
       // These are read-only, but recovery can settle a stored signature and must finish under this lock.
       void preparation.catch(() => undefined);
@@ -352,7 +349,7 @@ async function submit(
       const reuse = usable && recovery !== 'confirmed' && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!());
       const transaction = reuse ? prepared : await (async () => {
         const [{ instructions, reviewedRent }, lifetime] = built !== null && recovery !== 'confirmed'
-          ? built : await fresh(recovery === 'confirmed');
+          ? built : await fresh(opening !== null || recovery === 'confirmed');
         const includePriority = order !== undefined && !order.plan.reduceOnly && reviewedFeeLamports === undefined;
         const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, reviewedRent, includePriority, lifetime.blockhash);
         return { ...quote, ...lifetime };
@@ -389,6 +386,16 @@ async function submit(
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
           if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!())) {
             throw new Error('The quote changed while signing. Review it again.');
+          }
+          if (!reuse && opening !== null) {
+            if (revision !== null && readRevision() !== revision) {
+              throw new Error('Position changed. Review again.');
+            }
+            if (revision === null) {
+              const current = await fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal);
+              assertPhoenixOpeningDestination(current, opening.symbol, opening.isolated);
+              if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
+            }
           }
           await writePendingTradeAction({
             amountBaseUnits: '0',

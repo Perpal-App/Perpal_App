@@ -3,10 +3,7 @@ import { useMemo, useState } from 'react';
 import { amountFromBaseUnits, formatAmount, truncateAmount } from '@/domain/money/amount';
 import type { PhoenixOrderDraft } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
-import type {
-  PhoenixMarginMode,
-  PhoenixOrderSide,
-} from '@/integrations/perps/phoenix/phoenixOrder';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 
 /** Where leverage starts on a fresh ticket, capped by what the market allows. */
 const DEFAULT_LEVERAGE = 5;
@@ -77,14 +74,13 @@ export function presetEntry(availableBaseUnits: bigint, percent: number, decimal
 export function marketOrderDraft(
   draft: OrderTicketDraft,
   side: PhoenixOrderSide,
-  marginMode: PhoenixMarginMode,
 ): PhoenixOrderDraft {
   return {
     action: 'open',
     collateral: entryAmount(draft.entry),
     leverage: String(draft.leverage),
     limitPrice: '',
-    marginMode,
+    marginMode: 'isolated',
     orderType: 'market',
     side,
     stopLoss: '',

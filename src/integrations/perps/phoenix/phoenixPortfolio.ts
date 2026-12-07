@@ -52,7 +52,6 @@ export type PhoenixPortfolioSnapshot = {
   readonly availableToIsolate: string;
   readonly availableToWithdraw: string;
   readonly pendingBalance: string;
-  readonly totalMarginUsed: string;
   readonly updatedAtMs: number | null;
   readonly positionsCount: number;
   readonly ordersCount: number;
@@ -61,7 +60,6 @@ export type PhoenixPortfolioSnapshot = {
     readonly markets: ReadonlyMap<string, ExchangeMarketConfig>;
     readonly makerFeeMultiplier: number;
     readonly takerFeeMultiplier: number;
-    readonly subaccount: SubaccountMarginInputs;
     readonly isolatedAccounts: readonly PhoenixIsolatedAccount[];
   };
   readonly positions: readonly PhoenixPosition[];
@@ -189,13 +187,15 @@ export async function fetchPhoenixPortfolio(
 
     // The trading balance is the cross account. Isolated balances are constrained to their own positions.
     const margin = main.margin;
+    const balance = BigInt(main.collateral);
     const spendable = quoteUnits(margin.effectiveCollateral) - quoteUnits(margin.initialMargin);
     // Internal transfers use the withdrawal margin bound before applying the locked-deposit reserve.
     const transferable = quoteUnits(margin.effectiveCollateralForWithdrawals) - quoteUnits(margin.initialMarginForWithdrawals);
-    const isolatedAvailable = spendable < transferable ? spendable : transferable;
+    const marginAvailable = spendable < transferable ? spendable : transferable;
+    const isolatedAvailable = marginAvailable < balance ? marginAvailable : balance;
     const result: PhoenixPortfolioSnapshot = {
       initialized: true,
-      balance: formatDecimal(BigInt(main.collateral), 6),
+      balance: formatDecimal(balance, 6),
       totalCollateral: formatDecimal(totalCollateral, 6),
       accountEquity: formatDecimal(accountEquity, 6),
       crossMmr: token(margin.maintenanceMargin),
@@ -203,7 +203,6 @@ export async function fetchPhoenixPortfolio(
       availableToIsolate: formatDecimal(isolatedAvailable > 0n ? isolatedAvailable : 0n, 6),
       availableToWithdraw: token(margin.withdrawableQuoteCollateral),
       pendingBalance: '0',
-      totalMarginUsed: token(margin.initialMargin),
       updatedAtMs: null,
       positionsCount: snapshot.subaccounts.reduce((count, row) => count + row.positions.length, 0),
       ordersCount: orders.length,
@@ -211,7 +210,6 @@ export async function fetchPhoenixPortfolio(
         markets: configs,
         makerFeeMultiplier: snapshot.makerFeeOverrideMultiplier,
         takerFeeMultiplier: snapshot.takerFeeOverrideMultiplier,
-        subaccount: buildSubaccountMarginInputsFromSnapshot(main),
         isolatedAccounts,
       },
       stopOrdersCount: snapshot.subaccounts.reduce((count, row) => count + row.triggers.length, 0),
@@ -258,7 +256,6 @@ function emptyPortfolio(): PhoenixPortfolioSnapshot {
     availableToIsolate: '0',
     availableToWithdraw: '0',
     pendingBalance: '0',
-    totalMarginUsed: '0',
     updatedAtMs: null,
     positionsCount: 0,
     ordersCount: 0,

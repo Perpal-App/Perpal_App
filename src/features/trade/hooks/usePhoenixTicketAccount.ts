@@ -1,8 +1,7 @@
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
-import { maximumCrossCollateral, parseDecimal } from '@/integrations/perps/phoenix/phoenixOrderValidation';
-import { phoenixPortfolioFees } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { parseDecimal } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /**
@@ -14,9 +13,6 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
  */
 export function usePhoenixTicketAccount(input: {
   readonly apiOrigin: string;
-  readonly marginMode: 'cross' | 'isolated';
-  readonly leverage: number;
-  readonly symbol: string;
   readonly rpcUrl: string;
 }) {
   const session = useTradingSession();
@@ -41,14 +37,9 @@ export function usePhoenixTicketAccount(input: {
   const portfolio = portfolioState.portfolio;
 
   const wallet = walletBalances.balances?.mainWallet;
-  const total = portfolio === null || wallet == null || wallet.ownerAddress !== owner
+  const availableBaseUnits = portfolio === null || wallet == null || wallet.ownerAddress !== owner
     ? null
-    : wallet.usdcBaseUnits + parseDecimal(
-        input.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend, 6,
-      );
-  const market = portfolio?.riskContext?.markets.get(input.symbol);
-  const availableBaseUnits = total !== null && portfolio !== null && market !== undefined && input.marginMode === 'cross'
-    ? maximumCrossCollateral(total, input.leverage, phoenixPortfolioFees(portfolio, market)) : total;
+    : wallet.usdcBaseUnits + parseDecimal(portfolio.availableToIsolate, 6);
 
   return {
     availableBaseUnits,

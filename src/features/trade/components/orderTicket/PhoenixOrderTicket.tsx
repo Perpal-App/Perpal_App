@@ -33,12 +33,10 @@ import {
 import { usePhoenixOrderFlow } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { usePhoenixTicketAccount } from '@/features/trade/hooks/usePhoenixTicketAccount';
 import { useTicketEditing } from '@/features/trade/hooks/useTicketEditing';
+import { phoenixOpeningBlock } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import { minimumPhoenixOrderNotional } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
-import type {
-  PhoenixMarginMode,
-  PhoenixOrderSide,
-} from '@/integrations/perps/phoenix/phoenixOrder';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 import { PHOENIX_NETWORK_FEE_CAP_TEXT } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { motion, spacing } from '@/theme/tokens';
 
@@ -75,21 +73,17 @@ export function PhoenixOrderTicket(props: {
   readonly usdcMint: string;
   readonly vault: string;
 }) {
-  const marginMode: PhoenixMarginMode = props.market.isolatedOnly ? 'isolated' : 'cross';
   const ticket = useOrderTicketDraft(props.market.maxLeverage);
   const { clearAfterOrder, draft, restart, setPreset } = ticket;
   const account = usePhoenixTicketAccount({
     apiOrigin: props.apiOrigin,
-    leverage: draft.leverage,
-    marginMode,
     rpcUrl: props.rpcUrl,
-    symbol: props.market.venueRef,
   });
   const { session } = account;
   const reduceMotion = useReducedMotion();
 
   const flow = usePhoenixOrderFlow({
-    draft: marketOrderDraft(draft, props.side, marginMode),
+    draft: marketOrderDraft(draft, props.side),
     market: props.market,
     portfolioState: account.portfolioState,
     recovery: account.recovery,
@@ -148,7 +142,8 @@ export function PhoenixOrderTicket(props: {
   const collateral = entryAmount(draft.entry);
   const size = positionSizeEstimate(collateral, draft.leverage);
   const committed = entryBaseUnits(draft.entry);
-  const block = orderBlock({
+  const openingBlock = phoenixOpeningBlock(portfolio, props.market.venueRef);
+  const block = openingBlock ?? orderBlock({
     availableBaseUnits: available,
     entry: draft.entry,
     minimum: {
@@ -156,10 +151,6 @@ export function PhoenixOrderTicket(props: {
       leverage: draft.leverage,
     },
   });
-  // The condition the order builder checks before it accepts a leverage change, read from the cached
-  // portfolio so the editor can say it up front. Placing the order re-reads it from a fresh one.
-  const hasExposure = portfolio.positions.some((open) => open.symbol === props.market.venueRef) ||
-    portfolio.orders.some((order) => order.symbol === props.market.venueRef);
   const tone = ticketTone(props.side);
   // The placed confirmation over the form takes it out of the accessibility tree. `accessibilityViewIsModal`
   // on the covering layer does that for VoiceOver alone; TalkBack reads straight through an absolute view.
@@ -168,7 +159,7 @@ export function PhoenixOrderTicket(props: {
   const pickPreset = (percent: number) => {
     if (available === null) return;
     reset();
-    setPreset(percent, presetEntry(available, percent, 2));
+    setPreset(percent, presetEntry(available, percent, percent === 100 ? 6 : 2));
   };
 
   const place = () => {
@@ -219,10 +210,8 @@ export function PhoenixOrderTicket(props: {
               value={`${draft.leverage}×`}
             >
               <LeverageEditor
-                baseAsset={props.market.baseAsset}
                 collateral={collateral}
-                hasExposure={hasExposure}
-                marginMode={marginMode}
+                marginMode="isolated"
                 max={props.market.maxLeverage}
                 onChange={editing.changeLeverage}
                 tone={tone}
@@ -262,7 +251,7 @@ export function PhoenixOrderTicket(props: {
               {editor === null ? (
                 <TicketPrimaryAction
                   block={block}
-                  cannotFund={cannotFund}
+                  cannotFund={cannotFund && openingBlock === null}
                   onPlace={place}
                   onRequestFunding={props.onRequestFunding}
                   phase={phase}

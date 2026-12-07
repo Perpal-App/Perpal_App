@@ -17,15 +17,37 @@ export type PhoenixIsolatedOrder = {
   readonly rentLamports: bigint | null;
 };
 
-export function selectPhoenixIsolatedAccount(portfolio: PhoenixPortfolioSnapshot, symbol: string): {
+export function phoenixOpeningBlock(portfolio: Pick<PhoenixPortfolioSnapshot, 'positions' | 'orders'> | null, symbol: string): string | null {
+  if (portfolio?.positions.some((row) => row.symbol === symbol)) return 'Position already open';
+  if (portfolio?.orders.some((row) => row.symbol === symbol)) return 'Order already open';
+  return null;
+}
+
+export function assertPhoenixOpeningDestination(
+  portfolio: PhoenixPortfolioSnapshot,
+  symbol: string,
+  isolated: PhoenixIsolatedOrder | null,
+): void {
+  if (!portfolio.initialized) throw new PhoenixOrderValidationError('Phoenix account unavailable.');
+  const block = phoenixOpeningBlock(portfolio, symbol);
+  if (block !== null) throw new PhoenixOrderValidationError(block);
+  if (isolated === null) throw new PhoenixOrderValidationError('New positions use isolated margin.');
+  const accounts = portfolio.riskContext?.isolatedAccounts;
+  if (accounts === undefined) throw new PhoenixOrderValidationError('Isolated accounts unavailable.');
+  const account = accounts.find((row) => row.subaccount.subaccountIndex === isolated.subaccountIndex);
+  if (isolated.needsRegistration ? account !== undefined : account === undefined || !isUnused(account)) {
+    throw new PhoenixOrderValidationError('Trading account changed. Review again.');
+  }
+}
+
+export function selectPhoenixIsolatedAccount(portfolio: PhoenixPortfolioSnapshot): {
   readonly account: PhoenixIsolatedAccount | undefined;
   readonly subaccountIndex: number;
 } {
   const accounts = portfolio.riskContext?.isolatedAccounts;
   if (accounts === undefined) throw new PhoenixOrderValidationError('Isolated accounts unavailable.');
   const sorted = [...accounts].sort((a, b) => a.subaccount.subaccountIndex - b.subaccount.subaccountIndex);
-  const existing = sorted.find((row) => row.activeSymbols.length === 1 && row.activeSymbols[0] === symbol) ??
-    sorted.find((row) => row.activeSymbols.length === 0 && row.reusable);
+  const existing = sorted.find(isUnused);
   if (existing !== undefined) return { account: existing, subaccountIndex: existing.subaccount.subaccountIndex };
 
   const occupied = new Set(accounts.map((row) => row.subaccount.subaccountIndex));
@@ -33,6 +55,10 @@ export function selectPhoenixIsolatedAccount(portfolio: PhoenixPortfolioSnapshot
     if (!occupied.has(index)) return { account: undefined, subaccountIndex: index };
   }
   throw new PhoenixOrderValidationError('All isolated slots in use.');
+}
+
+function isUnused(account: PhoenixIsolatedAccount): boolean {
+  return account.reusable && account.activeSymbols.length === 0;
 }
 
 export async function buildPhoenixIsolatedSetup(input: {
