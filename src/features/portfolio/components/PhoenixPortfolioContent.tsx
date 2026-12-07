@@ -19,6 +19,7 @@ import {
 } from '@/features/portfolio/components/PortfolioSections';
 import { PortfolioSummaryCard } from '@/features/portfolio/components/PortfolioSummaryCard';
 import { usePendingPhoenixRelease } from '@/features/portfolio/hooks/usePendingPhoenixRelease';
+import { useReturnPhoenixCollateral } from '@/features/portfolio/hooks/useReturnPhoenixCollateral';
 import {
   cancelPhoenixOrder,
   PhoenixCommandPendingError,
@@ -34,7 +35,9 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { showAppProgressToast } from '@/storage/appToast';
+import { showAppProgressToast, showAppToast } from '@/storage/appToast';
+import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
+import { resumePhoenixCollateralWithdrawalToWallet } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { colors, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -60,7 +63,8 @@ export function PhoenixPortfolioContent({
   const pendingRelease = usePendingPhoenixRelease(session.mainWalletAddress);
   const pendingLegacyRelease = usePendingPhoenixRelease(session.address);
   const legacyWallet = balances?.tradingWallet;
-  const showReturn = pendingRelease || hasWithdrawableCollateral(snapshot);
+  useResumeSavedReturn(pendingRelease, onPhoenixRefresh);
+  const returnCollateral = useReturnPhoenixCollateral(onPhoenixRefresh);
   const showLegacyReturn = pendingLegacyRelease || hasWithdrawableCollateral(legacySnapshot) ||
     (legacyWallet?.solLamports ?? 0n) > 0n || legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
   const router = useRouter();
@@ -219,32 +223,21 @@ export function PhoenixPortfolioContent({
         portfolio={snapshot}
         legacyPortfolio={legacySnapshot}
       />
-      {showReturn || showLegacyReturn ? (
+      {showLegacyReturn ? (
         <View style={styles.returnActions}>
-          {showReturn ? (
-            <ActionButton
-              accessibilityHint="Opens your Phoenix collateral release"
-              label="Return to wallet"
-              labelStyle={interfaceType.control}
-              onPress={() => openActionCard('return-collateral')}
-              style={styles.returnAction}
-              tone="neutral"
-            />
-          ) : null}
-          {showLegacyReturn ? (
-            <ActionButton
-              label="Return previous funds"
-              labelStyle={interfaceType.control}
-              onPress={() => openActionCard('return-legacy')}
-              style={styles.returnAction}
-              tone="neutral"
-            />
-          ) : null}
+          <ActionButton
+            label="Return previous funds"
+            labelStyle={interfaceType.control}
+            onPress={() => openActionCard('return-legacy')}
+            style={styles.returnAction}
+            tone="neutral"
+          />
         </View>
       ) : null}
 
       <PortfolioSections
-        assets={<AssetList balances={balances} legacySnapshot={legacySnapshot} snapshot={snapshot} />}
+        assets={<AssetList balances={balances} legacySnapshot={legacySnapshot} onReturnCollateral={returnCollateral}
+          returnPending={pendingRelease} snapshot={snapshot} />}
         onSectionChange={setSection}
         positionCount={positionCount}
         positions={positionCount === 0 && !snapshot?.orders.length && !legacySnapshot?.orders.length ? null : (
@@ -258,6 +251,41 @@ export function PhoenixPortfolioContent({
 
     </AppScreen>
   );
+}
+
+/**
+ * A return to the wallet that was signed but interrupted (the app closed while it landed) is checked again
+ * on its own: this only reads the saved transaction's outcome and never signs another.
+ */
+function useResumeSavedReturn(pending: boolean, onSettled: () => void) {
+  const config = readAppConfig();
+  const session = useTradingSession();
+  const account = session.mainWalletAddress;
+  const signer = session.signer;
+  const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : '';
+  const mint = config.ok ? config.value.perps.usdcMint : '';
+  const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
+  useEffect(() => {
+    if (!pending || account === null || signer === null || apiOrigin.length === 0) return;
+    const abort = new AbortController();
+    const deadline = performance.now() + 90_000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        await resumePhoenixCollateralWithdrawalToWallet({ account, apiOrigin, mint, rpcUrl, signal: abort.signal, signer });
+        if (abort.signal.aborted) return;
+        showAppToast({ outcome: 'success', message: 'USDC back in wallet' });
+        requestWalletBalanceRefresh(account);
+        settled.current();
+      } catch {
+        if (!abort.signal.aborted && performance.now() < deadline) timer = setTimeout(() => void poll(), 2_000);
+      }
+    };
+    void poll();
+    return () => { abort.abort(); clearTimeout(timer); };
+  }, [account, apiOrigin, mint, pending, rpcUrl, signer]);
 }
 
 function hasWithdrawableCollateral(snapshot: PhoenixPortfolioSnapshot | null): boolean {

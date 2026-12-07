@@ -6,7 +6,6 @@ import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
 import { ReceivePanel } from '@/features/portfolio/components/ReceivePanel';
-import { PhoenixReturnPanel } from '@/features/portfolio/components/PhoenixReturnPanel';
 import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { useWalletSwapRecovery, type WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
@@ -23,7 +22,6 @@ const TITLES: Record<ActionCardKind, string> = {
   receive: 'Receive',
   swap: 'Swap',
   withdraw: 'Send',
-  'return-collateral': 'Return to wallet',
   'return-legacy': 'Return previous funds',
 };
 
@@ -71,7 +69,7 @@ function ActionCardBody({ kind, swapRecovery }: {
   const ready = session.status === 'ready';
   const portfolio = usePhoenixPortfolio(
     config.ok && kind !== 'receive' && kind !== 'swap' ? config.value.perps.phoenixApiOrigin : '',
-    ready ? (kind === 'return-collateral' ? session.mainWalletAddress : session.address) : null,
+    ready ? session.address : null,
   );
   const wallet = useWalletBalances({
     tradingAddress: kind !== 'receive' && ready ? session.address : null,
@@ -82,9 +80,6 @@ function ActionCardBody({ kind, swapRecovery }: {
   if (kind === 'receive') return <ReceivePanel />;
   if (kind === 'swap') {
     return <WalletSwapPanel balances={wallet.balances} recovery={swapRecovery} />;
-  }
-  if (kind === 'return-collateral') {
-    return <PhoenixReturnPanel key={session.mainWalletAddress} snapshot={portfolio.snapshot} onBalancesChanged={wallet.refresh} onPhoenixRefresh={portfolio.refresh} />;
   }
   return (
     <DirectWithdrawPanel

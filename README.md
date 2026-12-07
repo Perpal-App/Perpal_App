@@ -23,7 +23,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | Home tab | `HomeScreen` | Account overview, Goal Check, notifications, Fear and Greed, movers, news and events |
 | Markets tab | `TradeScreen` | Search and the live market table |
 | `market/[venueRef]` | `MarketDetailScreen` | Instrument header, stat tiles, chart with range switch and scrub, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
-| Portfolio tab | `PortfolioScreen` | Total balance, Receive, Return to wallet, Swap, Withdraw, assets, activity, positions and open orders |
+| Portfolio tab | `PortfolioScreen` | Total balance, Receive, Swap, Send, assets, positions and open orders |
 | Profile tab | `AccountScreen` | Profile, support, sign out, version, and account recovery when needed |
 | `/receive` | `ReceiveScreen` | Solana mainnet address, QR code and Copy address |
 
@@ -117,7 +117,7 @@ The order review shows any USDC shortfall drawn from the main wallet. Perpal can
 
 ### Withdrawals
 
-Use **Return to wallet** in Portfolio to withdraw free Phoenix collateral to the main wallet. The review shows the USDC credit, Phoenix withdrawal fee, maximum network fee, and any token account rent. Perpal checks the live fee and available collateral again before signing, then verifies the credited USDC. Queued releases can be retried when immediate withdrawals resume. Use Send for external transfers.
+Choose **Close and return** when closing the last Phoenix position to return free USDC to the main wallet after the close confirms. The close review shows the withdrawal fee and maximum network fee for the return. If USDC stays on Phoenix, tap the USDC row in Portfolio to review the amount, fees, and destination. Perpal verifies the wallet credit after a withdrawal. Use Send for external transfers.
 
 Older positions and open orders remain in Portfolio under **Previous trading account**. Close or cancel them there and use **Return previous funds** to recover the released collateral or funds left in the old wallet. Pending transactions remain tied to the account that signed them.
 

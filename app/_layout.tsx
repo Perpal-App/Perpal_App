@@ -9,6 +9,7 @@ import {
 
 import { readAppConfig } from '@/config/appConfig';
 import { AppToastHost } from '@/components/feedback/AppToastHost';
+import { ConfirmQuestionHost } from '@/components/ui/ConfirmQuestion';
 import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScreen';
 import { GoalCheckProvider } from '@/features/goal-check/public';
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
@@ -43,6 +44,7 @@ export default function RootLayout() {
                 <GoalCheckProvider>
                   <AuthNavigationGate />
                 </GoalCheckProvider>
+                <ConfirmQuestionHost />
                 <AppToastHost />
               </TradingSessionProvider>
             </WalletProvisioningProvider>

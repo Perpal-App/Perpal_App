@@ -16,7 +16,7 @@ import { readSwapSubmissionAccounts, readTokenAccountRent } from '@/integrations
 import { readSubmittedTransactionStatus } from '@/integrations/solana/transactionConfirmation';
 
 import { getPhoenixWithdrawalInstructions } from './phoenixCollateralInstructions';
-import { fetchFreshPhoenixAccount } from './phoenixPortfolio';
+import { fetchFreshPhoenixPortfolio } from './phoenixPortfolio';
 import {
   assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, quotePhoenixTransaction, unsignedBytes,
   verifiedPhoenixClient, type PhoenixRpc,
@@ -31,6 +31,13 @@ export type PhoenixReleaseReceipt = {
   readonly feeBaseUnits: bigint;
   readonly requestedBaseUnits: bigint;
 };
+
+export class PhoenixReleasePendingError extends Error {
+  constructor() {
+    super('The Phoenix withdrawal is still confirming.');
+    this.name = 'PhoenixReleasePendingError';
+  }
+}
 
 type WithdrawalInput = PhoenixRpc & {
   readonly account: string;
@@ -91,16 +98,17 @@ export async function ensurePhoenixCollateralInWallet(
     readonly publicSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
     readonly reviewedGross: bigint;
     readonly reviewedFeeBaseUnits: bigint;
+    readonly onlyIdle?: true;
     readonly destinationRentLamports?: bigint;
     readonly reviewedUntilMs?: number;
   },
 ): Promise<PhoenixReleaseReceipt | null> {
-  if (active.has(input.account)) throw new Error('A Phoenix withdrawal is already in progress.');
+  if (active.has(input.account)) throw new PhoenixReleasePendingError();
   active.add(input.account);
   try {
     if (input.reviewedUntilMs !== undefined && Date.now() >= input.reviewedUntilMs) throw new Error('Review the return again.');
     const pending = await read(input.account);
-    if (pending !== null) throw new Error('Resume the saved Phoenix withdrawal.');
+    if (pending !== null) throw new PhoenixReleasePendingError();
     const exchangeRequest = verifiedPhoenixClient(input.apiOrigin);
     const program = TOKEN_PROGRAM_ID.toBase58();
     const destinationRentCap = input.destinationRentLamports ?? 0n;
@@ -112,10 +120,11 @@ export async function ensurePhoenixCollateralInWallet(
         from: { mint: input.mint, program },
         to: { mint: keys.canonicalMint, program },
       })),
-      fetchFreshPhoenixAccount(input.apiOrigin, input.account, input.signal),
+      fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
       exchangeRequest.then((verified) => readWithdrawalTerms(verified, input)),
       destinationRentCap > 0n ? readTokenAccountRent(input) : null,
     ]);
+    if (input.onlyIdle === true && (portfolio.positions.length > 0 || portfolio.orders.some((order) => !order.reduceOnly))) return null;
     if (targetBalance !== null && targetBalance <= usdc.amountBaseUnits) return null;
     if (targetBalance === null && input.account !== input.feePayer) throw new Error('Withdrawal wallet changed.');
     const fee = terms.feeBaseUnits;
@@ -171,7 +180,7 @@ export async function ensurePhoenixCollateralInWallet(
       },
       onSubmissionRejected: () => clear(input.account),
     });
-    if (result.status !== 'confirmed') throw new Error('Phoenix release is pending. Resume the saved release.');
+    if (result.status !== 'confirmed') throw new PhoenixReleasePendingError();
     return await verifyReleaseCredit(input, result.signature, !usdc.exists, amount, fee);
   } finally {
     active.delete(input.account);
@@ -179,7 +188,7 @@ export async function ensurePhoenixCollateralInWallet(
 }
 
 export async function resumePhoenixCollateralWithdrawalToWallet(input: WithdrawalInput): Promise<PhoenixReleaseReceipt> {
-  if (active.has(input.account)) throw new Error('A Phoenix withdrawal is already in progress.');
+  if (active.has(input.account)) throw new PhoenixReleasePendingError();
   active.add(input.account);
   try {
     const pending = await read(input.account);
@@ -193,6 +202,7 @@ export async function resumePhoenixCollateralWithdrawalToWallet(input: Withdrawa
 async function settle(input: WithdrawalInput, pending: PendingRelease): Promise<PhoenixReleaseReceipt> {
   const status = await readSubmittedTransactionStatus({
     rpcUrl: input.rpcUrl, signer: input.signer, signature: pending.signature,
+    requireConfirmedFailure: true,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   if (status === 'confirmed') {
@@ -209,14 +219,14 @@ async function settle(input: WithdrawalInput, pending: PendingRelease): Promise<
     await clear(input.account);
     throw new Error('The Phoenix release expired. Review a new withdrawal.');
   }
-  throw new Error('Phoenix release is pending. Resume the saved release.');
+  throw new PhoenixReleasePendingError();
 }
 
 async function verifyReleaseCredit(
   input: WithdrawalInput, signature: string, createsDestination: boolean, expected: bigint, fee: bigint,
 ): Promise<PhoenixReleaseReceipt> {
   const credited = await readReleaseCredit(input, signature, createsDestination);
-  if (credited === null) throw new Error('Phoenix release is confirmed. Its USDC receipt is still loading.');
+  if (credited === null) throw new PhoenixReleasePendingError();
   if (credited !== expected) throw new Error('Phoenix USDC credit differs from the reviewed release.');
   await clear(input.account);
   return { creditedBaseUnits: credited, feeBaseUnits: fee, requestedBaseUnits: credited + fee };
