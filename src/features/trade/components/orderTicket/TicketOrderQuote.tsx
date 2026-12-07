@@ -15,6 +15,9 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
   const change = plan.positionChange;
   const rent = (plan.setupRentLamports ?? 0n) + (plan.walletFunding?.rentLamports ?? 0n);
   const hasProtection = plan.takeProfit !== null || plan.stopLoss !== null;
+  const tradingFee = usdcText(plan.estimatedFeeBaseUnits);
+  const networkFee = plan.networkFeeLamports === undefined ? null : sol(plan.networkFeeLamports);
+  const cross = plan.marginMode === 'cross';
   return (
     <>
       {change === null ? null : (
@@ -22,9 +25,6 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
           {`${changeLabel[change.kind]} your ${asset} ${change.previous.side}.`}
         </Text>
       )}
-      {plan.marginMode === 'cross' ? (
-        <Text style={detail}>Cross margin shares collateral with other positions.</Text>
-      ) : null}
       {change !== null && change.kind !== 'close' ? (
         <TicketFigure label="Position after fill" value={`${change.projectedAmount} ${asset}`} wrap />
       ) : null}
@@ -32,7 +32,12 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
         <TicketFigure label="Est. entry" value={price(change.projectedEntryPrice)} wrap />
       )}
       {plan.risk?.liquidationPrice == null ? null : (
-        <TicketFigure label="Est. liquidation" value={price(plan.risk.liquidationPrice)} wrap />
+        <TicketFigure
+          label={cross ? 'Est. cross liq.' : 'Est. liquidation'}
+          screenReaderLabel={cross ? 'Estimated liquidation with shared collateral' : 'Estimated liquidation'}
+          value={price(plan.risk.liquidationPrice)}
+          wrap
+        />
       )}
       {plan.takeProfit === null ? null : <TicketFigure label="Take profit" value={price(plan.takeProfit.stopPrice)} wrap />}
       {plan.stopLoss === null ? null : <TicketFigure label="Stop loss" value={price(plan.stopLoss.stopPrice)} wrap />}
@@ -42,8 +47,12 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
       {change?.kind === 'reverse' && !hasProtection ? (
         <Text style={detail}>Set TP/SL for the new side after the fill.</Text>
       ) : null}
-      <TicketFigure label="Est. trading fee" value={usdcText(plan.estimatedFeeBaseUnits)} wrap />
-      {plan.networkFeeLamports === undefined ? null : <TicketFigure label="Network fee" value={sol(plan.networkFeeLamports)} wrap />}
+      <TicketFigure
+        label={networkFee === null ? 'Est. trading fee' : 'Est. fees'}
+        screenReaderLabel={networkFee === null ? 'Estimated trading fee' : 'Estimated trading fee plus network fee'}
+        value={networkFee === null ? tradingFee : `${tradingFee} + ${networkFee}`}
+        wrap
+      />
       {rent === 0n ? null : <TicketFigure label="Account rent" value={sol(rent)} wrap />}
     </>
   );
