@@ -8,7 +8,7 @@ import {
   type WalletStablecoinSwapPlan,
 } from '@/integrations/solana/walletStablecoinSwap';
 
-const PREPARE_DEBOUNCE_MS = 200;
+const PREPARE_DEBOUNCE_MS = 120;
 const MIN_REFRESH_LEAD_MS = 2_000;
 const MAX_REFRESH_LEAD_MS = 10_000;
 const REFRESH_BUFFER_MS = 750;

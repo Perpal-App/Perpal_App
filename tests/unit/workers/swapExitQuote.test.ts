@@ -46,7 +46,7 @@ it('quotes both wallet swap directions without a taker and preserves the exit re
       inputMint: requestUrl.searchParams.get('inputMint'),
       outputMint: requestUrl.searchParams.get('outputMint'),
       inAmount: requestUrl.searchParams.get('amount'),
-    }));
+    }), { headers: { 'content-type': 'application/json' } });
   });
   try {
     for (const from of ['USDC', 'SOL'] as const) {
@@ -70,6 +70,42 @@ it('quotes both wallet swap directions without a taker and preserves the exit re
     expect(pairResponse.response.status).toBe(200);
     expect(await pairResponse.response.json()).toMatchObject({ ...pair, outputBaseUnits: route.outAmount });
   } finally {
+    fetchQuote.mockRestore();
+  }
+});
+
+it('reuses only a very recent Jupiter quote for the exact pair and amount', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(requestTime);
+  const fetchQuote = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const query = new URL(String(url)).searchParams;
+    return new Response(JSON.stringify({
+      ...route, inputMint: query.get('inputMint'), outputMint: query.get('outputMint'), inAmount: query.get('amount'),
+    }), { headers: { 'content-type': 'application/json' } });
+  });
+  try {
+    const config = {
+      apiKey: 'fixture-key', origin: 'https://jupiter-cache.example',
+      legacyStablecoinMints: { USDC: 'usdc', USDT: 'usdt' }, swapAssetMints: { SOL: 'sol', USDC: 'usdc' },
+    };
+    const quote = async (from: 'SOL' | 'USDC', inputBaseUnits: string) => {
+      const result = await handleSwapQuoteRequest({
+        config, exitEstimate: false, payload: { from, inputBaseUnits }, traceId: 'test',
+      });
+      expect(result.response.status).toBe(200);
+      return result.response.json();
+    };
+    const initial = await quote('SOL', '10');
+    now.mockReturnValue(requestTime + 500);
+    expect(await quote('SOL', '10')).toEqual(initial);
+    expect(fetchQuote).toHaveBeenCalledTimes(1);
+    expect(await quote('SOL', '11')).toMatchObject({ inputBaseUnits: '11' });
+    expect(await quote('USDC', '10')).toMatchObject({ from: 'USDC' });
+    expect(fetchQuote).toHaveBeenCalledTimes(3);
+    now.mockReturnValue(requestTime + 1_000);
+    expect(await quote('SOL', '10')).toMatchObject({ expiresAtMs: requestTime + 16_000 });
+    expect(fetchQuote).toHaveBeenCalledTimes(4);
+  } finally {
+    now.mockRestore();
     fetchQuote.mockRestore();
   }
 });

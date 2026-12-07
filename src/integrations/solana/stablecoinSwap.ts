@@ -15,8 +15,7 @@ import {
 } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import {
-  readNativeSolBalance,
-  readSwapTokenAccount,
+  readSwapSubmissionAccounts,
   readTokenAccountRent,
   verifySwapMint,
 } from '@/integrations/solana/stablecoinSwapBalances';
@@ -75,16 +74,10 @@ export async function prepareStablecoinSwap(
   const outputMint = publicKey(input.outputMint);
   const inputDecimals = input.inputDecimals ?? swapAssetDecimals(input.inputSymbol as SwapAsset);
   const outputDecimals = input.outputDecimals ?? swapAssetDecimals(input.outputSymbol as SwapAsset);
-  const [
-    { terms: inputTerms, account: inputTokenAccount },
-    { terms: outputTerms, account: outputTokenAccount },
-    { response, lookupTables, quoteRequestedAtMs },
-    solBalanceLamports,
-  ] = await Promise.all([
-    readSwapLeg(input, input.inputMint, inputDecimals),
-    readSwapLeg(input, input.outputMint, outputDecimals),
+  const [{ inputTerms, outputTerms, inputTokenAccount, outputTokenAccount, solBalanceLamports },
+    { response, lookupTables, quoteRequestedAtMs }] = await Promise.all([
+    readSwapAccounts(input, inputDecimals, outputDecimals),
     requestSwapBuild(input),
-    readNativeSolBalance(input),
   ]);
   assertWrappedSolAccountEmpty(input, inputTokenAccount, outputTokenAccount);
 
@@ -104,6 +97,26 @@ export async function prepareStablecoinSwap(
     response,
   });
   const previewTransaction = buildTransaction(decoded, lookupTables, owner, MAX_COMPUTE_UNITS);
+  const simulationRead = signedSolanaRpc<{
+    readonly value: { readonly err: unknown; readonly unitsConsumed?: number };
+  }>({
+    method: 'simulateTransaction',
+    params: [
+      base64.encode(previewTransaction.serialize()),
+      {
+        commitment: 'confirmed',
+        encoding: 'base64',
+        replaceRecentBlockhash: true,
+        sigVerify: false,
+      },
+    ],
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    timeoutMs: 12_000,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  // A low balance still gets its funding error, even if simulation fails first.
+  void simulationRead.catch(() => undefined);
   const [rent, previewFee] = await Promise.all([
     resolveSwapRent({
       decoded,
@@ -125,24 +138,7 @@ export async function prepareStablecoinSwap(
     nativeInputLamports,
   );
 
-  const simulation = await signedSolanaRpc<{
-    readonly value: { readonly err: unknown; readonly unitsConsumed?: number };
-  }>({
-    method: 'simulateTransaction',
-    params: [
-      base64.encode(previewTransaction.serialize()),
-      {
-        commitment: 'confirmed',
-        encoding: 'base64',
-        replaceRecentBlockhash: true,
-        sigVerify: false,
-      },
-    ],
-    rpcUrl: input.rpcUrl,
-    signer: input.signer,
-    timeoutMs: 12_000,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
+  const simulation = await simulationRead;
   if (
     simulation.value.err !== null ||
     simulation.value.unitsConsumed === undefined ||
@@ -214,11 +210,19 @@ export async function prepareStablecoinSwap(
   };
 }
 
-async function readSwapLeg(input: PrepareSwapInput, mint: string, decimals: number) {
-  const leg = { ...input, mint, decimals };
-  const terms = await verifySwapMint(leg);
-  const account = await readSwapTokenAccount({ ...leg, tokenProgram: terms.program });
-  return { terms, account };
+async function readSwapAccounts(input: PrepareSwapInput, inputDecimals: number, outputDecimals: number) {
+  const [inputTerms, outputTerms] = await Promise.all([
+    verifySwapMint({ ...input, mint: input.inputMint, decimals: inputDecimals }),
+    verifySwapMint({ ...input, mint: input.outputMint, decimals: outputDecimals }),
+  ]);
+  const { from, to, solBalance } = await readSwapSubmissionAccounts({
+    ...input,
+    from: { mint: input.inputMint, program: inputTerms.program.toBase58() },
+    to: { mint: input.outputMint, program: outputTerms.program.toBase58() },
+  });
+  return {
+    inputTerms, outputTerms, inputTokenAccount: from, outputTokenAccount: to, solBalanceLamports: solBalance,
+  };
 }
 
 async function requestSwapBuild(input: PrepareSwapInput) {

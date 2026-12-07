@@ -11,6 +11,9 @@ import { readJsonBody } from './http';
 
 const UPSTREAM_TIMEOUT_MS = 4_000;
 const MAX_QUOTE_BYTES = 64 * 1024;
+const QUOTE_REUSE_MS = 1_000;
+const MAX_CACHED_QUOTES = 128;
+const recentQuotes = new Map<string, { readonly quote: WalletSwapQuote; readonly reuseUntilMs: number }>();
 
 export async function handleSwapQuoteRequest(input: {
   readonly config: NonNullable<GatewayConfig['jupiter']>;
@@ -38,8 +41,15 @@ export async function handleSwapQuoteRequest(input: {
   const outputMint = pair?.outputMint ?? input.config.swapAssetMints[from === 'SOL' ? 'USDC' : 'SOL'];
   const url = new URL('/swap/v2/order', input.config.origin);
   url.search = new URLSearchParams({ amount: inputBaseUnits, inputMint, outputMint }).toString();
+  const cacheKey = url.toString();
   const started = performance.now();
   const requestedAtMs = Date.now();
+  const cached = recentQuotes.get(cacheKey);
+  if (cached !== undefined && requestedAtMs < cached.reuseUntilMs) {
+    return { response: quoteResponse(cached.quote), outcome: 'ok' };
+  }
+  recentQuotes.delete(cacheKey);
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   try {
@@ -52,16 +62,18 @@ export async function handleSwapQuoteRequest(input: {
     const quote = body?.ok
       ? parseSwapOrderQuote(body.payload, { from, inputBaseUnits, inputMint, outputMint }, requestedAtMs)
       : null;
-    if (quote !== null && quote.expiresAtMs > Date.now()) {
-      const result = input.exitEstimate ? {
-        inputLamports: quote.inputBaseUnits,
-        outputUsdcBaseUnits: quote.outputBaseUnits,
-        expiresAtMs: quote.expiresAtMs,
-      } : pair === null ? quote : {
-        ...pair, outputBaseUnits: quote.outputBaseUnits, expiresAtMs: quote.expiresAtMs,
-      };
+    const receivedAtMs = Date.now();
+    if (quote !== null && quote.expiresAtMs > receivedAtMs) {
+      const reuseUntilMs = Math.min(quote.expiresAtMs - 500, requestedAtMs + QUOTE_REUSE_MS);
+      if (reuseUntilMs > receivedAtMs) {
+        if (recentQuotes.size >= MAX_CACHED_QUOTES) {
+          const oldest = recentQuotes.keys().next().value;
+          if (oldest !== undefined) recentQuotes.delete(oldest);
+        }
+        recentQuotes.set(cacheKey, { quote, reuseUntilMs });
+      }
       return {
-        response: new Response(JSON.stringify(result), { headers: { ...JSON_HEADERS, 'cache-control': 'no-store' } }),
+        response: quoteResponse(quote),
         outcome: 'ok',
         upstreamMs: performance.now() - started,
       };
@@ -78,6 +90,14 @@ export async function handleSwapQuoteRequest(input: {
     outcome: 'error',
     upstreamMs: performance.now() - started,
   };
+
+  function quoteResponse(quote: WalletSwapQuote): Response {
+    const { outputBaseUnits, expiresAtMs } = quote;
+    const result = input.exitEstimate
+      ? { inputLamports: inputBaseUnits, outputUsdcBaseUnits: outputBaseUnits, expiresAtMs }
+      : pair === null ? { ...quote, from } : { ...pair, outputBaseUnits, expiresAtMs };
+    return new Response(JSON.stringify(result), { headers: { ...JSON_HEADERS, 'cache-control': 'no-store' } });
+  }
 }
 
 function parsePairRequest(value: unknown) {

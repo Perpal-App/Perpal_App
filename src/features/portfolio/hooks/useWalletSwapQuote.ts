@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import { recordClientTelemetry } from '@/integrations/observability/clientTelemetry';
 import {
   isPositiveU64String,
   SWAP_EXIT_QUOTE_TTL_MS,
@@ -8,7 +9,6 @@ import {
   type WalletSwapPairQuote,
 } from '@/integrations/solana/swapExitQuoteProtocol';
 
-const QUOTE_DEBOUNCE_MS = 175;
 /**
  * How long past its expiry a quote stays on screen while its refresh is in flight. The refresh starts
  * at expiry, so without this every refresh blanked the figure for the length of a request, and the rows
@@ -50,15 +50,17 @@ export function useWalletSwapQuote(
     if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) return undefined;
     const controller = new AbortController();
     const url = new URL(WALLET_SWAP_QUOTE_PATH, origin).toString();
-    let timer = setTimeout(() => void load(signer), QUOTE_DEBOUNCE_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     async function load(activeSigner: GatewayRequestSigner) {
+      const started = performance.now();
       const pendingState = failures >= FAILURES_BEFORE_UNAVAILABLE ? 'unavailable' : 'loading';
       // A refresh of the same request keeps the quote on screen until the new one lands.
       setQuote((current) => {
-        if (current?.key === key && typeof current.state !== 'string' &&
+        if (current?.key !== key) return current;
+        if (typeof current.state !== 'string' &&
           current.state.expiresAtMs + REFRESH_GRACE_MS > Date.now()) return current;
-        return { key, state: pendingState };
+        return current.state === pendingState ? current : { key, state: pendingState };
       });
       try {
         const result = await postSignedGatewayRequest<WalletSwapPairQuote | null>({
@@ -79,6 +81,11 @@ export function useWalletSwapQuote(
         ) throw new Error('Invalid swap quote.');
         failures = 0;
         setQuote({ key, state: result });
+        if (selfRefresh) {
+          const durationMs = performance.now() - started;
+          const report = () => recordClientTelemetry({ operation: 'swap.quote.preview', outcome: 'ok', durationMs });
+          if (typeof requestIdleCallback === 'function') requestIdleCallback(report);
+        }
         if (!selfRefresh) return;
         timer = setTimeout(
           () => void load(activeSigner),
@@ -100,6 +107,7 @@ export function useWalletSwapQuote(
       }
     }
 
+    void load(signer);
     return () => {
       clearTimeout(timer);
       controller.abort();

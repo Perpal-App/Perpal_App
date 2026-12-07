@@ -15,6 +15,7 @@ import { shortBalance } from '@/features/portfolio/components/cardForm/amountEnt
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
 import { SwapSides, SwapSideSlot } from '@/features/portfolio/components/SwapSides';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
+import { rememberSwapNotice } from '@/features/portfolio/hooks/swapNoticeSummary';
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
@@ -79,16 +80,20 @@ export function WalletSwapPanel({
   const rpcUrl = config.ok ? config.value.api.rpcUrl : null;
   const mainWallet = balances?.mainWallet;
   const walletBalance = mainWallet?.ownerAddress === owner ? mainWallet : null;
-  const tokens = new Map([sol, usdc, from, to].map((token) => [token.mint, token]));
-  const holdings = new Map(walletBalance?.holdings.map((holding) => [holding.mint, holding]));
-  for (const holding of holdings.values()) {
-    if (tokens.has(holding.mint) || !isSwapTokenDecimals(holding.decimals)) continue;
-    const details = metadata?.get(holding.mint);
-    tokens.set(holding.mint, {
-      mint: holding.mint, decimals: holding.decimals, imageUrl: details?.imageUrl ?? null,
-      symbol: details?.symbol ?? holding.mint.slice(0, 6),
-    });
-  }
+  const holdings = useMemo(() => new Map(walletBalance?.holdings.map((holding) => [holding.mint, holding])),
+    [walletBalance?.holdings]);
+  const tokens = useMemo(() => {
+    const available = new Map([sol, usdc, from, to].map((token) => [token.mint, token]));
+    for (const holding of holdings.values()) {
+      if (available.has(holding.mint) || !isSwapTokenDecimals(holding.decimals)) continue;
+      const details = metadata?.get(holding.mint);
+      available.set(holding.mint, {
+        mint: holding.mint, decimals: holding.decimals, imageUrl: details?.imageUrl ?? null,
+        symbol: details?.symbol ?? holding.mint.slice(0, 6),
+      });
+    }
+    return Array.from(available.values());
+  }, [from, holdings, metadata, sol, to, usdc]);
   const balanceOf = (token: SwapToken) => walletBalance === null ? null
     : token.mint === solMint ? walletBalance.solLamports
       : token.mint === usdcMint ? walletBalance.usdcBaseUnits : holdings.get(token.mint)?.baseUnits ?? 0n;
@@ -118,11 +123,12 @@ export function WalletSwapPanel({
   });
   const { plan } = prepared;
   const displayedPlan = heldPlan ?? prepared.displayedPlan;
-  // Keep an indicative price available when the wallet cannot prepare a transaction.
+  // The receive amount can render before accounts, fees, and simulation finish. SOL Max first
+  // needs the fee and rent reserve, so its full wallet balance is not the amount to quote.
+  const previewAmount = displayedPlan === null && !controlsLocked &&
+    (amountMode === 'exact' || from.mint !== solMint || prepared.error !== null) ? enteredBaseUnits : null;
   const estimate = useWalletSwapQuote(
-    origin, from.mint, to.mint,
-    displayedPlan === null && (insufficientSource || prepared.error !== null) ? enteredBaseUnits : null,
-    session.signer,
+    origin, from.mint, to.mint, previewAmount, session.signer,
   );
   const swapDeadline = plan?.expiresAtMs ?? null;
   const canSwap = swapDeadline !== null && swapDeadline > Date.now();
@@ -136,7 +142,9 @@ export function WalletSwapPanel({
   // The swap-back estimate refreshes with the swap's quote (it follows the plan's expiry), not on a
   // clock of its own, so it changes when the countdown restarts and never in the middle of it.
   const exitRead = useWalletSwapQuote(
-    origin, to.mint, from.mint, receiveAmount, session.signer, displayedPlan?.expiresAtMs ?? null,
+    origin, to.mint, from.mint,
+    displayedPlan !== null || insufficientSource || prepared.error !== null ? receiveAmount : null,
+    session.signer, displayedPlan?.expiresAtMs ?? null,
   );
   // While a refresh of the same swap (same pair, same amount) is in flight, the last figure stays on
   // screen and is replaced in place when the new one lands. Only a new amount or pair shows a placeholder.
@@ -226,6 +234,10 @@ export function WalletSwapPanel({
         transactionAuthority: () => publicTransactionAuthority(plan.owner, embeddedWallet),
         onCheckpoint: (signature) => {
           submittedSignature.current = signature;
+          rememberSwapNotice(signature, {
+            amount: `${formatSwapAmount(plan.amountBaseUnits, plan.from)} ${plan.from.symbol}`,
+            tokens: [plan.from.symbol, plan.to.symbol],
+          });
           recovery.resume(() => relay.sending);
         },
       });
@@ -283,7 +295,7 @@ export function WalletSwapPanel({
         label={pickerSide === 'from' ? 'Select token to pay' : 'Select token to receive'}
         onClose={closePicker}
         onSelect={(token) => selectToken(pickerSide, token)}
-        options={Array.from(tokens.values())}
+        options={tokens}
         origin={origin}
         selected={pickerSide === 'from' ? from : to}
         signer={session.signer}
@@ -304,7 +316,7 @@ export function WalletSwapPanel({
             maxDisabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
             onChange={(value) => {
               if (submitInFlight.current) return;
-              invalidate();
+              setAmountMode('exact');
               setAmount(value);
             }}
             onMax={fillMaximum}
