@@ -286,7 +286,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
     );
   }
   const positionChange = opening && position !== undefined
-    ? projectPhoenixPositionChange(position, input.side, roundedAmount, sizingPrice) : null;
+    ? projectPhoenixPositionChange(position, input.side, roundedAmount) : null;
   if (opening) assertPhoenixEntryPosition(input.portfolio, input.market.venueRef, positionChange, subaccountIndex);
   const reducing = positionChange?.kind === 'reduce' || positionChange?.kind === 'close';
   if (reducing && (takeProfit !== null || stopLoss !== null)) {

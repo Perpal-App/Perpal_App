@@ -18,24 +18,20 @@ export type PhoenixPositionChange = {
   readonly kind: 'increase' | 'reduce' | 'close' | 'reverse';
   readonly previous: Pick<PhoenixPosition, 'amount' | 'entryPrice' | 'side' | 'positionSequenceNumber' | 'subaccountIndex'>;
   readonly projectedAmount: string;
-  readonly projectedEntryPrice: string | null;
 };
 
 export function projectPhoenixPositionChange(
-  position: PhoenixPosition, side: PhoenixOrderSide, added: bigint, price: bigint,
+  position: PhoenixPosition, side: PhoenixOrderSide, added: bigint,
 ): PhoenixPositionChange {
   const current = parseDecimal(position.amount, PRECISION);
-  const oldPrice = parseDecimal(position.entryPrice, PRECISION);
   const sameSide = position.side === side;
   const net = sameSide ? current + added : current - added;
   const kind = sameSide ? 'increase' : net > 0n ? 'reduce' : net === 0n ? 'close' : 'reverse';
-  const entry = sameSide ? (current * oldPrice + added * price) / net : net > 0n ? oldPrice : price;
   const { amount, entryPrice, positionSequenceNumber, subaccountIndex } = position;
   return {
     kind,
     previous: { amount, entryPrice, side: position.side, positionSequenceNumber, subaccountIndex },
     projectedAmount: formatDecimal(net < 0n ? -net : net, PRECISION),
-    projectedEntryPrice: net === 0n ? null : formatDecimal(entry, PRECISION),
   };
 }
 

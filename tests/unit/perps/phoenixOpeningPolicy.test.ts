@@ -48,8 +48,8 @@ it('allows SOL on the same account while BTC is open', () => {
 
 it('reviews the resulting BTC position and rejects stale or duplicate exposure', () => {
   const state = { ...portfolio(), positions: [btc] };
-  const change = projectPhoenixPositionChange(btc, 'long', 100_000_000n, 56_000n * 10n ** 10n);
-  expect(change).toMatchObject({ kind: 'increase', projectedAmount: '0.03', projectedEntryPrice: '52000' });
+  const change = projectPhoenixPositionChange(btc, 'long', 100_000_000n);
+  expect(change).toMatchObject({ kind: 'increase', projectedAmount: '0.03' });
   expect(() => assertPhoenixEntryPosition(state, 'BTC', change, 0)).not.toThrow();
   expect(() => assertPhoenixEntryPosition({ ...state, positions: [{ ...btc, amount: '0.03' }] }, 'BTC', change, 0))
     .toThrow('Position changed');
@@ -58,13 +58,12 @@ it('reviews the resulting BTC position and rejects stale or duplicate exposure',
 });
 
 it('distinguishes reductions, full closes, and reversals before signing', () => {
-  const price = 56_000n * 10n ** 10n;
-  expect(projectPhoenixPositionChange(btc, 'short', 100_000_000n, price))
-    .toMatchObject({ kind: 'reduce', projectedAmount: '0.01', projectedEntryPrice: '50000' });
-  expect(projectPhoenixPositionChange(btc, 'short', 200_000_000n, price))
-    .toMatchObject({ kind: 'close', projectedAmount: '0', projectedEntryPrice: null });
-  expect(projectPhoenixPositionChange(btc, 'short', 300_000_000n, price))
-    .toMatchObject({ kind: 'reverse', projectedAmount: '0.01', projectedEntryPrice: '56000' });
+  expect(projectPhoenixPositionChange(btc, 'short', 100_000_000n))
+    .toMatchObject({ kind: 'reduce', projectedAmount: '0.01' });
+  expect(projectPhoenixPositionChange(btc, 'short', 200_000_000n))
+    .toMatchObject({ kind: 'close', projectedAmount: '0' });
+  expect(projectPhoenixPositionChange(btc, 'short', 300_000_000n))
+    .toMatchObject({ kind: 'reverse', projectedAmount: '0.01' });
 });
 
 it('skips occupied slots and refuses a reviewed slot that gained exposure', () => {

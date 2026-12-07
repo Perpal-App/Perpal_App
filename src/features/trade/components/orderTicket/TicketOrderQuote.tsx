@@ -5,7 +5,6 @@ import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder
 import { light, typography } from '@/theme/tokens';
 import { TicketFigure } from './TicketFigure';
 
-const changeLabel = { increase: 'Increases', reduce: 'Reduces', close: 'Closes', reverse: 'Reverses' } as const;
 const price = (value: string) => formatPerpPrice(parseAmount(value, 10));
 const sol = (value: bigint) => `${formatAmount(amountFromBaseUnits(value, 9))} SOL`;
 const detail = { ...typography.bodyCompact, color: light.textSecondary };
@@ -19,14 +18,8 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
     <>
       {change === null ? null : (
         <Text accessibilityLiveRegion="polite" style={detail}>
-          {`${changeLabel[change.kind]} your ${asset} ${change.previous.side}.`}
+          {positionUpdateNote(change, plan.side, asset)}
         </Text>
-      )}
-      {change !== null && change.kind !== 'close' ? (
-        <TicketFigure label="Position after fill" value={`${change.projectedAmount} ${asset}`} wrap />
-      ) : null}
-      {change?.projectedEntryPrice == null ? null : (
-        <TicketFigure label="Est. entry" value={price(change.projectedEntryPrice)} wrap />
       )}
       {plan.risk?.liquidationPrice == null ? null : (
         <TicketFigure
@@ -47,4 +40,16 @@ export function TicketOrderQuote({ asset, plan }: { readonly asset: string; read
       {rent === 0n ? null : <TicketFigure label="Account rent" value={sol(rent)} wrap />}
     </>
   );
+}
+
+function positionUpdateNote(
+  change: NonNullable<PhoenixOrderPlan['positionChange']>,
+  side: PhoenixOrderPlan['side'],
+  asset: string,
+): string {
+  if (change.kind === 'close') return `Closes your ${asset} ${change.previous.side}.`;
+  const size = `${change.projectedAmount}\u00a0${asset}`;
+  if (change.kind === 'reverse') return `Reverses to a ${size} ${side}.`;
+  const action = change.kind === 'increase' ? 'Increases' : 'Reduces';
+  return `${action} your ${change.previous.side} to ${size}.`;
 }
