@@ -5,27 +5,11 @@ import {
   parseAmount,
   truncateAmount,
 } from '@/domain/money/amount';
-import type { TradingStablecoinBalances } from '@/features/trade/hooks/useTradingStablecoinBalances';
 import type {
   PhoenixOrderPlan,
   PhoenixOrderSubmission,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { InAppNotificationInput } from '@/storage/inAppNotifications';
-
-export function availableTradingFundsBaseUnits(
-  providerAvailable: string | undefined,
-  walletBalances: TradingStablecoinBalances | null,
-): bigint | null {
-  if (walletBalances === null) return null;
-  try {
-    const provider = providerAvailable === undefined
-      ? 0n
-      : parseAmount(providerAvailable, 6).baseUnits;
-    return provider + walletBalances.usdcBaseUnits;
-  } catch {
-    return null;
-  }
-}
 
 export function usdcText(value: bigint): string {
   return `${formatAmountWithCommas(amountFromBaseUnits(value, 6))} USDC`;
@@ -108,14 +92,25 @@ export function orderSubmissionNotification(
   plan: PhoenixOrderPlan,
   baseAsset: string,
   status: PhoenixOrderSubmission['orderStatus'],
-): Pick<InAppNotificationInput, 'kind' | 'message' | 'outcome' | 'status' | 'title' | 'toast'> {
+): Pick<InAppNotificationInput, 'amount' | 'kind' | 'message' | 'outcome' | 'status' | 'title' | 'toast' | 'tokens' | 'trade'> {
+  // What the bell's details show for this trade: its market, side, open or close, and the price it went at.
+  const trade = {
+    symbol: plan.symbol,
+    side: plan.side,
+    action: plan.action,
+    price: `$${plan.orderType === 'limit' && plan.orderPrice !== null ? plan.orderPrice : plan.markPrice}`,
+  };
   if (status === 'submitted') return {
     kind: 'trade', message: 'Solana received your order.', outcome: 'info',
     status: 'submitted', title: 'Order submitted', toast: 'Order submitted',
+    amount: `${plan.amount} ${baseAsset}`, tokens: [baseAsset], trade,
   };
   const accepted = status === 'accepted';
   const side = plan.side === 'long' ? 'Long' : 'Short';
   return {
+    amount: `${plan.amount} ${baseAsset}`,
+    tokens: [baseAsset],
+    trade,
     // One short line for the bar, under its 30-character limit: what happened, to which market.
     toast: status === 'rejected' ? `${baseAsset} order rejected`
       : status === 'cancelled' ? `${baseAsset} order cancelled`
@@ -137,6 +132,6 @@ export function orderSubmissionNotification(
           : `${plan.action === 'open' ? 'Open' : 'Close'} order confirmed`,
     message: accepted
       ? `Solana confirmed the ${baseAsset} transaction. Check History for fills.`
-      : `${baseAsset} ${plan.side} order is ${status.replace('_', ' ')} on Phoenix.`,
+      : `${baseAsset} ${plan.side} order is ${status.replace('_', ' ')}.`,
   };
 }

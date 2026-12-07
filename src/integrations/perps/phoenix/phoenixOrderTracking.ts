@@ -97,7 +97,7 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
           { namespace: 'solana-transaction', value: input.signature },
         ],
         kind: 'trade',
-        message: 'Your order filled.',
+        message: 'A fill was confirmed.',
         tokens: [input.symbol],
         outcome: 'success',
         scopeToken,

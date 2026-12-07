@@ -103,7 +103,7 @@ it('returns at acknowledgement on the live path and skips duplicate preflight', 
   expect(input.publicSigner.signTransaction).toHaveBeenCalledTimes(1);
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({
     method: 'sendTransaction',
-    params: [expect.any(String), expect.objectContaining({ skipPreflight: true })],
+    params: [expect.any(String), { encoding: 'base64', preflightCommitment: 'confirmed', skipPreflight: true }],
   }));
   expect(rpc).toHaveBeenCalledTimes(2);
 });
@@ -151,14 +151,15 @@ it('rebroadcasts the original bytes with a separate idempotent relay attempt', a
   const signedTransactionBase64 = base64.encode(tx.serialize());
   readPending.mockResolvedValue({ owner, provider: 'phoenix', kind: 'phoenix-order',
     amountBaseUnits: '0', expiresAtMs: 1, updatedAtMs: 0, version: 1,
-    signature, signedTransactionBase64, idempotencyKey });
-  rpc.mockResolvedValueOnce({ value: [null] }).mockResolvedValueOnce({ value: true })
+    signature, signedTransactionBase64, idempotencyKey, lastValidBlockHeight: 22 });
+  rpc.mockResolvedValueOnce({ value: [null] }).mockResolvedValueOnce({ blockHeight: 22, absoluteSlot: 37 })
     .mockResolvedValueOnce(signature);
   await expect(reconcilePendingTradeAction({ owner, provider: 'phoenix', rpcUrl,
     signer: request(tx).requestSigner })).resolves.toBe('pending');
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'sendTransaction',
     idempotencyKey: expect.stringMatching(new RegExp(`^phoenix_${signature}_[0-9]+$`)),
-    params: [signedTransactionBase64, expect.anything()] }));
+    params: [signedTransactionBase64, { encoding: 'base64', preflightCommitment: 'confirmed', skipPreflight: true }],
+    timeoutMs: 2_500 }));
   expect(removePendingTradeAction).not.toHaveBeenCalled();
 });
 

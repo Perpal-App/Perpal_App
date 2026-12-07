@@ -13,10 +13,11 @@ import { retainPhoenixTrader } from './phoenixTraderLive';
 export function usePhoenixOrderSettlement(input: {
   readonly account: string | null;
   readonly apiOrigin: string;
+  readonly onConfirmed: (account: string) => void;
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner | null;
 }) {
-  const { account, apiOrigin, rpcUrl, signer } = input;
+  const { account, apiOrigin, onConfirmed, rpcUrl, signer } = input;
   useEffect(() => {
     if (account === null || signer === null || !apiOrigin || !rpcUrl) return;
     let active: AbortController | undefined;
@@ -42,10 +43,13 @@ export function usePhoenixOrderSettlement(input: {
           if (result === null || signal.aborted) return;
           const correlation = { namespace: 'phoenix-order', value: result.clientOrderId } as const;
           const confirmed = result.status === 'confirmed';
-          if (confirmed) void refreshPhoenixPortfolioSnapshot({ account, apiOrigin, signal, forceNetwork: true })
-            .catch(() => undefined);
+          if (confirmed) {
+            onConfirmed(account);
+            void refreshPhoenixPortfolioSnapshot({ account, apiOrigin, signal, forceNetwork: true })
+              .catch(() => undefined);
+          }
           const current = readInAppNotificationStatus(correlation);
-          if (confirmed && (current === 'confirmed' || current === 'filled')) return;
+          if (current === 'confirmed' || current === 'filled') return;
           publishInAppNotification({
             correlations: [correlation, { namespace: 'solana-transaction', value: result.signature }],
             kind: 'trade',
@@ -68,7 +72,7 @@ export function usePhoenixOrderSettlement(input: {
       if (state === 'active') start();
       else stop();
     });
-    if (AppState.currentState === 'active') start();
+    if (AppState.currentState === null || AppState.currentState === 'active') start();
     return () => { stop(); listener.remove(); };
-  }, [account, apiOrigin, rpcUrl, signer]);
+  }, [account, apiOrigin, onConfirmed, rpcUrl, signer]);
 }

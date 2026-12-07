@@ -38,6 +38,7 @@ export type TradeActionRecoveryStatus =
   | 'expired';
 
 const WITHDRAWAL_RECOVERY_RPC_TIMEOUT_MS = 2_500;
+const PHOENIX_RELAY_TIMEOUT_MS = 2_500;
 
 /**
  * What became of a signed transaction this device submitted, and a rebroadcast if it can still land.
@@ -104,7 +105,9 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
       },
     } : {}),
     ...(registration ? { operation: 'phoenix_registration', requireConfirmedFailure: true } : {}),
-    ...(phoenixOrder ? { operation: 'phoenix_order', requireConfirmedFailure: true } : {}),
+    ...(phoenixOrder ? {
+      operation: 'phoenix_order', requireConfirmedFailure: true, timeoutMs: PHOENIX_RELAY_TIMEOUT_MS,
+    } : {}),
     ...(withdrawal ? {
       operation: 'wallet_withdrawal', recentOnly: true, requireConfirmedFailure: true, ...withdrawalRpcOptions,
     } : {}),
@@ -138,7 +141,8 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
     ((record.kind === 'collateral' || record.kind === 'phoenix-order') &&
       Transaction.from(base64.decode(record.signedTransactionBase64)).signatures.length > 1);
   const expirySlot = (walletSwap || registration || phoenixOrder) && record.lastValidBlockHeight !== undefined
-    ? await finalizedTransactionExpirySlot(input, record.lastValidBlockHeight)
+    ? await finalizedTransactionExpirySlot(input, record.lastValidBlockHeight,
+        phoenixOrder ? PHOENIX_RELAY_TIMEOUT_MS : undefined)
     : undefined;
   const current = expirySlot !== undefined
     ? expirySlot === null
@@ -218,6 +222,12 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
           signer: input.signer,
           waitForConfirmation: false,
           ...withdrawalRpcOptions,
+            ...(phoenixOrder && record.lastValidBlockHeight !== undefined ? {
+              providerMaxRetries: null,
+              skipBroadcastPreflight: true as const,
+              timeoutMs: PHOENIX_RELAY_TIMEOUT_MS,
+              ...(input.signal === undefined ? {} : { signal: input.signal }),
+            } : {}),
         });
     if (result.status === 'confirmed') {
       if (tracksPhoenixCredit(record)) return 'indexing';
@@ -269,9 +279,11 @@ function storedJupiterRouteIndex(signedTransactionBase64: string | null): number
 async function finalizedTransactionExpirySlot(
   input: { readonly rpcUrl: string; readonly signer: GatewayRequestSigner; readonly signal?: AbortSignal },
   lastValidBlockHeight: number,
+  timeoutMs?: number,
 ): Promise<number | null> {
   const epoch = await signedSolanaRpc<{ readonly blockHeight: number; readonly absoluteSlot: number }>({
     ...input, method: 'getEpochInfo', params: [{ commitment: 'finalized' }],
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
   // An unavailable or lagging read cannot establish that it is safe to replace a signature.
   if (!Number.isSafeInteger(epoch.blockHeight) || epoch.blockHeight < 0 ||

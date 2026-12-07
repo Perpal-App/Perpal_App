@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { readAppConfig } from '@/config/appConfig';
+import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { usePhoenixOrderSettlement } from '@/integrations/perps/phoenix/usePhoenixOrderSettlement';
 import {
   isPhoenixRateLimited,
@@ -67,7 +68,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
   const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : '';
   const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
   const network = config.ok ? config.value.cluster : null;
-  usePhoenixOrderSettlement({ account, apiOrigin, rpcUrl, signer });
+  usePhoenixOrderSettlement({ account, apiOrigin, onConfirmed: requestWalletBalanceRefresh, rpcUrl, signer });
 
   useEffect(() => {
     if (

@@ -1,3 +1,5 @@
+import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
+import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { NATIVE_MINT } from '@solana/spl-token';
 import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -17,7 +19,7 @@ import { listWalletTokens } from '@/features/portfolio/components/withdrawalAsse
 import { listTradingCollateralOptions } from '@/integrations/perps/providerCollateral';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { openActionCard } from '@/storage/actionCard';
-import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 const LOGO_SIZE = 40;
 const CARD_PADDING = spacing.sm; // 12
@@ -64,6 +66,7 @@ export function AssetList({
   readonly returnPending?: boolean;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
+  const reduceMotion = useReducedMotion();
   const assets = useMemo(
     () => buildAssets(balances, snapshot, legacySnapshot, returnPending),
     [balances, legacySnapshot, returnPending, snapshot],
@@ -79,35 +82,42 @@ export function AssetList({
   if (assets.length === 0) {
     // Centred in the space below, the same shape as the empty positions view.
     return (
-      <View style={styles.empty}>
+      <Animated.View {...(reduceMotion ? {} : { entering: FADE_IN })} style={styles.empty}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Icon3D name="bag" size={EMPTY_ICON} />
         </View>
         <Text accessibilityRole="header" style={styles.emptyTitle}>No assets yet</Text>
         <ChunkyButton label="Deposit" onPress={() => openActionCard('receive')} size="compact" style={styles.emptyAction} />
-      </View>
+      </Animated.View>
     );
   }
+  // Each row fades in where its placeholder was, and when the balances re-sort a row glides to its
+  // new place on the card curve rather than jumping. Figures roll; nothing blanks on a refresh.
   return (
     <View style={styles.list}>
       {assets.map((asset) => (
-        <AssetCard asset={asset} key={asset.id} onReturnCollateral={onReturnCollateral}>
-          <TokenLogo size={LOGO_SIZE} url={asset.logoUrl} />
-          <View style={styles.body}>
-            <View style={styles.line}>
-              <Text numberOfLines={1} style={styles.symbol}>{asset.symbol}</Text>
-              {asset.usd === null ? (
-                <Text style={[styles.usd, styles.absent]}>–</Text>
-              ) : (
-                <RollingText style={styles.usd} text={asset.usd} />
-              )}
+        <Animated.View
+          key={asset.id}
+          {...(reduceMotion ? {} : { entering: FADE_IN, exiting: FADE_OUT, layout: CARD_RESIZE })}
+        >
+          <AssetCard asset={asset} onReturnCollateral={onReturnCollateral}>
+            <TokenLogo size={LOGO_SIZE} url={asset.logoUrl} />
+            <View style={styles.body}>
+              <View style={styles.line}>
+                <Text numberOfLines={1} style={styles.symbol}>{asset.symbol}</Text>
+                {asset.usd === null ? (
+                  <Text style={[styles.usd, styles.absent]}>–</Text>
+                ) : (
+                  <RollingText style={styles.usd} text={asset.usd} />
+                )}
+              </View>
+              <View style={styles.line}>
+                <Text numberOfLines={1} style={[styles.source, styles.shrink]}>{asset.source}</Text>
+                <RollingText style={styles.amount} text={asset.amount} />
+              </View>
             </View>
-            <View style={styles.line}>
-              <Text numberOfLines={1} style={[styles.source, styles.shrink]}>{asset.source}</Text>
-              <Text numberOfLines={1} style={styles.amount}>{asset.amount}</Text>
-            </View>
-          </View>
-        </AssetCard>
+          </AssetCard>
+        </Animated.View>
       ))}
     </View>
   );
@@ -143,12 +153,12 @@ function AssetSkeleton() {
       <Skeleton height={LOGO_SIZE} radius={radii.pill} width={LOGO_SIZE} />
       <View style={styles.body}>
         <View style={styles.line}>
-          <SkeletonText role="label" width={64} />
-          <SkeletonText align="right" role="label" width={72} />
+          <SkeletonText metrics={typography.assetTicker} width={64} />
+          <SkeletonText align="right" metrics={typography.assetValue} width={72} />
         </View>
         <View style={styles.line}>
-          <SkeletonText role="caption" width={84} />
-          <SkeletonText align="right" role="caption" width={64} />
+          <SkeletonText metrics={typography.assetDetail} width={84} />
+          <SkeletonText align="right" metrics={typography.assetAmount} width={64} />
         </View>
       </View>
     </View>
@@ -228,8 +238,8 @@ function buildAssets(
 }
 
 /**
- * The wallet's rows with the trading account's USDC folded into the wallet's USDC row: one USDC, its total,
- * and under it the share that is in trades (or, with nothing open, waiting to go back to the wallet).
+ * The USDC total includes wallet holdings and Phoenix equity. Only the part unavailable to new
+ * cross-margin orders is tied up in trades. With no exposure, show the actual amount due back.
  */
 function withTradingUsdc(
   wallet: readonly Asset[],
@@ -239,9 +249,14 @@ function withTradingUsdc(
 ): Asset[] {
   if (trading === undefined) return [...wallet];
   const flat = snapshot !== null && snapshot.positions.length === 0 && snapshot.orders.every((order) => order.reduceOnly);
-  const returnable = flat && !returnPending && parseAmount(snapshot.availableToWithdraw, USD_DECIMALS).baseUnits > 0n;
-  const share = `${formatDetailedUsd(amountFromBaseUnits(trading.baseUnits, USD_DECIMALS))} ${
-    returnPending ? 'returning' : returnable ? 'to return' : 'on Phoenix'}`;
+  const withdrawable = snapshot === null ? 0n : parseAmount(snapshot.availableToWithdraw, USD_DECIMALS).baseUnits;
+  const spendable = snapshot === null ? 0n : parseAmount(snapshot.availableToSpend, USD_DECIMALS).baseUnits;
+  const returnable = flat && !returnPending && withdrawable > 0n;
+  const reserved = trading.baseUnits > spendable ? trading.baseUnits - spendable : 0n;
+  const shareAmount = (value: bigint) => formatDetailedUsd(amountFromBaseUnits(value, USD_DECIMALS));
+  const share = returnPending ? 'Returning to wallet'
+    : returnable ? `${shareAmount(withdrawable)} to return`
+      : !flat && reserved > 0n ? `${shareAmount(reserved)} in trade` : 'On Phoenix';
   const index = wallet.findIndex((asset) => asset.mint !== null && asset.mint === trading.mint);
   const held = index < 0 ? null : wallet[index] ?? null;
   const total = trading.baseUnits + (held?.baseUnits ?? 0n);
@@ -260,9 +275,12 @@ function withTradingUsdc(
   return index < 0 ? [...wallet, merged] : wallet.map((asset, at) => (at === index ? merged : asset));
 }
 
+const FADE_IN = FadeIn.duration(motion.valueFadeMs);
+const FADE_OUT = FadeOut.duration(motion.swapCheck.exitMs);
+
 const styles = StyleSheet.create({
-  // Pulled out 12 so, like the markets list, the card's content lands on the screen gutter.
-  list: { gap: spacing.xs, marginHorizontal: -CARD_PADDING },
+  // On the screen's 16pt line, like every other block on Portfolio.
+  list: { gap: spacing.xs },
   card: {
     minHeight: 72,
     flexDirection: 'row',
@@ -275,16 +293,19 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: light.sheet,
   },
-  body: { flex: 1, minWidth: 0, gap: 1 },
+  // Two lines on one centre: the ticker and its value, then where it is held and the amount. The right
+  // column ends on the card's padding, so every value lines up down the list.
+  body: { flex: 1, minWidth: 0, gap: 2 },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   shrink: { flexShrink: 1 },
-  // 16.86:1 on the card.
-  symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
-  usd: { ...typography.rowLabel, color: colors.textPrimary, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  // Inter Bold 16, 16.9:1 on the card.
+  symbol: { ...typography.assetTicker, flexShrink: 1, color: colors.textPrimary },
+  // Inter Bold 17, the row's lead figure, 16.9:1.
+  usd: { ...typography.assetValue, color: colors.textPrimary, textAlign: 'right' },
   absent: { color: colors.textMuted },
-  // Semibold secondary ink, 7.55:1 on the card.
-  source: { ...typography.label, color: colors.textSecondary },
-  amount: { ...typography.label, color: colors.textSecondary, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  // Inter Medium 14 in the secondary ink, 7.9:1 on the card: clear, a step under the line above.
+  source: { ...typography.assetDetail, color: colors.textSecondary },
+  amount: { ...typography.assetAmount, color: colors.textSecondary, textAlign: 'right' },
   empty: {
     flexGrow: 1,
     alignItems: 'center',

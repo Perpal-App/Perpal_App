@@ -353,7 +353,8 @@ async function submit(
       const transaction = reuse ? prepared : await (async () => {
         const [{ instructions, reviewedRent }, lifetime] = built !== null && recovery !== 'confirmed'
           ? built : await fresh(recovery === 'confirmed');
-        const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, reviewedRent, false, lifetime.blockhash);
+        const includePriority = order !== undefined && !order.plan.reduceOnly && reviewedFeeLamports === undefined;
+        const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, reviewedRent, includePriority, lifetime.blockhash);
         return { ...quote, ...lifetime };
       })();
       const { unsignedTransaction, feeLamports, instructions, blockhash, lastValidBlockHeight } = transaction;

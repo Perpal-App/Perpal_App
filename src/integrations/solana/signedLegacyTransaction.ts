@@ -49,6 +49,8 @@ export async function signAndSubmitLegacyTransaction(input: {
     signedTransactionBase64: string,
   ) => Promise<void>;
   readonly onSubmissionRejected?: () => Promise<void>;
+  /** Null delegates rebroadcast to the node for the transaction's full blockhash lifetime. */
+  readonly providerMaxRetries?: number | null;
   /**
    * Replaces the reviewed transaction's old blockhash immediately before its authority signs.
    *
@@ -166,7 +168,7 @@ export async function signAndSubmitLegacyTransaction(input: {
         signedTransactionBase64,
         {
           encoding: 'base64',
-          maxRetries: SEND_TRANSACTION_MAX_RETRIES,
+          ...providerRetryOptions(input.providerMaxRetries),
           preflightCommitment: 'confirmed',
           skipPreflight: input.skipBroadcastPreflight === true,
         },
@@ -251,10 +253,12 @@ export async function submitSignedLegacyTransaction(input: {
   readonly expectedSignature: string;
   readonly idempotencyKey: string;
   readonly owner: string;
+  readonly providerMaxRetries?: number | null;
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly skipBroadcastPreflight?: true;
   readonly timeoutMs?: number;
   /** Recovery owners already poll status; false avoids nesting a 20-second confirmation loop. */
   readonly waitForConfirmation?: boolean;
@@ -288,9 +292,9 @@ export async function submitSignedLegacyTransaction(input: {
       input.signedTransactionBase64,
       {
         encoding: 'base64',
-        maxRetries: SEND_TRANSACTION_MAX_RETRIES,
+        ...providerRetryOptions(input.providerMaxRetries),
         preflightCommitment: 'confirmed',
-        skipPreflight: false,
+        skipPreflight: input.skipBroadcastPreflight === true,
       },
     ],
     rpcUrl: input.rpcUrl,
@@ -313,6 +317,10 @@ export async function submitSignedLegacyTransaction(input: {
         })
       : 'unknown',
   };
+}
+
+function providerRetryOptions(maxRetries: number | null | undefined) {
+  return maxRetries === null ? {} : { maxRetries: maxRetries ?? SEND_TRANSACTION_MAX_RETRIES };
 }
 
 function localAuthority(signer: GatewayRequestSigner): LegacyTransactionAuthority {

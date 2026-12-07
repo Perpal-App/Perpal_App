@@ -20,6 +20,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixActivityStore';
 import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 import type {
+  PhoenixOpenOrder,
   PhoenixPortfolioSnapshot,
   PhoenixPosition,
 } from '@/integrations/perps/phoenix/phoenixPortfolio';
@@ -31,7 +32,7 @@ import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePhoe
 import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-type AccountTab = 'positions' | 'history';
+type AccountTab = 'positions' | 'orders' | 'history';
 type AccountState = {
   readonly activity: PhoenixActivity | null;
   readonly portfolio: PhoenixPortfolioSnapshot | null;
@@ -49,8 +50,7 @@ const CONTENT_MIN_HEIGHT = 184;
 const SWAP = FadeIn.duration(motion.valueFadeMs);
 
 /**
- * The account, as the market screen shows it: its open positions and its recent history, nothing more.
- * Balances and open orders live on the portfolio, where orders are also cancelled.
+ * The market screen reads positions, resting orders, and recent history from the shared account feeds.
  *
  * The app's gamified filter chips pick the view. Only open positions are cards; everything else
  * (history, an empty view, loading, a failed refresh) sits straight on the page. The area never shrinks below one floor, and it glides to a new height on the
@@ -78,7 +78,7 @@ export function PhoenixTradeAccountPanel({
   const stale = useSteadyFlag(accountData.state.status === 'stale', { hideAfterMs: 10_000, showAfterMs: 15_000 });
   const [tab, setTab] = useState<AccountTab>('positions');
   const portfolio = accountData.state.portfolio;
-  const history = historyItems(accountData.state.activity);
+  const history = historyItems(accountData.state.activity, portfolio?.orders ?? []);
   const dim = useSharedValue(1);
   useEffect(() => {
     dim.set(withTiming(stale ? 0.55 : 1, { duration: motion.chart.fadeInMs }));
@@ -94,7 +94,7 @@ export function PhoenixTradeAccountPanel({
     <View style={styles.section}>
       {/* The app's gamified chips: a white pill each with its 3D mark, the chosen one popping into its
           icon's tonal key on a spring. Counts sit beside the labels once known. */}
-      <FilterChips chips={accountChips(portfolio?.positions.length, history.length)} inset={0} onSelect={setTab} selected={tab} />
+      <FilterChips chips={accountChips(portfolio, history.length)} inset={0} onSelect={setTab} selected={tab} />
       <Animated.View
         accessibilityHint={stale ? 'Showing the last confirmed account snapshot' : undefined}
         {...(reduceMotion ? {} : { layout: CARD_RESIZE })}
@@ -123,6 +123,8 @@ export function PhoenixTradeAccountPanel({
               positions={portfolio.positions}
               wsOrigin={wsOrigin}
             />
+          ) : tab === 'orders' && portfolio !== null ? (
+            <OpenOrders orders={portfolio.orders} />
           ) : (
             <TradeHistory history={history} />
           )}
@@ -171,7 +173,6 @@ function Positions({
             {...live(position)}
             closeDisabled={closing !== null}
             closing={closing === key}
-            facts="trade"
             onClose={() => onClose(position)}
             position={position}
           />
@@ -181,11 +182,34 @@ function Positions({
   );
 }
 
-function accountChips(positions: number | undefined, history: number): readonly FilterChip<AccountTab>[] {
+function accountChips(portfolio: PhoenixPortfolioSnapshot | null, history: number): readonly FilterChip<AccountTab>[] {
   return [
-    { id: 'positions', label: 'Positions', icon: 'bag', tone: 'green', count: positions === undefined || positions === 0 ? undefined : positions },
+    { id: 'positions', label: 'Positions', icon: 'bag', tone: 'green', count: portfolio?.positions.length || undefined },
+    { id: 'orders', label: 'Open orders', icon: 'tag', tone: 'sky', count: portfolio?.orders.length || undefined },
     { id: 'history', label: 'History', icon: 'clock', tone: 'sky', count: history === 0 ? undefined : history },
   ];
+}
+
+function OpenOrders({ orders }: { readonly orders: readonly PhoenixOpenOrder[] }) {
+  return (
+    <View style={styles.panel}>
+      {orders.length === 0 ? (
+        <EmptyResult icon="tag" style={styles.empty} title="No open orders" />
+      ) : orders.map((order, index) => (
+        <View key={`${order.subaccountIndex}:${phoenixOrderKey(order)}:${order.side}`} style={[styles.historyRow, index > 0 && styles.divided]}>
+          <View style={styles.historyText}>
+            <Text style={styles.itemTitle}>{order.symbol} · {order.side === 'bid' ? 'Buy' : 'Sell'} {order.orderType.split('_').join(' ')}</Text>
+            <Text selectable style={styles.detail}>
+              {decimal(order.filledAmount)} / {decimal(order.initialAmount)} filled{order.reduceOnly ? ' · Reduce only' : ''}
+            </Text>
+          </View>
+          <View style={styles.historyValue}>
+            <Text selectable style={styles.detail}>${decimal(order.price)}</Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 type HistoryItem =
@@ -193,12 +217,15 @@ type HistoryItem =
   | { readonly kind: 'order'; readonly time: number; readonly order: PhoenixOrderActivity };
 
 /** The latest twelve fills and orders, newest first; an order that filled shows as its fill. */
-function historyItems(activity: PhoenixActivity | null): readonly HistoryItem[] {
+function historyItems(activity: PhoenixActivity | null, active: readonly PhoenixOpenOrder[]): readonly HistoryItem[] {
   const fillOrderIds = new Set(activity?.trades.map(phoenixOrderKey) ?? []);
+  const activeOrderIds = new Set(active.map(phoenixOrderKey));
   return [
     ...(activity?.trades.map((trade): HistoryItem => ({ kind: 'fill', time: trade.createdAtMs, trade })) ?? []),
     ...(activity?.orders
-      .filter((order) => order.orderStatus !== 'filled' || !fillOrderIds.has(phoenixOrderKey(order)))
+      .filter((order) => order.orderStatus !== 'open' &&
+        (order.orderStatus !== 'partially_filled' || !activeOrderIds.has(phoenixOrderKey(order))) &&
+        (order.orderStatus !== 'filled' || !fillOrderIds.has(phoenixOrderKey(order))))
       .map((order): HistoryItem => ({ kind: 'order', order, time: order.updatedAtMs })) ?? []),
   ].sort((left, right) => right.time - left.time).slice(0, 12);
 }

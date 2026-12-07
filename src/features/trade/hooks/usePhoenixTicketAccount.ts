@@ -1,8 +1,7 @@
-import { availableTradingFundsBaseUnits } from '@/features/trade/components/PhoenixOrderTicketFormatting';
+import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
-import { useTradingStablecoinBalances } from '@/features/trade/hooks/useTradingStablecoinBalances';
-import { maximumCrossCollateral } from '@/integrations/perps/phoenix/phoenixOrderValidation';
+import { maximumCrossCollateral, parseDecimal } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import { phoenixPortfolioFees } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -19,7 +18,6 @@ export function usePhoenixTicketAccount(input: {
   readonly leverage: number;
   readonly symbol: string;
   readonly rpcUrl: string;
-  readonly usdcMint: string;
 }) {
   const session = useTradingSession();
   const owner = session.mainWalletAddress;
@@ -29,11 +27,11 @@ export function usePhoenixTicketAccount(input: {
     rpcUrl: input.rpcUrl,
     signer: session.signer,
   });
-  const walletBalances = useTradingStablecoinBalances({
-    owner,
-    rpcUrl: input.rpcUrl,
+  const walletBalances = useWalletBalances({
+    mainAddress: owner,
+    tradingAddress: null,
     signer: session.signer,
-    usdcMint: input.usdcMint,
+    watchMainWallet: true,
   });
   const portfolioState = usePhoenixTicketPortfolio({
     account: owner,
@@ -42,11 +40,11 @@ export function usePhoenixTicketAccount(input: {
   });
   const portfolio = portfolioState.portfolio;
 
-  const total = portfolio === null
+  const wallet = walletBalances.balances?.mainWallet;
+  const total = portfolio === null || wallet == null || wallet.ownerAddress !== owner
     ? null
-    : availableTradingFundsBaseUnits(
-        input.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend,
-        walletBalances.balances,
+    : wallet.usdcBaseUnits + parseDecimal(
+        input.marginMode === 'isolated' ? portfolio.availableToIsolate : portfolio.availableToSpend, 6,
       );
   const market = portfolio?.riskContext?.markets.get(input.symbol);
   const availableBaseUnits = total !== null && portfolio !== null && market !== undefined && input.marginMode === 'cross'
@@ -54,7 +52,7 @@ export function usePhoenixTicketAccount(input: {
 
   return {
     availableBaseUnits,
-    cannotFund: availableBaseUnits === 0n && walletBalances.balances !== null,
+    cannotFund: availableBaseUnits === 0n,
     portfolio,
     portfolioState,
     recovery,

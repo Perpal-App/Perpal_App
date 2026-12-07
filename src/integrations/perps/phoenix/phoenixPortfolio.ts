@@ -166,7 +166,7 @@ export async function fetchPhoenixPortfolio(
       }
       for (const group of row.orders) {
         for (const order of group.orders) {
-          if (order.change === 'closed') continue;
+          if (order.change === 'closed' || BigInt(order.sizeRemainingLots) <= 0n) continue;
           const market = configs.get(group.symbol);
           if (market === undefined) throw new Error('Phoenix open order data is unavailable.');
           const initialLots = BigInt(order.initialSizeLots);
@@ -206,8 +206,7 @@ export async function fetchPhoenixPortfolio(
       totalMarginUsed: token(margin.initialMargin),
       updatedAtMs: null,
       positionsCount: snapshot.subaccounts.reduce((count, row) => count + row.positions.length, 0),
-      ordersCount: snapshot.subaccounts.reduce((count, row) =>
-        count + row.orders.reduce((total, group) => total + group.orders.length, 0), 0),
+      ordersCount: orders.length,
       riskContext: {
         markets: configs,
         makerFeeMultiplier: snapshot.makerFeeOverrideMultiplier,
