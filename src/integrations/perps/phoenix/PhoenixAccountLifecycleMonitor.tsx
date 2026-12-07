@@ -5,6 +5,7 @@ import { readAppConfig } from '@/config/appConfig';
 import { usePhoenixOrderSettlement } from '@/integrations/perps/phoenix/usePhoenixOrderSettlement';
 import {
   isPhoenixRateLimited,
+  PhoenixPortfolioDecodeError,
   phoenixRetryDelay,
 } from '@/integrations/perps/phoenix/phoenixApi';
 import {
@@ -87,6 +88,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
     let active = AppState.currentState === 'active';
     let disposed = false;
     let failures = 0;
+    let lastLoggedFailure: string | null = null;
     let needsBackfill = checkpoint === null ||
       Date.now() - checkpoint.updatedAtMs > BACKFILL_AFTER_MS;
 
@@ -110,6 +112,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
       stopPending();
       const request = new AbortController();
       controller = request;
+      let stage: 'portfolio' | 'activity' | 'reconcile' = 'reconcile';
 
       try {
         const mode = needsBackfill ? 'backfill' : 'latest';
@@ -135,9 +138,8 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
           ),
         ]);
         if (disposed || request.signal.aborted || controller !== request) return;
-        if (portfolioResult.status === 'rejected') throw portfolioResult.reason;
-        const portfolio = portfolioResult.value;
-        const deposit = await recoverPhoenixDepositLifecycle({
+        const portfolio = portfolioResult.status === 'fulfilled' ? portfolioResult.value : null;
+        const deposit = portfolio === null ? null : await recoverPhoenixDepositLifecycle({
           account,
           apiOrigin,
           portfolio,
@@ -170,7 +172,10 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
         // Account funding is safety-critical and is settled even when the independent history feed is
         // unavailable. The old ordering threw on activity first, so one history timeout could stop a
         // confirmed deposit from being reconciled and published to the market ticket.
-        if (activityResult.status === 'rejected') throw activityResult.reason;
+        if (activityResult.status === 'rejected') {
+          stage = 'activity';
+          throw activityResult.reason;
+        }
         const activity = activityResult.value;
 
         if (checkpoint === null) {
@@ -190,7 +195,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
           for (const balance of chronological(newBalances)) {
             publishBalance(balance, notificationScope);
           }
-          reconcilePortfolio(previousPortfolio, portfolio, newTrades, notificationScope);
+          if (portfolio !== null) reconcilePortfolio(previousPortfolio, portfolio, newTrades, notificationScope);
 
           const merged = mergeCheckpoint(previousCheckpoint, activity.trades, activity.balances);
           checkpoint = activity.incomplete
@@ -199,7 +204,12 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
           if (!activity.incomplete) writePhoenixLifecycleCheckpoint(scope, checkpoint);
           needsBackfill = activity.incomplete;
         }
-        previousPortfolio = portfolio;
+        if (portfolioResult.status === 'rejected') {
+          stage = 'portfolio';
+          throw portfolioResult.reason;
+        }
+        previousPortfolio = portfolioResult.value;
+        if (!activity.incomplete) lastLoggedFailure = null;
         failures = activity.incomplete ? failures + 1 : 0;
         schedule(activity.incomplete
           ? phoenixRetryDelay(
@@ -208,15 +218,20 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
               REFRESH_INTERVAL_MS,
               MAX_RETRY_INTERVAL_MS,
             )
-          : legacy && !portfolio.initialized ? MAX_RETRY_INTERVAL_MS : REFRESH_INTERVAL_MS);
+          : legacy && !portfolioResult.value.initialized ? MAX_RETRY_INTERVAL_MS : REFRESH_INTERVAL_MS);
       } catch (cause) {
         if (disposed || request.signal.aborted || controller !== request) return;
         failures += 1;
         // No account identifiers or provider payloads are logged here. The visible screen keeps
         // its last authoritative snapshot while the bounded retry loop recovers.
-        if (__DEV__ && !isPhoenixRateLimited(cause)) {
+        const errorName = cause instanceof Error ? cause.name : typeof cause;
+        const failedStage = cause instanceof PhoenixPortfolioDecodeError ? cause.stage : stage;
+        const failureKey = `${failedStage}:${errorName}`;
+        if (__DEV__ && !isPhoenixRateLimited(cause) && failureKey !== lastLoggedFailure) {
+          lastLoggedFailure = failureKey;
           console.warn('[Perpal Phoenix lifecycle refresh failed]', {
-            errorName: cause instanceof Error ? cause.name : typeof cause,
+            errorName,
+            stage: failedStage,
           });
         }
         schedule(phoenixRetryDelay(

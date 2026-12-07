@@ -3,17 +3,25 @@ import { Alert } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
+import { readAppConfig } from '@/config/appConfig';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
+import { readPhoenixVenueSnapshot } from '@/features/trade/hooks/usePhoenixMarkets';
 import { logTradeError } from '@/integrations/observability/tradeError';
-import { fetchPhoenixMarket, fetchPhoenixPrice } from '@/integrations/perps/phoenix/phoenixMarketData';
+import { logTradeTiming } from '@/integrations/observability/tradeTiming';
+import {
+  fetchPhoenixMarket, fetchPhoenixPrice, isPhoenixPriceCurrent, selectCurrentPhoenixSnapshot,
+  type PhoenixMarketSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   PhoenixCommandPendingError,
   preparePhoenixOrder,
+  preparePhoenixOrderExecution,
   submitPhoenixOrder,
   type PhoenixOrderPlan,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import { refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
+import { readPhoenixPortfolioSnapshot, refreshPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
+import { phoenixTraderRevision } from '@/integrations/perps/phoenix/phoenixTraderLive';
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import {
   captureInAppNotificationScope,
@@ -41,17 +49,22 @@ export function usePhoenixPositionClose(input: {
   const session = useTradingSession();
   const { apiOrigin, legacy, onSettled } = input;
   const [closing, setClosing] = useState<string | null>(null);
-  const inFlight = useRef(false);
   const controller = useRef<AbortController | null>(null);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    setClosing(null);
+    return () => {
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, [apiOrigin, legacy, session.address, session.mainWalletAddress]);
 
   const close = useCallback(async (shown: PhoenixPosition, chartQuote?: ChartCloseQuote) => {
     const account = session.status === 'ready' ? (legacy ? session.address : session.mainWalletAddress) : null;
     const signer = session.signer;
     const feePayer = session.mainWalletAddress;
-    if (account === null || feePayer === null || signer === null || inFlight.current) return;
-    inFlight.current = true;
+    if (account === null || feePayer === null || signer === null || controller.current !== null) return;
+    const tappedAtMs = performance.now();
     setClosing(positionKey(shown));
     const abort = new AbortController();
     controller.current = abort;
@@ -77,6 +90,18 @@ export function usePhoenixPositionClose(input: {
         return;
       }
 
+      const { snapshot, refreshedPortfolio } = prepared;
+      const readMarketMark = () => selectCurrentPhoenixSnapshot(shown.symbol, readCloseMark(apiOrigin, shown.symbol), snapshot) ?? snapshot;
+      const config = readAppConfig();
+      const execution = chartQuote === undefined && !legacy && config.ok && phoenixTraderRevision(apiOrigin, account) !== null
+        ? preparePhoenixOrderExecution({
+            account, apiOrigin, feePayer, plan: prepared.plan, readMarketMark, signal: abort.signal, signer,
+            ...(refreshedPortfolio === undefined ? {} : { portfolio: refreshedPortfolio }),
+          }) : null;
+      void execution?.catch(() => undefined);
+      logTradeTiming({ action: 'close', provider: 'phoenix', intentStartedAtMs: tappedAtMs, traceId: prepared.plan.traceId },
+        'prepare_order', tappedAtMs, 'ok');
+
       if (chartQuote === undefined) {
         const approved = await reviewClose(prepared.plan, baseAsset, abort.signal);
         if (!approved || abort.signal.aborted) return;
@@ -86,15 +111,21 @@ export function usePhoenixPositionClose(input: {
         if (Date.now() >= expiresAtMs) throw new Error('The chart quote expired. Review the close again.');
         plan = { ...prepared.plan, markPrice: chartQuote.markPrice, expiresAtMs };
       }
+      const intentStartedAtMs = chartQuote === undefined ? performance.now() : tappedAtMs;
       stopClosing = showAppProgressToast(`Closing ${baseAsset}…`);
+      const transaction = await execution;
+      if (abort.signal.aborted) return;
       const result = await submitPhoenixOrder({
         account,
         apiOrigin,
-        intentStartedAtMs: performance.now(),
+        intentStartedAtMs,
         feePayer,
         publicSigner: legacy ? session.feePayerSigner : session.phoenixSigner,
         signal: abort.signal,
-        plan,
+        plan: transaction?.plan ?? plan,
+        portfolio: refreshedPortfolio,
+        prepared: transaction ?? undefined,
+        readMarketMark,
         signer,
       });
       stopClosing();
@@ -128,12 +159,12 @@ export function usePhoenixPositionClose(input: {
         toast: pending ? 'Close confirming…' : `${baseAsset} not closed`,
       });
     } finally {
-      inFlight.current = false;
-      if (!abort.signal.aborted) {
+      if (controller.current === abort) {
+        controller.current = null;
         setClosing(null);
-        void refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true }).catch(() => undefined);
-        onSettled?.();
+        if (!abort.signal.aborted && plan !== null) onSettled?.();
       }
+      abort.abort();
     }
   }, [apiOrigin, legacy, onSettled, session]);
 
@@ -175,25 +206,33 @@ function absolute(value: bigint): bigint {
 
 /**
  * The close as the order builder prices it now, or `null` when the venue no longer reports the position.
- * Market and account are read afresh, together, for any market — the position need not be on the screen's.
+ * Recent display data can price the confirmation. The execution builder verifies it separately.
  */
 async function prepareClose(input: {
   readonly account: string;
   readonly apiOrigin: string;
   readonly position: PhoenixPosition;
   readonly signal: AbortSignal;
-}): Promise<{ readonly baseAsset: string; readonly plan: PhoenixOrderPlan } | null> {
+}) {
   const { account, apiOrigin, position, signal } = input;
+  const venue = readPhoenixVenueSnapshot(apiOrigin);
+  const stored = readPhoenixPortfolioSnapshot(apiOrigin, account);
+  const current = stored.status === 'ready' && stored.data !== null &&
+    Date.now() - stored.data.fetchedAtMs < 5_000 && stored.data.positions.some((row) =>
+      positionKey(row) === positionKey(position) && row.positionSequenceNumber === position.positionSequenceNumber)
+    ? stored.data : null;
+  const cachedMarket = venue.status === 'ready' ? venue.markets.find((row) => row.venueRef === position.symbol) : undefined;
   const [market, snapshot, portfolio] = await Promise.all([
-    fetchPhoenixMarket(apiOrigin, position.symbol, signal),
-    fetchPhoenixPrice(apiOrigin, position.symbol, signal),
-    refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true, signal }),
+    cachedMarket ?? fetchPhoenixMarket(apiOrigin, position.symbol, signal),
+    readCloseMark(apiOrigin, position.symbol) ?? fetchPhoenixPrice(apiOrigin, position.symbol, signal),
+    current ?? refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true, signal }),
   ]);
-  const current = portfolio.positions.find(
+  if (signal.aborted) return null;
+  const openPosition = portfolio.positions.find(
     (candidate) => candidate.symbol === position.symbol && candidate.side === position.side &&
       candidate.subaccountIndex === position.subaccountIndex,
   );
-  if (current === undefined) return null;
+  if (openPosition === undefined) return null;
 
   const plan = await preparePhoenixOrder({
     account,
@@ -201,18 +240,23 @@ async function prepareClose(input: {
     apiOrigin,
     collateralBaseUnits: 0n,
     leverage: 1,
-    marginMode: current.marginMode,
+    marginMode: openPosition.marginMode,
     market,
     orderPrice: undefined,
     orderType: 'market',
     portfolio,
-    positionSubaccountIndex: current.subaccountIndex,
+    positionSubaccountIndex: openPosition.subaccountIndex,
     side: position.side,
     signal,
     snapshot,
     triggerPrice: undefined,
   });
-  return { baseAsset: market.baseAsset, plan };
+  return { baseAsset: market.baseAsset, plan, snapshot, refreshedPortfolio: current === null ? portfolio : undefined };
+}
+
+function readCloseMark(apiOrigin: string, symbol: string): PhoenixMarketSnapshot | null {
+  const mark = readPhoenixVenueSnapshot(apiOrigin).snapshots.find((row) => row.venueRef === symbol);
+  return mark !== undefined && isPhoenixPriceCurrent(mark) && Date.now() - mark.pricePublishedAtMs < 8_000 ? mark : null;
 }
 
 function reviewClose(plan: PhoenixOrderPlan, asset: string, signal: AbortSignal): Promise<boolean> {

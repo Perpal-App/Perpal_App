@@ -11,12 +11,12 @@ import {
 } from './phoenixTransactions';
 
 export function isPhoenixPreflightCurrent(input: {
-  readonly plan: Pick<PhoenixOrderPlan, 'symbol' | 'orderType' | 'slippagePercent' | 'markPrice' | 'signedSide'>;
+  readonly plan: Pick<PhoenixOrderPlan, 'symbol' | 'orderType' | 'slippagePercent' | 'markPrice' | 'signedSide' | 'reduceOnly'>;
   readonly revision: string | null;
   readonly validUntilMs: number;
 }, live: PhoenixMarketSnapshot, revision: string | null, now = Date.now()): boolean {
   const { plan } = input;
-  if (now >= input.validUntilMs || revision !== input.revision ||
+  if (now >= input.validUntilMs || revision !== input.revision || (plan.reduceOnly && revision === null) ||
       live.venueRef !== plan.symbol || !isPhoenixPriceCurrent(live, now)) return false;
   if (plan.orderType !== 'market') return true;
   const tolerance = parseDecimal(plan.slippagePercent, 2);

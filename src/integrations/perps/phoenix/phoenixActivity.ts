@@ -75,33 +75,39 @@ export async function fetchPhoenixActivity(
     throw histories.find((item) => item.status === 'rejected' && !missing(item))?.reason;
   }
 
+  let invalidFill = false;
+  const decodedTrades = trades.status !== 'fulfilled' ? [] : trades.value.data.flatMap((fill): PhoenixTradeActivity[] => {
+    const market = configs?.get(fill.marketSymbol);
+    if (market === undefined) return [];
+    if (![fill.baseLotsDelta, fill.baseLotsBefore, fill.baseLotsAfter].every((value) => /^-?\d+$/u.test(value))) {
+      invalidFill = true;
+      return [];
+    }
+    const delta = BigInt(fill.baseLotsDelta);
+    const before = BigInt(fill.baseLotsBefore);
+    const after = BigInt(fill.baseLotsAfter);
+    const reducing = delta < 0n ? before > 0n && after >= 0n : before < 0n && after <= 0n;
+    const order = fill.orderSequenceNumber;
+    return [{
+      amount: phoenixFormatLots(delta < 0n ? -delta : delta, market.baseLotsDecimals),
+      cause: fill.tradeType === 'liquidation' ? 'market_liquidation' :
+        fill.tradeType === 'adl' ? 'settlement' : 'normal',
+      clientOrderId: null,
+      createdAtMs: ms(fill.timestamp),
+      fee: fill.fees,
+      historyId: fill.fillId ?? `${fill.slot}:${fill.slotIndex}:${fill.eventIndex}`,
+      orderId: order !== null && Number.isSafeInteger(order) ? String(order) : null,
+      pnl: fill.realizedPnl,
+      price: fill.price,
+      side: delta < 0n ? (reducing ? 'close_long' : 'open_short') : (reducing ? 'close_short' : 'open_long'),
+      symbol: fill.marketSymbol,
+    }];
+  });
   return {
-    incomplete: histories.some((item) => item.status === 'rejected' && !missing(item)) ||
+    incomplete: invalidFill || histories.some((item) => item.status === 'rejected' && !missing(item)) ||
       (trades.status === 'fulfilled' && trades.value.data.some((fill) => !configs?.has(fill.marketSymbol))),
     truncated: mode === 'backfill' && histories.some((item) => item.status === 'fulfilled' && item.value.hasMore),
-    trades: trades.status !== 'fulfilled' ? [] : trades.value.data.flatMap((fill): PhoenixTradeActivity[] => {
-      const market = configs?.get(fill.marketSymbol);
-      if (market === undefined) return [];
-      const delta = BigInt(fill.baseLotsDelta);
-      const before = BigInt(fill.baseLotsBefore);
-      const after = BigInt(fill.baseLotsAfter);
-      const reducing = delta < 0n ? before > 0n && after >= 0n : before < 0n && after <= 0n;
-      const order = fill.orderSequenceNumber;
-      return [{
-        amount: phoenixFormatLots(delta < 0n ? -delta : delta, market.baseLotsDecimals),
-        cause: fill.tradeType === 'liquidation' ? 'market_liquidation' :
-          fill.tradeType === 'adl' ? 'settlement' : 'normal',
-        clientOrderId: null,
-        createdAtMs: ms(fill.timestamp),
-        fee: fill.fees,
-        historyId: fill.fillId ?? `${fill.slot}:${fill.slotIndex}:${fill.eventIndex}`,
-        orderId: order !== null && Number.isSafeInteger(order) ? String(order) : null,
-        pnl: fill.realizedPnl,
-        price: fill.price,
-        side: delta < 0n ? (reducing ? 'close_long' : 'open_short') : (reducing ? 'close_short' : 'open_long'),
-        symbol: fill.marketSymbol,
-      }];
-    }),
+    trades: decodedTrades,
     orders: orders.status !== 'fulfilled' ? [] : orders.value.data.flatMap((order) => {
       const createdAt = order.placedAt ?? order.completedAt;
       if (createdAt === null) return [];

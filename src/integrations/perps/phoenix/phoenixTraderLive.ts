@@ -10,6 +10,8 @@ export function retainPhoenixTrader(origin: string, authority: string): () => vo
   if (store === undefined) {
     store = createTraderStateStore(client);
     stores.set(client, store);
+    // The SDK order builders need this cache. Start it with the live trader feed.
+    void client.exchange.ready().catch(() => undefined);
   }
   return store.resource({ authority, traderPdaIndex: 0 }).retain();
 }

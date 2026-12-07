@@ -40,6 +40,10 @@ function getSnapshot(): PhoenixVenueSnapshotState {
   return state;
 }
 
+export function readPhoenixVenueSnapshot(apiOrigin: string): PhoenixVenueSnapshotState {
+  return origin === apiOrigin ? state : EMPTY;
+}
+
 function retain(apiOrigin: string): () => void {
   if (origin !== apiOrigin) {
     stop?.();

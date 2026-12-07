@@ -1,5 +1,6 @@
 import { AppState } from 'react-native';
 
+import { logTradeTiming, type TradeTimingContext } from '@/integrations/observability/tradeTiming';
 import { confirmSignature } from '@/integrations/solana/transactionConfirmation';
 import { captureInAppNotificationScope, publishInAppNotification } from '@/storage/inAppNotifications';
 
@@ -26,6 +27,7 @@ export function matchesPhoenixFill(order: PhoenixTrackedOrder, fill: {
 export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTrackedOrder & {
   readonly account: string;
   readonly apiOrigin: string;
+  readonly timing?: TradeTimingContext;
 }) {
   if (active.has(input.signature) || AppState.currentState !== 'active') return;
   const scopeToken = captureInAppNotificationScope();
@@ -41,13 +43,20 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
   void (async () => {
     try {
       const client = phoenixClient(input.apiOrigin);
-      let streamMatched = false;
+      const timing = input.timing;
+      let fillObserved = false;
+      const observeFill = () => {
+        if (!fillObserved && timing !== undefined) {
+          logTradeTiming(timing, 'intent_to_first_fill_observed', timing.intentStartedAtMs, 'ok');
+        }
+        fillObserved = true;
+        return true;
+      };
       const stream = async () => {
         if (client.streams === undefined) return false;
         for await (const { fill } of client.streams.fills(input.symbol, signal)) {
           if (matchesPhoenixFill(input, { signature: fill.transactionSignature, symbol: fill.marketSymbol })) {
-            streamMatched = true;
-            return true;
+            return observeFill();
           }
         }
         return false;
@@ -59,22 +68,37 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
         failureMessage: 'The Phoenix order failed.', operation: 'phoenix_order',
       });
       if (status !== 'confirmed' || signal.aborted || captureInAppNotificationScope() !== scopeToken) return;
-      const historyFill = streamMatched ? null : client.api.trades().getTraderTradesHistory(input.account, { pdaIndex: 0, limit: 10 })
-        .then((result) => result.data.some((fill) =>
-          matchesPhoenixFill(input, { signature: fill.signature, symbol: fill.marketSymbol })))
-        .catch(() => false);
+      if (timing !== undefined) {
+        logTradeTiming(timing, 'intent_to_chain_confirmation', timing.intentStartedAtMs, 'ok');
+      }
+      const readHistory = async () => {
+        const result = await client.api.trades().getTraderTradesHistory(input.account, { pdaIndex: 0, limit: 10 })
+          .catch(() => null);
+        return !signal.aborted && (result?.data.some((fill) =>
+          matchesPhoenixFill(input, { signature: fill.signature, symbol: fill.marketSymbol })) === true) && observeFill();
+      };
+      const historyFill = fillObserved ? null : readHistory().then(async (found) => {
+        if (found || signal.aborted) return found;
+        // History can trail confirmation by a slot. Give a missed socket event one bounded fallback.
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        return !signal.aborted && (fillObserved || await readHistory());
+      });
       const found = historyFill === null || await Promise.any([liveFill, historyFill].map(async (candidate) => {
         if (!await candidate) throw new Error('Fill unavailable.');
         return true;
       })).catch(() => false);
       if (!found || signal.aborted || captureInAppNotificationScope() !== scopeToken) return;
+      if (timing !== undefined) {
+        logTradeTiming(timing, 'intent_to_fill_confirmed', timing.intentStartedAtMs, 'ok');
+      }
       publishInAppNotification({
         correlations: [
           { namespace: 'phoenix-order', value: input.clientOrderId },
           { namespace: 'solana-transaction', value: input.signature },
         ],
         kind: 'trade',
-        message: 'Phoenix reported a fill for this order.',
+        message: 'Your order filled.',
+        tokens: [input.symbol],
         outcome: 'success',
         scopeToken,
         status: 'confirmed',

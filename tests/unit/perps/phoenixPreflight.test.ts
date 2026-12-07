@@ -34,7 +34,7 @@ it('uses a recent priority fee median and caps the total under the reviewed netw
 it('discards a prebuilt order when collateral state, market, price bound, or expiry changes', () => {
   const now = Date.now();
   const execution = {
-    plan: { symbol: 'SOL', orderType: 'market', slippagePercent: '0.5', markPrice: '100', signedSide: 'bid' },
+    plan: { symbol: 'SOL', orderType: 'market', slippagePercent: '0.5', markPrice: '100', signedSide: 'bid', reduceOnly: false },
     revision: 'trader-revision', validUntilMs: now + 8_000,
   } as const;
   const mark = (symbol: string, price: number) => {
@@ -50,6 +50,9 @@ it('discards a prebuilt order when collateral state, market, price bound, or exp
   expect(isPhoenixPreflightCurrent(execution, mark('BTC', 100), execution.revision, now)).toBe(false);
   expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100), 'other-revision', now)).toBe(false);
   expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100), execution.revision, now + 8_000)).toBe(false);
+  const close = { ...execution, plan: { ...execution.plan, reduceOnly: true } };
+  expect(isPhoenixPreflightCurrent(close, mark('SOL', 100), close.revision, now)).toBe(true);
+  expect(isPhoenixPreflightCurrent({ ...close, revision: null }, mark('SOL', 100), null, now)).toBe(false);
 });
 
 it('prices and simulates the same reviewed transaction in one signed batch', async () => {

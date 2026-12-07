@@ -7,6 +7,7 @@ import {
 } from '@ellipsis-labs/rise';
 
 import { phoenixClient } from './phoenixClient';
+import { PhoenixPortfolioDecodeError } from './phoenixApi';
 import { fetchPhoenixMarketCatalog, phoenixFormatLots, phoenixFormatTicks } from './phoenixMarketData';
 import { formatDecimal } from './phoenixOrderValidation';
 
@@ -88,6 +89,9 @@ export async function fetchPhoenixPortfolio(
   onAccount?: (snapshot: PhoenixAccountSnapshot) => void,
 ): Promise<PhoenixPortfolioSnapshot> {
   const client = phoenixClient(apiOrigin);
+  const catalog = fetchPhoenixMarketCatalog(apiOrigin);
+  void catalog.catch(() => undefined);
+  let stage: PhoenixPortfolioDecodeError['stage'] = 'trader_state';
   try {
     const state = await client.api.traders().getTraderStateSnapshot(account, { traderPdaIndex: 0 });
     if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
@@ -105,8 +109,10 @@ export async function fetchPhoenixPortfolio(
       throw new Error('Phoenix is still loading the trading account.');
     }
 
-    const { configs } = await fetchPhoenixMarketCatalog(apiOrigin);
+    stage = 'market_catalog';
+    const { configs } = await catalog;
     if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
+    stage = 'account_amounts';
     const positions: PhoenixPosition[] = [];
     const orders: PhoenixOpenOrder[] = [];
     const isolatedAccounts: PhoenixIsolatedAccount[] = [];
@@ -217,6 +223,7 @@ export async function fetchPhoenixPortfolio(
     onAccount?.(result);
     return result;
   } catch (cause) {
+    if (cause instanceof SyntaxError) throw new PhoenixPortfolioDecodeError(stage);
     if (!(cause instanceof PhoenixHttpError && cause.status === 404)) throw cause;
     const snapshot = emptyPortfolio();
     onAccount?.(snapshot);

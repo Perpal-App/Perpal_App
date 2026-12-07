@@ -10,6 +10,7 @@ import { usePreparedPhoenixOrder } from '@/features/trade/hooks/usePreparedPhoen
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
 import { logTradeError } from '@/integrations/observability/tradeError';
+import { logTradeTiming } from '@/integrations/observability/tradeTiming';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { quotePhoenixActivation, submitPhoenixActivation } from '@/integrations/perps/phoenix/phoenixActivation';
 import { isPhoenixRateLimited } from '@/integrations/perps/phoenix/phoenixApi';
@@ -28,7 +29,7 @@ import {
   type PhoenixOrderType,
   type PhoenixPreparedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrder';
-import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { fetchFreshPhoenixPortfolio, type PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -166,6 +167,7 @@ export function usePhoenixOrderFlow(input: {
   /** Validates and prices the draft. Returns the plan to sign, or `null` when it was refused or superseded. */
   const price = async (): Promise<{
     readonly plan: PhoenixOrderPlan;
+    readonly portfolio?: PhoenixPortfolioSnapshot;
     readonly prepared?: PhoenixPreparedOrder;
     readonly firstOrderSignal?: AbortSignal;
   } | null> => {
@@ -230,7 +232,8 @@ export function usePhoenixOrderFlow(input: {
       }
       if (instant !== null) {
         controller.current?.abort();
-        return { plan: instant };
+        const portfolio = input.portfolioState.portfolio;
+        return { plan: instant, ...(portfolio === null ? {} : { portfolio }) };
       }
     }
 
@@ -242,6 +245,11 @@ export function usePhoenixOrderFlow(input: {
     const stopPreparing = showAppProgressToast('Preparing order…');
     abort.signal.addEventListener('abort', stopPreparing, { once: true });
     try {
+      const cached = input.portfolioState.portfolio;
+      const useCached = !reviewRequested && cached?.initialized && Date.now() - cached.fetchedAtMs < 5_000;
+      const readPortfolio = () => fetchFreshPhoenixPortfolio(venue.apiOrigin, account, abort.signal);
+      const startingPortfolio = useCached ? Promise.resolve(cached) : readPortfolio();
+      void startingPortfolio.catch(() => undefined);
       const recoveryStatus = await input.recovery.reconcile(abort.signal);
       if (recoveryStatus === 'pending' || recoveryStatus === 'indexing') {
         throw new Error(recoveryStatus === 'indexing'
@@ -252,14 +260,7 @@ export function usePhoenixOrderFlow(input: {
       const collateralBaseUnits = draft.action === 'open'
         ? parseAmount(draft.collateral, 6).baseUnits
         : 0n;
-      const cached = input.portfolioState.portfolio;
-      let portfolio = !reviewRequested && cached?.initialized && Date.now() - cached.fetchedAtMs < 5_000
-        ? cached
-        : await fetchFreshPhoenixPortfolio(
-        venue.apiOrigin,
-        account,
-        abort.signal,
-      );
+      let portfolio = recoveryStatus === 'confirmed' ? await readPortfolio() : await startingPortfolio;
       if (abort.signal.aborted) return null;
       if (activationRequested && portfolio.initialized) {
         input.portfolioState.update(portfolio);
@@ -331,7 +332,7 @@ export function usePhoenixOrderFlow(input: {
         });
       }
       if (abort.signal.aborted) return null;
-      return { plan: execution?.plan ?? nextPlan, ...(execution === undefined ? {} : { prepared: execution }),
+      return { plan: execution?.plan ?? nextPlan, portfolio, ...(execution === undefined ? {} : { prepared: execution }),
         ...(reviewRequested ? { firstOrderSignal: abort.signal } : {}) };
     } catch (cause) {
       if (!abort.signal.aborted) {
@@ -353,7 +354,8 @@ export function usePhoenixOrderFlow(input: {
     }
   };
 
-  const submit = async (confirmed: PhoenixOrderPlan, intentStartedAtMs: number, prepared?: PhoenixPreparedOrder) => {
+  const submit = async (confirmed: PhoenixOrderPlan, intentStartedAtMs: number, prepared?: PhoenixPreparedOrder,
+    portfolio?: PhoenixPortfolioSnapshot) => {
     if (account === null || session.signer === null) return;
     const abort = new AbortController();
     controller.current = abort;
@@ -371,6 +373,7 @@ export function usePhoenixOrderFlow(input: {
         feePayer: account,
         publicSigner: session.phoenixSigner,
         plan: confirmed,
+        portfolio,
         prepared,
         readMarketMark,
         signal: abort.signal,
@@ -430,6 +433,8 @@ export function usePhoenixOrderFlow(input: {
       const result = await price();
       if (result === null) return;
       const { plan, firstOrderSignal } = result;
+      logTradeTiming({ action: plan.action, intentStartedAtMs: placedAtMs, provider: 'phoenix', traceId: plan.traceId },
+        'prepare_order', placedAtMs, 'ok');
       if (firstOrderSignal !== undefined) {
         if (!await reviewFirstPhoenixOrder(plan, input.market.baseAsset, firstOrderSignal)) return;
         if (firstOrderSignal.aborted) return;
@@ -438,7 +443,7 @@ export function usePhoenixOrderFlow(input: {
           return;
         }
       }
-      await submit(plan, firstOrderSignal === undefined ? placedAtMs : performance.now(), result.prepared);
+      await submit(plan, firstOrderSignal === undefined ? placedAtMs : performance.now(), result.prepared, result.portfolio);
     } finally {
       placing.current = false;
       setPhase((current) => current === 'indexing' ? current : 'idle');

@@ -1,5 +1,12 @@
 import { PhoenixHttpError } from '@ellipsis-labs/rise';
 
+export class PhoenixPortfolioDecodeError extends Error {
+  constructor(readonly stage: 'trader_state' | 'market_catalog' | 'account_amounts') {
+    super('Phoenix returned unreadable portfolio data.');
+    this.name = 'PhoenixPortfolioDecodeError';
+  }
+}
+
 export function isPhoenixRateLimited(cause: unknown): cause is PhoenixHttpError {
   return cause instanceof PhoenixHttpError && cause.status === 429;
 }
