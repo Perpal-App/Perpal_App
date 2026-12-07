@@ -10,7 +10,7 @@ export type TradeTimingContext = {
 export function logTradeTiming(
   context: TradeTimingContext,
   phase: 'intent_to_submission' | 'submission_to_acknowledgement' | 'acknowledgement_to_confirmation' |
-    'prepare_order' | 'prepare_transaction' | 'wallet_sign' | 'sign_and_checkpoint' | 'intent_to_chain_confirmation' |
+    'prepare_order' | 'prepare_transaction' | 'wallet_sign' | 'sign_and_checkpoint' | 'signed_to_broadcast' | 'intent_to_chain_confirmation' |
     'intent_to_first_fill_observed' | 'intent_to_fill_confirmed',
   startedAtMs: number,
   outcome: 'ok' | 'error' | 'unknown',

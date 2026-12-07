@@ -30,17 +30,18 @@ import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
 import { projectPhoenixOpeningRisk, readPhoenixCrossMarks } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
+import { fetchPhoenixExecutionBook, phoenixMarketPriceLimit, readPhoenixExecutionBook } from './phoenixPublicMarket';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
-  assertReviewedClosePosition, assertReviewedOpenPosition, isPhoenixPreflightCurrent,
-  quotePhoenixOrderTransaction, verifyPhoenixSignedClose, type PhoenixRentAccount,
+  assertReviewedClosePosition, assertReviewedMarketDepth, assertReviewedOpenPosition, isPhoenixPreflightCurrent,
+  quotePhoenixOrderTransaction, verifyPhoenixSignedOrder, type PhoenixRentAccount,
 } from './phoenixOrderPreflight';
 import { buildPhoenixProtectionInstructions, phoenixProtectionPrices, readPhoenixProtection } from './phoenixProtectionInstructions';
 import { watchPhoenixOrder } from './phoenixOrderTracking';
 import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
-  assertReviewedInstructions, isPhoenixActionInProgress, phoenixBlockhashLifetime,
-  phoenixInstruction, verifiedPhoenixClient, withPhoenixAction, type PhoenixRpc,
+  assertReviewedInstructions, phoenixBlockhashLifetime,
+  phoenixInstruction, verifiedPhoenixClient, withPhoenixAction,
 } from './phoenixTransactions';
 
 const PRICE_DECIMALS = 10;
@@ -137,13 +138,14 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   const now = Date.now();
   const recentMark = mark?.venueRef === plan.symbol && isPhoenixPriceCurrent(mark, now) &&
     now - mark.pricePublishedAtMs < 5_000;
-  const [{ client, keys, usdcMint }, polled, portfolio, market] = await Promise.all([
+  const [{ client, keys, usdcMint }, polled, portfolio, market, book] = await Promise.all([
     verifiedPhoenixClient(input.apiOrigin),
     recentMark ? mark : fetchPhoenixPrice(input.apiOrigin, plan.symbol, input.signal),
     previewPortfolio !== undefined && now - previewPortfolio.fetchedAtMs < 5_000
       ? previewPortfolio
       : fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
     fetchPhoenixMarketConfig(input.apiOrigin, plan.symbol),
+    plan.orderType === 'market' ? fetchPhoenixExecutionBook(input.apiOrigin, plan.symbol, input.signal) : null,
   ]);
   const fresh = selectCurrentPhoenixSnapshot(plan.symbol, input.readMarketMark?.() ?? null, polled);
   const tier = market.leverageTiers[0];
@@ -175,18 +177,18 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   }
 
   const side = plan.signedSide === 'bid' ? Side.Bid : Side.Ask;
-  const reviewedMark = parseDecimal(plan.markPrice, PRICE_DECIMALS);
-  const slippage = parseDecimal(plan.slippagePercent, 2);
-  const bound = reviewedMark * (side === Side.Bid ? 10_000n + slippage : 10_000n - slippage) / 10_000n;
-  if (plan.orderType === 'market' &&
-      (side === Side.Bid ? fresh.price.baseUnits > bound : fresh.price.baseUnits < bound)) {
-    throw new Error('The mark price moved beyond the reviewed limit. Review the order again.');
-  }
   const tick = parseDecimal(phoenixFormatTicks(1n, market), PRICE_DECIMALS);
   if (tick <= 0n) throw new Error('Phoenix price precision is unavailable.');
-  // Round toward the user's bound so a sell floor cannot decrease on conversion to ticks.
-  const priceLimit = side === Side.Bid ? bound / tick * tick : (bound + tick - 1n) / tick * tick;
-  const orderPrice = plan.orderType === 'market' ? priceLimit : parseDecimal(plan.orderPrice!, PRICE_DECIMALS);
+  const orderPrice = parseDecimal((plan.orderType === 'market' ? plan.marketPriceLimit : plan.orderPrice) ?? '', PRICE_DECIMALS);
+  if (book !== null) {
+    const reference = parseDecimal((plan.reduceOnly ? plan.markPrice : plan.bookPrice) ?? '', PRICE_DECIMALS);
+    if (orderPrice !== phoenixMarketPriceLimit(reference, parseDecimal(plan.slippagePercent, 2), plan.signedSide, tick)) {
+      throw new Error('The Phoenix execution limit changed.');
+    }
+    const current = readPhoenixExecutionBook(input.apiOrigin, plan.symbol);
+    if (current === null) throw new Error('The Phoenix order book is stale.');
+    assertReviewedMarketDepth(plan, current);
+  }
   const lot = 10n ** BigInt(PRICE_DECIMALS - market.baseLotsDecimals);
   const amount = parseDecimal(plan.amount, PRICE_DECIMALS);
   if (amount <= 0n || amount % lot !== 0n || amount / lot > BigInt(tier.maxSizeBaseLots) ||
@@ -203,8 +205,12 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   const authority = input.account as Authority;
   const subaccountIndex = isolated?.subaccountIndex ?? 0;
   const inputs = { authority, traderPdaIndex: 0, traderSubaccountIndex: subaccountIndex, symbol: symbol(plan.symbol) };
-  const checkedPacket = <T extends { numBaseLots: bigint; priceInTicks: bigint | null }>(packet: T): T => {
-    if (packet.numBaseLots !== amount / lot || packet.priceInTicks !== orderPrice / tick) {
+  const flags = plan.reduceOnly || reducing ? OrderFlags.ReduceOnly : OrderFlags.None;
+  const checkedPacket = <T extends { numBaseLots: bigint; priceInTicks: bigint | null; side: Side;
+    orderFlags: OrderFlags; minBaseLotsToFill?: bigint }>(packet: T): T => {
+    if (packet.numBaseLots !== amount / lot || packet.priceInTicks !== orderPrice / tick ||
+        packet.side !== side || packet.orderFlags !== flags ||
+        (plan.orderType === 'market' && packet.minBaseLotsToFill !== packet.numBaseLots)) {
       throw new Error('Phoenix order precision changed. Review the order again.');
     }
     return packet;
@@ -216,16 +222,16 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
           side,
           baseUnits: plan.amount,
           minBaseUnitsToFill: plan.amount,
-          priceLimitUsd: formatDecimal(priceLimit, PRICE_DECIMALS),
+          priceLimitUsd: formatDecimal(orderPrice, PRICE_DECIMALS),
           clientOrderId,
-          orderFlags: plan.reduceOnly || reducing ? OrderFlags.ReduceOnly : OrderFlags.None,
+          orderFlags: flags,
         }, market)),
       })
     : await client.ixs.buildPlaceLimitOrder({
         ...inputs,
         orderPacket: checkedPacket(buildLimitOrderPacketFromMarketParams({
           side, baseUnits: plan.amount,
-          priceUsd: plan.orderPrice!, clientOrderId, orderFlags: reducing ? OrderFlags.ReduceOnly : OrderFlags.None,
+          priceUsd: plan.orderPrice!, clientOrderId, orderFlags: flags,
         }, market)),
       });
 
@@ -345,7 +351,6 @@ export async function submitPhoenixCommand(
       const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
       const prepared = order?.prepared;
       const opening = order?.plan.action === 'open' ? order.plan : null;
-      const closing = order?.plan.action === 'close' && order.plan.reduceOnly ? order.plan : null;
       const readRevision = () => phoenixTraderRevision(input.apiOrigin, input.account);
       const revision = order === undefined ? null : readRevision();
       const fresh = (forceFresh: boolean) => Promise.all([prepare(forceFresh), phoenixBlockhashLifetime(rpc)]);
@@ -378,6 +383,9 @@ export async function submitPhoenixCommand(
       if (reviewedFeeLamports !== undefined && feeLamports > reviewedFeeLamports) {
         throw new Error('The network fee changed. Review the order again.');
       }
+      if (opening?.isolated != null && opening.positionChange === null && !opening.isolated.needsRegistration) {
+        await assertPhoenixOpeningAccount({ ...rpc, isolated: opening.isolated });
+      }
       if (order !== undefined) logTradeTiming(order.timing, 'prepare_transaction', preparationStartedAt, 'ok');
       const signingStartedAt = performance.now();
       const result = await signAndSubmitPhoenixTransaction({
@@ -394,8 +402,12 @@ export async function submitPhoenixCommand(
         unsignedTransaction,
         verifyTransaction: (tx) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
-          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!(), closing === null ? undefined : expiresAtMs)) {
+          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!(), expiresAtMs)) {
             throw new Error('The quote changed. Review it again.');
+          }
+          if (order?.plan.marketPriceLimit !== undefined) {
+            const book = readPhoenixExecutionBook(input.apiOrigin, order.plan.symbol);
+            if (book !== null) assertReviewedMarketDepth(order.plan, book);
           }
           if (input.account === input.feePayer && tx.recentBlockhash !== blockhash) {
             throw new Error('The order blockhash changed.');
@@ -404,23 +416,9 @@ export async function submitPhoenixCommand(
         },
         onSigned: async (signature, signedTransactionBase64) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
-          if (closing !== null) {
-            await verifyPhoenixSignedClose({ ...input, plan: closing, revision: reuse ? prepared.revision : revision,
-              readMarketMark: order?.readMarketMark });
-          } else if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!())) {
-            throw new Error('The quote changed while signing. Review it again.');
-          }
-          if (!reuse && opening !== null) {
-            if (revision !== null && readRevision() !== revision) {
-              throw new Error('Position changed. Review again.');
-            }
-            if (revision === null) {
-              const current = await fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal);
-              assertReviewedOpenPosition(opening, current);
-            }
-          }
-          if (opening?.isolated != null && opening.positionChange === null && !opening.isolated.needsRegistration) {
-            await assertPhoenixOpeningAccount({ ...rpc, isolated: opening.isolated });
+          if (order !== undefined) {
+            await verifyPhoenixSignedOrder({ ...input, plan: order.plan, revision: reuse ? prepared.revision : revision,
+              readMarketMark: order.readMarketMark });
           }
           await checkBeforeBroadcast?.();
           if (Date.now() >= expiresAtMs || input.signal?.aborted) throw new Error('The quote expired. Review it again.');
@@ -467,38 +465,5 @@ export async function submitPhoenixCommand(
       }
       throw cause;
     }
-  });
-}
-
-export async function recoverPhoenixSubmission(input: PhoenixRpc & {
-  readonly account: string;
-  readonly apiOrigin: string;
-}): Promise<{
-  readonly clientOrderId: string;
-  readonly signature: string;
-  readonly status: 'confirmed' | 'failed' | 'expired';
-} | null> {
-  if (isPhoenixActionInProgress(input.account)) return null;
-  const pending = await readPendingTradeAction(input.account, 'phoenix');
-  if ((pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-registration') ||
-      isPhoenixActionInProgress(input.account)) return null;
-  if (pending.orderMarket !== undefined) watchPhoenixOrder({
-    ...input, signature: pending.signature, clientOrderId: pending.idempotencyKey, symbol: pending.orderMarket,
-  });
-  return withPhoenixAction(input.account, async () => {
-    const result: { order?: { clientOrderId: string; signature: string } } = {};
-    const status = await reconcilePendingTradeAction({
-      ...input, owner: input.account, provider: 'phoenix',
-      onRecord: (record) => {
-        if (record.kind === 'phoenix-order') {
-          result.order = { clientOrderId: record.idempotencyKey, signature: record.signature };
-        }
-      },
-    }).catch((cause: unknown) => {
-      if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') return 'failed' as const;
-      throw cause;
-    });
-    return result.order !== undefined && (status === 'confirmed' || status === 'failed' || status === 'expired')
-      ? { ...result.order, status } : null;
   });
 }

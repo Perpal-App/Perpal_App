@@ -1,12 +1,15 @@
 import { AppState } from 'react-native';
 
 import { logTradeTiming, type TradeTimingContext } from '@/integrations/observability/tradeTiming';
+import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
+import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage';
 import { confirmSignature } from '@/integrations/solana/transactionConfirmation';
+import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 import { captureInAppNotificationScope, publishInAppNotification } from '@/storage/inAppNotifications';
 
 import { phoenixClient } from './phoenixClient';
 import { refreshPhoenixPortfolioSnapshot } from './phoenixPortfolioStore';
-import type { PhoenixRpc } from './phoenixTransactions';
+import { isPhoenixActionInProgress, withPhoenixAction, type PhoenixRpc } from './phoenixTransactions';
 
 const active = new Set<string>();
 
@@ -127,4 +130,37 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
       active.delete(input.signature);
     }
   })();
+}
+
+export async function recoverPhoenixSubmission(input: PhoenixRpc & {
+  readonly account: string;
+  readonly apiOrigin: string;
+}): Promise<{
+  readonly clientOrderId: string;
+  readonly signature: string;
+  readonly status: 'confirmed' | 'failed' | 'expired';
+} | null> {
+  if (isPhoenixActionInProgress(input.account)) return null;
+  const pending = await readPendingTradeAction(input.account, 'phoenix');
+  if ((pending?.kind !== 'phoenix-order' && pending?.kind !== 'phoenix-registration') ||
+      isPhoenixActionInProgress(input.account)) return null;
+  if (pending.orderMarket !== undefined) watchPhoenixOrder({
+    ...input, signature: pending.signature, clientOrderId: pending.idempotencyKey, symbol: pending.orderMarket,
+  });
+  return withPhoenixAction(input.account, async () => {
+    const result: { order?: { clientOrderId: string; signature: string } } = {};
+    const status = await reconcilePendingTradeAction({
+      ...input, owner: input.account, provider: 'phoenix',
+      onRecord: (record) => {
+        if (record.kind === 'phoenix-order') {
+          result.order = { clientOrderId: record.idempotencyKey, signature: record.signature };
+        }
+      },
+    }).catch((cause: unknown) => {
+      if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') return 'failed' as const;
+      throw cause;
+    });
+    return result.order !== undefined && (status === 'confirmed' || status === 'failed' || status === 'expired')
+      ? { ...result.order, status } : null;
+  });
 }

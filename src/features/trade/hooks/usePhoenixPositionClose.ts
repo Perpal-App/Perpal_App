@@ -23,6 +23,7 @@ import {
   type PhoenixOrderPlan,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { fetchPhoenixExecutionBook } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import {
   readPhoenixPortfolioSnapshot, refreshPhoenixPortfolioSnapshot,
 } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
@@ -108,7 +109,7 @@ export function usePhoenixPositionClose(input: {
     try {
       const signerReady = (legacy ? session.feePayerSigner : session.phoenixSigner)();
       void signerReady.catch(() => undefined);
-      const prepared = await prepareClose({ account, apiOrigin, position: shown, signal: abort.signal });
+      const prepared = await prepareClose({ account, apiOrigin, position: shown, signal: abort.signal, chartQuote });
       if (abort.signal.aborted) return;
       if (prepared === null) {
         showAppToast({ outcome: 'info', message: `${shown.symbol} is already closed.` });
@@ -123,12 +124,12 @@ export function usePhoenixPositionClose(input: {
         return;
       }
 
-      const { snapshot, refreshedPortfolio } = prepared;
+      const { snapshot, portfolio } = prepared;
       const readMarketMark = () => selectCurrentPhoenixSnapshot(shown.symbol, readCloseMark(apiOrigin, shown.symbol), snapshot) ?? snapshot;
-      const execution = chartQuote === undefined && !legacy && config.ok && phoenixTraderRevision(apiOrigin, account) !== null
+      const execution = !legacy && config.ok && phoenixTraderRevision(apiOrigin, account) !== null
         ? preparePhoenixOrderExecution({
             account, apiOrigin, feePayer, plan: prepared.plan, readMarketMark, signal: abort.signal, signer,
-            ...(refreshedPortfolio === undefined ? {} : { portfolio: refreshedPortfolio }),
+            portfolio,
           }) : null;
       void execution?.catch(() => undefined);
       logTradeTiming({ action: 'close', provider: 'phoenix', intentStartedAtMs: tappedAtMs, traceId: prepared.plan.traceId },
@@ -147,12 +148,8 @@ export function usePhoenixPositionClose(input: {
         });
         const approved = await question.answer;
         if (!approved || abort.signal.aborted) return;
-        plan = prepared.plan;
-      } else {
-        const expiresAtMs = Math.min(prepared.plan.expiresAtMs, chartQuote.publishedAtMs + 30_000);
-        if (Date.now() >= expiresAtMs) throw new Error('The chart quote expired. Review the close again.');
-        plan = { ...prepared.plan, markPrice: chartQuote.markPrice, expiresAtMs };
       }
+      plan = prepared.plan;
       if (chartQuote === undefined) intentStartedAtMs = performance.now();
       stopClosing = showAppProgressToast(`Closing ${shown.side} ${baseAsset}…`);
       const transaction = await execution;
@@ -165,7 +162,7 @@ export function usePhoenixPositionClose(input: {
         publicSigner: () => signerReady,
         signal: abort.signal,
         plan: transaction?.plan ?? plan,
-        portfolio: refreshedPortfolio,
+        portfolio,
         prepared: transaction ?? undefined,
         readMarketMark,
         signer,
@@ -263,8 +260,11 @@ async function prepareClose(input: {
   readonly apiOrigin: string;
   readonly position: PhoenixPosition;
   readonly signal: AbortSignal;
+  readonly chartQuote: ChartCloseQuote | undefined;
 }) {
-  const { account, apiOrigin, position, signal } = input;
+  const { account, apiOrigin, position, signal, chartQuote } = input;
+  const chartDeadline = chartQuote === undefined ? Infinity : chartQuote.publishedAtMs + 30_000;
+  if (Date.now() >= chartDeadline) throw new Error('The chart quote expired. Review the close again.');
   const venue = readPhoenixVenueSnapshot(apiOrigin);
   const stored = readPhoenixPortfolioSnapshot(apiOrigin, account);
   const current = stored.status === 'ready' && stored.data !== null &&
@@ -272,11 +272,12 @@ async function prepareClose(input: {
     ? stored.data : null;
   const cachedMarket = venue.status === 'ready' ? venue.markets.find((row) => row.venueRef === position.symbol) : undefined;
   const mark = readCloseMark(apiOrigin, position.symbol);
-  const [market, snapshot, portfolio] = await Promise.all([
+  const [market, snapshot, portfolio, orderBook] = await Promise.all([
     cachedMarket ?? fetchPhoenixMarket(apiOrigin, position.symbol, signal),
     mark !== null && Date.now() - mark.pricePublishedAtMs < 8_000
       ? mark : fetchPhoenixPrice(apiOrigin, position.symbol, signal),
     current ?? refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true, signal }),
+    fetchPhoenixExecutionBook(apiOrigin, position.symbol, signal),
   ]);
   if (signal.aborted) return null;
   const openPosition = portfolio.positions.find(
@@ -289,10 +290,12 @@ async function prepareClose(input: {
     account,
     action: 'close',
     apiOrigin,
+    ...(chartQuote === undefined ? {} : { closeReferencePrice: chartQuote.markPrice }),
     collateralBaseUnits: 0n,
     leverage: 1,
     marginMode: openPosition.marginMode,
     market,
+    orderBook,
     orderPrice: undefined,
     orderType: 'market',
     portfolio,
@@ -302,7 +305,9 @@ async function prepareClose(input: {
     snapshot,
     triggerPrice: undefined,
   });
-  return { baseAsset: market.baseAsset, plan, snapshot, refreshedPortfolio: current === null ? portfolio : undefined };
+  const expiresAtMs = Math.min(plan.expiresAtMs, chartDeadline);
+  if (Date.now() >= expiresAtMs) throw new Error('The close quote expired. Review the close again.');
+  return { baseAsset: market.baseAsset, plan: { ...plan, expiresAtMs }, snapshot, portfolio };
 }
 
 function readCloseMark(apiOrigin: string, symbol: string): PhoenixMarketSnapshot | null {

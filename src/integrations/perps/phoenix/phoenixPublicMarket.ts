@@ -7,6 +7,8 @@ import { phoenixClient } from './phoenixClient';
 
 const DECIMALS = 10 as const;
 const SCALE = 10n ** BigInt(DECIMALS);
+const EXECUTION_BOOK_MAX_AGE_MS = 5_000;
+const executionBooks = new Map<string, PhoenixOrderBook>();
 
 export const PHOENIX_BOOK_AGGREGATIONS = [1, 10, 100, 1000, 10000] as const;
 export type PhoenixBookAggregation = (typeof PHOENIX_BOOK_AGGREGATIONS)[number];
@@ -26,6 +28,57 @@ export type PhoenixOrderBook = {
   readonly lastOrderId: number | null;
   readonly slotIndex?: number;
 };
+
+export function rememberPhoenixOrderBook(origin: string, book: PhoenixOrderBook): void {
+  const key = `${origin}\u0000${book.symbol}`;
+  const previous = executionBooks.get(key);
+  if (previous !== undefined && ((book.lastOrderId ?? 0) < (previous.lastOrderId ?? 0) ||
+      (book.lastOrderId === previous.lastOrderId && ((book.slotIndex ?? -1) < (previous.slotIndex ?? -1) ||
+        (book.slotIndex === previous.slotIndex && book.publishedAtMs < previous.publishedAtMs))))) return;
+  executionBooks.delete(key);
+  executionBooks.set(key, book);
+  const oldest = executionBooks.keys().next().value;
+  if (executionBooks.size > 24 && oldest !== undefined) executionBooks.delete(oldest);
+}
+
+export function readPhoenixExecutionBook(origin: string, symbol: string): PhoenixOrderBook | null {
+  const book = executionBooks.get(`${origin}\u0000${symbol}`);
+  if (book === undefined) return null;
+  const age = Date.now() - book.publishedAtMs;
+  return age >= -EXECUTION_BOOK_MAX_AGE_MS && age < EXECUTION_BOOK_MAX_AGE_MS ? book : null;
+}
+
+export async function fetchPhoenixExecutionBook(origin: string, symbol: string, signal?: AbortSignal): Promise<PhoenixOrderBook> {
+  if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
+  const cached = readPhoenixExecutionBook(origin, symbol);
+  if (cached !== null) return cached;
+  const book = await fetchPhoenixOrderBook(origin, symbol, signal);
+  if (book.symbol !== symbol) throw new Error('Phoenix returned a different market order book.');
+  rememberPhoenixOrderBook(origin, book);
+  const current = readPhoenixExecutionBook(origin, symbol);
+  if (current === null) throw new Error('The Phoenix order book is stale.');
+  return current;
+}
+
+export function phoenixBookLevels(book: PhoenixOrderBook, side: 'bid' | 'ask'): readonly PhoenixOrderBookLevel[] {
+  return side === 'bid' ? book.asks : book.bids;
+}
+
+export function hasPhoenixOrderDepth(book: PhoenixOrderBook, side: 'bid' | 'ask', amount: bigint, limit: bigint): boolean {
+  let remaining = amount;
+  for (const level of phoenixBookLevels(book, side)) {
+    if (side === 'bid' ? level.price.baseUnits > limit : level.price.baseUnits < limit) break;
+    remaining -= level.amount.baseUnits;
+    if (remaining <= 0n) return true;
+  }
+  return false;
+}
+
+export function phoenixMarketPriceLimit(price: bigint, slippageBps: bigint, side: 'bid' | 'ask', tick: bigint): bigint {
+  const denominator = 10_000n * tick;
+  const bound = price * (side === 'bid' ? 10_000n + slippageBps : 10_000n - slippageBps);
+  return (bound + (side === 'ask' ? denominator - 1n : 0n)) / denominator * tick;
+}
 
 export async function fetchPhoenixOrderBook(
   apiOrigin: string,

@@ -6,7 +6,7 @@ import {
   captureInAppNotificationScope, publishInAppNotification, readInAppNotificationStatus,
 } from '@/storage/inAppNotifications';
 
-import { recoverPhoenixSubmission } from './phoenixOrderLifecycle';
+import { recoverPhoenixSubmission } from './phoenixOrderTracking';
 import { refreshPhoenixPortfolioSnapshot } from './phoenixPortfolioStore';
 import { retainPhoenixTrader } from './phoenixTraderLive';
 

@@ -3,12 +3,14 @@ import { base64 } from '@scure/base';
 import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 
 import { signedSolanaRpc, signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
+import { signAndSubmitLegacyTransaction } from '@/integrations/solana/signedLegacyTransaction';
 import { quotePhoenixIsolatedRent } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import { toPhoenixSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
-  isPhoenixPreflightCurrent, phoenixPriorityMicroLamports, verifyPhoenixSignedClose,
+  assertReviewedMarketDepth, isPhoenixPreflightCurrent, phoenixPriorityMicroLamports, verifyPhoenixSignedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrderPreflight';
 import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { decodePhoenixOrderBook, phoenixMarketPriceLimit, rememberPhoenixOrderBook } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import { phoenixTraderRevision } from '@/integrations/perps/phoenix/phoenixTraderLive';
 import { quotePhoenixTransaction, unsignedBytes } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { PhoenixInsufficientSolError } from '@/integrations/perps/phoenix/phoenixOrderValidation';
@@ -20,6 +22,7 @@ jest.mock('@ellipsis-labs/rise', () => ({
 jest.mock('@/integrations/perps/phoenix/phoenixClient', () => ({}));
 jest.mock('@/integrations/perps/phoenix/phoenixPortfolio', () => ({ fetchFreshPhoenixPortfolio: jest.fn() }));
 jest.mock('@/integrations/perps/phoenix/phoenixTraderLive', () => ({ phoenixTraderRevision: jest.fn() }));
+jest.mock('@/integrations/observability/tradeTiming', () => ({ logTradeTiming: jest.fn() }));
 jest.mock('@/integrations/api/signedSolanaRpc', () => ({
   createSolanaSimulationDiagnostic: () => null,
   signedSolanaRpc: jest.fn(),
@@ -27,7 +30,8 @@ jest.mock('@/integrations/api/signedSolanaRpc', () => ({
 }));
 
 const batch = jest.mocked(signedSolanaRpcBatch);
-const owner = Keypair.fromSeed(new Uint8Array(32).fill(1)).publicKey;
+const testAuthority = Keypair.fromSeed(new Uint8Array(32).fill(1));
+const owner = testAuthority.publicKey;
 const to = Keypair.fromSeed(new Uint8Array(32).fill(2)).publicKey;
 const rpc = { rpcUrl: 'https://example.test/rpc', signer: { publicKey: owner.toBytes(), sign: jest.fn() } };
 
@@ -96,15 +100,16 @@ it('discards a prebuilt order when collateral state, market, price bound, or exp
   expect(isPhoenixPreflightCurrent({ ...close, revision: null }, mark('SOL', 100), null, now)).toBe(false);
 });
 
-it('allows a signed close after the prebuild expires within its approved price and deadline', async () => {
+it.each([false, true])('sends the approved order without remote reads after a 13.4s wallet delay (reduce-only %s)', async (reduceOnly) => {
   const now = Date.now();
   const signatureDelayMs = 13_400;
   const startedAtMs = now - signatureDelayMs;
   const revision = 'unchanged-position';
+  const signedSide = reduceOnly ? 'ask' : 'bid';
   const plan = {
     symbol: 'SOL', side: 'long', orderType: 'market', amount: '0.1', isolated: null,
-    positionSequenceNumber: '1', slippagePercent: '0.5', markPrice: '100', signedSide: 'ask',
-    reduceOnly: true, expiresAtMs: startedAtMs + 30_000,
+    positionSequenceNumber: '1', positionChange: null, slippagePercent: '0.5', markPrice: '100', signedSide,
+    marketPriceLimit: reduceOnly ? '99.5' : '100.5', reduceOnly, expiresAtMs: startedAtMs + 30_000,
   } as const;
   const mark = (price: number) => toPhoenixSnapshot('SOL', {
     timestamp: BigInt(now), markPrice: price, oraclePrice: price, prevDayMarkPrice: price,
@@ -113,13 +118,58 @@ it('allows a signed close after the prebuild expires within its approved price a
   jest.mocked(phoenixTraderRevision).mockReturnValue(revision);
   expect(isPhoenixPreflightCurrent({ plan, revision, validUntilMs: startedAtMs + 8_000 }, mark(99.8), revision, now))
     .toBe(false);
-  const input = { account: 'owner', apiOrigin: 'https://example.test', plan, revision, readMarketMark: () => mark(99.8) };
-  await expect(verifyPhoenixSignedClose(input)).resolves.toBeUndefined();
+  const apiOrigin = reduceOnly ? 'https://close.example.test' : 'https://open.example.test';
+  const readMarketMark = jest.fn(() => mark(98));
+  const input = { account: 'owner', apiOrigin, plan, revision, readMarketMark };
+  const book = (slot: number, bid: number, ask: number) => decodePhoenixOrderBook({
+    symbol: 'SOL', slot, publishedAtMs: now, bids: [[bid, 1]], asks: [[ask, 1]],
+  });
+  rememberPhoenixOrderBook(apiOrigin, book(1, 99.8, 100.2));
+  let checkpoint: { signature: string; bytes: string } | undefined;
+  const signTransaction = jest.fn(async (tx: Transaction) => {
+    tx.partialSign(testAuthority);
+    return tx;
+  });
+  const submit = jest.mocked(signedSolanaRpc);
+  submit.mockClear().mockResolvedValueOnce({ value: true }).mockImplementationOnce(async (request) => {
+    expect(request.method).toBe('sendTransaction');
+    if (checkpoint === undefined) throw new Error('The signed transaction was not checkpointed.');
+    expect(request.params).toEqual([checkpoint.bytes, expect.any(Object)]);
+    return checkpoint.signature;
+  });
+  await expect(signAndSubmitLegacyTransaction({
+    ...rpc, owner: owner.toBase58(), idempotencyKey: 'test-order', waitForConfirmation: false,
+    unsignedTransaction: unsignedBytes(transaction()), transactionAuthority: { publicKey: owner.toBytes(), signTransaction },
+    onSigned: async (signature, bytes) => {
+      await verifyPhoenixSignedOrder(input);
+      checkpoint = { signature, bytes };
+    },
+  })).resolves.toMatchObject({ status: 'submitted' });
+  expect(signTransaction).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls.map(([request]) => request.method)).toEqual(['isBlockhashValid', 'sendTransaction']);
   expect(fetchFreshPhoenixPortfolio).not.toHaveBeenCalled();
-  await expect(verifyPhoenixSignedClose({ ...input, readMarketMark: () => mark(99.49) }))
-    .rejects.toThrow('beyond the reviewed limit');
-  await expect(verifyPhoenixSignedClose({ ...input, plan: { ...plan, expiresAtMs: now } }))
+  expect(readMarketMark).not.toHaveBeenCalled();
+  rememberPhoenixOrderBook(apiOrigin, book(2, 99.49, 100.51));
+  await expect(verifyPhoenixSignedOrder(input)).rejects.toThrow('within the approved price range');
+  await expect(verifyPhoenixSignedOrder({ ...input, plan: { ...plan, expiresAtMs: now } }))
     .rejects.toThrow('The quote expired');
+  if (!reduceOnly) {
+    jest.mocked(phoenixTraderRevision).mockReturnValue('another-position');
+    await expect(verifyPhoenixSignedOrder(input)).rejects.toThrow('Account changed');
+  }
+});
+
+it('rounds the market bound inward and requires the whole amount at eligible levels', () => {
+  expect(phoenixMarketPriceLimit(100n, 50n, 'bid', 1n)).toBe(100n);
+  expect(phoenixMarketPriceLimit(100n, 50n, 'ask', 1n)).toBe(100n);
+  const book = decodePhoenixOrderBook({ symbol: 'SOL', slot: 1, publishedAtMs: Date.now(),
+    asks: [[100, 1], [100.4, 2], [100.6, 100]], bids: [[99.9, 1], [99.6, 2], [99.4, 100]],
+  });
+  const plan = { symbol: 'SOL', amount: '3', signedSide: 'bid', marketPriceLimit: '100.5' } as const;
+  expect(() => assertReviewedMarketDepth(plan, book)).not.toThrow();
+  expect(() => assertReviewedMarketDepth({ ...plan, amount: '3.1' }, book)).toThrow('within the approved price range');
+  expect(() => assertReviewedMarketDepth({ ...plan, signedSide: 'ask', marketPriceLimit: '99.5' }, book)).not.toThrow();
+  expect(() => assertReviewedMarketDepth({ ...plan, symbol: 'BTC' }, book)).toThrow('within the approved price range');
 });
 
 it('prices and simulates the same reviewed transaction in one signed batch', async () => {

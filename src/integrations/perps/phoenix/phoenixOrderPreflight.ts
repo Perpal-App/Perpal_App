@@ -8,6 +8,7 @@ import type { PhoenixOrderPlan } from './phoenixOrder';
 import { assertPhoenixEntryPosition } from './phoenixPositionEntry';
 import { parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
+import { hasPhoenixOrderDepth, readPhoenixExecutionBook, type PhoenixOrderBook } from './phoenixPublicMarket';
 import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
   PHOENIX_NETWORK_FEE_CAP_LAMPORTS, PhoenixTransactionSimulationError, quotePhoenixTransaction,
@@ -16,14 +17,14 @@ import {
 
 export type PhoenixRentAccount = { readonly address: string; readonly maxLamports?: bigint };
 
-export function assertReviewedOpenPosition(plan: PhoenixOrderPlan, portfolio: PhoenixPortfolioSnapshot): void {
+export function assertReviewedOpenPosition(plan: Pick<PhoenixOrderPlan, 'symbol' | 'positionChange' | 'isolated'>, portfolio: PhoenixPortfolioSnapshot): void {
   if (!portfolio.initialized) throw new Error('Phoenix account unavailable.');
   assertPhoenixEntryPosition(portfolio, plan.symbol, plan.positionChange, plan.isolated?.subaccountIndex ?? 0);
   if (plan.isolated !== null && plan.positionChange === null) assertPhoenixOpeningDestination(portfolio, plan.isolated);
 }
 
 type ReviewedPrice = Pick<PhoenixOrderPlan, 'symbol' | 'orderType' | 'slippagePercent' | 'markPrice' | 'signedSide'> &
-  Partial<Pick<PhoenixOrderPlan, 'takeProfit' | 'stopLoss'>>;
+  Partial<Pick<PhoenixOrderPlan, 'marketPriceLimit' | 'takeProfit' | 'stopLoss'>>;
 
 export function isPhoenixPreflightCurrent(input: {
   readonly plan: ReviewedPrice & Pick<PhoenixOrderPlan, 'reduceOnly'>;
@@ -44,6 +45,7 @@ function isReviewedPriceCurrent(plan: ReviewedPrice, live: PhoenixMarketSnapshot
     return above ? live.price.baseUnits >= price : live.price.baseUnits <= price;
   };
   if (breached(plan.takeProfit, plan.signedSide === 'bid') || breached(plan.stopLoss, plan.signedSide === 'ask')) return false;
+  if (plan.marketPriceLimit !== undefined) return true;
   const tolerance = parseDecimal(plan.slippagePercent, 2);
   const mark = parseDecimal(plan.markPrice, 10);
   return plan.signedSide === 'bid'
@@ -62,26 +64,47 @@ export function assertReviewedClosePosition(plan: ReviewedPosition, portfolio: P
   }
 }
 
-/** The approved deadline governs the signed close even after the unsigned cache ages out. */
-export async function verifyPhoenixSignedClose(input: {
+export function assertReviewedMarketDepth(plan: Pick<PhoenixOrderPlan, 'amount' | 'marketPriceLimit' | 'signedSide' | 'symbol'>, book: PhoenixOrderBook): void {
+  if (plan.marketPriceLimit === undefined || plan.symbol !== book.symbol || !hasPhoenixOrderDepth(
+    book, plan.signedSide, parseDecimal(plan.amount, 10), parseDecimal(plan.marketPriceLimit, 10),
+  )) throw new Error('Not enough liquidity within the approved price range.');
+}
+
+/** A renewed draft is useful before signing. Once signed, only the approved order's deadline applies. */
+export async function verifyPhoenixSignedOrder(input: {
   readonly account: string;
   readonly apiOrigin: string;
-  readonly plan: ReviewedPosition & ReviewedPrice & Pick<PhoenixOrderPlan, 'expiresAtMs'>;
+  readonly plan: ReviewedPosition & ReviewedPrice & Pick<PhoenixOrderPlan, 'expiresAtMs' | 'reduceOnly' | 'positionChange'>;
   readonly revision: string | null;
   readonly readMarketMark?: (() => PhoenixMarketSnapshot) | undefined;
   readonly signal?: AbortSignal;
 }): Promise<void> {
   const { account, apiOrigin, plan, signal } = input;
+  if (signal?.aborted || Date.now() >= plan.expiresAtMs) throw new Error('The quote expired. Review it again.');
   const revision = phoenixTraderRevision(apiOrigin, account);
-  const live = input.readMarketMark?.();
+  if (!plan.reduceOnly && input.revision !== null && revision !== null && revision !== input.revision) {
+    throw new Error('Account changed. Review the order again.');
+  }
+  const needsMark = plan.orderType === 'market' && (plan.marketPriceLimit === undefined || plan.takeProfit != null || plan.stopLoss != null);
+  const live = needsMark ? input.readMarketMark?.() : undefined;
   const [mark, portfolio] = await Promise.all([
-    live !== undefined && isPhoenixPriceCurrent(live) ? live : fetchPhoenixPrice(apiOrigin, plan.symbol, signal),
+    !needsMark ? null : live !== undefined && isPhoenixPriceCurrent(live) ? live : fetchPhoenixPrice(apiOrigin, plan.symbol, signal),
     revision !== null && revision === input.revision ? null : fetchFreshPhoenixPortfolio(apiOrigin, account, signal),
   ]);
   const now = Date.now();
   if (signal?.aborted || now >= plan.expiresAtMs) throw new Error('The quote expired. Review it again.');
-  if (portfolio !== null) assertReviewedClosePosition(plan, portfolio);
-  if (!isReviewedPriceCurrent(plan, mark, now)) throw new Error('The mark price moved beyond the reviewed limit. Review the close again.');
+  if (revision !== null && revision !== phoenixTraderRevision(apiOrigin, account)) {
+    throw new Error('Account changed. Review the order again.');
+  }
+  if (portfolio !== null) {
+    if (plan.reduceOnly) assertReviewedClosePosition(plan, portfolio);
+    else assertReviewedOpenPosition(plan, portfolio);
+  }
+  if (mark !== null && !isReviewedPriceCurrent(plan, mark, now)) {
+    throw new Error('The mark price moved beyond the reviewed limit. Review the order again.');
+  }
+  const book = plan.marketPriceLimit === undefined ? null : readPhoenixExecutionBook(apiOrigin, plan.symbol);
+  if (book !== null) assertReviewedMarketDepth(plan, book);
 }
 
 export async function quotePhoenixOrderTransaction(

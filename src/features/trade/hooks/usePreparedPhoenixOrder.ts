@@ -29,6 +29,8 @@ type Input = {
 /** Keep at most one unsigned order and one in-flight build for the current ticket. */
 export function usePreparedPhoenixOrder(input: Input) {
   const latest = useRef(input);
+  const build = useRef<AbortController | null>(null);
+  const [retry, setRetry] = useState(0);
   const [quote, setQuote] = useState<{
     readonly key: string;
     readonly execution: PhoenixPreparedOrder | null;
@@ -55,9 +57,11 @@ export function usePreparedPhoenixOrder(input: Input) {
   useEffect(() => {
     if (!input.enabled || !initialized || !hasCollateral || input.signer === null || input.account === null) return;
     const abort = new AbortController();
+    build.current = abort;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
     const warm = async () => {
+      if (abort.signal.aborted) return;
       const { account, draft, market, portfolio, signer, snapshot, venue } = latest.current;
       if (account === null || signer === null || portfolio === null || !portfolio.initialized) return;
       try {
@@ -102,16 +106,24 @@ export function usePreparedPhoenixOrder(input: Input) {
       }
     };
     timer = setTimeout(() => void warm(), 220);
-    return () => { abort.abort(); clearTimeout(timer); };
-  }, [key, hasCollateral, input.enabled, input.signer, initialized, input.walletSolLamports]);
+    return () => {
+      abort.abort();
+      if (build.current === abort) build.current = null;
+      clearTimeout(timer);
+    };
+  }, [key, hasCollateral, input.enabled, input.signer, initialized, input.walletSolLamports, retry]);
 
   const current = quote?.key === key ? quote : null;
   const candidate = current?.execution ?? null;
   return {
     prepared: candidate !== null && isPhoenixPreparedOrderCurrent(candidate, input.snapshot) ? candidate : null,
     error: current?.error ?? null,
-    consume(execution: PhoenixPreparedOrder) {
-      setQuote((value) => value?.execution === execution ? null : value);
+    consume() {
+      build.current?.abort();
+      setQuote(null);
+    },
+    refresh() {
+      setRetry((current) => current + 1);
     },
     activationQuote() {
       const candidate = activation.current;

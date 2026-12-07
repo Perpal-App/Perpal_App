@@ -143,7 +143,7 @@ export function PhoenixOrderTicket(props: {
   const { availableBaseUnits: available, marginMode, portfolio, position } = account;
   const { editor } = editing;
   const mark = props.snapshot.price;
-  const markText = formatPerpPrice(quote === null ? mark : parseAmount(quote.markPrice, 10));
+  const markText = formatPerpPrice(quote === null ? mark : parseAmount(quote.bookPrice ?? quote.markPrice, 10));
   const collateral = entryAmount(draft.entry);
   const size = positionSizeEstimate(collateral, draft.leverage);
   const committed = entryBaseUnits(draft.entry);

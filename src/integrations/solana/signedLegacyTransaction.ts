@@ -137,6 +137,7 @@ export async function signAndSubmitLegacyTransaction(input: {
       logTradeTiming(input.tradeTiming, 'wallet_sign', walletSignStartedAtMs, walletSignOutcome);
     }
   }
+  const signedAtMs = performance.now();
   const ownerSignature = signed.signatures.find((entry) => entry.publicKey.equals(owner));
   const signature = ownerSignature?.signature;
 
@@ -163,6 +164,7 @@ export async function signAndSubmitLegacyTransaction(input: {
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
   const submissionStartedAtMs = performance.now();
   if (input.tradeTiming !== undefined) {
+    logTradeTiming(input.tradeTiming, 'signed_to_broadcast', signedAtMs, 'ok');
     logTradeTiming(
       input.tradeTiming,
       'intent_to_submission',

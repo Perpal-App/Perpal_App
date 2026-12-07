@@ -7,6 +7,7 @@ import { isPhoenixPriceTimestampCurrent, PHOENIX_PRICE_MAX_AGE_MS } from '@/inte
 import {
   decodePhoenixOrderBook,
   fetchPhoenixOrderBook,
+  rememberPhoenixOrderBook,
   type PhoenixOrderBook,
 } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 
@@ -56,6 +57,7 @@ export function usePhoenixPublicMarket(
         (book.slotIndex === latest.slotIndex && book.publishedAtMs < latest.publishedAtMs)
       ))) return;
       latest = book;
+      rememberPhoenixOrderBook(apiOrigin, book);
       clearTimeout(expiry);
       setState({ book, status: 'live' });
       expiry = setTimeout(() => {

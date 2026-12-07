@@ -9,6 +9,10 @@ jest.mock('react-native/Libraries/AppState/AppState', () => ({
   default: { currentState: 'active', addEventListener: () => ({ remove: jest.fn() }) },
 }));
 jest.mock('@/integrations/solana/transactionConfirmation', () => ({ confirmSignature: jest.fn() }));
+jest.mock('@/integrations/observability/tradeTiming', () => ({ logTradeTiming: jest.fn() }));
+jest.mock('@/integrations/perps/tradeActionRecovery', () => ({ reconcilePendingTradeAction: jest.fn() }));
+jest.mock('@/integrations/perps/tradeActionStorage', () => ({ readPendingTradeAction: jest.fn() }));
+jest.mock('@/integrations/perps/phoenix/phoenixTransactions', () => ({}));
 jest.mock('@/integrations/perps/phoenix/phoenixClient', () => ({ phoenixClient: jest.fn() }));
 jest.mock('@/integrations/perps/phoenix/phoenixPortfolioStore', () => ({
   refreshPhoenixPortfolioSnapshot: jest.fn().mockResolvedValue(undefined),

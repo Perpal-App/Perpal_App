@@ -35,6 +35,8 @@ import {
 import { newTraceId } from '@/integrations/observability/clientTelemetry';
 import type { PhoenixRpc } from '@/integrations/perps/phoenix/phoenixTransactions';
 import { readPhoenixDepositTerms } from './phoenixDeposit';
+import { fetchPhoenixExecutionBook, hasPhoenixOrderDepth, phoenixBookLevels, phoenixMarketPriceLimit,
+  type PhoenixOrderBook } from './phoenixPublicMarket';
 
 export {
   PhoenixOrderValidationError,
@@ -68,6 +70,8 @@ export type PhoenixOrderPlan = {
   readonly leverage: number;
   readonly marginMode: PhoenixMarginMode;
   readonly markPrice: string;
+  readonly bookPrice?: string;
+  readonly marketPriceLimit?: string;
   readonly maxLeverage: number;
   readonly notionalBaseUnits: bigint;
   readonly orderPrice: string | null;
@@ -100,9 +104,11 @@ export type PhoenixOrderPlan = {
 export type PhoenixOrderPlanInput = {
   readonly action: PhoenixOrderAction;
   readonly collateralBaseUnits: bigint;
+  readonly closeReferencePrice?: string;
   readonly leverage: number;
   readonly marginMode?: PhoenixMarginMode;
   readonly market: PhoenixMarket;
+  readonly orderBook?: PhoenixOrderBook;
   readonly orderPrice: string | undefined;
   readonly orderType: PhoenixOrderType;
   readonly owner?: string;
@@ -123,7 +129,10 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string; readonly usdcMint?: string };
 }): Promise<PhoenixOrderPlan> {
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account });
+  const orderBook = input.orderType === 'market'
+    ? input.orderBook ?? await fetchPhoenixExecutionBook(input.apiOrigin, input.market.venueRef, input.signal)
+    : undefined;
+  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account, ...(orderBook === undefined ? {} : { orderBook }) });
   const quote = input.transactionQuote;
   const cancellation = input.signal === undefined ? {} : { signal: input.signal };
   const { walletFunding, isolated } = plan;
@@ -222,6 +231,14 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
 
   const markBaseUnits = input.snapshot.price.baseUnits;
   if (markBaseUnits <= 0n) throw new Error('Phoenix mark price is invalid.');
+  const side = signedSide(input.action, input.side);
+  const reference = !opening && input.closeReferencePrice !== undefined
+    ? parseDecimal(input.closeReferencePrice, SIZE_DECIMALS) : markBaseUnits;
+  const book = input.orderType === 'market' ? input.orderBook : undefined;
+  const bookPrice = book === undefined ? undefined : phoenixBookLevels(book, side)[0]?.price.baseUnits;
+  if (book !== undefined && (book.symbol !== input.market.venueRef || bookPrice === undefined)) {
+    throw new PhoenixOrderValidationError('No executable Phoenix quote.');
+  }
   const prices = orderPrices({
     action: input.action,
     decimals: input.snapshot.price.decimals,
@@ -252,14 +269,14 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
   );
   const grossNotional = input.action === 'open'
     ? input.collateralBaseUnits * BigInt(leverage)
-    : usdNotional(position!.amount, input.snapshot.price.baseUnits);
+    : usdNotional(position!.amount, reference);
   const fees = phoenixPortfolioFees(input.portfolio, config);
   // Reserve fees and adverse execution within the entered budget, including when Max is selected.
   const slippageReserve = (grossNotional * parseDecimal(SLIPPAGE_PERCENT, 2) + 9_999n) / 10_000n;
   const requestedNotionalBaseUnits = !opening ? grossNotional
     : grossNotional * input.collateralBaseUnits / (input.collateralBaseUnits +
       estimatePhoenixOrderFee(grossNotional, input.orderType, fees) + (input.orderType === 'market' ? slippageReserve : 0n));
-  const sizingPrice = prices.orderBaseUnits ?? prices.triggerBaseUnits ?? markBaseUnits;
+  const sizingPrice = prices.orderBaseUnits ?? prices.triggerBaseUnits ?? (opening ? bookPrice ?? reference : reference);
   const amountBaseUnits = input.action === 'open'
     ? (requestedNotionalBaseUnits * 10n ** 14n) / sizingPrice
     : parseDecimal(position!.amount, SIZE_DECIMALS);
@@ -284,6 +301,16 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
     throw new PhoenixOrderValidationError(
       `Size ${input.market.minOrderSize}–${input.market.maxOrderSize} ${input.market.baseAsset}.`,
     );
+  }
+  let marketPriceLimit: string | undefined;
+  if (book !== undefined) {
+    const tick = parseDecimal(input.market.tickSize, SIZE_DECIMALS);
+    if (tick <= 0n || reference <= 0n) throw new Error('Phoenix price precision is unavailable.');
+    const limit = phoenixMarketPriceLimit(opening ? sizingPrice : reference, parseDecimal(SLIPPAGE_PERCENT, 2), side, tick);
+    if (!hasPhoenixOrderDepth(book, side, roundedAmount, limit)) {
+      throw new PhoenixOrderValidationError('Not enough liquidity within the approved price range.');
+    }
+    marketPriceLimit = formatDecimal(limit, SIZE_DECIMALS);
   }
   const positionChange = opening && position !== undefined
     ? projectPhoenixPositionChange(position, input.side, roundedAmount) : null;
@@ -324,7 +351,9 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
     isolated,
     leverage,
     marginMode,
-    markPrice: formatDecimal(markBaseUnits, input.snapshot.price.decimals),
+    markPrice: formatDecimal(reference, input.snapshot.price.decimals),
+    ...(bookPrice === undefined ? {} : { bookPrice: formatDecimal(bookPrice, SIZE_DECIMALS) }),
+    ...(marketPriceLimit === undefined ? {} : { marketPriceLimit }),
     maxLeverage: input.market.maxLeverage,
     notionalBaseUnits,
     orderPrice: prices.orderPrice,
@@ -334,7 +363,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
     positionSequenceNumber: input.action === 'close' ? position!.positionSequenceNumber : null,
     risk,
     side: input.side,
-    signedSide: signedSide(input.action, input.side),
+    signedSide: side,
     slippagePercent: SLIPPAGE_PERCENT,
     symbol: input.market.venueRef,
     triggerPrice: prices.triggerPrice,

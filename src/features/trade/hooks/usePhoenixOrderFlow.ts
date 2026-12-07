@@ -120,6 +120,7 @@ export function usePhoenixOrderFlow(input: {
   const activation = useRef<{ owner: string; confirmed: boolean } | null>(null);
   const controller = useRef<AbortController | null>(null);
   const placing = useRef(false);
+  const submittedDraft = useRef(false);
   const latestMark = useRef(input.snapshot);
   useLayoutEffect(() => {
     latestMark.current = input.snapshot;
@@ -128,13 +129,14 @@ export function usePhoenixOrderFlow(input: {
   const account = session.mainWalletAddress;
   const warm = usePreparedPhoenixOrder({
     ...input, account,
-    enabled: (phase === 'idle' || phase === 'indexing') && placed === null && !input.recovery.pending,
+    enabled: phase === 'idle' && !submittedDraft.current && placed === null && !input.recovery.pending,
     portfolio: input.portfolioState.portfolio,
     signer: session.signer,
   });
 
   const reset = () => {
     controller.current?.abort();
+    submittedDraft.current = false;
     // A receipt belongs to the market and identity it was signed under. The ticket calls this on every
     // draft edit and on a market or wallet change, and a confirmation for the instrument the reader just
     // navigated away from would be describing an order they can no longer see.
@@ -233,11 +235,15 @@ export function usePhoenixOrderFlow(input: {
       });
       stopPlacing();
       if (abort.signal.aborted) return;
-      if (result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') input.onOrderSubmitted();
+      if (result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') {
+        submittedDraft.current = true;
+        input.onOrderSubmitted();
+      }
       if (result.orderStatus === 'submitted') {
         input.recovery.setPending(true);
         setPhase('indexing');
       } else {
+        if (!submittedDraft.current) warm.refresh();
         setPhase('idle');
       }
       // Only for a status that is actually good news. A rejection and a cancellation both come back
@@ -265,10 +271,12 @@ export function usePhoenixOrderFlow(input: {
       const pending = cause instanceof PhoenixCommandPendingError;
       const rateLimited = isPhoenixRateLimited(cause);
       if (pending) {
+        submittedDraft.current = true;
         input.onOrderSubmitted();
         input.recovery.setPending(true);
         setPhase('indexing');
       } else {
+        warm.refresh();
         setPhase('idle');
       }
       publishInAppNotification({
@@ -289,7 +297,7 @@ export function usePhoenixOrderFlow(input: {
   };
 
   const place = async () => {
-    if (placing.current) return;
+    if (placing.current || submittedDraft.current) return;
     placing.current = true;
     const placedAtMs = performance.now();
     try {
@@ -305,11 +313,8 @@ export function usePhoenixOrderFlow(input: {
       const { plan } = prepared;
       logTradeTiming({ action: plan.action, intentStartedAtMs: placedAtMs, provider: 'phoenix', traceId: plan.traceId },
         'prepare_order', placedAtMs, 'ok');
-      try {
-        await submit(prepared, placedAtMs);
-      } finally {
-        warm.consume(prepared);
-      }
+      warm.consume();
+      await submit(prepared, placedAtMs);
     } finally {
       placing.current = false;
       setPhase((current) => current === 'indexing' ? current : 'idle');
