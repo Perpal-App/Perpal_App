@@ -1,3 +1,4 @@
+import { EVENTS_FEED_VERSION, EVENTS_FEED_VERSION_PARAM } from '../../../src/integrations/market-data/eventsFeedProtocol';
 import {
   GOAL_HISTORY_DAY_MS,
   GOAL_HISTORY_DAYS,
@@ -18,7 +19,7 @@ import type { WorkerWaitUntilContext } from './marketBriefingHandler';
 import type { PublicDataResult } from './publicDataRouter';
 
 const OPERATION = 'goal_history.read';
-const CACHE_NAME = 'perpal-goal-history-v3';
+const CACHE_NAME = 'perpal-goal-history-v4';
 const CACHE_CONTROL = 'public, max-age=900, s-maxage=1800';
 const MAX_BODY_BYTES = 128 * 1024;
 const UPSTREAM_TIMEOUT_MS = 5_000;
@@ -42,10 +43,13 @@ export async function handleGoalHistoryRequest(
   if (!isOriginAllowed(request, [])) return reject(403, 'origin_not_allowed', 'rejected');
   if (request.method !== 'GET') return reject(405, 'method_not_allowed', 'rejected');
   const requestUrl = new URL(request.url);
-  const mint = requestUrl.searchParams.get('mint');
-  const coin = requestUrl.searchParams.get('coin');
-  if (requestUrl.search !== '' && (requestUrl.searchParams.size !== 1 ||
-      (!isSwapMint(mint) && !isNewsHistoryCoin(coin)))) {
+  const query = requestUrl.searchParams;
+  const mint = query.get('mint');
+  const coin = query.get('coin');
+  const versionedCoin = query.size === 2 && isNewsHistoryCoin(coin) &&
+    query.get(EVENTS_FEED_VERSION_PARAM) === EVENTS_FEED_VERSION;
+  const legacyQuery = query.size === 1 && (isSwapMint(mint) || isNewsHistoryCoin(coin));
+  if (requestUrl.search !== '' && !legacyQuery && !versionedCoin) {
     return reject(400, 'query_not_supported', 'rejected');
   }
   if (env.GLOBAL_RATE_LIMITER === undefined) return reject(503, 'rate_limit_unavailable', 'error');
@@ -58,7 +62,8 @@ export async function handleGoalHistoryRequest(
     stage = 'config';
     const config = resolveCoinGeckoConfig(env);
     stage = 'cache';
-    const cacheKey = new Request(request.url);
+    if (versionedCoin) query.delete(EVENTS_FEED_VERSION_PARAM);
+    const cacheKey = new Request(requestUrl.toString());
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(cacheKey);
     if (cached !== undefined) return { response: new Response(cached.body, cached), outcome: 'ok', operation: OPERATION };

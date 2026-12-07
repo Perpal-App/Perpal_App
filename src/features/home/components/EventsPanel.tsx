@@ -16,8 +16,8 @@ import { colors, light, radii, spacing, typography } from '@/theme/tokens';
  * then the timeline (coming up, and the past 30 days with what the market did across each).
  *
  * Quiet in every state: until the price history arrives the timeline shows on its own, and if it never
- * does the chart is simply left out (the past releases then have no market to be read against, so only
- * those still to come are listed). No error is drawn.
+ * does the chart is simply left out and the past releases are listed without their market move. No error
+ * is drawn.
  */
 export function EventsPanel({ data }: Pick<MarketBriefingState, 'data'>) {
   const series = useBitcoinSeries();
@@ -27,6 +27,12 @@ export function EventsPanel({ data }: Pick<MarketBriefingState, 'data'>) {
     () => (data === null ? null : splitEvents(data.events, series ?? [], Date.now())),
     [data, series],
   );
+  const chartEvents = useMemo(() => {
+    if (split === null || series === null || series.length < 2) return [];
+    const first = series[0]!.atMs;
+    const last = series[series.length - 1]!.atMs;
+    return split.past.filter((event) => event.scheduledAtMs >= first && event.scheduledAtMs <= last);
+  }, [series, split]);
   if (split === null) {
     return (
       <View style={styles.root}>
@@ -39,13 +45,13 @@ export function EventsPanel({ data }: Pick<MarketBriefingState, 'data'>) {
     <View style={styles.root}>
       {charted ? (
         <View style={styles.chartCard}>
-          <EventsChart events={split.past} series={series} />
+          <EventsChart events={chartEvents} series={series} />
         </View>
       ) : null}
       {split.ahead.length === 0 && split.past.length === 0 ? (
         <Text style={styles.note}>No high-impact U.S. releases this month.</Text>
       ) : (
-        <EventsTimeline ahead={split.ahead} past={charted ? split.past : []} />
+        <EventsTimeline ahead={split.ahead} past={split.past} />
       )}
       {charted ? <Text style={styles.source}>Prices: CoinGecko · Releases: official calendars</Text> : null}
     </View>

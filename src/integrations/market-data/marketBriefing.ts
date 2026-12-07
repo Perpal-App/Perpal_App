@@ -1,5 +1,6 @@
 import { fetch } from 'expo/fetch';
 
+import { EVENTS_FEED_VERSION, EVENTS_FEED_VERSION_PARAM } from './eventsFeedProtocol';
 import { NEWS_TOKEN_LIMIT, type NewsToken } from './newsTokenProtocol';
 
 export type NewsCategory = 'crypto' | 'perps' | 'us-crypto' | 'fed' | 'markets';
@@ -37,7 +38,9 @@ export async function fetchMarketBriefing(
   url: string,
   signal: AbortSignal,
 ): Promise<MarketBriefing> {
-  const response = await fetch(url, {
+  const requestUrl = new URL(url);
+  requestUrl.searchParams.set(EVENTS_FEED_VERSION_PARAM, EVENTS_FEED_VERSION);
+  const response = await fetch(requestUrl.toString(), {
     headers: { accept: 'application/json' },
     signal,
   });

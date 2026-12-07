@@ -1,9 +1,8 @@
 import { formatPerpPrice, formatSignedBpsPercent, parseAmount } from '@/domain/money/amount';
-import type { GoalHistoryPoint } from '@/integrations/market-data/goalHistoryProtocol';
+import { GOAL_HISTORY_DAY_MS as DAY_MS, GOAL_HISTORY_DAYS, type GoalHistoryPoint } from '@/integrations/market-data/goalHistoryProtocol';
 import type { MajorFinanceEvent } from '@/integrations/market-data/marketBriefing';
 
 const PRICE_DECIMALS = 8;
-const DAY_MS = 86_400_000;
 const MINUS = '\u2212';
 
 export const EVENT_BADGE_SIZE = 18;
@@ -38,9 +37,8 @@ export type PastEvent = MajorFinanceEvent & { readonly number: number; readonly 
 export type EventMove = { readonly bps: number; readonly text: string; readonly span: '24h' | 'since' };
 
 /**
- * The timeline's two halves: the releases still to come, soonest first, and the past ones inside the
- * series' window, newest first, each numbered (oldest is 1) and read against the price series. Past ones
- * before the series starts are left out, since there is no market to read them against.
+ * Upcoming releases are soonest first. The last 30 days of releases are newest first, with numbers
+ * starting at 1 for the oldest. Add a price move only where the series covers it.
  */
 export function splitEvents(
   events: readonly MajorFinanceEvent[],
@@ -49,7 +47,7 @@ export function splitEvents(
 ): { readonly ahead: readonly MajorFinanceEvent[]; readonly past: readonly PastEvent[] } {
   const sorted = [...events].sort((a, b) => a.scheduledAtMs - b.scheduledAtMs);
   const ahead = sorted.filter((event) => event.scheduledAtMs >= nowMs);
-  const first = series[0]?.atMs ?? nowMs;
+  const first = nowMs - GOAL_HISTORY_DAYS * DAY_MS;
   const pastAscending = sorted.filter((event) => event.scheduledAtMs < nowMs && event.scheduledAtMs >= first);
   const past = pastAscending.map((event, index) => ({ ...event, number: index + 1, move: moveAcross(series, event.scheduledAtMs, nowMs) }));
   return { ahead, past: past.reverse() };

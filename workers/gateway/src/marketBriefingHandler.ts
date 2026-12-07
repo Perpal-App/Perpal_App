@@ -1,3 +1,5 @@
+import { EVENTS_FEED_VERSION, EVENTS_FEED_VERSION_PARAM } from '../../../src/integrations/market-data/eventsFeedProtocol';
+
 import {
   ConfigurationError,
   resolveCoinGeckoConfig,
@@ -11,7 +13,7 @@ import { addNewsTokenMarkets } from './newsTokenMarkets';
 
 export const MARKET_BRIEFING_PATH = '/v1/market-briefing';
 
-const CACHE_NAME = 'perpal-market-briefing-v5';
+const CACHE_NAME = 'perpal-market-briefing-v6';
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 /** Retry the primary feed sooner when the response contains only fallback news. */
@@ -44,7 +46,9 @@ export async function handleMarketBriefingRequest(
   if (request.method !== 'GET') {
     return result(errorResponse(405, 'method_not_allowed', traceId), 'rejected');
   }
-  if (new URL(request.url).search !== '') {
+  const requestUrl = new URL(request.url);
+  const query = requestUrl.searchParams;
+  if (requestUrl.search !== '' && (query.size !== 1 || query.get(EVENTS_FEED_VERSION_PARAM) !== EVENTS_FEED_VERSION)) {
     return result(errorResponse(400, 'query_not_supported', traceId), 'rejected');
   }
 
@@ -63,7 +67,9 @@ export async function handleMarketBriefingRequest(
   try {
     const config = resolvePublicMarketBriefingConfig(env);
     const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request);
+    query.delete(EVENTS_FEED_VERSION_PARAM);
+    const cacheKey = new Request(requestUrl.toString());
+    const cached = await cache.match(cacheKey);
 
     if (cached !== undefined) {
       return result(new Response(cached.body, cached), 'ok');
@@ -71,7 +77,7 @@ export async function handleMarketBriefingRequest(
 
     const started = performance.now();
     const response = await fetchBriefing(config, env, traceId);
-    context.waitUntil(cache.put(request, response.clone()).catch(() => undefined));
+    context.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
     return result(response, 'ok', performance.now() - started);
   } catch (cause) {
     const misconfigured = cause instanceof ConfigurationError;

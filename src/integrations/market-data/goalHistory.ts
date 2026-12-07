@@ -1,5 +1,6 @@
 import { fetch } from 'expo/fetch';
 
+import { EVENTS_FEED_VERSION, EVENTS_FEED_VERSION_PARAM } from '@/integrations/market-data/eventsFeedProtocol';
 import {
   GOAL_HISTORY_DAY_MS, GOAL_HISTORY_DAYS, GOAL_HISTORY_PATH, GOAL_HISTORY_WEEK_MS,
   type GoalHistory, type GoalHistoryPoint, type NewsHistoryCoin,
@@ -20,13 +21,16 @@ export function fetchNewsCoinHistory(origin: string, signal: AbortSignal, coin: 
   if (coin === 'solana') return fetchGoalHistory(origin, signal);
   const url = new URL(GOAL_HISTORY_PATH, origin);
   url.searchParams.set('coin', coin);
+  url.searchParams.set(EVENTS_FEED_VERSION_PARAM, EVENTS_FEED_VERSION);
   return fetchHistory(url, signal, coin);
 }
 
 async function fetchHistory(url: URL, signal: AbortSignal, asset: string): Promise<GoalHistory> {
   const key = url.toString();
   const cached = cache.get(key);
-  if (cached !== undefined && Date.now() - cached.fetchedAtMs < CACHE_AGE_MS) return cached.data;
+  const needsSeries = url.searchParams.has(EVENTS_FEED_VERSION_PARAM);
+  if (cached !== undefined && Date.now() - cached.fetchedAtMs < CACHE_AGE_MS &&
+      (!needsSeries || cached.data.series.length >= 2)) return cached.data;
   const controller = new AbortController();
   const abort = () => controller.abort();
   const timer = setTimeout(abort, HISTORY_TIMEOUT_MS);
@@ -38,7 +42,7 @@ async function fetchHistory(url: URL, signal: AbortSignal, asset: string): Promi
     });
     if (!response.ok) throw new Error('Token price history is unavailable.');
     const data = parseHistory(await response.json(), asset);
-    if (!controller.signal.aborted) {
+    if (!controller.signal.aborted && (!needsSeries || data.series.length >= 2)) {
       if (cache.size >= 24) cache.delete(cache.keys().next().value!);
       cache.set(key, { data, fetchedAtMs: Date.now() });
     }
