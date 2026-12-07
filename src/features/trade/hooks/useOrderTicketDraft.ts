@@ -4,6 +4,7 @@ import { amountFromBaseUnits, formatAmount, truncateAmount } from '@/domain/mone
 import type { PhoenixOrderDraft } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { entryAmount } from '@/features/trade/components/orderTicket/keypadEntry';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
+import { EMPTY_PHOENIX_PROTECTION, type PhoenixProtectionPrices } from '@/integrations/perps/phoenix/phoenixProtectionInstructions';
 
 /** Where leverage starts on a fresh ticket, capped by what the market allows. */
 const DEFAULT_LEVERAGE = 5;
@@ -18,6 +19,7 @@ export type OrderTicketDraft = {
   readonly entry: string;
   readonly leverage: number;
   readonly preset: number | null;
+  readonly protection: PhoenixProtectionPrices;
 };
 
 function initialDraft(maxLeverage: number): OrderTicketDraft {
@@ -25,6 +27,7 @@ function initialDraft(maxLeverage: number): OrderTicketDraft {
     entry: '',
     leverage: Math.max(1, Math.min(DEFAULT_LEVERAGE, maxLeverage)),
     preset: null,
+    protection: EMPTY_PHOENIX_PROTECTION,
   };
 }
 
@@ -44,11 +47,13 @@ export function useOrderTicketDraft(maxLeverage: number) {
       ...current,
       entry: '',
       preset: null,
+      protection: EMPTY_PHOENIX_PROTECTION,
     })),
     restart: (max: number) => setDraft(initialDraft(max)),
     setEntry: (entry: string) => setDraft((current) => ({ ...current, entry, preset: null })),
     setLeverage: (leverage: number) => setDraft((current) => ({ ...current, leverage })),
     setPreset: (preset: number, entry: string) => setDraft((current) => ({ ...current, entry, preset })),
+    setProtection: (protection: PhoenixProtectionPrices) => setDraft((current) => ({ ...current, protection })),
   }), []);
 
   return { draft, ...actions };
@@ -83,9 +88,9 @@ export function marketOrderDraft(
     marginMode: 'isolated',
     orderType: 'market',
     side,
-    stopLoss: '',
-    takeProfit: '',
-    tpSlEnabled: false,
+    stopLoss: entryAmount(draft.protection.stopLoss),
+    takeProfit: entryAmount(draft.protection.takeProfit),
+    tpSlEnabled: draft.protection.stopLoss !== '' || draft.protection.takeProfit !== '',
     triggerPrice: '',
   };
 }

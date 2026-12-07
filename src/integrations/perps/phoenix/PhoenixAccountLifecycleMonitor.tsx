@@ -417,7 +417,7 @@ function reconcilePortfolio(
   scopeToken: InAppNotificationScopeToken | null,
 ): void {
   if (previous === null) return;
-  const tradesBySymbol = new Set(newTrades.map((trade) => trade.symbol));
+  const filledOrders = new Set(newTrades.filter((trade) => trade.orderId !== null).map(phoenixOrderKey));
   const currentOrders = new Set(current.orders.map(phoenixOrderKey));
   const previousOrders = new Set(previous.orders.map(phoenixOrderKey));
 
@@ -427,7 +427,7 @@ function reconcilePortfolio(
     }
   }
   for (const order of previous.orders) {
-    if (!currentOrders.has(phoenixOrderKey(order)) && !tradesBySymbol.has(order.symbol)) {
+    if (!currentOrders.has(phoenixOrderKey(order)) && !filledOrders.has(phoenixOrderKey(order))) {
       const correlation = orderCorrelations(order)[0];
       const localStatus = correlation === undefined
         ? null

@@ -6,7 +6,6 @@ import {
   reviewPhoenixOrder, reviewPhoenixActivation,
 } from '@/features/trade/components/orderTicket/phoenixFirstTradeReview';
 import { buildInstantPhoenixOrderPlan } from '@/features/trade/buildInstantOrderPlan';
-import { phoenixOpeningBlock } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import { usePreparedPhoenixOrder } from '@/features/trade/hooks/usePreparedPhoenixOrder';
 import type { usePhoenixTicketPortfolio } from '@/features/trade/hooks/usePhoenixTicketPortfolio';
 import type { useTradeActionRecovery } from '@/features/trade/hooks/useTradeActionRecovery';
@@ -141,8 +140,7 @@ export function usePhoenixOrderFlow(input: {
   const warm = usePreparedPhoenixOrder({
     ...input, account,
     enabled: (phase === 'idle' || phase === 'indexing') && placed === null &&
-      input.recovery.checked && !input.recovery.pending &&
-      phoenixOpeningBlock(input.portfolioState.portfolio, input.market.venueRef) === null,
+      input.recovery.checked && !input.recovery.pending,
     portfolio: input.portfolioState.portfolio,
     signer: session.signer,
   });
@@ -207,7 +205,7 @@ export function usePhoenixOrderFlow(input: {
       const abort = new AbortController();
       controller.current?.abort();
       controller.current = abort;
-      const reviewSignal = reviewRequested || requiresRentReview(prepared.plan) ? abort.signal : undefined;
+      const reviewSignal = reviewRequested || requiresOrderReview(prepared.plan) ? abort.signal : undefined;
       return { plan: prepared.plan, prepared, ...(reviewSignal === undefined ? {} : { reviewSignal }) };
     }
 
@@ -329,7 +327,7 @@ export function usePhoenixOrderFlow(input: {
         triggerPrice: draft.triggerPrice,
       });
       let execution: PhoenixPreparedOrder | undefined;
-      const needsReview = reviewRequested || requiresRentReview(nextPlan);
+      const needsReview = reviewRequested || requiresOrderReview(nextPlan);
       if (nextPlan.walletFunding !== undefined || needsReview) {
         execution = await preparePhoenixOrderExecution({
           ...rpc, account, feePayer: account, plan: nextPlan, portfolio, readMarketMark,
@@ -466,8 +464,9 @@ export function usePhoenixOrderFlow(input: {
   };
 }
 
-function requiresRentReview(plan: PhoenixOrderPlan): boolean {
-  return plan.isolated?.needsRegistration === true || (plan.walletFunding?.rentLamports ?? 0n) > 0n;
+function requiresOrderReview(plan: PhoenixOrderPlan): boolean {
+  return plan.takeProfit !== null || plan.stopLoss !== null || plan.isolated?.needsRegistration === true ||
+    (plan.walletFunding?.rentLamports ?? 0n) > 0n;
 }
 
 async function waitForActivatedPortfolio(apiOrigin: string, account: string, signal: AbortSignal) {

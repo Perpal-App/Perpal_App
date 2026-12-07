@@ -118,7 +118,7 @@ export function usePhoenixPositionClose(input: {
     // close is priced behind it: the fee and the mark fill in and Close lights up when the quote lands.
     // The reader never waits for the dialog. (From the chart, the close goes at the chart's quote.)
     const question = chartQuote === undefined ? openConfirm({
-      title: `Close ${shown.side} ${shown.symbol}`,
+      title: `Close ${shown.side} ${shown.symbol}${shown.marginMode === 'isolated' ? ` · Position ${shown.subaccountIndex}` : ''}`,
       rows: [
         { label: 'Size', value: `${shown.amount} ${shown.symbol}` },
         { label: 'Mark price', value: null },
@@ -174,12 +174,13 @@ export function usePhoenixPositionClose(input: {
             { label: 'Mark price', value: `$${prepared.plan.markPrice}` },
             { label: 'Trading fee', value: `${formatAmount(amountFromBaseUnits(prepared.plan.estimatedFeeBaseUnits, 6))} USDC` },
             ...(returnFee === null ? [] : [
-              { label: 'To your wallet', value: 'All free USDC' },
-              { label: 'Return fee', value: returnRowValue(returnFee) },
-              { label: 'Return network fee', value: `Up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}` },
+              { label: 'Amount', value: 'All free USDC', section: 'Back to wallet' },
+              { label: 'Fee', value: returnRowValue(returnFee), section: 'Back to wallet' },
+              { label: 'Network fee', value: `Up to ${PHOENIX_NETWORK_FEE_CAP_TEXT}`, section: 'Back to wallet' },
             ]),
           ],
-          confirm: { label: returnFee === null ? 'Close' : 'Close and return', enabled: true },
+          // One short word; the return is spelled out in its own section above, and still runs after.
+          confirm: { label: 'Close', enabled: true },
           busy: false,
         });
         const approved = await question.answer;
@@ -192,7 +193,7 @@ export function usePhoenixPositionClose(input: {
         plan = { ...prepared.plan, markPrice: chartQuote.markPrice, expiresAtMs };
       }
       const intentStartedAtMs = chartQuote === undefined ? performance.now() : tappedAtMs;
-      stopClosing = showAppProgressToast(`Closing ${baseAsset}…`);
+      stopClosing = showAppProgressToast(`Closing ${shown.side} ${baseAsset}…`);
       const transaction = await execution;
       if (abort.signal.aborted) return;
       const result = await submitPhoenixOrder({

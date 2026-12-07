@@ -23,12 +23,15 @@ export function reviewPhoenixActivation(quote: PhoenixActivationQuote, signal: A
  */
 export function reviewPhoenixOrder(plan: PhoenixOrderPlan, asset: string, signal: AbortSignal): Promise<boolean> {
   if (plan.networkFeeLamports === undefined) return Promise.resolve(false);
-  const rent = (plan.isolated?.rentLamports ?? 0n) + (plan.walletFunding?.rentLamports ?? 0n);
+  const rent = (plan.setupRentLamports ?? 0n) + (plan.walletFunding?.rentLamports ?? 0n);
   return askConfirm({
     title: `${plan.side === 'long' ? 'Long' : 'Short'} ${asset} ${plan.leverage}×`,
     rows: [
       { label: plan.isolated === null ? 'Collateral' : 'Isolated margin', value: usdc(plan.collateralBaseUnits) },
       { label: 'Position size', value: `${plan.amount} ${asset}` },
+      ...(plan.takeProfit === null ? [] : [{ label: 'Take-profit trigger', value: `$${plan.takeProfit.stopPrice}` }]),
+      ...(plan.stopLoss === null ? [] : [{ label: 'Stop-loss trigger', value: `$${plan.stopLoss.stopPrice}` }]),
+      ...(plan.stopLossLimit === undefined ? [] : [{ label: 'Stop-loss price limit', value: `$${plan.stopLossLimit}` }]),
       { label: 'Liquidation', value: plan.risk?.liquidationPrice == null ? '—' : `$${plan.risk.liquidationPrice}` },
       { label: 'Trading fee', value: usdc(plan.estimatedFeeBaseUnits) },
       { label: 'Network fee', value: sol(plan.networkFeeLamports) },

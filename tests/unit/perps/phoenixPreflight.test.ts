@@ -50,6 +50,12 @@ it('discards a prebuilt order when collateral state, market, price bound, or exp
   expect(isPhoenixPreflightCurrent(execution, mark('BTC', 100), execution.revision, now)).toBe(false);
   expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100), 'other-revision', now)).toBe(false);
   expect(isPhoenixPreflightCurrent(execution, mark('SOL', 100), execution.revision, now + 8_000)).toBe(false);
+  const protectedOrder = { ...execution, plan: { ...execution.plan,
+    takeProfit: { clientOrderId: 'tp', stopPrice: '100.30' }, stopLoss: { clientOrderId: 'sl', stopPrice: '99.70' },
+  } };
+  expect(isPhoenixPreflightCurrent(protectedOrder, mark('SOL', 100.20), execution.revision, now)).toBe(true);
+  expect(isPhoenixPreflightCurrent(protectedOrder, mark('SOL', 100.30), execution.revision, now)).toBe(false);
+  expect(isPhoenixPreflightCurrent(protectedOrder, mark('SOL', 99.70), execution.revision, now)).toBe(false);
   const close = { ...execution, plan: { ...execution.plan, reduceOnly: true } };
   expect(isPhoenixPreflightCurrent(close, mark('SOL', 100), close.revision, now)).toBe(true);
   expect(isPhoenixPreflightCurrent({ ...close, revision: null }, mark('SOL', 100), null, now)).toBe(false);

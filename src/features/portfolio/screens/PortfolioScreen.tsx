@@ -2,13 +2,12 @@ import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { SkeletonText } from '@/components/feedback/Skeleton';
 import { AppScreen } from '@/components/layout/AppScreen';
-import { StatusRowSkeleton } from '@/components/ui/StatusRow';
 import { readAppConfig } from '@/config/appConfig';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { PhoenixPortfolioContent } from '@/features/portfolio/components/PhoenixPortfolioContent';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
+import { PhoenixProtectionHost } from '@/features/trade/public';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { layout, spacing } from '@/theme/tokens';
@@ -40,7 +39,7 @@ export function PortfolioScreen() {
 
   if (session.status === 'waiting-for-wallet') {
     if (mainWallet.status !== 'error' && mainWallet.status !== 'needs-recovery') {
-      return <LoadingState label="Restoring portfolio access" />;
+      return <PortfolioPlaceholder />;
     }
     return (
       <PortfolioState
@@ -65,7 +64,7 @@ export function PortfolioScreen() {
     session.status === 'restoring' ||
     session.status === 'activating'
   ) {
-    return <LoadingState label="Preparing portfolio" />;
+    return <PortfolioPlaceholder />;
   }
 
   if (session.status !== 'ready') {
@@ -84,17 +83,19 @@ export function PortfolioScreen() {
   }
 
   if (session.address === null || session.signer === null) {
-    return <LoadingState label="Restoring portfolio access" />;
+    return <PortfolioPlaceholder />;
   }
 
   return (
-    <PhoenixPortfolioContent
-      balances={walletBalances.balances}
-      onPhoenixRefresh={portfolio.refresh}
-      onLegacyRefresh={legacy.refresh}
-      snapshot={portfolio.snapshot}
-      legacySnapshot={legacy.snapshot}
-    />
+    <PhoenixProtectionHost>
+      <PhoenixPortfolioContent
+        balances={walletBalances.balances}
+        onPhoenixRefresh={portfolio.refresh}
+        onLegacyRefresh={legacy.refresh}
+        snapshot={portfolio.snapshot}
+        legacySnapshot={legacy.snapshot}
+      />
+    </PhoenixProtectionHost>
   );
 }
 
@@ -117,60 +118,32 @@ function PortfolioState({
 }
 
 /**
- * Widths for the summary placeholder. Deliberately uneven, because six identical bars
- * read as a table that failed to load rather than as figures on their way.
+ * The portfolio while the account is still being restored: the real screen with no data yet, so its
+ * own placeholders (the balance's bar, the asset rows' shapes) hold every element exactly where it
+ * will be, and the same component carries on when the data lands. Nothing is swapped and nothing
+ * moves; figures fade in where their placeholders were.
  */
-const SUMMARY_ROWS: readonly (readonly [number, number])[] = [
-  [104, 86],
-  [96, 78],
-  [128, 82],
-];
-
-/**
- * Stands in for `PhoenixPortfolioContent`'s header and summary at the same type
- * sizes and gaps, so the real figures land without moving anything.
- *
- * No spinner: a wheel says only "wait", while the shape of the screen that is coming
- * says what is being waited for — and this screen already knows that shape.
- */
-function LoadingState({ label }: { readonly label: string }) {
+function PortfolioPlaceholder() {
   return (
-    <AppScreen>
-      <View
-        accessibilityLabel={label}
-        accessibilityRole="progressbar"
-        style={styles.stateContainer}
-      >
-        <View style={styles.loadingHeader}>
-          <SkeletonText role="title" width={148} />
-          <SkeletonText role="bodyCompact" width={196} />
-        </View>
-        <View style={styles.loadingSummary}>
-          {SUMMARY_ROWS.map(([labelWidth, valueWidth]) => (
-            <StatusRowSkeleton
-              key={labelWidth}
-              labelWidth={labelWidth}
-              valueWidth={valueWidth}
-            />
-          ))}
-        </View>
-      </View>
-    </AppScreen>
+    <PhoenixPortfolioContent
+      balances={null}
+      legacySnapshot={null}
+      onLegacyRefresh={NOOP}
+      onPhoenixRefresh={NOOP}
+      snapshot={null}
+    />
   );
 }
-
+const NOOP = () => undefined;
 const styles = StyleSheet.create({
   stateContainer: {
     flexGrow: 1,
     width: '100%',
     maxWidth: layout.maxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: layout.screenPadding,
+    paddingHorizontal: layout.screenPaddingDense,
     paddingTop: spacing.lg,
     // The floating tab bar draws over this screen, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
   },
-  // Mirrors PhoenixPortfolioContent's own header and summary spacing exactly.
-  loadingHeader: { paddingBottom: spacing.lg },
-  loadingSummary: { gap: spacing.md },
 });

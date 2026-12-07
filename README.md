@@ -9,7 +9,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 - Sign in with an email code, Google or X.
 - Receive funds at one Solana address. Fund a new Phoenix order from that wallet in one approval when the transaction fits Solana's limits.
 - Phoenix mainnet markets, with charts, order books, trades and funding by market.
-- Isolated market orders with adjustable sizing and one open position per market. Existing cross-margin positions can still be closed.
+- Independently managed isolated positions, including multiple positions on the same market, with optional take-profit and stop-loss.
 - Confirm a full, reduce-only close from the position card or chart.
 - Phoenix USDC deposits, direct Solana withdrawals, and USDC/SOL swaps.
 - Home feed: account overview, Goal Check, Fear and Greed, market movers, news and major U.S. events.
@@ -133,9 +133,9 @@ Funding steps and orders save their progress to SecureStore before each send, an
 
 ## Trading
 
-The ticket sizes an order for an active Phoenix market from a USDC amount and the selected leverage. Each new position uses isolated margin. Perpal funds it with free Phoenix collateral and draws any shortfall from the main wallet. It creates the isolated account when needed and places the order in the same transaction. The main wallet signs and pays the network fee and any account rent in SOL. The device checks the active position, verifies the live quote, and simulates the transaction before broadcasting.
+The ticket sizes an order for an active Phoenix market from a USDC amount and the selected leverage. Each new position uses an empty isolated subaccount, even if the wallet already holds the same market. Perpal funds it with free Phoenix collateral and draws any shortfall from the main wallet. The main wallet signs and pays the network fee and any account rent in SOL. The device verifies the target subaccount and the live quote, then simulates the transaction before broadcasting.
 
-The ticket submits bounded market orders. Take-profit and stop-loss controls are unavailable in this integration. A full close uses a reduce-only order after confirming the exact position. Closing an isolated position returns released collateral to the trading balance in the same transaction.
+The ticket submits bounded market orders. Optional take-profit and stop-loss triggers are attached in the opening transaction and can be updated or removed from the position card. A full close uses a reduce-only order after confirming the exact position. Closing an isolated position returns released collateral to the trading balance in the same transaction.
 
 ## Market data
 

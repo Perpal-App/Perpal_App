@@ -8,6 +8,7 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { ProgressiveBlur } from '@/components/ui/ProgressiveBlur';
 import { readAppConfig, type AppConfigResult } from '@/config/appConfig';
 import { PhoenixOrderTicket } from '@/features/trade/components/orderTicket/PhoenixOrderTicket';
+import { PhoenixProtectionHost } from '@/features/trade/components/PhoenixProtectionHost';
 import { MarketMarkContext, useLiveMarkPrice } from '@/features/trade/hooks/useLiveMarkPrice';
 import { usePageMoving } from '@/navigation/tabs/pageScrollState';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
@@ -84,7 +85,7 @@ export function OrderTicketHost({
   return (
     <OpenTicketContext.Provider value={setSide}>
       <MarketMarkContext.Provider value={mark}>
-        <View style={styles.host}>
+        <PhoenixProtectionHost>
           {children}
           <ActionCard accessibilityLabel={`${market.baseAsset}-USD order`} onClose={close} visible={side !== null}>
             {/* Keyed by side, so the other side is always a fresh ticket, never this one with its side
@@ -105,7 +106,7 @@ export function OrderTicketHost({
               />
             ) : null}
           </ActionCard>
-        </View>
+        </PhoenixProtectionHost>
       </MarketMarkContext.Provider>
     </OpenTicketContext.Provider>
   );
@@ -158,7 +159,6 @@ export function OrderActionBar({ market }: { readonly market: PhoenixMarket }) {
 }
 
 const styles = StyleSheet.create({
-  host: { flex: 1 },
   bar: {
     gap: spacing.xs,
     paddingHorizontal: layout.screenPadding,

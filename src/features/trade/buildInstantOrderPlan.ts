@@ -21,6 +21,7 @@ export function buildInstantPhoenixOrderPlan(input: {
 }): PhoenixOrderPlan | null {
   const { account, draft, market, portfolio, recoveryClear, snapshot } = input;
   if (draft.action !== 'open' || draft.marginMode !== 'isolated' || !recoveryClear || !portfolio?.initialized || account === null) return null;
+  if (draft.tpSlEnabled) return null;
   if (Date.now() - portfolio.fetchedAtMs > PORTFOLIO_MAX_AGE_MS) return null;
 
   const collateral = parseAmount(draft.collateral, 6).baseUnits;
@@ -45,9 +46,6 @@ export function buildInstantPhoenixOrderPlan(input: {
     walletFundingAddress: account,
     side: draft.side,
     snapshot,
-    ...(draft.tpSlEnabled
-      ? { stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit }
-      : {}),
     triggerPrice: draft.triggerPrice,
   });
   return plan.isolated?.needsRegistration || plan.walletFunding !== undefined ? null : plan;

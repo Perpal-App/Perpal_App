@@ -19,7 +19,7 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 
 import { getPhoenixDepositInstructions } from './phoenixCollateralInstructions';
 import { readPhoenixWalletCollateral } from './phoenixDeposit';
-import { assertPhoenixOpeningDestination, buildPhoenixIsolatedSetup } from './phoenixIsolatedMargin';
+import { assertPhoenixOpeningAccount, assertPhoenixOpeningDestination, buildPhoenixIsolatedSetup } from './phoenixIsolatedMargin';
 import {
   fetchPhoenixMarketConfig, fetchPhoenixPrice, isPhoenixPriceCurrent,
   phoenixFormatTicks, phoenixMarketAcceptsOrders,
@@ -31,7 +31,8 @@ import { projectPhoenixOpeningRisk } from './phoenixOrderRisk';
 import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
-import { isPhoenixPreflightCurrent, quotePhoenixOrderTransaction } from './phoenixOrderPreflight';
+import { isPhoenixPreflightCurrent, quotePhoenixOrderTransaction, type PhoenixRentAccount } from './phoenixOrderPreflight';
+import { buildPhoenixProtectionInstructions, phoenixProtectionPrices, readPhoenixProtection } from './phoenixProtectionInstructions';
 import { watchPhoenixOrder } from './phoenixOrderTracking';
 import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
@@ -85,10 +86,11 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
     phoenixBlockhashLifetime({ ...input, rpcUrl: config.value.api.rpcUrl }),
   ]);
   const quote = await quotePhoenixOrderTransaction({ ...input, rpcUrl: config.value.api.rpcUrl }, order.instructions,
-    input.plan.expiresAtMs, order.reviewedRent, !input.plan.reduceOnly, lifetime.blockhash);
+    input.plan.expiresAtMs, order.rentAccounts, !input.plan.reduceOnly, lifetime.blockhash);
   return {
     ...quote, ...lifetime, payer: input.feePayer, origin: input.apiOrigin, revision,
-    plan: { ...input.plan, networkFeeLamports: quote.feeLamports },
+    plan: { ...input.plan, networkFeeLamports: quote.feeLamports, setupRentLamports: quote.rentLamports,
+      ...(order.stopLossLimit === null ? {} : { stopLossLimit: order.stopLossLimit }) },
     validUntilMs: Math.min(Date.now() + 8_000, input.plan.expiresAtMs),
   };
 }
@@ -104,7 +106,7 @@ export async function submitPhoenixOrder(input: OrderInput & MarketMarkReader & 
   readonly prepared?: PhoenixPreparedOrder | undefined;
 }): Promise<PhoenixOrderSubmission> {
   const { plan } = input;
-  const result = await submit(input, (forceFresh) => orderInstructions(input, forceFresh ? undefined : input.portfolio),
+  const result = await submitPhoenixCommand(input, (forceFresh) => orderInstructions(input, forceFresh ? undefined : input.portfolio),
     plan.clientOrderId, plan.traceId,
     plan.expiresAtMs, plan.networkFeeLamports, { plan, prepared: input.prepared, readMarketMark: input.readMarketMark, timing: {
       provider: 'phoenix', action: plan.action, intentStartedAtMs: input.intentStartedAtMs, traceId: plan.traceId,
@@ -122,7 +124,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
     throw new Error('The reviewed funding wallet changed.');
   }
   if (plan.triggerPrice !== null ||
-      plan.stopLoss !== null || plan.takeProfit !== null || (isolated === null) !== (plan.marginMode === 'cross') ||
+      (isolated === null) !== (plan.marginMode === 'cross') ||
       (plan.orderType !== 'market' && plan.orderType !== 'limit')) {
     throw new Error('This Phoenix order type is unavailable.');
   }
@@ -153,7 +155,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   if (fee > plan.estimatedFeeBaseUnits) {
     throw new Error('The Phoenix trading fee changed. Review the order again.');
   }
-  if (!plan.reduceOnly) assertPhoenixOpeningDestination(portfolio, plan.symbol, isolated);
+  if (!plan.reduceOnly) assertPhoenixOpeningDestination(portfolio, isolated);
   if (plan.reduceOnly) {
     const current = portfolio.positions.find((position) =>
       position.symbol === plan.symbol && position.side === plan.side &&
@@ -264,16 +266,30 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
     instructions.push(phoenixInstruction(transfer));
   }
   instructions.push(phoenixInstruction(ix));
+  const rentAccounts: PhoenixRentAccount[] = isolated?.needsRegistration && isolated.rentLamports !== null
+    ? [{ address: traderAddress, maxLamports: isolated.rentLamports }] : [];
+  let stopLossLimit: string | null = null;
+  if (plan.takeProfit !== null || plan.stopLoss !== null) {
+    if (plan.reduceOnly || plan.orderType !== 'market') throw new Error('TP/SL needs a market entry.');
+    const config = readAppConfig();
+    if (!config.ok) throw new Error('Trading configuration is unavailable.');
+    const protection = { ...input, rpcUrl: config.value.api.rpcUrl, client, market, subaccountIndex, side: plan.side };
+    const state = await readPhoenixProtection(protection);
+    if (state.current !== undefined) throw new Error('TP/SL account is already in use.');
+    const prices = phoenixProtectionPrices({ takeProfit: plan.takeProfit?.stopPrice ?? '', stopLoss: plan.stopLoss?.stopPrice ?? '' }, market, plan.side, fresh);
+    const bracket = await buildPhoenixProtectionInstructions({ ...protection, state, prices });
+    stopLossLimit = bracket.stopLossLimit;
+    if (plan.stopLossLimit !== undefined && stopLossLimit !== plan.stopLossLimit) throw new Error('Stop-loss limit changed. Review again.');
+    instructions.push(...bracket.instructions);
+    if (bracket.rentAddress !== null) rentAccounts.push({ address: bracket.rentAddress });
+  }
   if (isolated !== null && plan.reduceOnly) {
     const release = await client.ixs.buildTransferCollateralChildToParent({
       authority, traderPdaIndex: 0, childSubaccountIndex: subaccountIndex,
     });
     instructions.push(phoenixInstruction(release));
   }
-  const reviewedRent = isolated?.needsRegistration && isolated.rentLamports !== null
-    ? { address: traderAddress, maxLamports: isolated.rentLamports }
-    : undefined;
-  return { instructions, reviewedRent };
+  return { instructions, rentAccounts, stopLossLimit };
 }
 
 export async function cancelPhoenixOrder(input: OrderInput & {
@@ -296,7 +312,7 @@ export async function cancelPhoenixOrder(input: OrderInput & {
     orders: [{ priceInTicks: order.priceTicks, orderSequenceNumber: order.orderId }],
   });
   try {
-    await submit(input, () => ({ instructions: [phoenixInstruction(ix)] }), traceId, traceId, Date.now() + 30_000);
+    await submitPhoenixCommand(input, () => ({ instructions: [phoenixInstruction(ix)] }), traceId, traceId, Date.now() + 30_000);
   } catch (cause) {
     if (cause instanceof PhoenixCommandPendingError) return { orderStatus: null, status: 'pending', traceId };
     throw cause;
@@ -304,11 +320,11 @@ export async function cancelPhoenixOrder(input: OrderInput & {
   return { orderStatus: 'cancelled', status: 'cancelled', traceId };
 }
 
-async function submit(
+export async function submitPhoenixCommand(
   input: OrderInput,
   prepare: (forceFresh: boolean) => {
     readonly instructions: readonly TransactionInstruction[];
-    readonly reviewedRent?: { readonly address: string; readonly maxLamports: bigint } | undefined;
+    readonly rentAccounts?: readonly PhoenixRentAccount[];
   } | ReturnType<typeof orderInstructions>,
   idempotencyKey: string,
   traceId: string,
@@ -320,6 +336,7 @@ async function submit(
     readonly readMarketMark?: MarketMarkReader['readMarketMark'];
     readonly timing: TradeTimingContext;
   },
+  checkBeforeBroadcast?: () => Promise<void>,
 ) {
   const config = readAppConfig();
   if (!config.ok) throw new Error('Trading configuration is unavailable.');
@@ -348,13 +365,16 @@ async function submit(
       const [built, publicSigner] = await Promise.all([preparation, signer]);
       const reuse = usable && recovery !== 'confirmed' && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!());
       const transaction = reuse ? prepared : await (async () => {
-        const [{ instructions, reviewedRent }, lifetime] = built !== null && recovery !== 'confirmed'
+        const [{ instructions, rentAccounts }, lifetime] = built !== null && recovery !== 'confirmed'
           ? built : await fresh(opening !== null || recovery === 'confirmed');
         const includePriority = order !== undefined && !order.plan.reduceOnly && reviewedFeeLamports === undefined;
-        const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, reviewedRent, includePriority, lifetime.blockhash);
+        const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, rentAccounts ?? [], includePriority, lifetime.blockhash);
         return { ...quote, ...lifetime };
       })();
-      const { unsignedTransaction, feeLamports, instructions, blockhash, lastValidBlockHeight } = transaction;
+      const { unsignedTransaction, feeLamports, rentLamports, instructions, blockhash, lastValidBlockHeight } = transaction;
+      if (order?.plan.setupRentLamports !== undefined && rentLamports > order.plan.setupRentLamports) {
+        throw new Error('Account rent changed. Review again.');
+      }
       if (reviewedFeeLamports !== undefined && feeLamports > reviewedFeeLamports) {
         throw new Error('The network fee changed. Review the order again.');
       }
@@ -393,10 +413,14 @@ async function submit(
             }
             if (revision === null) {
               const current = await fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal);
-              assertPhoenixOpeningDestination(current, opening.symbol, opening.isolated);
-              if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
+              assertPhoenixOpeningDestination(current, opening.isolated);
             }
           }
+          if (opening?.isolated != null && !opening.isolated.needsRegistration) {
+            await assertPhoenixOpeningAccount({ ...rpc, isolated: opening.isolated });
+          }
+          await checkBeforeBroadcast?.();
+          if (Date.now() >= expiresAtMs || input.signal?.aborted) throw new Error('The quote expired. Review it again.');
           await writePendingTradeAction({
             amountBaseUnits: '0',
             expiresAtMs,
@@ -415,6 +439,7 @@ async function submit(
             logTradeTiming(order.timing, 'sign_and_checkpoint', signingStartedAt, 'ok');
             watchPhoenixOrder({
               ...rpc, signature, clientOrderId: order.plan.clientOrderId, symbol: order.plan.symbol, timing: order.timing,
+              action: order.plan.action, side: order.plan.side,
             });
           }
         },

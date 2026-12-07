@@ -10,8 +10,11 @@ import {
   unsignedBytes, verifyPhoenixInstructions, type PhoenixRpc,
 } from './phoenixTransactions';
 
+export type PhoenixRentAccount = { readonly address: string; readonly maxLamports?: bigint };
+
 export function isPhoenixPreflightCurrent(input: {
-  readonly plan: Pick<PhoenixOrderPlan, 'symbol' | 'orderType' | 'slippagePercent' | 'markPrice' | 'signedSide' | 'reduceOnly'>;
+  readonly plan: Pick<PhoenixOrderPlan, 'symbol' | 'orderType' | 'slippagePercent' | 'markPrice' | 'signedSide' | 'reduceOnly'> &
+    Partial<Pick<PhoenixOrderPlan, 'takeProfit' | 'stopLoss'>>;
   readonly revision: string | null;
   readonly validUntilMs: number;
 }, live: PhoenixMarketSnapshot, revision: string | null, now = Date.now()): boolean {
@@ -19,6 +22,12 @@ export function isPhoenixPreflightCurrent(input: {
   if (now >= input.validUntilMs || revision !== input.revision || (plan.reduceOnly && revision === null) ||
       live.venueRef !== plan.symbol || !isPhoenixPriceCurrent(live, now)) return false;
   if (plan.orderType !== 'market') return true;
+  const breached = (trigger: { readonly stopPrice: string } | null | undefined, above: boolean) => {
+    if (trigger == null) return false;
+    const price = parseDecimal(trigger.stopPrice, live.price.decimals);
+    return above ? live.price.baseUnits >= price : live.price.baseUnits <= price;
+  };
+  if (breached(plan.takeProfit, plan.signedSide === 'bid') || breached(plan.stopLoss, plan.signedSide === 'ask')) return false;
   const tolerance = parseDecimal(plan.slippagePercent, 2);
   const mark = parseDecimal(plan.markPrice, 10);
   return plan.signedSide === 'bid'
@@ -30,7 +39,7 @@ export async function quotePhoenixOrderTransaction(
   input: PhoenixRpc & { readonly account: string; readonly feePayer: string },
   instructions: readonly TransactionInstruction[],
   expiresAtMs: number,
-  reviewedRent: { readonly address: string; readonly maxLamports: bigint } | undefined,
+  rentAccounts: readonly PhoenixRentAccount[],
   prepareWithPriority: boolean,
   recentBlockhash: string,
 ) {
@@ -53,20 +62,24 @@ export async function quotePhoenixOrderTransaction(
     throw cause;
   }
   const { feeLamports, accountLamports } = await quotePhoenixTransaction(
-    transaction, input, reviewedRent === undefined ? [] : [reviewedRent.address],
+    transaction, input, rentAccounts.map(({ address }) => address),
   ).catch((cause: unknown) => {
     if (prepareWithPriority && cause instanceof PhoenixTransactionSimulationError && cause.exceedsComputeBudget) {
       throw new Error('Order exceeds Solana limits.');
     }
     throw cause;
   });
-  if (reviewedRent !== undefined && (accountLamports[0] == null || accountLamports[0] > reviewedRent.maxLamports)) {
-    throw new Error('The Phoenix account rent changed. Review the order again.');
-  }
+  const rentLamports = rentAccounts.reduce((total, account, index) => {
+    const rent = accountLamports[index];
+    if (rent == null || (account.maxLamports !== undefined && rent > account.maxLamports)) {
+      throw new Error('The Phoenix account rent changed. Review the order again.');
+    }
+    return total + rent;
+  }, 0n);
   if (feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS || Date.now() >= expiresAtMs || input.signal?.aborted) {
     throw new Error('The Solana fee or quote changed. Review the order again.');
   }
-  return { unsignedTransaction, feeLamports, instructions: quotedInstructions };
+  return { unsignedTransaction, feeLamports, rentLamports, instructions: quotedInstructions };
 }
 
 // Mainnet's per-transaction maximum limits the fee even when the default compute limit is used.

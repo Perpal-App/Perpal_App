@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 
 import {
-  phoenixOpeningBlock, quotePhoenixIsolatedRent, selectPhoenixIsolatedAccount, type PhoenixIsolatedOrder,
+  quotePhoenixIsolatedRent, selectPhoenixIsolatedAccount, type PhoenixIsolatedOrder,
 } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import {
   isPhoenixPriceCurrent,
@@ -81,6 +81,8 @@ export type PhoenixOrderPlan = {
   readonly traceId: string;
   readonly owner?: string;
   readonly networkFeeLamports?: bigint;
+  readonly setupRentLamports?: bigint;
+  readonly stopLossLimit?: string;
   readonly walletFunding?: {
     readonly owner: string;
     readonly amountBaseUnits: bigint;
@@ -170,8 +172,7 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
   if (!Number.isInteger(leverage) || leverage < 1 || leverage > input.market.maxLeverage) {
     throw new PhoenixOrderValidationError(`Use 1× to ${input.market.maxLeverage}× leverage.`);
   }
-  if (input.triggerPrice ||
-      input.takeProfitPrice || input.stopLossPrice || isStopOrder(input.orderType)) {
+  if (input.triggerPrice || isStopOrder(input.orderType)) {
     throw new PhoenixOrderValidationError('Use a market or limit order.');
   }
   if (input.action === 'close' && position === undefined) {
@@ -183,10 +184,9 @@ export function buildPhoenixOrderPlan(input: PhoenixOrderPlanInput): PhoenixOrde
   if (input.action === 'open' && input.collateralBaseUnits <= 0n) {
     throw new PhoenixOrderValidationError('Enter an amount above 0.');
   }
-  if (input.action === 'open') {
-    const block = phoenixOpeningBlock(input.portfolio, input.market.venueRef);
-    if (block !== null) throw new PhoenixOrderValidationError(block);
-    if (input.marginMode === 'cross') throw new PhoenixOrderValidationError('New positions use isolated margin.');
+  if (input.action === 'open' && input.marginMode === 'cross') throw new PhoenixOrderValidationError('New positions use isolated margin.');
+  if (input.orderType !== 'market' && (input.takeProfitPrice || input.stopLossPrice)) {
+    throw new PhoenixOrderValidationError('TP/SL needs a market entry.');
   }
   if (!input.market.tradingAvailable) throw new PhoenixOrderValidationError('Trading unavailable here.');
   const config = input.portfolio.riskContext?.markets.get(input.market.venueRef);

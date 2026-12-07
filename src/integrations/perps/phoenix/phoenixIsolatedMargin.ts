@@ -1,7 +1,9 @@
 import {
-  buildRegisterTraderIxResolved, MarginType, MAX_SUBACCOUNTS, toMaxPositions, type Authority, type PhoenixClient,
+  buildRegisterTraderIxResolved, decodeTrader, MarginType, MAX_SUBACCOUNTS, toMaxPositions, type Authority, type PhoenixClient,
 } from '@ellipsis-labs/rise';
+import { base64 } from '@scure/base';
 import { PublicKey, Transaction } from '@solana/web3.js';
+import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 
 import type { PhoenixIsolatedAccount, PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { PhoenixOrderValidationError } from './phoenixOrderValidation';
@@ -17,27 +19,46 @@ export type PhoenixIsolatedOrder = {
   readonly rentLamports: bigint | null;
 };
 
-export function phoenixOpeningBlock(portfolio: Pick<PhoenixPortfolioSnapshot, 'positions' | 'orders'> | null, symbol: string): string | null {
-  if (portfolio?.positions.some((row) => row.symbol === symbol)) return 'Position already open';
-  if (portfolio?.orders.some((row) => row.symbol === symbol)) return 'Order already open';
-  return null;
-}
-
 export function assertPhoenixOpeningDestination(
   portfolio: PhoenixPortfolioSnapshot,
-  symbol: string,
   isolated: PhoenixIsolatedOrder | null,
 ): void {
   if (!portfolio.initialized) throw new PhoenixOrderValidationError('Phoenix account unavailable.');
-  const block = phoenixOpeningBlock(portfolio, symbol);
-  if (block !== null) throw new PhoenixOrderValidationError(block);
   if (isolated === null) throw new PhoenixOrderValidationError('New positions use isolated margin.');
   const accounts = portfolio.riskContext?.isolatedAccounts;
   if (accounts === undefined) throw new PhoenixOrderValidationError('Isolated accounts unavailable.');
   const account = accounts.find((row) => row.subaccount.subaccountIndex === isolated.subaccountIndex);
-  if (isolated.needsRegistration ? account !== undefined : account === undefined || !isUnused(account)) {
+  if ((isolated.needsRegistration ? account !== undefined : account === undefined || !isUnused(account)) ||
+      portfolio.positions.some((row) => row.subaccountIndex === isolated.subaccountIndex) ||
+      portfolio.orders.some((row) => row.subaccountIndex === isolated.subaccountIndex)) {
     throw new PhoenixOrderValidationError('Trading account changed. Review again.');
   }
+}
+
+/** The indexer can trail a fill. Check the target PDA before a signed entry can reuse it. */
+export async function assertPhoenixOpeningAccount(input: PhoenixRpc & {
+  readonly account: string;
+  readonly apiOrigin: string;
+  readonly isolated: PhoenixIsolatedOrder;
+}): Promise<void> {
+  const { client } = await verifiedPhoenixClient(input.apiOrigin);
+  const { account, isolated } = input;
+  const address = await client.pda.getTraderAddress({ authority: account as Authority, traderPdaIndex: 0,
+    subaccountIndex: isolated.subaccountIndex });
+  const { value } = await signedSolanaRpc<{ readonly value: null | {
+    readonly owner: string;
+    readonly data: readonly [string, 'base64'];
+  } }>({ ...input, method: 'getAccountInfo', params: [address, { encoding: 'base64', commitment: 'confirmed' }] });
+  if (isolated.needsRegistration && value === null) return;
+  if (!isolated.needsRegistration && value?.owner === client.pda.getProgramAddress()) {
+    const trader = decodeTrader(base64.decode(value.data[0]));
+    if (trader.authority === account && trader.traderPdaIndex === 0 && trader.traderSubaccountIndex === isolated.subaccountIndex &&
+        trader.maxPositions === toMaxPositions(MarginType.Isolated) && trader.positions.len === 0n &&
+        trader.state.quoteLotCollateral === 0n && trader.numMarketsWithSplines === 0 &&
+        trader.occupiedConditionalOrderIndices.length === 0 && trader.lockedDeposit === null &&
+        !trader.spotCollaterals.some(({ balance }) => balance !== 0n)) return;
+  }
+  throw new PhoenixOrderValidationError('Trading account changed. Review again.');
 }
 
 export function selectPhoenixIsolatedAccount(portfolio: PhoenixPortfolioSnapshot): {

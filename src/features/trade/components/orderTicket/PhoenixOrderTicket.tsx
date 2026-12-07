@@ -1,6 +1,6 @@
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react-native-reanimated';
 
 import { Collapsible } from '@/components/motion/Collapsible';
@@ -18,6 +18,7 @@ import { LeverageEditor } from '@/features/trade/components/orderTicket/Leverage
 import { OptionCard } from '@/features/trade/components/orderTicket/OptionCard';
 import { OrderPlacedCard } from '@/features/trade/components/orderTicket/OrderPlacedCard';
 import { PercentPresets } from '@/features/trade/components/orderTicket/PercentPresets';
+import { ProtectionPriceFields } from '@/features/trade/components/orderTicket/ProtectionPriceFields';
 import { TradingWalletTicketState } from '@/features/trade/components/orderTicket/TradingWalletTicketState';
 import { entryBaseUnits, orderBlock } from '@/features/trade/components/orderTicket/orderBlock';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
@@ -33,7 +34,6 @@ import {
 import { usePhoenixOrderFlow } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { usePhoenixTicketAccount } from '@/features/trade/hooks/usePhoenixTicketAccount';
 import { useTicketEditing } from '@/features/trade/hooks/useTicketEditing';
-import { phoenixOpeningBlock } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import { minimumPhoenixOrderNotional } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
@@ -75,6 +75,7 @@ export function PhoenixOrderTicket(props: {
 }) {
   const ticket = useOrderTicketDraft(props.market.maxLeverage);
   const { clearAfterOrder, draft, restart, setPreset } = ticket;
+  const [protectionOpen, setProtectionOpen] = useState(false);
   const account = usePhoenixTicketAccount({
     apiOrigin: props.apiOrigin,
     rpcUrl: props.rpcUrl,
@@ -113,6 +114,7 @@ export function PhoenixOrderTicket(props: {
     reset();
     restart(props.market.maxLeverage);
     editing.close();
+    setProtectionOpen(false);
     return flow.abortPending;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- market or identity change only
   }, [props.market.maxLeverage, props.market.venueRef, session.mainWalletAddress, session.status]);
@@ -142,8 +144,7 @@ export function PhoenixOrderTicket(props: {
   const collateral = entryAmount(draft.entry);
   const size = positionSizeEstimate(collateral, draft.leverage);
   const committed = entryBaseUnits(draft.entry);
-  const openingBlock = phoenixOpeningBlock(portfolio, props.market.venueRef);
-  const block = openingBlock ?? orderBlock({
+  const block = orderBlock({
     availableBaseUnits: available,
     entry: draft.entry,
     minimum: {
@@ -205,7 +206,7 @@ export function PhoenixOrderTicket(props: {
               accessibilityHint="Opens leverage"
               expanded={editor === 'leverage'}
               icon={(glyph) => <Icon3D name="leverage" size={glyph.size} />}
-              onToggle={editing.toggle}
+              onToggle={() => { setProtectionOpen(false); Keyboard.dismiss(); editing.toggle(); }}
               title="Leverage"
               value={`${draft.leverage}×`}
             >
@@ -217,6 +218,20 @@ export function PhoenixOrderTicket(props: {
                 tone={tone}
                 value={draft.leverage}
               />
+            </OptionCard>
+            <OptionCard
+              accessibilityHint="Edit take-profit and stop-loss prices"
+              expanded={protectionOpen}
+              icon={({ size }) => <Icon3D name="target" size={size} />}
+              onToggle={() => {
+                editing.close();
+                if (protectionOpen) Keyboard.dismiss();
+                setProtectionOpen(!protectionOpen);
+              }}
+              title="Take profit / stop loss"
+              value={draft.protection.takeProfit || draft.protection.stopLoss ? 'Set' : undefined}
+            >
+              <ProtectionPriceFields onChange={(prices) => { reset(); ticket.setProtection(prices); }} prices={draft.protection} />
             </OptionCard>
           </MorphView>
 
@@ -238,20 +253,20 @@ export function PhoenixOrderTicket(props: {
                 ) : null}
               </View>
             </Collapsible>
-            <Collapsible collapsed={cannotFund || editor !== null} spaceAfter={spacing.sm}>
+            <Collapsible collapsed={cannotFund || editor !== null || protectionOpen} spaceAfter={spacing.sm}>
               <PercentPresets onSelect={pickPreset} selected={draft.preset} tone={tone} />
             </Collapsible>
             {/* The keypad folds away while the leverage editor is open. */}
-            <Collapsible collapsed={cannotFund || editor === 'leverage'} grow spaceAfter={spacing.xs}>
+            <Collapsible collapsed={cannotFund || editor === 'leverage' || protectionOpen} grow spaceAfter={spacing.xs}>
               <AmountKeypad onClear={editing.clearKey} onKey={editing.pressKey} />
             </Collapsible>
             {/* Keyed by mode, so switching swaps one action for the other in the same place, the new one
                 fading up over where the old one was. */}
             <MorphView fadeIn key={editor === null ? 'place' : 'done'}>
-              {editor === null ? (
+              {editor === null && !protectionOpen ? (
                 <TicketPrimaryAction
                   block={block}
-                  cannotFund={cannotFund && openingBlock === null}
+                  cannotFund={cannotFund}
                   onPlace={place}
                   onRequestFunding={props.onRequestFunding}
                   phase={phase}
@@ -260,7 +275,9 @@ export function PhoenixOrderTicket(props: {
                   firstTradeAction={flow.awaitingFirstOrder ? 'review' : portfolio.initialized ? undefined : 'activate'}
                 />
               ) : (
-                <ChunkyButton accessibilityHint="Closes the open option" label="Done" onPress={editing.close} variant="orange" />
+                <ChunkyButton accessibilityHint="Closes the open option" label="Done" onPress={() => {
+                  Keyboard.dismiss(); editing.close(); setProtectionOpen(false);
+                }} variant="orange" />
               )}
             </MorphView>
           </MorphView>
