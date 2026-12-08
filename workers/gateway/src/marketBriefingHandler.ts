@@ -1,14 +1,15 @@
-import { EVENTS_FEED_VERSION, EVENTS_FEED_VERSION_PARAM } from '../../../src/integrations/market-data/eventsFeedProtocol';
+import { EVENTS_FEED_VERSION, EVENTS_FEED_VERSION_PARAM, EVENTS_ONLY_VIEW } from '../../../src/integrations/market-data/eventsFeedProtocol';
 
 import {
   ConfigurationError,
   resolveCoinGeckoConfig,
+  resolveEconomicCalendarUrl,
   resolvePublicMarketBriefingConfig,
   type PublicMarketBriefingConfig,
   type WorkerEnv,
 } from './env';
 import { isOriginAllowed, readJsonBody } from './http';
-import { parseCoinGeckoNews, parsePublicMarketBriefing } from './marketBriefing';
+import { parseCoinGeckoNews, parseEconomicCalendar, parsePublicMarketBriefing } from './marketBriefing';
 import { addNewsTokenMarkets } from './newsTokenMarkets';
 
 export const MARKET_BRIEFING_PATH = '/v1/market-briefing';
@@ -48,7 +49,8 @@ export async function handleMarketBriefingRequest(
   }
   const requestUrl = new URL(request.url);
   const query = requestUrl.searchParams;
-  if (requestUrl.search !== '' && (query.size !== 1 || query.get(EVENTS_FEED_VERSION_PARAM) !== EVENTS_FEED_VERSION)) {
+  const eventsOnly = query.size === 1 && query.get('view') === EVENTS_ONLY_VIEW;
+  if (!eventsOnly && requestUrl.search !== '' && (query.size !== 1 || query.get(EVENTS_FEED_VERSION_PARAM) !== EVENTS_FEED_VERSION)) {
     return result(errorResponse(400, 'query_not_supported', traceId), 'rejected');
   }
 
@@ -57,7 +59,7 @@ export async function handleMarketBriefingRequest(
   }
 
   const rateLimit = await env.GLOBAL_RATE_LIMITER.limit({
-    key: `mainnet:${MARKET_BRIEFING_PATH}`,
+    key: `mainnet:${MARKET_BRIEFING_PATH}${eventsOnly ? ':events' : ''}`,
   });
 
   if (!rateLimit.success) {
@@ -65,7 +67,6 @@ export async function handleMarketBriefingRequest(
   }
 
   try {
-    const config = resolvePublicMarketBriefingConfig(env);
     const cache = await caches.open(CACHE_NAME);
     query.delete(EVENTS_FEED_VERSION_PARAM);
     const cacheKey = new Request(requestUrl.toString());
@@ -76,7 +77,7 @@ export async function handleMarketBriefingRequest(
     }
 
     const started = performance.now();
-    const response = await fetchBriefing(config, env, traceId);
+    const response = eventsOnly ? await fetchEvents(env) : await fetchBriefing(resolvePublicMarketBriefingConfig(env), env, traceId);
     context.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
     return result(response, 'ok', performance.now() - started);
   } catch (cause) {
@@ -97,6 +98,14 @@ export async function handleMarketBriefingRequest(
       'error',
     );
   }
+}
+
+async function fetchEvents(env: WorkerEnv): Promise<Response> {
+  const nowMs = Date.now();
+  const calendar = await fetchJson('FXMacroData calendar', economicCalendarWindow(resolveEconomicCalendarUrl(env), nowMs), AbortSignal.timeout(4_000));
+  const events = parseEconomicCalendar(calendar, nowMs);
+  if (events === null) throw new Error('The official calendar is unavailable.');
+  return new Response(JSON.stringify({ events, fetchedAtMs: nowMs }), { headers: JSON_HEADERS });
 }
 
 async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv, traceId: string): Promise<Response> {

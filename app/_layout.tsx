@@ -1,5 +1,6 @@
 import { hide } from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
@@ -14,6 +15,7 @@ import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScr
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
+import { warmHomeEvents } from '@/integrations/market-data/homeEvents';
 import { PhoenixAccountMonitors } from '@/integrations/perps/phoenix/PhoenixAccountMonitors';
 import { AuthNavigationGate } from '@/navigation/AuthNavigationGate';
 import { colors } from '@/theme/tokens';
@@ -29,6 +31,8 @@ import { TradingSessionProvider } from '@/wallet/trading/TradingSessionProvider'
  */
 export default function RootLayout() {
   const config = readAppConfig();
+  const calendarUrl = config.ok ? config.value.api.marketBriefingUrl : '';
+  useEffect(() => { if (calendarUrl !== '') void warmHomeEvents(calendarUrl); }, [calendarUrl]);
 
   return (
     <GestureHandlerRootView onLayout={hide} style={styles.root}>

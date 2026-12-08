@@ -71,12 +71,27 @@ export function parsePublicMarketBriefing(
     throw new Error('News sources returned no valid articles.');
   }
 
-  // No calendar, or one that is not current official data, means no events rather than no briefing.
-  const root = calendar === null ? {} : record(calendar);
-  const quality = calendar === null ? {} : record(root.data_quality);
-  const officialCalendar = calendar !== null && quality.is_official === true && quality.is_stale !== true;
+  const events = parseEconomicCalendar(calendar, nowMs);
+  return {
+    events: events ?? [],
+    fetchedAtMs: nowMs,
+    news,
+    source: [
+      primaryNews.length > 0 ? 'CoinGecko' : null,
+      cryptoRss === null ? null : 'CoinDesk',
+      marketsRss === null ? null : 'MarketWatch',
+      fedRss === null ? null : 'Federal Reserve',
+      events === null ? null : 'FXMacroData',
+    ].filter((name) => name !== null).join(' · '),
+  };
+}
 
-  const events = (officialCalendar ? array(root.data) : [])
+/** Null means the provider has not supplied a current official calendar. */
+export function parseEconomicCalendar(calendar: unknown, nowMs: number): readonly BriefingEvent[] | null {
+  const root = record(calendar);
+  const quality = record(root.data_quality);
+  if (quality.is_official !== true || quality.is_stale === true || !Array.isArray(root.data)) return null;
+  return array(root.data)
     .flatMap((value) => {
       const item = record(value);
       const event = text(item.name, 160);
@@ -108,18 +123,6 @@ export function parsePublicMarketBriefing(
     .sort((left, right) => left.scheduledAtMs - right.scheduledAtMs)
     .slice(-40);
 
-  return {
-    events,
-    fetchedAtMs: nowMs,
-    news,
-    source: [
-      primaryNews.length > 0 ? 'CoinGecko' : null,
-      cryptoRss === null ? null : 'CoinDesk',
-      marketsRss === null ? null : 'MarketWatch',
-      fedRss === null ? null : 'Federal Reserve',
-      officialCalendar ? 'FXMacroData' : null,
-    ].filter((name) => name !== null).join(' · '),
-  };
 }
 
 export function parseCoinGeckoNews(value: unknown, nowMs: number): readonly BriefingArticle[] {

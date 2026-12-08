@@ -5,7 +5,7 @@ import { parseMarketNewsArticle } from '@/integrations/market-data/marketBriefin
 import { isSwapTokenDecimals, type SwapToken } from './stablecoinSwapTypes';
 import { isSwapMint, SWAP_TOKEN_SEARCH_OPERATION, SWAP_TOKEN_SEARCH_PATH } from './swapExitQuoteProtocol';
 import {
-  isCoinGeckoCoinId, SWAP_TOKEN_CONTEXT_PATH, SWAP_TOKEN_NEWS_PATH, SWAP_TRENDING_PATH, TOKEN_NEWS_LIMIT, tokenProfileLink,
+  isCoinGeckoCoinId, parseDexImageUrl, SWAP_TOKEN_CONTEXT_PATH, SWAP_TOKEN_NEWS_PATH, SWAP_TRENDING_PATH, TOKEN_NEWS_LIMIT, tokenProfileLink,
   type SwapTokenMarketCheck, type SwapTokenMarketContext, type SwapTokenPool, type SwapTokenProfile,
   type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
 } from './swapTokenCatalogProtocol';
@@ -113,7 +113,7 @@ export async function fetchSwapTokenMarketCheck(
     freezeAuthority: typeof value.freezeAuthority === 'boolean' ? value.freezeAuthority : null,
     top10Pct: typeof share === 'number' && Number.isFinite(share) && share >= 0 && share <= 100 ? share : null,
     holdersAsOfMs: timestamp(value.holdersAsOfMs, value.asOfMs),
-    recentTradeVolume: usdMicros(volume?.buyUsdMicros) && usdMicros(volume?.sellUsdMicros) ? volume : null,
+    recentTradeVolume: volume?.fullHour === true && usdMicros(volume.buyUsdMicros) && usdMicros(volume.sellUsdMicros) ? volume : null,
     pools: Array.isArray(value.pools) ? value.pools.slice(0, 5).flatMap(poolEntry) : null,
     profile: checkedProfile(value.profile),
   };
@@ -134,6 +134,7 @@ function poolEntry(value: unknown): SwapTokenPool[] {
   return [{
     address: isSwapMint(pool.address) ? pool.address : null,
     dex,
+    dexImageUrl: parseDexImageUrl(pool.dexImageUrl),
     name: shortText(pool.name, 60),
     liquidityUsd: unsignedDecimal(pool.liquidityUsd),
     volume24hUsd: unsignedDecimal(pool.volume24hUsd),

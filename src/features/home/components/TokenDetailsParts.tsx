@@ -1,4 +1,5 @@
-import { Children, Fragment, type ReactNode } from 'react';
+import { Image } from 'expo-image';
+import { Children, Fragment, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
@@ -64,17 +65,27 @@ export function DetailRow({ icon, label, note, pill, value }: {
  * One pool: its DEX in bold over the pair, and its liquidity at the right over its 24h volume. The deepest
  * pool carries a small `Deepest` tag.
  */
-export function PoolRow({ deepest, dex, liquidity, pair, volume }: {
+export function PoolRow({ deepest, dex, dexImageUrl, liquidity, pair, volume }: {
   readonly deepest: boolean;
   readonly dex: string;
+  readonly dexImageUrl: string | null;
   readonly liquidity: string;
   readonly pair: string | null;
   readonly volume: string | null;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   return (
     <View accessibilityLabel={[dex, pair, `liquidity ${liquidity}`, volume === null ? null : `24 hour volume ${volume}`].filter(Boolean).join(', ')} accessible style={styles.row}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon3D name="pool" size={ICON} />
+        {dexImageUrl === null || dexImageUrl === failedUrl ? <Icon3D name="pool" size={ICON} /> : (
+          <Image
+            cachePolicy="memory-disk"
+            contentFit="contain"
+            onError={() => setFailedUrl(dexImageUrl)}
+            source={dexImageUrl}
+            style={styles.dexImage}
+          />
+        )}
       </View>
       <View style={styles.rowText}>
         <View style={styles.dexLine}>
@@ -103,10 +114,10 @@ export function TradeSplit({ buys, buyVolume, sells, sellVolume }: {
 }) {
   const total = (buys ?? 0) + (sells ?? 0);
   const share = buys === null || sells === null || total === 0 ? null : buys / total;
-  const sample = buyVolume === null || sellVolume === null ? null : 'Volume from up to 300 recent trades';
+  const hasVolume = buyVolume !== null && sellVolume !== null;
   const spoken = [
     `${buys ?? 'Unknown'} buys and ${sells ?? 'unknown'} sells in the deepest pool over the last hour`,
-    sample === null ? null : `${sample}. ${buyVolume} bought and ${sellVolume} sold`,
+    hasVolume ? `${buyVolume} bought and ${sellVolume} sold` : null,
   ].filter(Boolean).join('. ');
   return (
     <View accessibilityLabel={spoken} accessible style={styles.split}>
@@ -118,15 +129,12 @@ export function TradeSplit({ buys, buyVolume, sells, sellVolume }: {
         <View style={[styles.barBuy, { flex: share }]} />
         <View style={[styles.barSell, { flex: 1 - share }]} />
       </View>}
-      {sample === null ? null : (
-        <>
-          <View style={styles.splitLine}>
-            <Text style={styles.splitVolume}>{`${buyVolume} bought`}</Text>
-            <Text style={styles.splitVolume}>{`${sellVolume} sold`}</Text>
-          </View>
-          <Text style={styles.note}>{sample}</Text>
-        </>
-      )}
+      {hasVolume ? (
+        <View style={styles.splitLine}>
+          <Text style={styles.splitVolume}>{`${buyVolume} bought`}</Text>
+          <Text style={styles.splitVolume}>{`${sellVolume} sold`}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -149,6 +157,7 @@ const PILL: Readonly<Record<PillTone, { readonly fill: string; readonly ink: str
 };
 
 const styles = StyleSheet.create({
+  dexImage: { width: ICON, height: ICON },
   group: { gap: spacing.xs },
   // Poppins SemiBold 15, 16.9:1 on the page, on the card's content edge.
   groupTitle: { ...typography.moodLabel, paddingHorizontal: spacing.xxs, color: colors.textPrimary },

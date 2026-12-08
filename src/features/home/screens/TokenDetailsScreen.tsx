@@ -171,6 +171,7 @@ function TokenFacts({ data }: { readonly data: SwapTokenMarketCheck }) {
             <PoolRow
               deepest={index === 0 && pools.length > 1}
               dex={entry.dex}
+              dexImageUrl={entry.dexImageUrl ?? null}
               key={entry.address ?? `${entry.dex}:${entry.name ?? ''}:${index}`}
               liquidity={entry.liquidityUsd === null ? UNAVAILABLE : formatLiquidity(entry.liquidityUsd)}
               pair={entry.name}

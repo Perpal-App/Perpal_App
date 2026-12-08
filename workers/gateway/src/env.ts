@@ -38,6 +38,7 @@ export type WorkerEnv = {
   readonly USD_ECONOMIC_CALENDAR_URL?: string;
   readonly JUPITER_API_ORIGIN?: string;
   readonly COINGECKO_API_ORIGIN?: string;
+  readonly POOL_PROVIDER_LOGOS?: string;
   readonly EXPO_PUSH_ORIGIN?: string;
   readonly SWAP_ASSET_MINTS?: string;
   readonly STABLECOIN_MINTS?: string;
@@ -261,11 +262,12 @@ export function resolvePublicMarketBriefingConfig(
       env.FED_MONETARY_NEWS_FEED_URL,
       'FED_MONETARY_NEWS_FEED_URL',
     ),
-    economicCalendarUrl: parseHttpsUrl(
-      env.USD_ECONOMIC_CALENDAR_URL,
-      'USD_ECONOMIC_CALENDAR_URL',
-    ),
+    economicCalendarUrl: resolveEconomicCalendarUrl(env),
   };
+}
+
+export function resolveEconomicCalendarUrl(env: WorkerEnv): string {
+  return parseHttpsUrl(env.USD_ECONOMIC_CALENDAR_URL, 'USD_ECONOMIC_CALENDAR_URL');
 }
 
 function parseHttpsUrl(

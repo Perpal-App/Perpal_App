@@ -18,6 +18,7 @@ import { MarketTilesSection, type MoverEntry } from '@/features/home/components/
 import { MarketNewsSection } from '@/features/home/components/MarketNewsSection';
 import { NotificationsPanel } from '@/features/home/components/NotificationsPanel';
 import { useFearGreed } from '@/features/home/hooks/useFearGreed';
+import { useHomeEvents } from '@/features/home/hooks/useHomeEvents';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
@@ -50,9 +51,9 @@ export function HomeScreen() {
   const fearGreed = useFearGreed(config.ok ? config.value.api.fearGreedUrl : '');
   // Shared with the full card, which rises in the tab shell's card host.
   usePublishMarketMood(fearGreed);
-  const briefing = useMarketBriefing(
-    config.ok ? config.value.api.marketBriefingUrl : '',
-  );
+  const briefingUrl = config.ok ? config.value.api.marketBriefingUrl : '';
+  const briefing = useMarketBriefing(briefingUrl);
+  const events = useHomeEvents(briefingUrl) ?? briefing.data?.events;
   const mainWalletPending = mainWallet.status === 'provisioning';
 
   // Indexed, not scanned. Every price message hands back a new snapshot array, so this
@@ -144,10 +145,10 @@ export function HomeScreen() {
       {/* Two minimal rows held together, 8 apart: Fear & Greed, which opens into the full reading, and the
           next U.S. release, which opens the events timeline. Each is left out when it has nothing, and the
           pair (gap and all) when neither has, so Home never shows a failure. */}
-      {hasMarketMood(fearGreed) || nextEvent(briefing.data?.events, Date.now()) !== null ? (
+      {hasMarketMood(fearGreed) || nextEvent(events, Date.now()) !== null ? (
         <RiseInView animateLayout delay={motion.rise.stagger * 2} fade={false} style={[inset, styles.pulse]}>
           {hasMarketMood(fearGreed) ? <MarketMoodRow {...fearGreed} /> : null}
-          {briefing.data === null ? null : <EventsRow events={briefing.data.events} />}
+          {events === undefined ? null : <EventsRow events={events} />}
         </RiseInView>
       ) : null}
       {/* Runs to the screen's edges: the tiles pad themselves onto the gutter. */}

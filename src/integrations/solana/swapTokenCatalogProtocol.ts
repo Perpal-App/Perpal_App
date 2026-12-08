@@ -54,10 +54,11 @@ export type SwapTokenMarketCheck = {
   /** Share of supply in the provider's top ten holders, including custody and pool addresses. */
   readonly top10Pct: number | null;
   readonly holdersAsOfMs?: number | null;
-  /** Top-pool sample, up to 300 recent trades from the last hour, in millionths of a dollar. */
+  /** Complete top-pool one-hour trade volume, in millionths of a dollar. */
   readonly recentTradeVolume?: {
     readonly buyUsdMicros: string;
     readonly sellUsdMicros: string;
+    readonly fullHour?: true;
   } | null;
   /** Details view only: the deepest pools across the DEXes that list it, deepest first, at most five. */
   readonly pools?: readonly SwapTokenPool[] | null;
@@ -68,6 +69,7 @@ export type SwapTokenPool = {
   readonly address?: string | null;
   /** The DEX's display name (`Raydium CLMM`, `Orca`, `Meteora DLMM`). */
   readonly dex: string;
+  readonly dexImageUrl?: string | null;
   /** The pair (`MEME / SOL`). */
   readonly name: string | null;
   readonly liquidityUsd: string | null;
@@ -99,6 +101,16 @@ export type SwapTokenProfile = {
 
 export function isCoinGeckoCoinId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/u.test(value);
+}
+
+export function parseDexImageUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 512) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 const SOCIAL_HOSTS = {

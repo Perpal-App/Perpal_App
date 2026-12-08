@@ -125,7 +125,7 @@ export function hasCoinGeckoNewsData(article: MarketNewsArticle): boolean {
   return article.provider === 'coingecko' || article.relatedTokens.some((token) => token.observedAtMs !== null);
 }
 
-function parseEvent(value: unknown): MajorFinanceEvent {
+export function parseEvent(value: unknown): MajorFinanceEvent {
   const item = record(value);
   const event = string(item.event, 160);
   const scheduledAtMs = number(item.scheduledAtMs);

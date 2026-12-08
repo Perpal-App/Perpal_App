@@ -13,10 +13,11 @@ import { fetchCoinGeckoNews, type WorkerWaitUntilContext } from './marketBriefin
 import type { PublicDataResult } from './publicDataRouter';
 import { screenJupiterToken } from './jupiterTokenScreen';
 import { object, parseJupiterSwapTokens, parseSwapToken } from './swapTokenMetadata';
+import { poolList, readPoolTradeActivity, unsignedDecimal } from './swapTokenPools';
 import { enrichSwapTokenProfile, parseSwapTokenProfile } from './swapTokenProfile';
 
 const CACHE_NAME = 'perpal-swap-token-catalog-v5';
-const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v6';
+const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v9';
 /** Jupiter's maximum per category request; the screen then drops most of them. */
 const JUPITER_CATEGORY_LIMIT = 100;
 /** The most rows a list shows. */
@@ -236,7 +237,7 @@ async function loadCoinGecko(
   const config = resolveCoinGeckoConfig(env);
   const headers = config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey };
   if (input.kind === 'context' && (input.view === 'check' || input.view === 'details')) {
-    return readTokenMarketCheck(config.origin, headers, input.mint, input.view === 'details', context);
+    return readTokenMarketCheck(config.origin, headers, input.mint, input.view === 'details', context, env.POOL_PROVIDER_LOGOS);
   }
   const path = input.kind === 'context' ? `tokens/${input.mint}` : 'trending_pools';
   const url = new URL(`/api/v3/onchain/networks/solana/${path}`, config.origin);
@@ -267,18 +268,20 @@ async function loadCoinGecko(
 
 async function readTokenMarketCheck(
   origin: string, headers: Record<string, string>, mint: string, includeRecentTrades: boolean, context: WorkerWaitUntilContext,
+  logoConfig: string | undefined,
 ): Promise<SwapTokenMarketCheck> {
   const token = `/api/v3/onchain/networks/solana/tokens/${mint}`;
   const signal = AbortSignal.timeout(5_000);
+  const now = Date.now();
   const [pools, info] = await Promise.allSettled([
     fetchJson(poolsUrl(origin, token, includeRecentTrades), headers, signal).then(async (value) => {
       const top = deepestTrackedPool(object(value)?.data, mint);
-      const list = includeRecentTrades ? poolList(object(value), mint) : null;
+      const list = includeRecentTrades ? poolList(object(value), mint, logoConfig) : null;
       const address = top?.pool.address;
-      const recentTradeVolume = includeRecentTrades && isSwapMint(address)
-        ? await readRecentTradeVolume(origin, headers, address, mint, signal).catch(() => null)
+      const activity = includeRecentTrades && isSwapMint(address)
+        ? await readPoolTradeActivity(origin, address, mint, now, (url) => fetchJson(url, headers, signal)).catch(() => null)
         : null;
-      return { top, recentTradeVolume, list };
+      return { top, activity, list };
     }),
     fetchJson(new URL(`${token}/info`, origin), headers, signal).then(async (value) => {
       const details = object(object(object(value)?.data)?.attributes);
@@ -294,13 +297,13 @@ async function readTokenMarketCheck(
   ]);
   if (pools.status === 'rejected' && info.status === 'rejected') throw new Error('Token check is unavailable.');
   const top = pools.status === 'fulfilled' ? pools.value.top : null;
+  const activity = pools.status === 'fulfilled' ? pools.value.activity : null;
   const pool = top?.pool ?? null;
   const hour = object(object(pool?.transactions)?.h1);
   const verified = info.status === 'fulfilled' ? info.value.verified : null;
   const holders = info.status === 'fulfilled' ? info.value.holders : null;
   const share = object(holders?.distribution_percentage)?.top_10;
   const top10 = typeof share === 'number' ? share : Number(unsignedDecimal(share) ?? NaN);
-  const now = Date.now();
   return {
     mint,
     asOfMs: now,
@@ -311,13 +314,13 @@ async function readTokenMarketCheck(
       name: typeof pool.name === 'string' ? pool.name.trim().slice(0, 90) || null : null,
       createdAtMs: pastTimestamp(pool.pool_created_at, now),
       liquidityUsd: unsignedDecimal(pool.reserve_in_usd),
-      buys1h: nonnegativeCount(top?.isBase ? hour?.buys : hour?.sells),
-      sells1h: nonnegativeCount(top?.isBase ? hour?.sells : hour?.buys),
+      buys1h: activity?.buys ?? nonnegativeCount(top?.isBase ? hour?.buys : hour?.sells),
+      sells1h: activity?.sells ?? nonnegativeCount(top?.isBase ? hour?.sells : hour?.buys),
     },
     top10Pct: Number.isFinite(top10) && top10 >= 0 && top10 <= 100 ? top10 : null,
     holdersAsOfMs: pastTimestamp(holders?.last_updated, now),
     ...(includeRecentTrades ? {
-      recentTradeVolume: pools.status === 'fulfilled' ? pools.value.recentTradeVolume : null,
+      recentTradeVolume: activity?.volume ?? null,
       pools: pools.status === 'fulfilled' ? pools.value.list : null,
       profile: info.status === 'fulfilled' ? info.value.profile : null,
     } : {}),
@@ -329,39 +332,6 @@ function poolsUrl(origin: string, token: string, withDex: boolean): URL {
   const url = new URL(`${token}/pools`, origin);
   if (withDex) url.searchParams.set('include', 'dex');
   return url;
-}
-
-/** The deepest five pools that trade this token, each with its DEX's name, deepest first. */
-function poolList(payload: Record<string, unknown> | null, mint: string) {
-  const tokenId = `solana_${mint}`;
-  const dexNames = new Map<string, string>();
-  for (const entry of Array.isArray(payload?.included) ? payload.included : []) {
-    const item = object(entry);
-    const name = object(item?.attributes)?.name;
-    if (item?.type === 'dex' && typeof item.id === 'string' && typeof name === 'string') dexNames.set(item.id, name.trim().slice(0, 40));
-  }
-  const pools = new Map<string, {
-    address: string; dex: string; name: string | null; liquidityUsd: string | null; volume24hUsd: string | null; reserve: number;
-  }>();
-  for (const entry of Array.isArray(payload?.data) ? payload.data : []) {
-    const candidate = object(entry);
-    const pairs = object(candidate?.relationships);
-    const trades = object(object(pairs?.base_token)?.data)?.id === tokenId || object(object(pairs?.quote_token)?.data)?.id === tokenId;
-    const attributes = object(candidate?.attributes);
-    const dexId = object(object(pairs?.dex)?.data)?.id;
-    if (!trades || attributes === null || typeof dexId !== 'string' || !isSwapMint(attributes.address) || pools.has(attributes.address)) continue;
-    const liquidityUsd = unsignedDecimal(attributes.reserve_in_usd);
-    pools.set(attributes.address, {
-      address: attributes.address,
-      dex: dexNames.get(dexId) ?? dexId.slice(0, 40),
-      name: typeof attributes.name === 'string' ? attributes.name.trim().slice(0, 60) || null : null,
-      liquidityUsd,
-      volume24hUsd: unsignedDecimal(object(attributes.volume_usd)?.h24),
-      reserve: Number(liquidityUsd ?? 0),
-    });
-  }
-  return [...pools.values()].sort((a, b) => b.reserve - a.reserve).slice(0, 5)
-    .map(({ reserve: _reserve, ...pool }) => pool);
 }
 
 function deepestTrackedPool(entries: unknown, mint: string) {
@@ -376,39 +346,10 @@ function deepestTrackedPool(entries: unknown, mint: string) {
     const isQuote = object(object(pairs?.quote_token)?.data)?.id === tokenId;
     const attributes = object(candidate?.attributes);
     const reserve = Number(unsignedDecimal(attributes?.reserve_in_usd) ?? NaN);
-    if ((!isBase && !isQuote) || attributes === null || !Number.isFinite(reserve)) continue;
+    if ((!isBase && !isQuote) || attributes === null || !isSwapMint(attributes.address) || !Number.isFinite(reserve)) continue;
     if (top === null || reserve > top.reserve) top = { pool: attributes, isBase, reserve };
   }
   return top;
-}
-
-async function readRecentTradeVolume(origin: string, headers: Record<string, string>, pool: string, mint: string, signal: AbortSignal) {
-  const url = new URL(`/api/v3/onchain/networks/solana/pools/${pool}/trades`, origin);
-  url.searchParams.set('token', mint);
-  const entries = object(await fetchJson(url, headers, signal))?.data;
-  if (!Array.isArray(entries)) return null;
-  const now = Date.now();
-  let buys = 0n;
-  let sells = 0n;
-  let observed = false;
-  for (const entry of entries.slice(0, 300)) {
-    const trade = object(object(entry)?.attributes);
-    const timestamp = pastTimestamp(trade?.block_timestamp, now);
-    if (timestamp === null || now - timestamp > 3_600_000 || trade?.is_anomalous === true) continue;
-    const from = trade?.from_token_address;
-    const to = trade?.to_token_address;
-    if (!isSwapMint(from) || !isSwapMint(to) || from === to) continue;
-    const buy = to === mint;
-    const sell = from === mint;
-    const volume = unsignedDecimal(trade?.volume_in_usd);
-    if ((!buy && !sell) || volume === null) continue;
-    const [whole, fraction = ''] = volume.split('.');
-    const micros = BigInt(`${whole}${fraction.slice(0, 6).padEnd(6, '0')}`);
-    if (buy) buys += micros;
-    else sells += micros;
-    observed = true;
-  }
-  return observed ? { buyUsdMicros: buys.toString(), sellUsdMicros: sells.toString() } : null;
 }
 
 function authority(value: unknown): boolean | null {
@@ -451,10 +392,6 @@ function parseTrendingPools(payload: Record<string, unknown> | null, page: numbe
 function parseCoinGeckoToken(value: Record<string, unknown> | null) {
   if (value === null) return null;
   return parseSwapToken(value.address, value.symbol, value.name, value.image_url, value.decimals);
-}
-
-function unsignedDecimal(value: unknown): string | null {
-  return typeof value === 'string' && /^\d{1,16}(?:\.\d{1,64})?$/u.test(value) ? value : null;
 }
 
 async function fetchJson(
