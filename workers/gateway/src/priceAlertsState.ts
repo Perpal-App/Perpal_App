@@ -4,13 +4,14 @@ import {
   alertAssetKey, MAX_ACTIVE_ALERTS, MAX_ALERT_HISTORY, meetsAlertTarget, nextPriceAlertState, parseAlertQuote, parsePriceAlert,
   type AlertQuote, type AlertRequest,
 } from '../../../src/integrations/price-alerts/protocol';
+import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import type { WorkerEnv } from './env';
 import { priceAlertPushConfigured, readPriceAlertReceipts, sendPriceAlertPush } from './priceAlertPush';
-import { freshAlertQuote, loadAlertPrices } from './priceAlertQuotes';
+import { freshAlertQuote, loadAlertPrices, loadLastTradePrices } from './priceAlertQuotes';
 
 type StoredAlert = {
   id: string; owner: string; asset_key: string; asset: string; direction: 'above' | 'below'; target: string;
-  created_ms: number; armed: number | null; last_sample_ms: number; trigger: string | null;
+  created_ms: number; armed: number | null; last_sample_ms: number; last_feed: string; trigger: string | null;
 };
 type Outbox = { rowid: number; alert_id: string; owner: string; token: string; ticket: string | null; attempts: number };
 type AlertResponse =
@@ -21,6 +22,7 @@ type AlertResponse =
   | { readonly error: 'alert_limit' | 'alert_conflict' | 'push_unavailable' | 'idempotency_conflict' };
 
 const POLL_BATCH = 80;
+const TRADE_FALLBACK_BATCH = 4;
 const PUSH_BATCH = 50;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -39,12 +41,15 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
       CREATE TABLE IF NOT EXISTS alerts (
         owner TEXT NOT NULL, id TEXT NOT NULL, asset_key TEXT NOT NULL, asset TEXT NOT NULL,
         direction TEXT NOT NULL, target TEXT NOT NULL, created_ms INTEGER NOT NULL,
-        armed INTEGER, last_sample_ms INTEGER NOT NULL DEFAULT 0, trigger TEXT,
+        armed INTEGER, last_sample_ms INTEGER NOT NULL DEFAULT 0, last_feed TEXT NOT NULL DEFAULT 'spot', trigger TEXT,
         PRIMARY KEY (owner, id)
       );
       CREATE INDEX IF NOT EXISTS alert_asset ON alerts (asset_key, trigger);
       CREATE TABLE IF NOT EXISTS samples (
         asset_key TEXT PRIMARY KEY, checked_ms INTEGER NOT NULL, quote TEXT
+      );
+      CREATE TABLE IF NOT EXISTS trade_fallback_reads (
+        asset_key TEXT PRIMARY KEY, checked_ms INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS devices (
         device_id TEXT PRIMARY KEY, owner TEXT NOT NULL, token TEXT NOT NULL UNIQUE, updated_ms INTEGER NOT NULL
@@ -63,6 +68,9 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
       );
       CREATE INDEX IF NOT EXISTS alert_request_expiry ON alert_requests (created_ms);
     `);
+    if (!this.sql.exec('SELECT * FROM alerts LIMIT 0').columnNames.includes('last_feed')) {
+      this.sql.exec("ALTER TABLE alerts ADD COLUMN last_feed TEXT NOT NULL DEFAULT 'spot'");
+    }
   }
 
   async request(owner: string, input: AlertRequest, key: string, bodyHash: string): Promise<AlertResponse> {
@@ -77,6 +85,8 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
         return false;
       });
       const loaded = await loadAlertPrices(this.env, missing);
+      const unresolved = missing.filter((key) => !loaded.has(key) && isSwapMint(key)).slice(0, TRADE_FALLBACK_BATCH);
+      for (const [key, quote] of await loadLastTradePrices(this.env, unresolved)) loaded.set(key, quote);
       for (const [key, quote] of loaded) {
         this.storeSample(key, quote);
         quotes.set(key, quote);
@@ -138,11 +148,13 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
     const sample = this.readSample(assetKey);
     const first = freshAlertQuote(sample, now) ? Number(!meetsAlertTarget(input.direction, sample.price, input.target)) : null;
     this.sql.exec(`
-      INSERT INTO alerts (owner, id, asset_key, asset, direction, target, created_ms, armed, last_sample_ms)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO alerts (owner, id, asset_key, asset, direction, target, created_ms, armed, last_sample_ms, last_feed)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (owner, id) DO UPDATE SET direction = excluded.direction, target = excluded.target,
-        created_ms = excluded.created_ms, armed = excluded.armed, last_sample_ms = excluded.last_sample_ms
-    `, owner, input.id, assetKey, JSON.stringify(input.asset), input.direction, input.target, now, first, sample?.observedAtMs ?? 0);
+        created_ms = excluded.created_ms, armed = excluded.armed, last_sample_ms = excluded.last_sample_ms,
+        last_feed = excluded.last_feed
+    `, owner, input.id, assetKey, JSON.stringify(input.asset), input.direction, input.target,
+    now, first, sample?.observedAtMs ?? 0, sample?.feed ?? 'spot');
     return { ok: true };
   }
 
@@ -165,8 +177,8 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
     if (cached !== null && freshAlertQuote(cached) && Date.now() - cached.observedAtMs <= MINUTE) return cached;
     const running = this.previewRequests.get(key);
     if (running !== undefined) return running;
-    const request = loadAlertPrices(this.env, [key]).then((quotes) => {
-      const next = quotes.get(key);
+    const request = loadAlertPrices(this.env, [key]).then(async (quotes) => {
+      const next = quotes.get(key) ?? (isSwapMint(key) ? (await loadLastTradePrices(this.env, [key])).get(key) : undefined);
       if (next !== undefined) this.storeSample(key, next);
       const latest = this.readSample(key);
       return freshAlertQuote(latest) ? latest : null;
@@ -192,6 +204,9 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
       }
       try {
         const quotes = await loadAlertPrices(this.env, keys);
+        for (const [key, quote] of await this.loadTradeFallback(keys.filter((key) => !quotes.has(key)), now)) {
+          quotes.set(key, quote);
+        }
         for (const [key, quote] of quotes) this.recordSample(key, quote);
       } finally {
         await this.deliver(now);
@@ -199,11 +214,24 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
         this.sql.exec(`DELETE FROM samples WHERE NOT EXISTS (
           SELECT 1 FROM alerts WHERE alerts.asset_key = samples.asset_key AND trigger IS NULL
         )`);
+        this.sql.exec('DELETE FROM trade_fallback_reads WHERE checked_ms < ?', now - DAY);
         this.sql.exec('DELETE FROM push_jobs WHERE created_ms < ?', now - DAY);
       }
     } finally {
       this.checking = false;
     }
+  }
+
+  private loadTradeFallback(keys: readonly string[], now: number): Promise<Map<string, AlertQuote>> {
+    const mints = keys.filter(isSwapMint);
+    if (mints.length === 0) return Promise.resolve(new Map());
+    const rows = this.sql.exec<{ asset_key: string; checked_ms: number }>(
+      `SELECT asset_key, checked_ms FROM trade_fallback_reads WHERE asset_key IN (${mints.map(() => '?').join(',')})`, ...mints,
+    ).toArray();
+    const checked = new Map(rows.map((row) => [row.asset_key, row.checked_ms]));
+    const batch = mints.sort((a, b) => (checked.get(a) ?? 0) - (checked.get(b) ?? 0)).slice(0, TRADE_FALLBACK_BATCH);
+    for (const key of batch) this.sql.exec('INSERT OR REPLACE INTO trade_fallback_reads VALUES (?, ?)', key, now);
+    return loadLastTradePrices(this.env, batch);
   }
 
   private recordSample(key: string, quote: AlertQuote) {
@@ -216,15 +244,16 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
       const rows = this.sql.exec<StoredAlert>(`
         SELECT * FROM alerts WHERE asset_key = ? AND trigger IS NULL AND created_ms < ? AND last_sample_ms < ?
       `, key, quote.observedAtMs, quote.observedAtMs).toArray();
+      const feed = quote.feed ?? 'spot';
       for (const row of rows) {
         const next = nextPriceAlertState({
-          direction: row.direction, target: row.target, armed: row.armed === 1, createdAtMs: row.created_ms,
+          direction: row.direction, target: row.target, armed: row.armed === 1 && row.last_feed === feed, createdAtMs: row.created_ms,
           lastSampleMs: row.last_sample_ms,
         }, quote, now);
         if (next === 'ignore') continue;
         if (next !== 'trigger') {
-          this.sql.exec('UPDATE alerts SET armed = ?, last_sample_ms = ? WHERE owner = ? AND id = ?',
-            Number(next === 'arm'), quote.observedAtMs, row.owner, row.id);
+          this.sql.exec('UPDATE alerts SET armed = ?, last_sample_ms = ?, last_feed = ? WHERE owner = ? AND id = ?',
+            Number(next === 'arm'), quote.observedAtMs, feed, row.owner, row.id);
           continue;
         }
         this.sql.exec('UPDATE alerts SET trigger = ?, last_sample_ms = ? WHERE owner = ? AND id = ?',

@@ -20,7 +20,10 @@ export type AlertAsset = typeof REFERENCE_ASSETS[number] | {
   readonly token: SwapToken;
 };
 export type AlertDirection = 'above' | 'below';
-export type AlertQuote = { readonly price: string; readonly observedAtMs: number; readonly change24h: string | null };
+export type AlertQuote = {
+  readonly price: string; readonly observedAtMs: number; readonly change24h: string | null;
+  readonly feed?: 'last-trade';
+};
 export type PriceAlert = {
   readonly id: string;
   readonly asset: AlertAsset;
@@ -141,7 +144,11 @@ export function parseAlertQuote(value: unknown): AlertQuote | null {
   if (price === null || typeof input?.observedAtMs !== 'number' || !Number.isSafeInteger(input.observedAtMs) ||
     input.observedAtMs <= 0) return null;
   const change = input.change24h;
-  return { price, observedAtMs: input.observedAtMs, change24h: typeof change === 'string' && /^-?\d{1,12}(\.\d{1,18})?$/u.test(change) ? change : null };
+  return {
+    price, observedAtMs: input.observedAtMs,
+    change24h: typeof change === 'string' && /^-?\d{1,12}(\.\d{1,18})?$/u.test(change) ? change : null,
+    ...(input.feed === 'last-trade' ? { feed: 'last-trade' as const } : {}),
+  };
 }
 
 export function parsePriceAlert(value: unknown): PriceAlert | null {
