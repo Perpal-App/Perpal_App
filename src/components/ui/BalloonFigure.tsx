@@ -36,6 +36,18 @@ const SIDE = 0.045;
 const TRACK = 0.045;
 
 export type BalloonTone = 'up' | 'down';
+/** The least a figure is shrunk to fit its room. */
+const MIN_FIT = 0.6;
+
+/** The width a figure's balloon takes at `size`, from Inter Bold's tabular advances. */
+export function balloonWidth(text: string, size: number): number {
+  const characters = [...text];
+  const pad = (size * PUFF) / 2 + 1;
+  return Math.ceil(
+    characters.reduce((sum, character) => sum + (ADVANCE[character] ?? FALLBACK_ADVANCE), 0) * (size / UNITS_PER_EM)
+      + size * TRACK * Math.max(characters.length - 1, 0) + pad * 2,
+  );
+}
 
 /**
  * A figure drawn as a shiny 3D balloon, lit the way the 3D icons are (`Object3D`): the side in the deep
@@ -48,18 +60,25 @@ export type BalloonTone = 'up' | 'down';
  * UI thread; nothing on first paint or under reduce motion. Decorative for assistive tech: the element
  * around it carries the figure as its label.
  */
-export function BalloonFigure({ size, text, tone }: { readonly size: number; readonly text: string; readonly tone: BalloonTone }) {
+export function BalloonFigure({ maxWidth, size: designedSize, text, tone }: {
+  /** The room it has. A long figure is drawn smaller to fit it (never under 60% of `size`). */
+  readonly maxWidth?: number | undefined;
+  readonly size: number;
+  readonly text: string;
+  readonly tone: BalloonTone;
+}) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const colors = light.balloon[tone];
+  const full = balloonWidth(text, designedSize);
+  // The box is worked out from the font's advances, so the fit is exact and needs no measuring pass.
+  const size = maxWidth !== undefined && maxWidth > 0 && full > maxWidth
+    ? Math.max(designedSize * MIN_FIT, designedSize * (maxWidth / full))
+    : designedSize;
   const puff = size * PUFF;
   const side = size * SIDE;
   const track = size * TRACK;
   const pad = puff / 2 + 1;
-  const characters = [...text];
-  const width = Math.ceil(
-    characters.reduce((sum, character) => sum + (ADVANCE[character] ?? FALLBACK_ADVANCE), 0) * (size / UNITS_PER_EM)
-      + track * Math.max(characters.length - 1, 0) + pad * 2,
-  );
+  const width = balloonWidth(text, size);
   const top = pad + size * OVER;
   const baseline = top + size * CAP;
   const height = Math.ceil(baseline + size * UNDER + side + pad);

@@ -5,8 +5,9 @@ import { entryText } from '@/features/trade/components/orderTicket/keypadEntry';
 import { KeypadAmount } from '@/features/trade/components/orderTicket/KeypadAmount';
 import { TicketPanel } from '@/features/trade/components/orderTicket/TicketPanel';
 import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const TOKEN_MARK = 24;
+const TOKEN_MARK = dp(24);
 
 /**
  * How much of the reader's money this order commits: the ticket's headline figure, in the swap card's
@@ -79,7 +80,7 @@ export function CollateralCard({
 
 const styles = StyleSheet.create({
   card: { gap: spacing.xxs, paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.sm },
-  head: { minHeight: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  head: { minHeight: dp(20), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   // 6.26:1 on the field.
   label: { ...typography.label, color: colors.textSecondary },
   available: { ...interfaceType.figureCaption, flexShrink: 1, textAlign: 'right', color: colors.textSecondary },
@@ -87,7 +88,7 @@ const styles = StyleSheet.create({
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // The swap card's token pill: white, round, the mark and the ticker.
   token: {
-    minHeight: 40,
+    minHeight: dp(40),
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 0,

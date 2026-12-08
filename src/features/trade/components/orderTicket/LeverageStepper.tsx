@@ -7,9 +7,10 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { RollingNumber } from '@/features/trade/components/orderTicket/RollingNumber';
 import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-const STEP_SIZE = 48;
-const STEP_GLYPH = 20;
+const STEP_SIZE = dp(48);
+const STEP_GLYPH = dp(20);
 /** The figure scales with the reader's text size, but not so far it crowds the steppers out. */
 const FIGURE_TEXT_SCALE = 1.2;
 
@@ -67,11 +68,11 @@ function LeverageFigure({ value }: { readonly value: number }) {
     >
       <RollingNumber
         direction={shown.direction}
-        maxFontSizeMultiplier={FIGURE_TEXT_SCALE}
+        maxFontSizeMultiplier={textCap(FIGURE_TEXT_SCALE)}
         style={styles.figureValue}
         value={value}
       />
-      <Text maxFontSizeMultiplier={FIGURE_TEXT_SCALE} style={styles.figureUnit}>×</Text>
+      <Text maxFontSizeMultiplier={textCap(FIGURE_TEXT_SCALE)} style={styles.figureUnit}>×</Text>
     </View>
   );
 }
@@ -125,7 +126,7 @@ const styles = StyleSheet.create({
   stepDisabled: { opacity: 0.4 },
   // `flex: 1` holds the steppers at the edges whatever width the number takes, so `9×` to `10×` never
   // moves the controls either side of it.
-  figure: { flex: 1, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 2 },
+  figure: { flex: 1, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: dp(2) },
   figureValue: { ...interfaceType.amountLarge, color: colors.textPrimary },
   figureUnit: { ...interfaceType.amountUnit, color: colors.textMuted },
 });

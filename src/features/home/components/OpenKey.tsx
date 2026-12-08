@@ -2,8 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, View } from 'react-native';
 
 import { colors, light } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const KEY = 32;
+const KEY = dp(32);
 
 /**
  * A small round key with an arrow pointing up and out, at the end of a Home row: it says the row opens
@@ -13,7 +14,7 @@ const KEY = 32;
 export function OpenKey() {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.key}>
-      <Ionicons color={colors.textPrimary} name="arrow-up-outline" size={16} style={styles.arrow} />
+      <Ionicons color={colors.textPrimary} name="arrow-up-outline" size={dp(16)} style={styles.arrow} />
     </View>
   );
 }

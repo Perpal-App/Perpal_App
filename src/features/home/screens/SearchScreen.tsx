@@ -37,6 +37,7 @@ import { showAppToast } from '@/storage/appToast';
 import { readMarketBookmarks, setSpotBookmark, subscribeMarketBookmarks, toggleMarketBookmark } from '@/storage/marketBookmarks';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { dp } from '@/theme/density';
 
 const SOL: SwapToken = { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null };
 
@@ -326,7 +327,7 @@ export function SearchScreen() {
 function IdleMark() {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.idle}>
-      <Icon3D name="search" size={72} />
+      <Icon3D name="search" size={dp(72)} />
     </View>
   );
 }
@@ -355,7 +356,7 @@ function PlaceRow({ place }: { readonly place: Place }) {
   return (
     <PressableScale accessibilityLabel={place.label} accessibilityRole="button" onPress={place.run} pressedScale={0.985} style={styles.place}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon3D name={place.icon} size={28} />
+        <Icon3D name={place.icon} size={dp(28)} />
       </View>
       <Text style={styles.placeLabel}>{place.label}</Text>
       <OpenKey />
@@ -381,7 +382,7 @@ const styles = StyleSheet.create({
   loading: { gap: spacing.xs, paddingTop: spacing.md },
   // Flat white, as Home's rows: the 24 corner, 56 tall, 12 between its parts.
   place: {
-    minHeight: 56,
+    minHeight: dp(56),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,

@@ -1,30 +1,25 @@
 import type { ReactNode } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import type { SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
 import { colors, motion, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-const ICON = 24;
-const VALUE_PLACEHOLDER = 96;
-const CELL_PLACEHOLDER = 56;
+const ICON = dp(24);
+const VALUE_PLACEHOLDER = dp(96);
+const CELL_PLACEHOLDER = dp(56);
 const FADE_VALUE = FadeIn.duration(motion.valueFadeMs);
-/**
- * One line, always. On iOS a long figure shrinks a touch (to 80%) instead of breaking; Android's version
- * of the same prop ignores the floor and shrank lines to an unreadable size, so there it stays one line
- * at its real size and the copy is kept short enough to fit.
- */
-const ONE_LINE = Platform.OS === 'ios'
-  ? { adjustsFontSizeToFit: true, minimumFontScale: 0.8, numberOfLines: 1 } as const
-  : { numberOfLines: 1 } as const;
+/** One line, always, at its real size: the copy is kept short enough to fit half a row. */
+const ONE_LINE = { numberOfLines: 1 } as const;
 
 /** A titled group of the check (`Quote`, `About SOL`): its name, then its rows 8 apart. */
 export function CheckSection({ children, title }: { readonly children: ReactNode; readonly title: string }) {
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} numberOfLines={1} style={styles.sectionTitle}>{title}</Text>
+      <Text accessibilityRole="header" maxFontSizeMultiplier={textCap(1.3)} numberOfLines={1} style={styles.sectionTitle}>{title}</Text>
       {children}
     </View>
   );

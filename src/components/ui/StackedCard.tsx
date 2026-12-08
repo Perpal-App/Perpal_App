@@ -14,6 +14,7 @@ import Animated, {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const { stack: STACK, dismiss } = motion.actionCard;
 const CLOSE = { duration: STACK.closeMs, easing: Easing.out(Easing.quad) } as const;
@@ -21,7 +22,7 @@ const REDUCED = { duration: 120 } as const;
 const CARD_PADDING = spacing.md; // 16
 /** The card's corner: its rows sit 16 in and take 32 − 16 = 16, so the corners are concentric. */
 const CARD_RADIUS = radii.panel; // 32
-const CARD_WIDTH = 360;
+const CARD_WIDTH = dp(360);
 /** A dim over the card beneath, lighter than the first scrim: the screen is already dimmed once. */
 const SCRIM_SHARE = 0.7;
 

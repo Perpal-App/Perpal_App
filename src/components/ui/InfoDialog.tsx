@@ -8,6 +8,7 @@ import Svg, { Path } from 'react-native-svg';
 import { useDialogMorph, type DialogOrigin } from '@/components/motion/useDialogMorph';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const CARD_RADIUS = radii.lg;
 
@@ -63,7 +64,7 @@ export function InfoDialog({ children, onClose, origin = null, title, visible }:
                 pressedScale={0.88}
                 style={styles.close}
               >
-                <Svg accessibilityElementsHidden height={18} viewBox="0 0 24 24" width={18}>
+                <Svg accessibilityElementsHidden height={dp(18)} viewBox="0 0 24 24" width={dp(18)}>
                   <Path d="M6 6 18 18M18 6 6 18" fill="none" stroke={colors.textSecondary} strokeLinecap="round" strokeWidth={2} />
                 </Svg>
               </PressableScale>
@@ -83,7 +84,7 @@ const styles = StyleSheet.create({
   // Solid white, never a grey that sinks into the dimmed screen behind it.
   card: {
     width: '100%',
-    maxWidth: 380,
+    maxWidth: dp(380),
     maxHeight: '100%',
     flexShrink: 1,
     padding: spacing.xl,
@@ -96,13 +97,13 @@ const styles = StyleSheet.create({
     backgroundColor: light.sheet,
   },
   body: { flexShrink: 1, gap: spacing.md },
-  titleRow: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  titleRow: { minHeight: dp(36), flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // Poppins Bold 20, 16.9:1 on white.
   title: { ...typography.navTitle, flex: 1, color: colors.textPrimary },
   // A solid page-grey disc on the white card, so the control reads as one.
   close: {
-    width: 36,
-    height: 36,
+    width: dp(36),
+    height: dp(36),
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,

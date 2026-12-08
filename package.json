@@ -11,6 +11,7 @@
     "android:clear": "npm run clean && expo run:android --no-build-cache",
     "android:build": "expo run:android --no-build-cache --no-bundler",
     "android:release": "expo run:android --variant release",
+    "android:fast": "expo run:android --variant debugOptimized",
     "ios": "expo run:ios",
     "ios:clear": "npm run clean && expo run:ios --no-build-cache",
     "ios:build": "expo run:ios --no-build-cache --no-bundler",

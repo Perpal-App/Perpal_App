@@ -8,18 +8,19 @@ import { formatCompactUsd, formatPerpPrice, type Amount } from '@/domain/money/a
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /** Printed where the venue has not published a usable value; always in the muted tone. */
 const UNAVAILABLE = '--.--';
-const LOGO_SIZE = 40;
+const LOGO_SIZE = dp(40);
 /** A card is 72 tall: two lines (ticker and price, volume and move) beside a 40 logo, 12 padding. */
-const ROW_HEIGHT = 72;
+const ROW_HEIGHT = dp(72);
 const CARD_PADDING = spacing.sm; // 12
 const CARD_INSET = spacing.xl - CARD_PADDING; // 12, so content lands on the 24 screen gutter
 const CARD_RADIUS = radii.lg; // 24, a surface on the screen
 /** The table is one line per cell, and follows the reader's text size up to here so prices never cut. */
 const MAX_TEXT_SCALE = 1.15;
-const FAVORITE_ICON = 14;
+const FAVORITE_ICON = dp(14);
 /** Rows that rise in on first paint; anything further down is off screen and simply appears. */
 const ENTRANCE_ROWS = 10;
 
@@ -63,12 +64,12 @@ export function MarketTableSkeletonRow({ compact }: Omit<RowPlace, 'index'>) {
       <Skeleton height={LOGO_SIZE} radius={radii.pill} width={LOGO_SIZE} />
       <View style={styles.body}>
         <View style={styles.line}>
-          <SkeletonText role="label" width={72} />
-          <SkeletonText align="right" role="label" width={72} />
+          <SkeletonText role="label" width={dp(72)} />
+          <SkeletonText align="right" role="label" width={dp(72)} />
         </View>
         <View style={styles.line}>
-          <SkeletonText role="label" width={84} />
-          <SkeletonText align="right" role="caption" width={56} />
+          <SkeletonText role="label" width={dp(84)} />
+          <SkeletonText align="right" role="caption" width={dp(56)} />
         </View>
       </View>
     </View>
@@ -165,7 +166,7 @@ function MarketRow({ compact, entry, favorite, index, onFavorite, onSelect }: Ma
               ) : null}
             </View>
             {pending ? (
-              <SkeletonText align="right" role="label" width={72} />
+              <SkeletonText align="right" role="label" width={dp(72)} />
             ) : price === null ? (
               <TableText style={[styles.price, styles.absent]}>{UNAVAILABLE}</TableText>
             ) : (
@@ -175,8 +176,8 @@ function MarketRow({ compact, entry, favorite, index, onFavorite, onSelect }: Ma
           <View style={styles.line}>
             {pending ? (
               <>
-                <SkeletonText role="label" width={84} />
-                <SkeletonText align="right" role="caption" width={56} />
+                <SkeletonText role="label" width={dp(84)} />
+                <SkeletonText align="right" role="caption" width={dp(56)} />
               </>
             ) : (
               <>
@@ -199,7 +200,7 @@ function spoken(text: string): string {
 /** Every string in a row is one capped line, so no cell can wrap and grow a row. */
 function TableText({ style, children }: { readonly style: StyleProp<TextStyle>; readonly children: string }) {
   return (
-    <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={style}>
+    <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={style}>
       {children}
     </Text>
   );
@@ -250,7 +251,7 @@ const styles = StyleSheet.create({
   // The selected state layer over the card (violet9 at 12% over white) with violet11 (5.61:1).
   leverage: {
     flexShrink: 0,
-    paddingHorizontal: spacing.xs - 2,
+    paddingHorizontal: spacing.xs - dp(2),
     paddingVertical: 1,
     borderRadius: radii.pill,
     backgroundColor: light.chipPressedFill,

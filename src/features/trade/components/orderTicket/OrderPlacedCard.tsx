@@ -7,6 +7,7 @@ import { orderPlacedCopy } from '@/features/trade/components/PhoenixOrderTicketF
 import { PlacedCheckmark } from '@/features/trade/components/orderTicket/PlacedCheckmark';
 import type { PhoenixOrderPlaced } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { colors, interfaceType, radii, spacing } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * How long the confirmation stays before it leaves on its own.
@@ -67,10 +68,10 @@ export function OrderPlacedCard({
           one statement instead of interrupting itself between them. */}
       <View accessibilityLiveRegion="polite" style={styles.body}>
         <PlacedCheckmark />
-        <Text accessibilityRole="header" maxFontSizeMultiplier={1.4} style={styles.headline}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={textCap(1.4)} style={styles.headline}>
           {copy.headline}
         </Text>
-        <Text maxFontSizeMultiplier={1.4} style={styles.detail}>{copy.detail}</Text>
+        <Text maxFontSizeMultiplier={textCap(1.4)} style={styles.detail}>{copy.detail}</Text>
       </View>
 
       {/* `pressBeforeAction`: the compression finishes before the card starts leaving, so the tap is
@@ -106,8 +107,8 @@ const styles = StyleSheet.create({
   // action, and it does not take the accent a live control would.
   // Pill-shaped, like every other action at the foot of the ticket.
   close: {
-    minHeight: 44,
-    minWidth: 132,
+    minHeight: dp(44),
+    minWidth: dp(132),
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,

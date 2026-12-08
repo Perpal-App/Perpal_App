@@ -11,10 +11,11 @@ import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { TokenPickerRow } from '@/features/portfolio/components/TokenPickerRow';
 import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const CHIP_HEIGHT = 40;
+const CHIP_HEIGHT = dp(40);
 /** The logo in the chip: 24 in a 40 pill, 8 in from its edge, so the two circles are concentric. */
-const LOGO_SIZE = 24;
+const LOGO_SIZE = dp(24);
 
 /**
  * The token chip beside the amount, and the picker it opens: a card centred over the Send card
@@ -78,7 +79,7 @@ export function WithdrawalTokenSelector({
         <View style={[styles.fill, logoUrl !== null && styles.fillWithLogo]}>
           <TokenLogo size={LOGO_SIZE} url={logoUrl} />
           <Text numberOfLines={1} style={styles.label}>{symbol}</Text>
-          <Svg height={14} viewBox="0 0 24 24" width={14}>
+          <Svg height={dp(14)} viewBox="0 0 24 24" width={dp(14)}>
             <Path
               d="M6 9.5 12 15.5 18 9.5"
               fill="none"

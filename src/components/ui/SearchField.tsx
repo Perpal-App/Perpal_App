@@ -13,6 +13,7 @@ import {
   spacing,
   typography,
 } from '@/theme/tokens';
+import { dp, sp } from '@/theme/density';
 
 /**
  * Search input as a white pill on the page with a hairline edge, so it reads as a field rather than
@@ -116,7 +117,7 @@ export function SearchLauncher({ hints, onPress }: { readonly hints?: readonly H
       onPress={onPress}
       style={({ pressed }) => [styles.band, styles.prominent, styles.flush, pressed && styles.pressed]}
     >
-      <SearchGlyph size={18} />
+      <SearchGlyph size={dp(18)} />
       {hints === undefined || hints.length === 0 ? (
         <Text style={[styles.inputProminent, styles.launchLabel]}>Search perps, tokens, news</Text>
       ) : (
@@ -151,7 +152,7 @@ function SearchGlyph({ size = 16 }: { readonly size?: number }) {
 
 function ClearGlyph() {
   return (
-    <Svg height={14} viewBox="0 0 24 24" width={14}>
+    <Svg height={dp(14)} viewBox="0 0 24 24" width={dp(14)}>
       <Line
         stroke={colors.textSecondary}
         strokeLinecap="round"
@@ -199,7 +200,7 @@ const styles = StyleSheet.create({
     backgroundColor: light.sheet,
   },
   // 48 tall, 12 between the mark and the words, no hairline: white on the grey page reads by itself.
-  prominent: { minHeight: 48, gap: spacing.sm, borderColor: light.sheet },
+  prominent: { minHeight: dp(48), gap: spacing.sm, borderColor: light.sheet },
   // The focus ring (perpal-color-design): the brand violet, 4.99:1 against the page.
   focused: { borderColor: light.focus },
   compactGutter: { marginHorizontal: layout.screenPaddingCompact },
@@ -217,7 +218,7 @@ const styles = StyleSheet.create({
   },
   // Poppins Medium 15, without a forced line for the same reason as above.
   // No Android font padding and the line centred, so the words sit on the mark's centre line.
-  inputProminent: { fontFamily: fonts.medium, fontSize: 15, lineHeight: undefined, includeFontPadding: false, textAlignVertical: 'center' },
+  inputProminent: { fontFamily: fonts.medium, fontSize: sp(15), lineHeight: undefined, includeFontPadding: false, textAlignVertical: 'center' },
   // The interface face's body role, without its leading for the same reason as above.
   inputInterface: { ...interfaceType.body, lineHeight: undefined },
   clear: { alignItems: 'center', justifyContent: 'center' },

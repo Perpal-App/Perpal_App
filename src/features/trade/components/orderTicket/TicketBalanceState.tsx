@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * The ticket before the account has answered: placeholders while it loads, a retry if the read failed.
@@ -20,7 +21,7 @@ export function TicketBalanceState({
   if (!failed) {
     return (
       <View accessibilityLabel="Loading Phoenix balance" style={styles.state}>
-        <SkeletonText role="heading" width={92} />
+        <SkeletonText role="heading" width={dp(92)} />
         <SkeletonText role="label" width="100%" />
         <SkeletonText role="label" width="100%" />
       </View>
@@ -35,6 +36,6 @@ export function TicketBalanceState({
 }
 
 const styles = StyleSheet.create({
-  state: { minHeight: 180, justifyContent: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
+  state: { minHeight: dp(180), justifyContent: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
   error: { ...interfaceType.body, color: colors.negative },
 });

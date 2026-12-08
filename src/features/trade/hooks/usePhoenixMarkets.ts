@@ -32,8 +32,36 @@ function subscribe(listener: () => void): () => void {
 }
 
 function publish(next: PhoenixVenueSnapshotState): void {
-  state = next;
+  // Each poll rebuilds every market and snapshot. Reusing the ones that did not change keeps their
+  // identity, so a screen showing one market (its chart, header, and panels) does not redraw every 10 s
+  // because the catalog came back the same; and an unchanged poll notifies no one at all.
+  const markets = share(state.markets, next.markets, (market) => market.venueRef);
+  const snapshots = share(state.snapshots, next.snapshots, (snapshot) => snapshot.venueRef);
+  if (markets === state.markets && snapshots === state.snapshots && next.status === state.status) return;
+  state = { markets, snapshots, status: next.status };
   listeners.forEach((listener) => listener());
+}
+
+/** `next`, with every item equal to the one it replaces swapped for that one; `previous` if all are. */
+function share<T>(previous: readonly T[], next: readonly T[], key: (item: T) => string): readonly T[] {
+  if (previous === next) return previous;
+  const before = new Map(previous.map((item) => [key(item), item]));
+  let same = previous.length === next.length;
+  const merged = next.map((item, index) => {
+    const prior = before.get(key(item));
+    const kept = prior !== undefined && equal(prior, item) ? prior : item;
+    if (kept !== previous[index]) same = false;
+    return kept;
+  });
+  return same ? previous : merged;
+}
+
+function equal(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a, bigints) === JSON.stringify(b, bigints);
+}
+
+function bigints(_key: string, value: unknown): unknown {
+  return typeof value === 'bigint' ? `${value}n` : value;
 }
 
 function getSnapshot(): PhoenixVenueSnapshotState {

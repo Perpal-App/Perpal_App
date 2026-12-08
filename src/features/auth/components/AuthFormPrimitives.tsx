@@ -9,6 +9,7 @@ import {
 import { Loader } from '@/components/feedback/Loader';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { light, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 // Transform-only press feedback keeps text actions from reflowing their row.
 const TEXT_ACTION_PRESSED_SCALE = 0.92;
@@ -84,10 +85,10 @@ export function PrivyFooter() {
 
 const styles = StyleSheet.create({
   textAction: {
-    minHeight: 34,
+    minHeight: dp(34),
     // Reserve width so swapping the label for the spinner never resizes the
     // action or shifts the row it sits in.
-    minWidth: 64,
+    minWidth: dp(64),
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xs,
@@ -100,7 +101,7 @@ const styles = StyleSheet.create({
     color: light.textPlaceholder,
   },
   footer: {
-    minHeight: 24,
+    minHeight: dp(24),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -111,23 +112,23 @@ const styles = StyleSheet.create({
     color: light.textSecondary,
   },
   privyMark: {
-    width: 14,
-    height: 16,
+    width: dp(14),
+    height: dp(16),
     alignItems: 'center',
     justifyContent: 'flex-end',
   },
   privyDot: {
     position: 'absolute',
     top: 0,
-    width: 11,
-    height: 11,
-    borderRadius: 6,
+    width: dp(11),
+    height: dp(11),
+    borderRadius: dp(6),
     backgroundColor: light.textSecondary,
   },
   privyBase: {
-    width: 14,
-    height: 3,
-    borderRadius: 2,
+    width: dp(14),
+    height: dp(3),
+    borderRadius: dp(2),
     backgroundColor: light.textSecondary,
   },
   privyText: {

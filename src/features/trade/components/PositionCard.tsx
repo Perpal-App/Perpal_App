@@ -31,20 +31,21 @@ import { formatPositionPrice, tickPlaces } from '@/features/trade/components/pos
 import type { PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, interfaceType, light, motion, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Printed where a figure cannot be read or valued. */
 const UNAVAILABLE = '--';
 const MINUS = '\u2212';
-const LOGO = 40;
-const CHEVRON = 14;
+const LOGO = dp(40);
+const CHEVRON = dp(14);
 /** The pump or dump arrow beside the return: a 3D object at the full size of its slot. */
-const ARROW = 36;
+const ARROW = dp(36);
 /** The balloon figures: the return leads, the dollar figure a step down beside it. */
-const RATE_SIZE = 32;
-const PNL_SIZE = 19;
+const RATE_SIZE = dp(32);
+const PNL_SIZE = dp(19);
 /** The raised edge under the card and under each tile, as on every raised button in the app. */
-const CARD_LIP = 4;
-const TILE_LIP = 2;
+const CARD_LIP = dp(4);
+const TILE_LIP = dp(2);
 /** Takes the small Close key (32 + its lip) to a 44pt touch target. */
 const CLOSE_HIT_SLOP = { top: 6, bottom: 6, left: 8, right: 8 } as const;
 /** The one action a screen reader is offered on the title: the same open a tap on the card performs. */
@@ -396,7 +397,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   identity: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, gap: spacing.sm },
   name: { flexShrink: 1, minWidth: 0, gap: spacing.xxs },
-  symbolLine: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  symbolLine: { flexDirection: 'row', alignItems: 'center', gap: dp(2) },
   // The name: 17 semibold, 16.9:1 on white.
   symbol: { ...interfaceType.headline, flexShrink: 1, color: colors.textPrimary },
   setupLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
@@ -419,12 +420,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     overflow: 'hidden',
-    gap: 2,
-    paddingVertical: spacing.xs + 2,
+    gap: dp(2),
+    paddingVertical: spacing.xs + dp(2),
     paddingHorizontal: spacing.sm,
     borderBottomWidth: TILE_LIP,
     borderBottomColor: neutral[5],
-    borderRadius: radii.sm + 2,
+    borderRadius: radii.sm + dp(2),
     borderCurve: 'continuous',
     backgroundColor: neutral[3],
   },

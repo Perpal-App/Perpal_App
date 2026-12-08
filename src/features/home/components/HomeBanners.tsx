@@ -10,9 +10,10 @@ import { LoopCarousel } from '@/features/home/components/LoopCarousel';
 import { showAppToast } from '@/storage/appToast';
 import type { MarketBriefing } from '@/integrations/market-data/marketBriefing';
 import { light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** The lesson's object: large enough to read as the card's picture beside a two-line headline. */
-const ICON = 80;
+const ICON = dp(80);
 
 /**
  * Home's banners, on the shared looping carousel (`LoopCarousel`): the upcoming lessons first, then what is
@@ -67,7 +68,7 @@ function BannerCard({ banner, onPress }: { readonly banner: HomeBanner; readonly
             <Text style={[styles.chipText, { color: tone.ink }]}>{banner.chip}</Text>
           </View>
           <View style={[styles.status, { backgroundColor: tone.ink }]}>
-            <Ionicons color={light.textOnSolid} name={banner.action === 'news' ? 'newspaper-outline' : 'time-outline'} size={12} />
+            <Ionicons color={light.textOnSolid} name={banner.action === 'news' ? 'newspaper-outline' : 'time-outline'} size={dp(12)} />
             <Text style={[styles.chipText, styles.statusText]}>{banner.status}</Text>
           </View>
         </View>
@@ -88,7 +89,7 @@ const styles = StyleSheet.create({
   // banners share one height: at least 176, more if a larger text size needs it.
   card: {
     flexGrow: 1,
-    minHeight: 176,
+    minHeight: dp(176),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -103,11 +104,11 @@ const styles = StyleSheet.create({
   // The object at its own size, centred on the card's height, 16 clear of the copy.
   art: { width: ICON, height: ICON },
   // The tags, 6 apart, 14 above the headline.
-  tags: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: spacing.sm + 2 },
+  tags: { flexDirection: 'row', alignItems: 'center', gap: dp(6), marginBottom: spacing.sm + dp(2) },
   // A flat white tag, the lesson in the banner's ink (14.9, 11.6, 12.1 on white).
   chip: {
     paddingHorizontal: spacing.sm,
-    paddingVertical: 5,
+    paddingVertical: dp(5),
     borderRadius: radii.pill,
     backgroundColor: light.textOnSolid,
   },
@@ -116,8 +117,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xxs,
-    paddingHorizontal: spacing.sm - 2,
-    paddingVertical: 5,
+    paddingHorizontal: spacing.sm - dp(2),
+    paddingVertical: dp(5),
     borderRadius: radii.pill,
   },
   chipText: typography.bannerChip,
@@ -125,5 +126,5 @@ const styles = StyleSheet.create({
   // Poppins SemiBold 22 in the banner's ink (9.8, 8.8, 9.2); the line under it in the system face, medium,
   // in the banner's body ink (6.1, 5.4, 5.5), 6 below.
   title: typography.bannerTitle,
-  body: { ...typography.bannerBody, marginTop: 6 },
+  body: { ...typography.bannerBody, marginTop: dp(6) },
 });

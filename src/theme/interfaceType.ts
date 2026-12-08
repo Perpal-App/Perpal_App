@@ -1,4 +1,5 @@
 import { Platform, type TextStyle } from 'react-native';
+import { scaleTextRoles } from './density';
 
 /**
  * Native interface and financial roles. Tabular digits keep equal-length values steady while they
@@ -7,7 +8,11 @@ import { Platform, type TextStyle } from 'react-native';
 const FACE = Platform.select({ ios: 'System', default: 'sans-serif' });
 const TABULAR: TextStyle['fontVariant'] = ['tabular-nums'];
 
-export const interfaceType = {
+/**
+ * The roles as designed, at the reference phone width. `fonts.ts` builds its roles from these; everything
+ * else uses `interfaceType`, the same roles at this device's density.
+ */
+export const interfaceTypeBase = {
   // Words.
 
   /**
@@ -119,3 +124,6 @@ export const interfaceType = {
    */
   keypad: { fontFamily: FACE, fontSize: 28, lineHeight: 34, fontWeight: '400', fontVariant: TABULAR },
 } as const satisfies Record<string, TextStyle>;
+
+/** The interface roles at this device's density (`./density`). */
+export const interfaceType = scaleTextRoles(interfaceTypeBase);

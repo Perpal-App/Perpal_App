@@ -10,7 +10,7 @@ import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { NotificationRow } from '@/features/home/components/NotificationRow';
-import { usePriceAlerts } from '@/features/price-alerts/public';
+import { useMarketLogos, usePriceAlerts } from '@/features/price-alerts/public';
 import { openPriceAlerts } from '@/storage/actionCard';
 import {
   markAllInAppNotificationsRead,
@@ -19,6 +19,7 @@ import {
 } from '@/storage/inAppNotifications';
 import { closeNotificationsPanel, type MarketPulse, type NotificationsMarket } from '@/storage/notificationsPanel';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 type ReadFilter = 'all' | 'unread';
 type Entry =
@@ -27,14 +28,14 @@ type Entry =
   | { readonly type: 'event'; readonly key: string; readonly item: InAppNotification };
 
 const MAX_TEXT_SCALE = 1.3;
-const PULSE_ICON = 22;
-const PULSE_LOGO = 20;
-const CLOSE_SIZE = 32;
-const CLOSE_GLYPH = 14;
-const GRABBER_WIDTH = 40;
-const GRABBER_HEIGHT = 5;
+const PULSE_ICON = dp(22);
+const PULSE_LOGO = dp(20);
+const CLOSE_SIZE = dp(32);
+const CLOSE_GLYPH = dp(14);
+const GRABBER_WIDTH = dp(40);
+const GRABBER_HEIGHT = dp(5);
 /** The panel's height when it has nothing to list, the swap card's resting size. */
-export const EMPTY_HEIGHT = 280;
+export const EMPTY_HEIGHT = dp(280);
 const DETAIL_IN = FadeIn.duration(motion.valueFadeMs);
 const LIST_IN = FadeIn.duration(motion.filterChip.fadeInMs + 60);
 
@@ -56,7 +57,10 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   readonly unread: number;
 }) {
   const reduceMotion = useReducedMotion();
-  const { openTriggered } = usePriceAlerts();
+  const { alerts, openTriggered } = usePriceAlerts();
+  const alertLogos = useMarketLogos(activity.some((item) => item.kind === 'price-alert'));
+  const triggeredAlerts = useMemo(() => new Map(alerts.filter((alert) => alert.trigger !== null)
+    .map((alert) => [`price-alert:${alert.id}`, alert])), [alerts]);
   const [filter, setFilter] = useState<ReadFilter>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const hasMarket = market.topGainer !== null || market.topLoser !== null || market.latestNews !== null;
@@ -91,10 +95,18 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   const renderItem = useCallback<ListRenderItem<Entry>>(({ item: entry }) => {
     if (entry.type === 'market') return <MarketBlock market={market} />;
     if (entry.type === 'day') {
-      return <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_TEXT_SCALE} style={styles.day}>{entry.label}</Text>;
+      return <Text accessibilityRole="header" maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} style={styles.day}>{entry.label}</Text>;
     }
-    return <NotificationRow expanded={openId === entry.item.id} item={entry.item} onToggle={toggle} />;
-  }, [market, openId, toggle]);
+    return (
+      <NotificationRow
+        alertLogos={entry.item.kind === 'price-alert' ? alertLogos : undefined}
+        expanded={openId === entry.item.id}
+        item={entry.item}
+        onToggle={toggle}
+        priceAlert={triggeredAlerts.get(entry.item.id)}
+      />
+    );
+  }, [alertLogos, market, openId, toggle, triggeredAlerts]);
   const empty = entries.length === 0;
 
   return (
@@ -142,7 +154,7 @@ export const NotificationsSheet = memo(function NotificationsSheet({
           onPress={() => { closeNotificationsPanel(); openPriceAlerts('manage'); }}
           style={styles.readAll}
         >
-          <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.readAllText}>Manage alerts</Text>
+          <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.readAllText}>Manage alerts</Text>
         </PressableScale>
       </View>
       {empty ? (
@@ -210,15 +222,15 @@ const MarketBlock = memo(function MarketBlock({ market }: { readonly market: Not
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <Icon3D name="news" size={PULSE_ICON} />
             </View>
-            <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.pulseLabel}>News</Text>
-            <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.newsTitle}>{news.headline}</Text>
+            <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.pulseLabel}>News</Text>
+            <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.newsTitle}>{news.headline}</Text>
           </View>
           {newsOpen ? (
             <Animated.View {...(reduceMotion ? {} : { entering: DETAIL_IN })} style={styles.story}>
-              <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={4} style={styles.storyText}>
+              <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={4} style={styles.storyText}>
                 {news.summary ?? news.headline}
               </Text>
-              <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.storySource}>
+              <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.storySource}>
                 {`${news.source} · ${TIME.format(new Date(news.publishedAtMs))}`}
               </Text>
             </Animated.View>
@@ -241,10 +253,10 @@ function PulseRow({ icon, label, pulse, tone }: {
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Icon3D name={icon} size={PULSE_ICON} />
       </View>
-      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.pulseLabel}>{label}</Text>
+      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.pulseLabel}>{label}</Text>
       <View style={styles.pulseValue}>
         {pulse.iconUrl === null ? null : <MarketLogo size={PULSE_LOGO} symbol={symbol ?? ''} url={pulse.iconUrl} />}
-        <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={[styles.pulseText, tone === 'up' ? styles.up : styles.down]}>
+        <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pulseText, tone === 'up' ? styles.up : styles.down]}>
           {pulse.text}
         </Text>
       </View>
@@ -273,7 +285,7 @@ const styles = StyleSheet.create({
   // The panel's contents; its grey card and its frame belong to the host.
   panel: { flexShrink: 1, paddingTop: spacing.md, gap: spacing.sm },
   header: {
-    minHeight: 36,
+    minHeight: dp(36),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -295,7 +307,7 @@ const styles = StyleSheet.create({
   chips: { flex: 1, minWidth: 0 },
   // A solid white pill on the grey card at the chips' 36 height, the label in violet ink (6.6:1).
   readAll: {
-    minHeight: 36,
+    minHeight: dp(36),
     justifyContent: 'center',
     paddingHorizontal: spacing.sm,
     borderRadius: radii.pill,
@@ -304,24 +316,24 @@ const styles = StyleSheet.create({
   readAllText: { ...typography.notificationTitle, color: light.link },
   scroll: { flexGrow: 0, flexShrink: 1 },
   list: { gap: spacing.xs, paddingTop: spacing.xxs, paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
-  emptyBox: { height: EMPTY_HEIGHT - 112, justifyContent: 'center' },
+  emptyBox: { height: EMPTY_HEIGHT - dp(112), justifyContent: 'center' },
   empty: { flexGrow: 0, paddingTop: 0, paddingBottom: 0 },
   // The live market as one solid white block of one-line pulses.
-  pulses: { gap: 2, padding: spacing.xxs, marginBottom: spacing.xs, borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
-  pulse: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm },
+  pulses: { gap: dp(2), padding: spacing.xxs, marginBottom: spacing.xs, borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
+  pulse: { minHeight: dp(40), flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm },
   // 5.9:1 on white.
   pulseLabel: { ...typography.notificationDetail, flexShrink: 0, color: colors.textSecondary },
-  pulseValue: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xxs + 2 },
+  pulseValue: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xxs + dp(2) },
   pulseText: { ...typography.notificationFigure, flexShrink: 1 },
   up: { color: colors.positive },
   down: { color: colors.negative },
   news: { borderRadius: radii.md },
   newsTitle: { ...typography.notificationTitle, flex: 1, minWidth: 0, textAlign: 'right', color: colors.textPrimary },
-  story: { gap: 2, paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  story: { gap: dp(2), paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
   storyText: { ...typography.notificationTitle, color: colors.textPrimary },
   storySource: { ...typography.notificationDetail, color: colors.textSecondary },
   // 5.6:1 on the grey card.
   day: { ...typography.notificationDetail, paddingTop: spacing.xs, paddingHorizontal: spacing.xs, color: colors.textSecondary },
-  grip: { height: 24, alignItems: 'center', justifyContent: 'center' },
+  grip: { height: dp(24), alignItems: 'center', justifyContent: 'center' },
   grabber: { width: GRABBER_WIDTH, height: GRABBER_HEIGHT, borderRadius: GRABBER_HEIGHT / 2, backgroundColor: colors.borderStrong },
 });

@@ -3,6 +3,7 @@ import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { colors, motion, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * A figure the reader should check before acting: a quiet label and the value a weight above it.
@@ -54,7 +55,7 @@ export function TicketFigure({
 
 const styles = StyleSheet.create({
   figure: {
-    minHeight: 24,
+    minHeight: dp(24),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

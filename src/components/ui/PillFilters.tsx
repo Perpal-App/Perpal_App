@@ -11,10 +11,11 @@ import Animated, {
 
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type PillOption<T extends string> = { readonly id: T; readonly label: string };
 
-const HEIGHT = 40;
+const HEIGHT = dp(40);
 
 /**
  * A row of text filter pills in a fixed order, white on the page, the chosen one solid dark with a white

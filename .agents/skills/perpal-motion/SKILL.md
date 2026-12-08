@@ -45,11 +45,19 @@ Perpal uses Material's motion patterns, which is what gamified apps such as Duol
 - A card whose content grows or shrinks glides to its new size, never jumps: the view whose frame moves (the bottom-anchored card, not a transformed wrapper) takes `CARD_RESIZE` (`ActionCard`, the iOS sheet curve in `motion.cardResize`), and everything inside it that moves takes the same transition, so the card's edge and its rows travel together and what sits below the change stays still. Keep rise and drag transforms on a fixed-size stage above it; clip the card to its corners.
 - Keep the state a control changes next to what it changes. A chart range held in a screen-level component re-rendered every sibling panel on each tap; owning it in the chart's own subtree keeps the tap's render small. Never read a shared value during render (`useSharedValue(x.get())` included); seed from props.
 
+## Live screens and loops
+- A loop (`withRepeat`: a breathing dot, a ripple, a pulse) runs only while its screen is in front: gate it on `useIsFocused()` from `expo-router` and cancel it in the effect's cleanup. Tabs and covered screens stay mounted, and every frame of a loop commits through the shadow tree, so a loop left running behind a pushed screen taxes every animation on top of it.
+- A live feed renders at most twice a second where it is the screen's subject (the order book) and once a second where it is a summary (the market screen): throttle in the hook (`usePhoenixPublicMarket(…, flushMs)`), never in the component. Its glides finish well inside that interval (`motion.orderBook.glide`), so shapes rest between updates instead of animating without pause.
+- Rolling figures (`RollingText`) are memoised on their text and style; keep their styles registered (`styles.x`, not inline objects) so an unchanged figure skips its render.
+- Polled data keeps the identity of unchanged items (see `usePhoenixMarkets`), so a poll that returns the same catalog re-renders nothing.
+- Keep the number of simultaneously animating views low: under about 100 on a low-end Android phone (Reanimated's guidance). Per-character entering animations count one per character.
+
 ## Accessibility
 - Respect reduced motion (`useReducedMotion`): replace travel, scale, and bounce with a short fade or an instant change. The state the animation shows must still be visible and announced.
 - Motion never carries information on its own; pair it with text or an accessible state.
 
 ## Verification
+- Never judge smoothness from a debug build on a phone: debug JavaScript and unoptimised native code run several times slower, and an emulator on a fast computer hides it. For day-to-day work on a device use `npm run android:fast` (the `debugOptimized` variant: optimised native code, DevTools still work); to judge motion, use `npm run android:release` or an EAS `preview` build.
 - Run the change in a release or release-like build on a physical low or mid-tier Android phone and an iPhone. Enable the performance monitor (React Native dev menu or Android "Profile HWUI rendering") and watch both UI and JS frame rates during the animation.
 - A pass: no frames dropped below the display rate during the animation, JS frame rate stays up while it runs, and nothing jumps at the start or the end.
 - Record what was measured and on which device. TypeScript cannot check frame rate; report unmeasured animations as unverified. Follow the limits in `AGENTS.md`.

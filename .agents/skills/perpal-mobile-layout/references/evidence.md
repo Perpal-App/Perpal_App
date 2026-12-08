@@ -18,3 +18,11 @@
 - **Splash and sign-in.** Keep the two mascot frames in a shared coordinate space for the handoff. Bound the art, give the wordmark and login methods room to grow, and preserve one scroll path when the keyboard is visible.
 - **Trading rows and order tickets.** Use the same financial precision and field order at each width. When leverage, collateral, or long amounts stop fitting side by side, stack the fields. Keep the confirmation action and the required risk and fee details reachable.
 - **Wide screens.** The shared content column currently caps at `layout.maxContentWidth`. Start with existing bounded components. A deliberate two-pane layout needs enough measured room for both tasks and must preserve the same route and transaction state when reflowing.
+
+## Device density and text fit (added with `src/theme/density.ts`)
+
+- [Android: support different screen sizes](https://developer.android.com/guide/topics/large-screens/support-different-screen-sizes) and [smallest-width qualifiers](https://developer.android.com/guide/topics/resources/providing-resources#SmallestScreenWidthQualifier): Android's own practice gives narrower devices (`sw360dp`) their own, smaller dimensions. Perpal's density is the continuous form of those buckets, applied once.
+- [react-native#58492](https://github.com/react/react-native/pull/58492) (issue #50248): under the New Architecture `minimumFontScale` has no effect with `adjustsFontSizeToFit` on either platform, and text shrinks to the hard-coded floor. Hence `FitText`.
+- [Draftbit: font scaling in React Native](https://draftbit.com/answers/font-scaling-in-react-native/): keep `allowFontScaling`, cap tight spots with `maxFontSizeMultiplier`. Perpal caps the whole scale at 130% and converts per-element caps through `textCap`.
+- [Reanimated performance guide](https://docs.swmansion.com/react-native-reanimated/docs/guides/performance/): New Architecture regressions, debug versus release, the `debugOptimized` Android variant, and animating no more than about 100 views at once on low-end Android.
+- [React Native 0.82](https://reactnative.dev/blog/2025/10/08/react-native-0.82): the `debugOptimized` build type (`npx expo run:android --variant debugOptimized`).

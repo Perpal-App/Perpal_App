@@ -23,6 +23,7 @@ import { useHoldTabBar } from '@/navigation/tabs/tabBarHold';
 import { rememberPositionProtection, usePositionProtection } from '@/features/trade/hooks/usePositionProtection';
 import { formatPositionPrice } from '@/features/trade/components/positionText';
 import { positionFigures } from '@/domain/portfolio/positionFigures';
+import { dp } from '@/theme/density';
 
 /** What the card that opened the editor knows about the position's market at that moment. */
 export type ProtectionMarket = {
@@ -215,7 +216,7 @@ function ProtectionPanel({ market, onClose, position }: {
   );
 }
 
-const HEADER_ICON = 40;
+const HEADER_ICON = dp(40);
 
 const styles = StyleSheet.create({
   host: { flex: 1 },

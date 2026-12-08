@@ -16,9 +16,11 @@ import Animated, {
 import { countdownText, eventTimeText, type PastEvent } from '@/features/home/components/eventsMath';
 import type { MajorFinanceEvent } from '@/integrations/market-data/marketBriefing';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
+import { useIsFocused } from 'expo-router';
 
-const NODE = 24;
-const RAIL = 2;
+const NODE = dp(24);
+const RAIL = dp(2);
 
 /**
  * The releases as a timeline you move along. Two runs on one rail:
@@ -109,7 +111,7 @@ const Row = memo(function Row({ countdown, done, event, first, last, next = fals
         {next ? <Pulse /> : null}
         <View style={[styles.node, done !== undefined ? styles.nodeDone : next ? styles.nodeNext : styles.nodeAhead]}>
           {done === undefined ? (next ? <View style={styles.nextCore} /> : null) : (
-            <Ionicons color={light.timeline.onDone} name="checkmark" size={14} />
+            <Ionicons color={light.timeline.onDone} name="checkmark" size={dp(14)} />
           )}
         </View>
         {last ? null : <View style={[styles.line, done !== undefined ? styles.lineDone : styles.lineAhead]} />}
@@ -123,7 +125,7 @@ const Row = memo(function Row({ countdown, done, event, first, last, next = fals
         <Text style={styles.name}>{event.event}</Text>
         {countdown === undefined ? null : (
           <View style={styles.countdown}>
-            <Ionicons color={light.filterKey.violet.ink} name="time-outline" size={13} />
+            <Ionicons color={light.filterKey.violet.ink} name="time-outline" size={dp(13)} />
             <Text style={styles.countdownText}>{countdown}</Text>
           </View>
         )}
@@ -140,19 +142,26 @@ const Row = memo(function Row({ countdown, done, event, first, last, next = fals
   );
 });
 
-/** The next release's ring, breathing out and fading, then resting: scale and opacity on the UI thread. */
+/**
+ * The next release's ring, breathing out and fading, then resting: scale and opacity on the UI thread,
+ * only while its screen is in front (Home stays mounted under every other tab and pushed screen).
+ */
 function Pulse() {
   const reduceMotion = useReducedMotion();
+  const focused = useIsFocused();
   const p = useSharedValue(0);
   useEffect(() => {
-    if (reduceMotion) return undefined;
+    if (reduceMotion || !focused) return undefined;
     p.set(withRepeat(withSequence(
       withTiming(0, { duration: 0 }),
       withTiming(1, { duration: motion.timeline.pulseMs, easing: Easing.out(Easing.quad) }),
       withDelay(motion.timeline.pulseRestMs, withTiming(1, { duration: 0 })),
     ), -1));
-    return () => cancelAnimation(p);
-  }, [p, reduceMotion]);
+    return () => {
+      cancelAnimation(p);
+      p.set(0);
+    };
+  }, [focused, p, reduceMotion]);
   const style = useAnimatedStyle(() => ({ opacity: 0.4 * (1 - p.get()), transform: [{ scale: 1 + p.get() * 0.9 }] }));
   if (reduceMotion) return null;
   return <Animated.View pointerEvents="none" style={[styles.pulse, style]} />;
@@ -175,7 +184,7 @@ const styles = StyleSheet.create({
   nodeDone: { backgroundColor: light.timeline.done },
   nodeAhead: { borderWidth: 2, borderColor: light.timeline.ring, backgroundColor: light.timeline.nodeAhead },
   nodeNext: { borderWidth: 3, borderColor: light.timeline.done, backgroundColor: light.timeline.nodeAhead },
-  nextCore: { width: 8, height: 8, borderRadius: 4, backgroundColor: light.timeline.done },
+  nextCore: { width: dp(8), height: dp(8), borderRadius: dp(4), backgroundColor: light.timeline.done },
   pulse: {
     position: 'absolute',
     top: spacing.sm,
@@ -209,7 +218,7 @@ const styles = StyleSheet.create({
     gap: spacing.xxs,
     marginTop: spacing.xxs,
     paddingHorizontal: spacing.xs,
-    paddingVertical: 3,
+    paddingVertical: dp(3),
     borderRadius: radii.pill,
     backgroundColor: light.filterKey.violet.fill,
   },
@@ -219,10 +228,10 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xxs + 2,
+    gap: spacing.xxs + dp(2),
     marginTop: spacing.xxs,
     paddingHorizontal: spacing.xs,
-    paddingVertical: 3,
+    paddingVertical: dp(3),
     borderRadius: radii.pill,
     backgroundColor: light.newsChip,
   },

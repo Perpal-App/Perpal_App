@@ -1,5 +1,7 @@
 import { Platform, type TextStyle } from 'react-native';
-import { interfaceType } from './interfaceType';
+import { scaleTextRoles } from './density';
+// The roles as designed: this scale is scaled once, as a whole, at its export.
+import { interfaceTypeBase as interfaceType } from './interfaceType';
 
 /**
  * Bundled Poppins faces. Select the exact PostScript name without a fontWeight
@@ -28,8 +30,11 @@ const FIGURE_DIGITS: TextStyle['fontVariant'] = ['tabular-nums'];
 
 export type FontFace = (typeof fonts)[keyof typeof fonts] | (typeof figureFonts)[keyof typeof figureFonts];
 
-/** Brand display roles and the shared app type scale. See TYPOGRAPHY.md. */
-export const typography = {
+/**
+ * Brand display roles and the shared app type scale. See TYPOGRAPHY.md. Sizes are designed at the
+ * reference phone width and drawn at this device's density (`scaleTextRoles`, `./density`).
+ */
+export const typography = scaleTextRoles({
   wordmark: {
     fontFamily: fonts.bold,
     fontSize: 46,
@@ -370,4 +375,4 @@ export const typography = {
     includeFontPadding: false,
     textAlignVertical: 'center',
   },
-} as const;
+} as const);

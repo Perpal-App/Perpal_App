@@ -1,8 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { BoltIcon } from '@/assets/svg/game/BoltIcon';
 import { colors, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const ICON = 18;
+const ICON = dp(18);
 
 /**
  * The reader's lesson progress under the greeting: a bolt and `Progress: 40%`.

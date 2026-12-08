@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, layout, light, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const BACK = layout.minTouchTarget;
 
@@ -29,7 +30,7 @@ export function NewsScreenHeader({ title, fallback }: {
         pressedScale={0.92}
         style={styles.back}
       >
-        <Ionicons color={colors.textPrimary} name="chevron-back" size={22} />
+        <Ionicons color={colors.textPrimary} name="chevron-back" size={dp(22)} />
       </PressableScale>
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
     </View>

@@ -16,8 +16,10 @@ import { isSwapMint } from '@/integrations/solana/swapExitQuoteProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { dp } from '@/theme/density';
+import { FitText } from '@/components/ui/FitText';
 
-const LOGO = 36;
+const LOGO = dp(36);
 
 /**
  * The price-alert card's shared parts, in the swap card's look: rows are flat grey keys on the card's
@@ -43,7 +45,7 @@ export function AlertHeader({ action, title }: {
           pressedScale={0.96}
           style={styles.headerPill}
         >
-          <Ionicons color={colors.textPrimary} name={action.icon} size={15} />
+          <Ionicons color={colors.textPrimary} name={action.icon} size={dp(15)} />
           <Text style={styles.pillText}>{action.label}</Text>
         </PressableScale>
       )}
@@ -52,9 +54,9 @@ export function AlertHeader({ action, title }: {
 }
 
 /** The venue's coin logos by ticker, read once for the card (SOL, BTC, ETH and the rest it lists). */
-export function useMarketLogos(): ReadonlyMap<string, string> {
+export function useMarketLogos(enabled = true): ReadonlyMap<string, string> {
   const config = readAppConfig();
-  const { markets } = usePhoenixMarkets(config.ok ? config.value.perps.phoenixApiOrigin : '', '', '');
+  const { markets } = usePhoenixMarkets(config.ok ? config.value.perps.phoenixApiOrigin : '', '', '', enabled);
   return useMemo(() => new Map(markets.filter((market) => market.iconUrl !== '').map((market) => [market.baseAsset, market.iconUrl])), [markets]);
 }
 
@@ -79,7 +81,7 @@ export function AssetMark({ asset, logos, size = LOGO }: {
 export function Notice({ text }: { readonly text: string }) {
   return (
     <View accessibilityLiveRegion="polite" style={styles.notice}>
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Icon3D name="warning" size={18} /></View>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Icon3D name="warning" size={dp(18)} /></View>
       <Text style={styles.noticeText}>{text}</Text>
     </View>
   );
@@ -105,7 +107,7 @@ export function AssetRow({ asset, detail, logos, onPress }: {
         <Text numberOfLines={1} style={styles.rowTitle}>{alertAssetSymbol(asset)}</Text>
         <Text numberOfLines={1} style={styles.rowDetail}>{detail ?? alertAssetName(asset)}</Text>
       </View>
-      <Ionicons color={colors.textMuted} name="chevron-forward" size={18} />
+      <Ionicons color={colors.textMuted} name="chevron-forward" size={dp(18)} />
     </PressableScale>
   );
 }
@@ -123,13 +125,13 @@ export function AlertRow({ actions, detail, icon, mark, title, tone }: {
 }) {
   return (
     <View style={styles.row}>
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{mark ?? <Icon3D name={icon} size={28} />}</View>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{mark ?? <Icon3D name={icon} size={dp(28)} />}</View>
       <View style={styles.copy}>
         {/* One line each, always: the words are kept short, and on a narrow phone or at a large text
             size they shrink a little (to 80%) rather than break onto a second line. */}
-        <Text adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={styles.rowTitle}>{title}</Text>
+        <FitText style={styles.rowTitle}>{title}</FitText>
         {detail === undefined ? null : (
-          <Text adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={[styles.rowDetail, tone === 'danger' && styles.problem]}>{detail}</Text>
+          <FitText style={[styles.rowDetail, tone === 'danger' && styles.problem]}>{detail}</FitText>
         )}
       </View>
       <View style={styles.actions}>
@@ -203,15 +205,15 @@ export function AlertAssetPicker({ logos, onSelect, popular }: {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.xs },
-  header: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
+  header: { minHeight: dp(36), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
   // Poppins Bold 20, the cards' titles, 16.9:1 on the card.
   title: { ...typography.navTitle, flexShrink: 1, color: colors.textPrimary },
   // A grey pill on the near-white card (surfaceElevated), the label in the primary ink (14.8:1).
   headerPill: {
-    minHeight: 32,
+    minHeight: dp(32),
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xxs + 2,
+    gap: spacing.xxs + dp(2),
     paddingHorizontal: spacing.sm,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceElevated,
@@ -219,7 +221,7 @@ const styles = StyleSheet.create({
   section: { ...typography.newsMeta, marginTop: spacing.xs, color: colors.textSecondary },
   // A flat grey key on the card, the inner 20 corner, 12 inside.
   row: {
-    minHeight: 60,
+    minHeight: dp(60),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -229,14 +231,14 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.surfaceElevated,
   },
-  copy: { flex: 1, minWidth: 0, gap: 2 },
+  copy: { flex: 1, minWidth: 0, gap: dp(2) },
   // Poppins SemiBold 16 (14.8:1 on the key); the line under it in the secondary ink (6.3:1).
   rowTitle: { ...typography.optionTitle, color: colors.textPrimary },
   rowDetail: { ...typography.newsMeta, color: colors.textSecondary },
   // The pills never shrink or wrap; the words beside them give way instead.
-  actions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2 },
+  actions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
   // A white pill on the grey key, 30 tall (42 to touch with its slop).
-  pill: { minHeight: 30, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.sheet },
+  pill: { minHeight: dp(30), justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.sheet },
   pillText: { ...typography.chipLabel, color: colors.textPrimary },
   // The loss red on white, 5.8:1; the word says what it does.
   danger: { color: colors.negative },

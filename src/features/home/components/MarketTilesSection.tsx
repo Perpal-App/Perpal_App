@@ -22,6 +22,7 @@ import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/
 import { readMarketBookmarks, subscribeMarketBookmarks, toggleMarketBookmark } from '@/storage/marketBookmarks';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { dp } from '@/theme/density';
 
 /** One market and the venue's current reading for it. */
 export type MoverEntry = {
@@ -38,10 +39,10 @@ const FILTERS: readonly PillOption<TileFilter>[] = [
 ];
 /** Enough to swipe through, few enough to stay a glance. */
 const TILE_COUNT = 10;
-const TILE_W = 180;
+const TILE_W = dp(180);
 const GAP = spacing.sm;
-const LOGO = 36;
-const KEY = 36;
+const LOGO = dp(36);
+const KEY = dp(36);
 const TONES = ['violet', 'blue', 'peach', 'butter'] as const;
 const MINUS = '\u2212';
 /**
@@ -173,7 +174,7 @@ export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
   );
 }
 
-const TILE_HEIGHT = 168;
+const TILE_HEIGHT = dp(168);
 
 /**
  * One market as a micro tile. Every prop is a plain value already formatted, so the memo holds across the
@@ -242,7 +243,7 @@ const MarketTile = memo(function MarketTile({
         <View style={styles.foot}>
           <Text style={[styles.change, { color: up ? light.tileGain : light.tileLoss }]}>{`${up ? '▲' : '▼'} ${change}`}</Text>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.key, { backgroundColor: face.key }]}>
-            <Ionicons color={face.ink} name="arrow-up-outline" size={18} style={styles.arrow} />
+            <Ionicons color={face.ink} name="arrow-up-outline" size={dp(18)} style={styles.arrow} />
           </View>
         </View>
       </View>
@@ -293,7 +294,7 @@ const styles = StyleSheet.create({
   // the secondary (5.3:1 or more).
   ticker: { ...typography.tileTicker, flexShrink: 1, color: colors.textPrimary },
   caption: { ...typography.tileCaption, color: colors.textSecondary },
-  figures: { gap: 2 },
+  figures: { gap: dp(2) },
   foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
   price: { ...typography.tilePrice, color: colors.textPrimary },
   // Gain 4.8:1 or more, loss 5.1:1 or more on every face, with ▲ / ▼ so it never relies on colour.

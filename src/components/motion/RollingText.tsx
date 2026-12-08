@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { StyleSheet, Text, type StyleProp, type TextStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -34,15 +34,30 @@ const IN_EASING = Easing.out(Easing.cubic);
  * Transform and opacity only, on the UI thread. Nothing moves on first paint; under reduce motion
  * the text simply changes. The whole string is one accessible label.
  */
-export function RollingText({
-  anchor = 'right',
-  style,
-  text,
-}: {
+type RollingTextProps = {
   readonly anchor?: 'left' | 'right';
   readonly style: StyleProp<TextStyle>;
   readonly text: string;
-}) {
+};
+/**
+ * Memoised on what it draws: a live screen re-renders its figures several times a second, and a figure
+ * whose text and style did not change has nothing to roll. Its style is usually a fresh array of the
+ * same registered styles (`[styles.value, up && styles.up]`), so styles compare item by item.
+ */
+export const RollingText = memo(RollingTextView, (before: RollingTextProps, after: RollingTextProps) =>
+  before.text === after.text && before.anchor === after.anchor && sameStyle(before.style, after.style));
+
+function sameStyle(a: StyleProp<TextStyle>, b: StyleProp<TextStyle>): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((item, index) => sameStyle(item as StyleProp<TextStyle>, b[index] as StyleProp<TextStyle>));
+}
+
+function RollingTextView({
+  anchor = 'right',
+  style,
+  text,
+}: RollingTextProps) {
   const reduceMotion = useReducedMotion();
   // The last text that was on screen, so an arriving character rolls the way the figure moved.
   const shown = useRef(text);

@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedReaction,
   useAnimatedStyle,
@@ -15,11 +16,13 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { CHART_RANGES, type ChartMode, type ChartRange } from '@/features/trade/components/chart/chartSeries';
 import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
+import { useIsFocused } from 'expo-router';
 
-const HEIGHT = 36;
+const HEIGHT = dp(36);
 /** The thumb's raised edge, the depth language of the raised buttons. */
-const LIP = 3;
-const LIVE_DOT = 6;
+const LIP = dp(3);
+const LIVE_DOT = dp(6);
 
 /**
  * The chart's ranges straight on the page, the chosen one on a raised white key that glides to it.
@@ -139,7 +142,7 @@ export function ChartModeToggle({
       onPress={() => startTransition(() => onChange(next))}
       style={styles.toggle}
     >
-      <Svg height={20} viewBox="0 0 24 24" width={20}>
+      <Svg height={dp(20)} viewBox="0 0 24 24" width={dp(20)}>
         {next === 'candle' ? (
           <>
             <Path d="M8 3v4M8 17v4M16 5v3M16 16v3" fill="none" stroke={colors.textSecondary} strokeLinecap="round" strokeWidth={1.8} />
@@ -154,13 +157,18 @@ export function ChartModeToggle({
   );
 }
 
-/** The live dot beside `LIVE`: it breathes so the range reads as streaming. */
+/** The live dot beside `LIVE`: it breathes so the range reads as streaming, while the screen is in front. */
 function LivePulse({ reduceMotion }: { readonly reduceMotion: boolean }) {
   const breath = useSharedValue(1);
+  const focused = useIsFocused();
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || !focused) return undefined;
     breath.set(withRepeat(withTiming(0.35, { duration: motion.chart.pulseMs / 2, easing: Easing.inOut(Easing.quad) }), -1, true));
-  }, [breath, reduceMotion]);
+    return () => {
+      cancelAnimation(breath);
+      breath.set(1);
+    };
+  }, [breath, focused, reduceMotion]);
   const style = useAnimatedStyle(() => ({ opacity: breath.get() }));
   return <Animated.View style={[styles.liveDot, style]} />;
 }

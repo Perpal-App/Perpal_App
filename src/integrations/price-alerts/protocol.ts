@@ -93,12 +93,16 @@ export function normalizedAlertTarget(value: unknown): string | null {
   return price !== null && (price.split('.')[1]?.length ?? 0) <= ALERT_DECIMALS ? price : null;
 }
 
+/** Full precision of a price accepted by `alertPrice`. */
+export function alertPriceUnits(value: string): bigint {
+  const [whole = '0', fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(30, '0'));
+}
+
 export function meetsAlertTarget(direction: AlertDirection, price: string, target: string): boolean {
-  const units = (value: string) => {
-    const [whole, fraction = ''] = value.split('.');
-    return BigInt(whole! + fraction.padEnd(30, '0'));
-  };
-  return direction === 'above' ? units(price) >= units(target) : units(price) <= units(target);
+  const observed = alertPriceUnits(price);
+  const threshold = alertPriceUnits(target);
+  return direction === 'above' ? observed >= threshold : observed <= threshold;
 }
 
 export function nextPriceAlertState(input: {

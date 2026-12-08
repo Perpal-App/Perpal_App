@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { motion, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type Hint = { readonly label: string; readonly icon?: ReactNode };
 
@@ -74,9 +75,9 @@ export function RollingHint({ hints, lead, style }: {
 
 const styles = StyleSheet.create({
   // Clipped, so a hint travelling in or out is cut at the field's line, never drawn past it.
-  row: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2, overflow: 'hidden' },
+  row: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2), overflow: 'hidden' },
   // Its own content's width (never squeezed to nothing), cut only by the row's clip.
-  hint: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2 },
-  icon: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center' },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
+  icon: { width: dp(18), height: dp(18), alignItems: 'center', justifyContent: 'center' },
   label: { flexShrink: 0 },
 });

@@ -69,6 +69,15 @@ export function summarizeNotification(item: InAppNotification): NotificationSumm
   const stale = isStalePending(item, Date.now());
   const failed = item.outcome === 'error' || stale;
   const time: NotificationFact = { icon: 'clock', label: 'Time', value: TIME.format(new Date(item.createdAtMs)) };
+  if (item.kind === 'price-alert') {
+    return {
+      title: item.title,
+      pair: null,
+      amount: item.amount ?? null,
+      amountToken: null,
+      facts: [{ icon: 'dollar', label: 'Crossing', value: item.message }, time],
+    };
+  }
   const state = statusOf(item);
   const status: NotificationFact = { icon: 'info', label: 'Status', value: state.label, status: state.tone };
   const reason: NotificationFact | null = failed

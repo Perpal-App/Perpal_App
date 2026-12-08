@@ -4,6 +4,7 @@ import { XTile3D } from '@/assets/svg/icons3d/XTile3D';
 import { ACCOUNT_ICONS } from '@/assets/svg/icons3d/accountIcons3d';
 import { CHECK_ICONS } from '@/assets/svg/icons3d/checkIcons3d';
 import { light } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 type Spec = Omit<Object3DProps, 'size'>;
 
@@ -419,7 +420,7 @@ export type Icon3DName = keyof typeof ALL | 'x';
  * exception: a brand logo, it keeps the dark rounded plate it is always shown on. Decorative; the
  * label beside it carries the meaning.
  */
-export function Icon3D({ name, size = 28 }: { readonly name: Icon3DName; readonly size?: number }) {
+export function Icon3D({ name, size = dp(28) }: { readonly name: Icon3DName; readonly size?: number }) {
   if (name === 'x') return <XTile3D size={size} />;
   return <Object3D {...ALL[name]} size={size} />;
 }

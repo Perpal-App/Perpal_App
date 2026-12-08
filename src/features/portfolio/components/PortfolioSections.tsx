@@ -13,6 +13,7 @@ import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { PortfolioTabs } from '@/features/portfolio/components/PortfolioTabs';
 import { colors, motion, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type PortfolioSection = 'assets' | 'positions';
 
@@ -127,7 +128,7 @@ function NoPositions() {
   );
 }
 
-const EMPTY_ICON = 48;
+const EMPTY_ICON = dp(48);
 
 const styles = StyleSheet.create({
   // Grows into the screen below the summary, so an empty pane can centre in what is left.
@@ -142,5 +143,5 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xl,
   },
   emptyTitle: { ...typography.rowLabel, color: colors.textPrimary },
-  emptyAction: { minWidth: 200, marginTop: spacing.xs },
+  emptyAction: { minWidth: dp(200), marginTop: spacing.xs },
 });

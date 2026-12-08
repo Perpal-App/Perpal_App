@@ -14,9 +14,10 @@ import {
   type MarketPulse,
 } from '@/storage/notificationsPanel';
 import { colors, layout, radii, typography } from '@/theme/tokens';
+import { dp, sp } from '@/theme/density';
 
 /** The bell itself, bare, as on the + menu's Price alerts: no disc; the slot is the bell's size. */
-const BELL = 36;
+const BELL = dp(36);
 
 /**
  * The bell on Home: the 3D bell on its own, no container, as the + menu draws it, with the unread count. Pressing it measures its own
@@ -76,11 +77,11 @@ const styles = StyleSheet.create({
   trigger: { width: BELL, height: BELL, alignItems: 'center', justifyContent: 'center' },
   badge: {
     position: 'absolute',
-    top: -2,
-    right: -4,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 4,
+    top: dp(-2),
+    right: dp(-4),
+    minWidth: dp(18),
+    height: dp(18),
+    paddingHorizontal: dp(4),
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
@@ -88,5 +89,5 @@ const styles = StyleSheet.create({
     borderColor: colors.background,
     backgroundColor: colors.accent,
   },
-  badgeText: { ...typography.eyebrow, fontSize: 9, color: colors.onAccent },
+  badgeText: { ...typography.eyebrow, fontSize: sp(9), color: colors.onAccent },
 });

@@ -4,6 +4,7 @@ import Svg, { Line } from 'react-native-svg';
 import { RollingText } from '@/components/motion/RollingText';
 import { useConcealProgress } from '@/components/motion/useConcealProgress';
 import { light, motion, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Fixed count, so the mask never hints at the size of the balance it covers. */
 const STAR_COUNT = 5;
@@ -104,6 +105,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xxs + 2,
+    gap: spacing.xxs + dp(2),
   },
 });

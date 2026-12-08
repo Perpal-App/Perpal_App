@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 
 import { light, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const CODE_LENGTH = 6;
 
@@ -114,14 +115,14 @@ function CodeCell({
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: 56,
+    minHeight: dp(56),
     justifyContent: 'center',
   },
   hiddenInput: {
     position: 'absolute',
     zIndex: 1,
     width: '100%',
-    height: 56,
+    height: dp(56),
     opacity: 0,
     color: 'transparent',
   },
@@ -133,13 +134,13 @@ const styles = StyleSheet.create({
   },
   cell: {
     flex: 1,
-    minWidth: 34,
-    height: 52,
+    minWidth: dp(34),
+    height: dp(52),
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: light.outline,
-    borderRadius: 14,
+    borderRadius: dp(14),
     backgroundColor: light.fieldFill,
   },
   focusedCell: {

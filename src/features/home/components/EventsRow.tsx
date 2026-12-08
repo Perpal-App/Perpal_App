@@ -9,8 +9,9 @@ import { countdownText } from '@/features/home/components/eventsMath';
 import { OpenKey } from '@/features/home/components/OpenKey';
 import type { MajorFinanceEvent } from '@/integrations/market-data/marketBriefing';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const ICON = 32;
+const ICON = dp(32);
 
 /** Whether Home has a release to show: the next high-impact one still ahead. */
 export function nextEvent(events: readonly MajorFinanceEvent[] | undefined, nowMs: number): MajorFinanceEvent | null {
@@ -51,7 +52,7 @@ export function EventsRow({ events }: { readonly events: readonly MajorFinanceEv
         <View style={styles.labelRow}>
           <Text style={styles.label}>Up next</Text>
           <View style={styles.countdown}>
-            <Ionicons color={light.filterKey.violet.ink} name="time-outline" size={12} />
+            <Ionicons color={light.filterKey.violet.ink} name="time-outline" size={dp(12)} />
             <Text style={styles.countdownText}>{countdown}</Text>
           </View>
         </View>
@@ -74,7 +75,7 @@ function useMinute(): number {
 const styles = StyleSheet.create({
   // Flat, as the Fear & Greed row: one white face on the grey page, the 24 corner.
   row: {
-    minHeight: 72,
+    minHeight: dp(72),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -84,7 +85,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: light.sheet,
   },
-  copy: { flex: 1, minWidth: 0, gap: 4 },
+  copy: { flex: 1, minWidth: 0, gap: dp(4) },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   // `Up next` in the brand violet's ink (6.6:1 on white); the release in Poppins SemiBold 16 (16.9:1).
   label: { ...typography.timelineBadge, color: light.link },
@@ -95,7 +96,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xxs,
     paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
+    paddingVertical: dp(2),
     borderRadius: radii.pill,
     backgroundColor: light.filterKey.violet.fill,
   },

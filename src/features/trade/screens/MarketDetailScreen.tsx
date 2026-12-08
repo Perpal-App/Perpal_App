@@ -20,6 +20,7 @@ import {
 import { PhoenixTradingWorkspace } from '@/features/trade/components/PhoenixTradingWorkspace';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * One perpetual, in the order a trader reads it: what it is and what it costs,
@@ -101,7 +102,7 @@ function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) 
 }
 
 /** The chart block's height (name, price, move, canvas, range switch), so the fold lands in place. */
-const CHART_SKELETON_HEIGHT = 430;
+const CHART_SKELETON_HEIGHT = dp(430);
 
 /**
  * The screen before the venue has told us which instrument this is.
@@ -135,7 +136,7 @@ const styles = StyleSheet.create({
   // "Market". The dense screens are exactly what `screenPaddingCompact` is for.
   content: {
     width: '100%',
-    maxWidth: 820,
+    maxWidth: dp(820),
     alignSelf: 'center',
     paddingHorizontal: layout.screenPaddingCompact,
     paddingTop: spacing.md,

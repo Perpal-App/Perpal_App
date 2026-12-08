@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * Width reserved for the glyph.
@@ -17,7 +18,7 @@ import { colors, light, neutral, radii, spacing, typography } from '@/theme/toke
  * — a bare 22pt glyph floating in the middle of a 34pt box reads as a mark that lost its container.
  */
 /** The row's leading icon. The slot is the icon's own size, so nothing pads or shrinks it. */
-const ROW_ICON = 32;
+const ROW_ICON = dp(32);
 const GLYPH_SLOT = ROW_ICON;
 
 
@@ -128,7 +129,7 @@ export function SettingsRow({
       </View>
       <View style={styles.headline}>
         <Text
-          maxFontSizeMultiplier={SETTINGS_ROW_TEXT_SCALE}
+          maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)}
           numberOfLines={1}
           style={[styles.label, tone === 'destructive' && styles.destructive]}
         >
@@ -136,7 +137,7 @@ export function SettingsRow({
         </Text>
         {accessory ?? (value === undefined ? null : (
           <Text
-            maxFontSizeMultiplier={SETTINGS_ROW_TEXT_SCALE}
+            maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)}
             numberOfLines={1}
             style={styles.value}
           >
@@ -190,7 +191,7 @@ const styles = StyleSheet.create({
   group: { overflow: 'hidden', borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
   // 56 high on the 8pt grid: 16 in, the 32 object, 16 to the label.
   row: {
-    minHeight: 56,
+    minHeight: dp(56),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,

@@ -17,6 +17,7 @@ import {
 } from '@/domain/money/amount';
 import { MoveArrow, useTickDirection } from '@/features/trade/components/bookSignals';
 import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type OrderBookLevelView = {
   readonly price: Amount;
@@ -39,10 +40,10 @@ export type OrderBookWidth = 'full' | 'split';
  * Fixed row metrics. Every row is always mounted (a level the book has not sent shows a dash), so the
  * ladder has one height from the first frame, loaded or not, and never moves as the book updates.
  */
-const ROW_HEIGHT = 32;
-const HEADER_HEIGHT = 32;
-const BALANCE_HEIGHT = 44;
-const SPREAD_HEIGHT = 60;
+const ROW_HEIGHT = dp(32);
+const HEADER_HEIGHT = dp(32);
+const BALANCE_HEIGHT = dp(44);
+const SPREAD_HEIGHT = dp(60);
 /** Shared with the rest of the screen: a figure the venue has not sent. */
 const UNAVAILABLE = '—';
 const FLASH = { in: 90, out: 520 } as const;
@@ -303,7 +304,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     backgroundColor: colors.surfaceElevated,
   },
-  spreadSide: { flexShrink: 1, gap: 2 },
+  spreadSide: { flexShrink: 1, gap: dp(2) },
   spreadEnd: { alignItems: 'flex-end' },
   // 5.3:1 on the band.
   bandLabel: { ...interfaceType.caption, color: colors.textSecondary },

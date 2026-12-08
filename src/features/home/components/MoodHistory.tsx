@@ -5,6 +5,7 @@ import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { bandTone, sentence } from '@/features/home/components/moodBands';
 import type { FearGreedIndex, FearGreedPoint } from '@/integrations/market-data/fearGreed';
 import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 /** How far a reading may sit from the day asked for and still count as that day's. */
@@ -76,7 +77,7 @@ export function MoodNextUpdate({ atMs }: { readonly atMs: number | null }) {
       style={styles.nextKey}
     >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon3D name="hourglass" size={20} />
+        <Icon3D name="hourglass" size={dp(20)} />
       </View>
       <Text style={styles.next}>{clock}</Text>
     </View>
@@ -98,15 +99,15 @@ const styles = StyleSheet.create({
   // Poppins SemiBold 15, 16.9:1 on the card; 4 above the first row.
   title: { ...typography.moodLabel, marginBottom: spacing.xxs, color: colors.textPrimary },
   // One line a row, 44 tall, hairlines between: when at the left, the band and its key at the right.
-  row: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  row: { minHeight: dp(44), flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: neutral[6] },
   // 14 in the primary ink, 16.9:1; the band in its deep colour (4.6:1 or more).
   label: { ...typography.bodyCompact, flex: 1, minWidth: 0, color: colors.textPrimary },
   band: typography.moodRowBand,
   // The reading on a round key in the band's deep colour, the figure white on it (4.6:1 or more).
   key: {
-    minWidth: 32,
-    height: 32,
+    minWidth: dp(32),
+    height: dp(32),
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xs,
@@ -117,11 +118,11 @@ const styles = StyleSheet.create({
   // A grey key on the card's near-white face, 28 tall, the hourglass and the time in the primary ink
   // (14.8:1), tabular.
   nextKey: {
-    minHeight: 28,
+    minHeight: dp(28),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xxs,
-    paddingLeft: spacing.xxs + 2,
+    paddingLeft: spacing.xxs + dp(2),
     paddingRight: spacing.sm,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceElevated,

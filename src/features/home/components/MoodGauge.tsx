@@ -12,6 +12,7 @@ import { AVATARS } from '@/components/brand/catAvatars';
 import { MOOD_BANDS, bandTone, scaleColour, sentence } from '@/features/home/components/moodBands';
 import type { FearGreedClassification } from '@/integrations/market-data/fearGreed';
 import { light, motion, spacing, typography } from '@/theme/tokens';
+import { textCap } from '@/theme/density';
 
 // Drawn on a fixed 300 × 178 board that scales with the card's width (its height follows from its width).
 const BOARD_W = 300;
@@ -107,7 +108,7 @@ export function MoodGauge({ classification, value }: {
           />
         </Svg>
         <Animated.View style={[styles.knob, { backgroundColor: tone.deep }, upright]}>
-          <Text maxFontSizeMultiplier={1.2} style={styles.knobFigure}>{value}</Text>
+          <Text maxFontSizeMultiplier={textCap(1.2)} style={styles.knobFigure}>{value}</Text>
         </Animated.View>
       </Animated.View>
       <View pointerEvents="none" style={styles.hub}>
@@ -115,7 +116,7 @@ export function MoodGauge({ classification, value }: {
       </View>
     </View>
       {/* Today's band, once, centred under the hub. */}
-      <Text maxFontSizeMultiplier={1.3} style={[styles.band, { color: tone.deep }]}>{sentence(classification)}</Text>
+      <Text maxFontSizeMultiplier={textCap(1.3)} style={[styles.band, { color: tone.deep }]}>{sentence(classification)}</Text>
     </View>
   );
 }

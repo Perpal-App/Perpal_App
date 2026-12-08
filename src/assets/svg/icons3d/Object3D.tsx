@@ -9,6 +9,7 @@ import Svg, {
   RadialGradient,
   Stop,
 } from 'react-native-svg';
+import { dp } from '@/theme/density';
 
 /** An object's colours: the lit face's highlight and base, and the deeper side. */
 export type Object3DTone = { readonly light: string; readonly base: string; readonly deep: string };
@@ -41,7 +42,7 @@ const SIDE = 'translate(0 1.3)';
  * both platforms. Gradient ids come from `useId`, so any number can share a screen. The object
  * fills its 24 grid edge to edge, so the icon is the full size it is given.
  */
-export function Object3D({ details, extruded, facet, shape, size = 24, strokeWidth, tone }: Object3DProps) {
+export function Object3D({ details, extruded, facet, shape, size = dp(24), strokeWidth, tone }: Object3DProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const face = `url(#${uid}f)`;
   const stroked = strokeWidth !== undefined;

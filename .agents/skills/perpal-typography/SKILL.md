@@ -34,7 +34,9 @@ Type carries the interface. Good typography is mostly restraint: one family, a f
 - Use real typographic characters: curly quotes and apostrophes (’), the en dash for ranges, the minus sign (−) for negative values where the font has it, and the ellipsis character.
 
 ## Accessibility
-- Let text scale with the system setting. Do not set `allowFontScaling={false}`, `adjustsFontSizeToFit`, or `numberOfLines` to make required text fit. Layouts wrap and grow instead.
+- Let text scale with the system setting, up to `FONT_SCALE_CAP` (130%), which the type scale applies for every text. Do not set `allowFontScaling={false}` or `numberOfLines` to make required text fit. Layouts wrap and grow instead. A per-element cap is `maxFontSizeMultiplier={textCap(x)}`, never a raw number.
+- Sizes in the scale are designed at the reference phone and drawn at the device's density (`src/theme/density.ts`, see `perpal-mobile-layout`). Never set a size outside the scale; if one is unavoidable, it is `sp(n)`.
+- Never use `adjustsFontSizeToFit` or `minimumFontScale`: under the New Architecture they shrink text to an unreadable floor on both platforms. A line that must stay on one line and may shrink a little uses `FitText` (at most to 80%).
 - Text contrast is 4.5:1, or 3:1 for text at about 18.66 bold or 24 regular and larger (see `perpal-color-design`). Logotypes are exempt but should still read clearly.
 - Give headings `accessibilityRole="header"` and a logotype a single text label ("Perpal") so screen readers announce it once.
 
@@ -56,7 +58,8 @@ Type carries the interface. Good typography is mostly restraint: one family, a f
 | Tracking | Mixed case at 0; large display slightly negative; caps opened. |
 | Case and copy | Sentence case unless brand voice says otherwise; one-line supporting copy. |
 | Numerals | Changing or aligned figures use tabular numerals. |
-| Scaling | Text grows with the system setting and wraps without clipping. |
+| Scaling | Text grows with the system setting (to the cap) and wraps without clipping; no `adjustsFontSizeToFit`. |
+| Density | Sizes come from the scale (or `sp`), so a 360dp phone keeps the reference phone's proportions. |
 | Lettering | Built from a typeface, outlined, optically spaced, minimally customised, licence recorded. |
 
 Follow the verification limits in `AGENTS.md`. Report what was checked by eye at real size and what still needs a device.

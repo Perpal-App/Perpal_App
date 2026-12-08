@@ -14,14 +14,15 @@ import Animated, {
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, layout, light, motion, radii, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** The gap the two fields already had: the button sits on it, adding no height. */
 const GAP = spacing.xs;
-const FACE = 40;
+const FACE = dp(40);
 /** The ring in the card's own colour: it cuts an arc out of both fields, like a notch. */
 const RING = spacing.xxs;
 const BUTTON = FACE + RING * 2;
-const ICON = 24;
+const ICON = dp(24);
 const { swapFlip } = motion;
 const OUT = { duration: swapFlip.outMs, easing: Easing.in(Easing.quad) } as const;
 const IN = { duration: swapFlip.inMs, easing: Easing.out(Easing.cubic) } as const;

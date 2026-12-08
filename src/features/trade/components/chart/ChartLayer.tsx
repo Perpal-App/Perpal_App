@@ -1,6 +1,7 @@
 import { memo, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedProps,
   useAnimatedStyle,
@@ -14,6 +15,7 @@ import Svg, { Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 import type { ChartInsets, ChartSeries } from '@/features/trade/components/chart/chartSeries';
 import { candlePathsAt, linePathAt } from '@/features/trade/components/chart/chartZoom';
 import { light, motion } from '@/theme/tokens';
+import { useIsFocused } from 'expo-router';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const LINE_WIDTH = 3;
@@ -122,13 +124,22 @@ function CandleDrawing({ series, view }: { readonly series: ChartSeries; readonl
   );
 }
 
-/** The live end of the line: a solid dot on a white ring, with a halo that breathes. */
+/**
+ * The live end of the line: a solid dot on a white ring, with a halo that breathes. The breath runs only
+ * while the screen is in front: a covered screen stays mounted, and a loop left running there kept the
+ * UI thread committing a frame every 16 ms behind whatever was on top.
+ */
 export function LiveDot({ color, reduceMotion }: { readonly color: string; readonly reduceMotion: boolean }) {
   const breath = useSharedValue(0);
+  const focused = useIsFocused();
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || !focused) return undefined;
     breath.set(withRepeat(withTiming(1, { duration: chart.pulseMs, easing: Easing.out(Easing.quad) }), -1, false));
-  }, [breath, reduceMotion]);
+    return () => {
+      cancelAnimation(breath);
+      breath.set(0);
+    };
+  }, [breath, focused, reduceMotion]);
   const haloStyle = useAnimatedStyle(() => ({
     opacity: 0.35 * (1 - breath.get()),
     transform: [{ scale: 1 + (chart.pulseScale - 1) * breath.get() }],

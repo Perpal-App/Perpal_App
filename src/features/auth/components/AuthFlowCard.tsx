@@ -11,6 +11,7 @@ import {
   type SocialAuthProvider,
 } from '@/integrations/privy/usePrivyAuth';
 import { light, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 type AuthStep = 'methods' | 'otp';
 type PendingAction = 'send-email' | 'verify-email' | SocialAuthProvider;
 
@@ -364,7 +365,7 @@ const styles = StyleSheet.create({
   },
   body: {
     ...typography.bodyCompact,
-    maxWidth: 320,
+    maxWidth: dp(320),
     color: light.textSecondary,
     textAlign: 'left',
   },

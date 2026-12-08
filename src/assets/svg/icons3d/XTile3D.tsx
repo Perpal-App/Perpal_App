@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import Svg, { Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { light } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const X =
   'M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z';
@@ -10,7 +11,7 @@ const X =
  * gloss, a contact shadow. The plate fills the 24 grid and the mark takes 60% of it, so the logo is
  * never shrunk into a corner of its container.
  */
-export function XTile3D({ size = 28 }: { readonly size?: number }) {
+export function XTile3D({ size = dp(28) }: { readonly size?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const tone = light.object3dInk;
   return (

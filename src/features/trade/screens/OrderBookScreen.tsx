@@ -11,11 +11,12 @@ import { orderBookTableHeight } from '@/features/trade/components/OrderBookTable
 import { PhoenixDepthPanel } from '@/features/trade/components/PhoenixDepthPanel';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { layout, motion, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** The ladder's levels per side on the full-width book (`PhoenixDepthPanel`'s `full`). */
 const BOOK_DEPTH = 12;
 /** The title row above the ladder, so the placeholder is the book's height. */
-const BOOK_CHROME = 56;
+const BOOK_CHROME = dp(56);
 
 /**
  * A market's live order book on its own screen, pushed from the book in the market header, so the
@@ -76,7 +77,7 @@ const styles = StyleSheet.create({
   // inset. The header keeps the market screen's gutter, so it lands where it was on that screen.
   content: {
     width: '100%',
-    maxWidth: 820,
+    maxWidth: dp(820),
     alignSelf: 'center',
     paddingTop: spacing.md,
     paddingBottom: spacing.xl,

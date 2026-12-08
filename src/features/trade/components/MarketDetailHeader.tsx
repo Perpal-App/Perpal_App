@@ -9,13 +9,14 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import type { PhoenixMarket } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const SIDE = layout.minTouchTarget;
-const CHEVRON = 24;
-const LOGO_SIZE = 28;
+const CHEVRON = dp(24);
+const LOGO_SIZE = dp(28);
 /** The badge's raised edge, the chips' and buttons' depth language. */
-const BADGE_LIP = 3;
-const BOOK_ICON = 32;
+const BADGE_LIP = dp(3);
+const BOOK_ICON = dp(32);
 
 /**
  * The top bar, laid out the way Phantom's token page is: a bare back chevron at the left edge and the
@@ -39,7 +40,7 @@ export function MarketDetailHeader({
       <BackButton label={backLabel} />
       <View accessibilityRole="header" accessible accessibilityLabel={`${market.baseAsset}-USD, up to ${market.maxLeverage} times leverage`} style={styles.title}>
         <MarketLogo size={LOGO_SIZE} symbol={market.baseAsset} url={market.iconUrl} />
-        <Text adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={styles.pair}>
+        <Text numberOfLines={1} style={styles.pair}>
           {market.baseAsset}-USD
         </Text>
         <View style={styles.leverage}>
@@ -78,7 +79,7 @@ export function MarketDetailHeaderSkeleton() {
       <BackButton label="Back" />
       <View style={styles.title}>
         <Skeleton height={LOGO_SIZE} radius={LOGO_SIZE / 2} width={LOGO_SIZE} />
-        <SkeletonText role="label" width={96} />
+        <SkeletonText role="label" width={dp(96)} />
       </View>
       <View style={styles.side} />
     </View>
@@ -116,7 +117,7 @@ const styles = StyleSheet.create({
   // the title's centre line, the figure a step under the title so the pair still leads.
   leverage: {
     flexShrink: 0,
-    minHeight: 28 + BADGE_LIP,
+    minHeight: dp(28) + BADGE_LIP,
     justifyContent: 'center',
     paddingHorizontal: spacing.sm,
     paddingTop: 1,

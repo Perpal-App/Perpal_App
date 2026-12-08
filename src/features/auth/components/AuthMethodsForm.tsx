@@ -5,6 +5,7 @@ import { AuthMailIcon } from '@/features/auth/components/AuthMailIcon';
 import { AuthProviderButton } from '@/features/auth/components/AuthProviderButton';
 import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
 import { light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 type AuthMethodsFormProps = {
   email: string;
@@ -91,7 +92,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   inputShell: {
-    minHeight: 56,
+    minHeight: dp(56),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,

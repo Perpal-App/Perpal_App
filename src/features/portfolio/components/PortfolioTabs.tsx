@@ -11,13 +11,14 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { colors, light, motion, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const HEIGHT = 52;
-const INSET = 4;
+const HEIGHT = dp(52);
+const INSET = dp(4);
 /** The track's edge: a hairline-plus grey round the white track. */
 const EDGE = 1;
 /** The thumb's lip, the same depth language as the raised buttons. */
-const LIP = 3;
+const LIP = dp(3);
 
 /**
  * Two or more views switched in place (Assets | Positions), in the app's raised, gamified style: a
@@ -130,14 +131,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xs - 2,
+    gap: spacing.xs - dp(2),
     paddingBottom: LIP / 2,
   },
   // 7.9:1 on the white track; white on the graphite key 10.4:1.
   label: { ...typography.buttonCompact, color: colors.textSecondary },
   labelOn: { ...typography.button, fontSize: typography.buttonCompact.fontSize, color: light.textOnSolid },
   count: {
-    minWidth: 20,
+    minWidth: dp(20),
     alignItems: 'center',
     paddingHorizontal: spacing.xxs + 1,
     borderRadius: radii.pill,

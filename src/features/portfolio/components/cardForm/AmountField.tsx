@@ -7,9 +7,10 @@ import { CardChip } from '@/features/portfolio/components/cardForm/CardChip';
 import { CardField, cardFieldStyles } from '@/features/portfolio/components/cardForm/CardField';
 import { RollingAmountInput } from '@/features/portfolio/components/cardForm/RollingAmountInput';
 import { spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** The amount's line: tall enough for the token chip beside it, so the row never changes height. */
-const VALUE_ROW_HEIGHT = 48;
+const VALUE_ROW_HEIGHT = dp(48);
 
 /**
  * An amount being entered: label, a large tabular figure with the token beside it, and under it
@@ -61,7 +62,7 @@ export function AmountField({
       </View>
       <View style={cardFieldStyles.foot}>
         {available === null ? (
-          <SkeletonText role="caption" width={140} />
+          <SkeletonText role="caption" width={dp(140)} />
         ) : (
           <View accessibilityLiveRegion="polite" style={styles.hint}>
             <RollingText

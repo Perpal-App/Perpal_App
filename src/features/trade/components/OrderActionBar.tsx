@@ -19,6 +19,7 @@ import {
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * How long after the bar appears it declines to act: the second touch of an impatient double-tap on a
@@ -26,7 +27,7 @@ import { colors, layout, spacing, typography } from '@/theme/tokens';
  */
 const ARM_DELAY_MS = 350;
 /** Height of the two actions: the raised button's 52 face on its 4 lip. */
-const BAR_HEIGHT = 56;
+const BAR_HEIGHT = dp(56);
 const BLUR_RUN_UP = spacing.xl;
 const BAR_BASE_PAD = spacing.xs;
 

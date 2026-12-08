@@ -9,6 +9,7 @@ import type { MarketNewsArticle } from '@/integrations/market-data/marketBriefin
 import { NEWS_PRICE_DECIMALS, NEWS_PRICE_MAX_AGE_MS, type NewsToken } from '@/integrations/market-data/newsTokenProtocol';
 import { showAppToast } from '@/storage/appToast';
 import { light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -136,8 +137,8 @@ const styles = StyleSheet.create({
   cover: { width: '100%', aspectRatio: 16 / 9 },
   // The picture as a square with the card's corner nested in it (24 less the 12 inset is 12; 16 reads
   // rounder at this size).
-  thumbnail: { width: 72, aspectRatio: 1, borderRadius: radii.md, borderCurve: 'continuous' },
-  tokens: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2, overflow: 'hidden' },
+  thumbnail: { width: dp(72), aspectRatio: 1, borderRadius: radii.md, borderCurve: 'continuous' },
+  tokens: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2), overflow: 'hidden' },
   // A flat grey key on the white card.
   // Compact: 8 in at the sides, 4 above and below, 4 between its parts.
   token: {

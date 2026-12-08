@@ -5,6 +5,7 @@ import { MoodGauge } from '@/features/home/components/MoodGauge';
 import { MoodHistory, MoodNextUpdate } from '@/features/home/components/MoodHistory';
 import { useMarketMood } from '@/features/home/hooks/marketMoodStore';
 import { colors, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * Fear & Greed in full, in the card that rises from the bottom like the swap card: the title and when it
@@ -55,7 +56,7 @@ const styles = StyleSheet.create({
   // The card's own padding holds it; 16 between the parts, nothing wider.
   panel: { gap: spacing.md },
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
-  headerCopy: { flex: 1, minWidth: 0, gap: 2 },
+  headerCopy: { flex: 1, minWidth: 0, gap: dp(2) },
   // Poppins Bold 20, the card titles' style, 16.9:1 on the card.
   title: { ...typography.navTitle, color: colors.textPrimary },
   // 12 in the secondary ink, 7.6:1 on the card.

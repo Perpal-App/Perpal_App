@@ -21,6 +21,7 @@ import { useTrendingSwapFeed } from '@/features/portfolio/hooks/useTrendingSwapF
 import { searchSwapTokens } from '@/integrations/solana/swapTokenCatalog';
 import type { TrendingSwapSource, TrendingSwapToken } from '@/integrations/solana/swapTokenCatalogProtocol';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const FILTERS: readonly FilterChip<TrendingSwapSource>[] = [
   { id: 'trending', label: 'Trending', icon: 'fire', tone: 'orange' },
@@ -234,10 +235,10 @@ export function TokenPickerSkeletonRow() {
     <View style={styles.skeletonRow}>
       <Skeleton height={TOKEN_CARD_LOGO} radius={TOKEN_CARD_LOGO / 2} width={TOKEN_CARD_LOGO} />
       <View style={styles.skeletonText}>
-        <SkeletonText role="label" width={64} />
-        <SkeletonText role="caption" width={112} />
+        <SkeletonText role="label" width={dp(64)} />
+        <SkeletonText role="caption" width={dp(112)} />
       </View>
-      <SkeletonText align="right" role="label" width={56} />
+      <SkeletonText align="right" role="label" width={dp(56)} />
     </View>
   );
 }
@@ -258,7 +259,7 @@ export function SwapTokenSelector({ disabled, label, onOpen, selected }: {
         onPress={onOpen}
         style={styles.chip}
       >
-        <TokenLogo size={24} url={selected.imageUrl} />
+        <TokenLogo size={dp(24)} url={selected.imageUrl} />
         <Text style={styles.label}>{selected.symbol}</Text>
       </PressableScale>
     </View>
@@ -285,7 +286,7 @@ const styles = StyleSheet.create({
   // The window as a small grey badge: 6.27:1 on it.
   headerBadge: {
     paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
+    paddingVertical: dp(2),
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceElevated,
   },
@@ -295,7 +296,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, marginBottom: spacing.xs,
     borderRadius: TOKEN_CARD_RADIUS, borderCurve: 'continuous', backgroundColor: colors.surfaceElevated,
   },
-  skeletonText: { flex: 1, gap: 4 },
+  skeletonText: { flex: 1, gap: dp(4) },
   chipFrame: { maxWidth: '100%' },
   chip: {
     minHeight: layout.minTouchTarget, flexDirection: 'row', alignItems: 'center',

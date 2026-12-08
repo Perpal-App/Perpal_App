@@ -39,6 +39,7 @@ import { minimumPhoenixOrderNotional } from '@/integrations/perps/phoenix/phoeni
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 import { light, motion, spacing, typography } from '@/theme/tokens';
+import { textCap } from '@/theme/density';
 
 /**
  * The order ticket: how much and at what leverage, for a side already chosen, placed with one press.
@@ -351,5 +352,5 @@ const styles = StyleSheet.create({
 
 /** The TP/SL row's value once something is set: `Edit`, in the link ink. */
 function EditValue() {
-  return <Text maxFontSizeMultiplier={OPTION_TEXT_SCALE} style={styles.editLabel}>Edit</Text>;
+  return <Text maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} style={styles.editLabel}>Edit</Text>;
 }

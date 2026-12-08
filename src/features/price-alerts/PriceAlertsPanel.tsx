@@ -23,6 +23,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import { usdAlertPrice } from './alertDisplay';
 import { AlertAssetPicker, AlertHeader, AlertRow, AssetMark, Notice, Pill, useMarketLogos } from './AlertParts';
 import { usePriceAlerts } from './PriceAlertsProvider';
+import { dp } from '@/theme/density';
 
 const SOL: AlertAsset = {
   kind: 'token', token: { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null },
@@ -162,7 +163,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
   if (saved && mode === 'setup') {
     return (
       <View style={styles.stack}>
-        <View style={styles.savedMark}><Icon3D name="bell" size={56} /></View>
+        <View style={styles.savedMark}><Icon3D name="bell" size={dp(56)} /></View>
         <Text accessibilityRole="header" style={styles.savedTitle}>Alert set</Text>
         {status}
         {pushEnabled ? null : pushIssue === null ? <ChunkyButton label="Enable phone alerts" loading={busy} onPress={changePush} /> : (
@@ -204,7 +205,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
             ]}
             icon={alert.direction === 'above' ? 'trend' : 'trendDown'}
             key={alert.id}
-            mark={<AssetMark asset={alert.asset} logos={logos} size={32} />}
+            mark={<AssetMark asset={alert.asset} logos={logos} size={dp(32)} />}
             title={shortTitle(alert)}
           />
         ))}
@@ -218,7 +219,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
             detail={alert.trigger === null ? undefined : `Hit ${usdAlertPrice(alert.trigger.price)} · ${new Date(alert.trigger.observedAtMs).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`}
             icon="bell"
             key={alert.id}
-            mark={<AssetMark asset={alert.asset} logos={logos} size={32} />}
+            mark={<AssetMark asset={alert.asset} logos={logos} size={dp(32)} />}
             title={shortTitle(alert)}
           />
         ))}
@@ -297,7 +298,7 @@ const styles = StyleSheet.create({
   empty: { ...typography.bodyCompact, paddingVertical: spacing.md, textAlign: 'center', color: colors.textSecondary },
   // The chosen asset: a grey key on the card, the inner 20 corner, its live price under the ticker.
   assetCard: {
-    minHeight: 64,
+    minHeight: dp(64),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -306,7 +307,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.surfaceElevated,
   },
-  assetCopy: { flex: 1, minWidth: 0, gap: 2 },
+  assetCopy: { flex: 1, minWidth: 0, gap: dp(2) },
   // Poppins SemiBold 16 (14.8:1 on the key); the price in the figures' face (6.3:1).
   assetTicker: { ...typography.optionTitle, color: colors.textPrimary },
   assetName: { ...typography.rowFigure, color: colors.textSecondary },

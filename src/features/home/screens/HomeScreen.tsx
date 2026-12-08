@@ -25,6 +25,7 @@ import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** The avatar disc, matched to the bell's touch target so the header's two ends are the same size. */
 const AVATAR_SIZE = layout.minTouchTarget;
@@ -208,7 +209,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
   },
   // Centred on the avatar; wraps rather than truncating at large text sizes.
-  headingCopy: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'flex-start', gap: 2 },
+  headingCopy: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'flex-start', gap: dp(2) },
   // The screen's title: the brand face, bold, one line on any phone at default text size.
   // Fear & Greed and the next release, one group.
   pulse: { gap: spacing.xs },

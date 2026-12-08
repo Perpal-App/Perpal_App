@@ -14,6 +14,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 import { priceAlertTitle, usdAlertPrice } from './alertDisplay';
 import { usePriceAlerts } from './PriceAlertsProvider';
+import { dp } from '@/theme/density';
 
 const EMPTY: readonly AlertAsset[] = [];
 const MOVE = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -40,7 +41,7 @@ export function PriceAlertBell({ asset, onPress }: { readonly asset: AlertAsset;
     <Pressable accessibilityLabel={`Set ${alertAssetSymbol(asset)} price alert`} accessibilityRole="button"
       onPress={onPress} style={styles.key}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon3D name="bell" size={24} />
+        <Icon3D name="bell" size={dp(24)} />
       </View>
     </Pressable>
   );
@@ -90,7 +91,7 @@ export function SpotBookmarks({ assets, gutter }: { readonly assets: readonly Al
             <PriceAlertBell asset={asset} onPress={() => openPriceAlerts('setup', asset)} />
             <Pressable accessibilityLabel={`Remove ${alertAssetSymbol(asset)} bookmark`} accessibilityRole="button"
               onPress={() => { if (mainWalletAddress !== null) setSpotBookmark(mainWalletAddress, asset, false); }} style={styles.key}>
-              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Icon3D name="star" size={24} /></View>
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Icon3D name="star" size={dp(24)} /></View>
             </Pressable>
           </View>
         );

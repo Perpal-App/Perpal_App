@@ -14,11 +14,17 @@ import {
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderBook, PhoenixOrderBookLevel } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import { colors, motion, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const DEPTH_BPS = 10n;
 const DEPTH_PERCENT = (Number(DEPTH_BPS) / 100).toFixed(2);
 /** The centre column's width in both rows, so the mid price and the spread share one centre line. */
-const CENTRE_WIDTH = 112;
+const CENTRE_WIDTH = dp(112);
+/**
+ * The summary re-renders at most once a second: eight rolling figures and the depth graph redrawn five
+ * times a second kept the UI thread busy for the whole visit, which is what made this screen lag.
+ */
+const SUMMARY_FLUSH_MS = 1_000;
 
 
 /**
@@ -44,7 +50,7 @@ export function PhoenixMarketOverview({
   readonly symbol: string;
   readonly wsOrigin: string;
 }) {
-  const market = usePhoenixPublicMarket(apiOrigin, wsOrigin, symbol);
+  const market = usePhoenixPublicMarket(apiOrigin, wsOrigin, symbol, SUMMARY_FLUSH_MS);
   const book = market.book?.symbol === symbol && isPhoenixPriceTimestampCurrent(market.book.publishedAtMs)
     ? market.book : null;
   const quote = useMemo(() => (book === null ? null : summarizeBook(book)), [book]);

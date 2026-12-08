@@ -1,11 +1,12 @@
 import { formatPerpPrice, formatSignedBpsPercent, parseAmount } from '@/domain/money/amount';
 import { GOAL_HISTORY_DAY_MS as DAY_MS, GOAL_HISTORY_DAYS, type GoalHistoryPoint } from '@/integrations/market-data/goalHistoryProtocol';
 import type { MajorFinanceEvent } from '@/integrations/market-data/marketBriefing';
+import { dp } from '@/theme/density';
 
 const PRICE_DECIMALS = 8;
 const MINUS = '\u2212';
 
-export const EVENT_BADGE_SIZE = 18;
+export const EVENT_BADGE_SIZE = dp(18);
 export const EVENT_BADGE_STEP = EVENT_BADGE_SIZE + 4;
 
 /** Keep numbered badges in order and inside the plot, including releases at the same instant. */

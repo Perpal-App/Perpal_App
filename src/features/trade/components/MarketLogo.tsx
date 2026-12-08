@@ -3,13 +3,14 @@ import { StyleSheet, View } from 'react-native';
 
 import { useLogoNeedsPlate } from '@/features/trade/components/logoContrast';
 import { light, radii } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * Fixed so every row's identity block starts at the same x. This is a mark, not
  * a layout dimension, so it does not scale with the reader's text size — the
  * column beside it does.
  */
-export const MARKET_LOGO_SIZE = 26;
+export const MARKET_LOGO_SIZE = dp(26);
 
 /**
  * Round venue icon for one market.

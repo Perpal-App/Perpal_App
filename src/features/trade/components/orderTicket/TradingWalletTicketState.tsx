@@ -5,6 +5,7 @@ import { SkeletonText } from '@/components/feedback/Skeleton';
 import { Button } from '@/components/ui/Button';
 import type { TradingSessionStatus } from '@/wallet/trading/TradingSessionProvider';
 import { colors, interfaceType, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export function TradingWalletTicketState(props: {
   readonly baseAsset: string;
@@ -15,7 +16,7 @@ export function TradingWalletTicketState(props: {
   if (isPreparing(props.status)) {
     return (
       <View accessibilityLabel="Preparing your trading account" style={styles.state}>
-        <SkeletonText role="heading" width={180} />
+        <SkeletonText role="heading" width={dp(180)} />
         <SkeletonText role="bodyCompact" width="100%" />
       </View>
     );

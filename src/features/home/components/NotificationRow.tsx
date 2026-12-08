@@ -22,19 +22,23 @@ import {
   type NotificationStatusTone,
 } from '@/features/home/components/notificationSummary';
 import { useLiveTradeFacts } from '@/features/home/components/useLiveTradeFacts';
-import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
+import { TokenLogo } from '@/features/portfolio/public';
+import { AssetMark } from '@/features/price-alerts/public';
+import { priceAlertNotificationText } from '@/integrations/price-alerts/notificationText';
+import { REFERENCE_ASSETS, type PriceAlert } from '@/integrations/price-alerts/protocol';
 import {
   removeInAppNotification,
   type InAppNotification,
   type InAppNotificationKind,
 } from '@/storage/inAppNotifications';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-const MARK = 30;
-const BADGE = 15;
-const DOT = 8;
-const LOGO = 18;
-const FACT_MARK = 20;
+const MARK = dp(30);
+const BADGE = dp(15);
+const DOT = dp(8);
+const LOGO = dp(18);
+const FACT_MARK = dp(20);
 const MAX_TEXT_SCALE = 1.3;
 /** A swipe past this share of the row, or a flick faster than this (pt/s), deletes a read row. */
 const DELETE_SHARE = 0.35;
@@ -48,7 +52,7 @@ const MARKS: Readonly<Record<InAppNotificationKind, Icon3DName>> = {
   funding: 'deposit',
   withdrawal: 'withdraw',
   wallet: 'swap',
-  'price-alert': 'bell',
+  'price-alert': 'coins',
 };
 
 /**
@@ -58,13 +62,17 @@ const MARKS: Readonly<Record<InAppNotificationKind, Icon3DName>> = {
  * movement is a transform on the UI thread, and the row's height changes on the card curve.
  */
 export const NotificationRow = memo(function NotificationRow({
+  alertLogos,
   expanded,
   item,
   onToggle,
+  priceAlert,
 }: {
+  readonly alertLogos?: ReadonlyMap<string, string> | undefined;
   readonly expanded: boolean;
   readonly item: InAppNotification;
   readonly onToggle: (item: InAppNotification) => void;
+  readonly priceAlert?: PriceAlert | undefined;
 }) {
   const reduceMotion = useReducedMotion();
   const unread = item.readAtMs === null;
@@ -90,8 +98,17 @@ export const NotificationRow = memo(function NotificationRow({
   const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shift.get() }] }));
   const binStyle = useAnimatedStyle(() => ({ opacity: Math.min(-shift.get() / 48, 1) }));
   const summary = useMemo(() => summarizeNotification(item), [item]);
-  const { amount, amountToken, pair, title } = summary;
-  const amountLogo = amountToken === null ? null : logoFor(amountToken);
+  const isPriceAlert = item.kind === 'price-alert';
+  const alertText = priceAlert?.trigger != null
+    ? priceAlertNotificationText(priceAlert.asset, priceAlert.target, priceAlert.trigger.price)
+    : null;
+  const alertAsset = isPriceAlert ? priceAlert?.asset ?? REFERENCE_ASSETS.find((asset) =>
+    asset.symbol === (item.tokens?.[0] ?? item.title.replace(/ price target reached$/u, ''))) : undefined;
+  const title = alertText?.line ?? summary.title;
+  const amount = alertText?.change ?? summary.amount;
+  const { pair, amountToken } = summary;
+  const amountLogo = isPriceAlert || amountToken === null ? null : logoFor(amountToken);
+  const spoken = isPriceAlert ? alertText?.spoken ?? item.message : [title, amount].filter(Boolean).join(', ');
   const statusTone = summary.facts.find((fact) => fact.status !== undefined)?.status ?? null;
 
   return (
@@ -99,7 +116,7 @@ export const NotificationRow = memo(function NotificationRow({
       {/* The bin behind the row, revealed as it slides away. Only read rows can be deleted. */}
       {unread ? null : (
         <Animated.View pointerEvents="none" style={[styles.bin, binStyle]}>
-          <Svg height={18} viewBox="0 0 24 24" width={18}>
+          <Svg height={dp(18)} viewBox="0 0 24 24" width={dp(18)}>
             <Path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke={light.textOnSolid} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} />
           </Svg>
         </Animated.View>
@@ -109,7 +126,7 @@ export const NotificationRow = memo(function NotificationRow({
           <PressableScale
             accessibilityActions={unread ? undefined : [{ name: 'delete', label: 'Delete' }]}
             accessibilityHint={expanded ? 'Hides the details' : 'Shows the details'}
-            accessibilityLabel={[title, amount, unread ? 'unread' : null].filter(Boolean).join(', ')}
+            accessibilityLabel={unread ? `${spoken}, unread` : spoken}
             accessibilityRole="button"
             accessibilityState={{ expanded }}
             onAccessibilityAction={(event) => {
@@ -121,27 +138,29 @@ export const NotificationRow = memo(function NotificationRow({
           >
             <View style={styles.line}>
               <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.mark}>
-                <Icon3D name={MARKS[item.kind]} size={MARK} />
+                {alertAsset !== undefined && alertLogos !== undefined
+                  ? <AssetMark asset={alertAsset} logos={alertLogos} size={MARK} />
+                  : <Icon3D name={MARKS[item.kind]} size={MARK} />}
                 {statusTone === null || statusTone === 'info' ? null : <OutcomeBadge tone={statusTone} />}
               </View>
               {pair === null ? (
-                <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={[styles.title, !unread && styles.read]}>
+                <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.title, isPriceAlert && styles.alertText, !unread && styles.read]}>
                   {title}
                 </Text>
               ) : (
                 // A swap names its pair, each ticker with its logo: `[USDC] USDC → [SOL] SOL`.
                 <View style={styles.pairLine}>
                   <TokenLogo size={LOGO} url={logoFor(pair[0])} />
-                  <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[0]}</Text>
+                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[0]}</Text>
                   <Arrow />
                   <TokenLogo size={LOGO} url={logoFor(pair[1])} />
-                  <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[1]}</Text>
+                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[1]}</Text>
                 </View>
               )}
               {amount === null ? null : (
                 <View style={styles.amountLine}>
                   {amountLogo === null ? null : <TokenLogo size={LOGO} url={amountLogo} />}
-                  <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.amount}>{amount}</Text>
+                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.amount, isPriceAlert && styles.alertText]}>{amount}</Text>
                 </View>
               )}
               <View style={[styles.dot, unread && styles.dotOn]} />
@@ -178,9 +197,9 @@ function FactRow({ fact }: { readonly fact: NotificationFact }) {
         {fact.status !== undefined ? <StatusMark tone={fact.status} />
           : logo === null ? <Icon3D name={fact.icon} size={FACT_MARK} /> : <TokenLogo size={FACT_MARK} url={logo} />}
       </View>
-      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.factLabel}>{fact.label}</Text>
+      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.factLabel}>{fact.label}</Text>
       <Text
-        maxFontSizeMultiplier={MAX_TEXT_SCALE}
+        maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)}
         ellipsizeMode="tail"
         numberOfLines={1}
         selectable
@@ -213,7 +232,7 @@ function StatusMark({ tone }: { readonly tone: NotificationStatusTone }) {
   const { fill, glyph } = STATUS[tone];
   return (
     <View style={[styles.statusDisc, { backgroundColor: fill }]}>
-      <Svg height={12} viewBox="0 0 24 24" width={12}>
+      <Svg height={dp(12)} viewBox="0 0 24 24" width={dp(12)}>
         <Path d={glyph} fill="none" stroke={light.textOnSolid} strokeLinecap="round" strokeLinejoin="round" strokeWidth={3.4} />
       </Svg>
     </View>
@@ -223,7 +242,7 @@ function StatusMark({ tone }: { readonly tone: NotificationStatusTone }) {
 /** The pair's arrow, drawn so it sits on the line's centre rather than the text baseline. */
 function Arrow() {
   return (
-    <Svg height={12} viewBox="0 0 24 24" width={12}>
+    <Svg height={dp(12)} viewBox="0 0 24 24" width={dp(12)}>
       <Path d="M4 12h15M14 6.5l5.5 5.5-5.5 5.5" fill="none" stroke={colors.textSecondary} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.6} />
     </Svg>
   );
@@ -242,7 +261,7 @@ function OutcomeBadge({ tone }: { readonly tone: NotificationStatusTone }) {
   const { fill, glyph } = STATUS[tone];
   return (
     <View style={[styles.badge, { backgroundColor: fill }]}>
-      <Svg height={9} viewBox="0 0 24 24" width={9}>
+      <Svg height={dp(9)} viewBox="0 0 24 24" width={dp(9)}>
         <Path d={glyph} fill="none" stroke={light.textOnSolid} strokeLinecap="round" strokeLinejoin="round" strokeWidth={3.8} />
       </Svg>
     </View>
@@ -264,8 +283,8 @@ const styles = StyleSheet.create({
   mark: { width: MARK, height: MARK },
   badge: {
     position: 'absolute',
-    right: -4,
-    bottom: -3,
+    right: dp(-4),
+    bottom: dp(-3),
     width: BADGE,
     height: BADGE,
     alignItems: 'center',
@@ -276,17 +295,18 @@ const styles = StyleSheet.create({
   },
   // System face, medium, one line: 16.9:1 on white; read rows step back to 5.9:1.
   title: { ...typography.notificationTitle, flex: 1, minWidth: 0, color: colors.textPrimary },
+  alertText: { ...typography.bodyCompact, fontVariant: typography.notificationFigure.fontVariant },
   read: { color: colors.textSecondary },
   pairLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
   pairText: { ...typography.notificationTitle, flexShrink: 1, color: colors.textPrimary },
-  amountLine: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2 },
+  amountLine: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
   amount: { ...typography.notificationFigure, flexShrink: 0, color: colors.textPrimary },
   // Always laid out, so reading a row never moves its amount.
   dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },
   dotOn: { backgroundColor: light.button.violet.face },
   // The details: a solid grey card inside the white row, one fact per line.
   details: {
-    gap: 2,
+    gap: dp(2),
     marginTop: spacing.xs,
     paddingVertical: spacing.xxs,
     paddingHorizontal: spacing.sm,
@@ -294,10 +314,10 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.surfaceElevated,
   },
-  fact: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  fact: { minHeight: dp(36), flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   factMark: { width: FACT_MARK, height: FACT_MARK, alignItems: 'center', justifyContent: 'center' },
   // 5.6:1 on the grey card.
-  factLabel: { ...typography.notificationDetail, width: 64, color: colors.textSecondary },
+  factLabel: { ...typography.notificationDetail, width: dp(64), color: colors.textSecondary },
   // 15.9:1 on the grey card; a failure's reason in the loss ink (5.3:1).
   factValue: { ...typography.notificationFigure, flex: 1, minWidth: 0, textAlign: 'right', color: colors.textPrimary },
   factDown: { color: colors.negative },

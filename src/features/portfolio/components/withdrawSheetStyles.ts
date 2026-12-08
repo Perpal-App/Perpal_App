@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * Corner for everything inside the withdraw sheet.
@@ -21,7 +22,7 @@ export const WITHDRAW_RADIUS = radii.md;
  * a selector is chosen — the same accent fill. Nothing but position said which one submitted. Ten
  * points of extra height is enough to separate them without a second colour.
  */
-export const WITHDRAW_CTA_HEIGHT = 52;
+export const WITHDRAW_CTA_HEIGHT = dp(52);
 
 /**
  * One set of styles for all four withdraw panels.
@@ -52,7 +53,7 @@ export const withdrawSheetStyles = StyleSheet.create({
     ...typography.bodyCompact,
   },
   amountInput: { flex: 1, minWidth: 0 },
-  max: { minWidth: 64 },
+  max: { minWidth: dp(64) },
   cta: { minHeight: WITHDRAW_CTA_HEIGHT },
   /**
    * For the one sentence a panel may still need: an empty state, where the form has nothing to put in

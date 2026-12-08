@@ -14,12 +14,13 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { colors, interfaceType, light, motion, radii, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** The track's height; the white thumb rides inside it, `TRACK - THUMB` / 2 from its edges. */
-const TRACK = 22;
-const THUMB = 16;
+const TRACK = dp(22);
+const THUMB = dp(16);
 const RAIL_TOUCH = 44;
-const DOT = 4;
+const DOT = dp(4);
 /** Step marks along the track, as shares of it: the ends and the quarters. */
 const DOTS = [0, 0.25, 0.5, 0.75, 1] as const;
 const { leverage: heat } = light;

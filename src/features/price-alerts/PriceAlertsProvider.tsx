@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 
 import { readPriceAlerts } from '@/integrations/price-alerts/client';
+import { priceAlertNotificationText } from '@/integrations/price-alerts/notificationText';
 import { clearPriceAlertPushResponse, listenForPriceAlertPush, syncAlertPush } from '@/integrations/price-alerts/push';
 import { alertAssetSymbol, type AlertAsset, type PriceAlert } from '@/integrations/price-alerts/protocol';
 import { closeActionCard, openTokenSwap, readActionCard, subscribeActionCard } from '@/storage/actionCard';
@@ -14,8 +15,6 @@ import {
   importedPriceAlertIds, priceAlertPushWanted, saveImportedPriceAlertIds, setPriceAlertPushWanted,
 } from '@/storage/priceAlertPreferences';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
-
-import { priceAlertTitle, usdAlertPrice } from './alertDisplay';
 
 const REFRESH_MS = 60_000;
 const EMPTY: readonly PriceAlert[] = [];
@@ -44,9 +43,10 @@ function importTriggeredAlerts(alerts: readonly PriceAlert[], scope: ReturnType<
   const events = alerts.flatMap((alert): InAppNotification[] => {
     if (alert.trigger === null || seen.has(alert.id)) return [];
     const symbol = alertAssetSymbol(alert.asset);
+    const text = priceAlertNotificationText(alert.asset, alert.target, alert.trigger.price);
     return [{
       id: `price-alert:${alert.id}`, createdAtMs: alert.trigger.observedAtMs, kind: 'price-alert', outcome: 'info',
-      status: 'info', title: `${symbol} price target reached`, message: `${priceAlertTitle(alert)} · Observed ${usdAlertPrice(alert.trigger.price)}`,
+      status: 'info', title: text.line, message: text.spoken, amount: text.change, tokens: [symbol.slice(0, 12)],
       correlationKeys: [], readAtMs: null, version: 2,
     }];
   });

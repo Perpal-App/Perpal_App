@@ -9,6 +9,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useConcealProgress } from '@/components/motion/useConcealProgress';
 import { motion } from '@/theme/tokens';
+import { textCap } from '@/theme/density';
 
 /**
  * What stands in for a concealed figure.
@@ -75,7 +76,7 @@ export function ConcealedValue({
         {...textProps}
         accessibilityElementsHidden={hidden}
         importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
-        maxFontSizeMultiplier={maxFontSizeMultiplier}
+        maxFontSizeMultiplier={textCap(maxFontSizeMultiplier)}
         // Selection is released the instant the toggle is tapped rather than when the fade lands: a
         // figure that can still be selected and copied is not concealed, however faint it looks.
         selectable={selectable && !hidden}
@@ -86,7 +87,7 @@ export function ConcealedValue({
       <Animated.Text
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        maxFontSizeMultiplier={maxFontSizeMultiplier}
+        maxFontSizeMultiplier={textCap(maxFontSizeMultiplier)}
         numberOfLines={1}
         pointerEvents="none"
         style={[style, styles.mask, maskedStyle]}

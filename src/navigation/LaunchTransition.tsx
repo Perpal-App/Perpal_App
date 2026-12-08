@@ -28,6 +28,7 @@ import { PerpalMascotMotion } from '@/components/brand/PerpalMascotMotion';
 import { PerpalWordmark } from '@/components/brand/PerpalWordmark';
 import { launchWordmark } from '@/theme/palette';
 import { colors, light, motion } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 // 0 → 717 ms: the centred face blinks twice while the session restores. Then, on the UI thread, a
 // fade-through: the face squashes and shrinks into the centre as the next screen's surface grows
@@ -35,7 +36,7 @@ import { colors, light, motion } from '@/theme/tokens';
 const RECOVER_MISSING_BLINK_MS = 1300;
 const { launch } = motion;
 // Drawn small and scaled up, so the reveal is a transform rather than a growing layout box.
-const BLOB_SIZE = 120;
+const BLOB_SIZE = dp(120);
 const BLOB_EASING = Easing.bezierFn(0.3, 0, 0.1, 1);
 const SQUASH_EASING = Easing.out(Easing.quad);
 // Swells a touch before it goes, so the exit reads as a pop rather than a fade.
@@ -255,8 +256,8 @@ export function LaunchTransition({
 }
 
 /** The wordmark at the foot of the splash: 100 wide (about a quarter of the screen, as Coinbase and Duolingo size theirs), 40 above the home indicator. */
-const WORDMARK_WIDTH = 100;
-const WORDMARK_BOTTOM = 40;
+const WORDMARK_WIDTH = dp(100);
+const WORDMARK_BOTTOM = dp(40);
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

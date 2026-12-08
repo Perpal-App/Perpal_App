@@ -438,10 +438,10 @@ export const motion = {
   orderBook: {
     /**
      * A live figure's shape moving to a new value (the book's depth bars, the bid/ask tug of war, the
-     * depth graph's steps): an iOS-style critically damped spring, so it eases in and settles once with
-     * no overshoot. Long enough to read as a glide, short enough to keep up with a live feed.
+     * depth graph's steps): a critically damped spring, no overshoot. Well under the feed's interval
+     * (500 ms book, 1 s market screen), so shapes rest between updates rather than animate nonstop.
      */
-    glide: { duration: 520, dampingRatio: 1 },
+    glide: { duration: 320, dampingRatio: 1 },
   },
   /**
    * The leverage slider's thumb landing on its step (a tap, a stepper, a drag let go) and growing under

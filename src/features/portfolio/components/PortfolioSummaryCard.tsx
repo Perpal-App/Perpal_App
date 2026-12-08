@@ -13,12 +13,13 @@ import { BalanceFigure } from '@/features/portfolio/components/BalanceFigure';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { openActionCard } from '@/storage/actionCard';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-const KEY = 36;
+const KEY = dp(36);
 const KEY_HIT_SLOP = 4;
 /** An action's round key: large enough to read as the button, the label under it. */
-const ACTION = 52;
-const PENDING_WIDTH = 168;
+const ACTION = dp(52);
+const PENDING_WIDTH = dp(168);
 
 /**
  * The combined balance and its three actions on one flat, near-black card: no pattern, no blur, no lip,
@@ -69,7 +70,7 @@ export function PortfolioSummaryCard({
           pressedScale={0.92}
           style={styles.key}
         >
-          <Ionicons color={light.wallet.ink} name="pie-chart-outline" size={18} />
+          <Ionicons color={light.wallet.ink} name="pie-chart-outline" size={dp(18)} />
         </PressableScale>
         <PressableScale
           accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}
@@ -79,7 +80,7 @@ export function PortfolioSummaryCard({
           pressedScale={0.92}
           style={styles.key}
         >
-          <EyeIcon color={light.wallet.ink} hidden={hidden} size={18} />
+          <EyeIcon color={light.wallet.ink} hidden={hidden} size={dp(18)} />
         </PressableScale>
       </View>
       <View
@@ -139,9 +140,9 @@ function Action({ disabled = false, hint, icon, label, onPress }: {
       style={[styles.action, disabled && styles.disabled]}
     >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.actionKey}>
-        <Ionicons color={light.wallet.ink} name={icon} size={22} />
+        <Ionicons color={light.wallet.ink} name={icon} size={dp(22)} />
       </View>
-      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} style={styles.actionLabel}>{label}</Text>
+      <Text maxFontSizeMultiplier={textCap(1.3)} numberOfLines={1} style={styles.actionLabel}>{label}</Text>
     </PressableScale>
   );
 }

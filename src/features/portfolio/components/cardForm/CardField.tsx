@@ -3,11 +3,12 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
 import { colors, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Padding inside a field, so anything in a field's corner takes 24 − 16 = 8 (concentric). */
 export const FIELD_PADDING = spacing.md;
 /** Height of the line under a field's value (available balance, Max), held so nothing shifts. */
-export const FIELD_FOOT_HEIGHT = 36;
+export const FIELD_FOOT_HEIGHT = dp(36);
 
 /**
  * One field in a card form: a grey surface one radius step inside the card (24 in 40), with its
@@ -64,7 +65,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
   },
   labelRow: {
-    minHeight: 18,
+    minHeight: dp(18),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

@@ -28,13 +28,14 @@ import type { LiveTick } from '@/features/trade/hooks/useLiveMarkPrice';
 import type { MarketHistoryStatus } from '@/features/trade/hooks/usePhoenixMarketHistory';
 import type { MarketCandle } from '@/integrations/perps/phoenix/phoenixHistory';
 import { colors, light, motion, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
-const CANVAS_HEIGHT = 260;
+const CANVAS_HEIGHT = dp(260);
 /** Room on the right for the price labels and the live pill, and at the foot for the times. */
 // No time labels along the foot any more, so the plot runs nearly to the canvas's bottom edge.
 const INSETS: ChartInsets = { top: 12, right: 72, bottom: 12, left: 0 };
-const DOT = 14;
+const DOT = dp(14);
 const RANGE_WORDS: Readonly<Record<ChartRange, string>> = {
   // Nothing beside a live move: the selected LIVE chip already says it. Read aloud as "live".
   LIVE: '',
@@ -418,7 +419,7 @@ function tick() {
 
 const styles = StyleSheet.create({
   root: { gap: spacing.sm },
-  readout: { gap: 2 },
+  readout: { gap: dp(2) },
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: spacing.sm },
   // The name in the brand face and the price in the figure face, as the reference lays them out:
   // name, then the price large, then its move. 14.62:1 on the page.
@@ -434,7 +435,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   changeLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  change: { width: 208, height: typography.rowLabel.lineHeight },
+  change: { width: dp(208), height: typography.rowLabel.lineHeight },
   // The move in the price inks: up 4.87:1, down 5.01:1 on the page.
   changeText: { ...typography.rowLabel, padding: 0, fontVariant: ['tabular-nums'], includeFontPadding: false },
   changeUp: { color: colors.positive },

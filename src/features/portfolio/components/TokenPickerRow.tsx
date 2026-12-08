@@ -4,11 +4,12 @@ import Svg, { Path } from 'react-native-svg';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const LOGO = 40;
+const LOGO = dp(40);
 /** The card's corner: its 12 padding plus the logo's 20 radius, so the two curves are concentric. */
 const CARD_RADIUS = spacing.sm + LOGO / 2;
-const CHECK = 18;
+const CHECK = dp(18);
 /** A card arriving (a new list, a search result): a short fade, nothing that moves. */
 const ARRIVE = FadeIn.duration(motion.tokenCard.fadeMs);
 
@@ -73,7 +74,7 @@ export function TokenPickerRow({
           <TokenLogo size={LOGO} url={logoUrl} />
           {selected ? (
             <View style={styles.check}>
-              <Svg height={10} viewBox="0 0 24 24" width={10}>
+              <Svg height={dp(10)} viewBox="0 0 24 24" width={dp(10)}>
                 <Path d="M5 12.5 10 17.5 19 7" fill="none" stroke={light.textOnSolid} strokeLinecap="round" strokeLinejoin="round" strokeWidth={3.6} />
               </Svg>
             </View>
@@ -119,8 +120,8 @@ const styles = StyleSheet.create({
   // A small violet check on the logo's lower right, ringed in white so it sits on the logo.
   check: {
     position: 'absolute',
-    right: -2,
-    bottom: -2,
+    right: dp(-2),
+    bottom: dp(-2),
     width: CHECK,
     height: CHECK,
     alignItems: 'center',
@@ -130,7 +131,7 @@ const styles = StyleSheet.create({
     borderColor: colors.surfaceElevated,
     backgroundColor: light.caret,
   },
-  body: { flex: 1, minWidth: 0, gap: 2 },
+  body: { flex: 1, minWidth: 0, gap: dp(2) },
   line: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
   // The ticker and its price: semibold, 13.51:1 on the grey.
   symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },

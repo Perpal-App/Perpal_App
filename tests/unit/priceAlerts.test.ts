@@ -1,5 +1,6 @@
+import { priceAlertNotificationText } from '@/integrations/price-alerts/notificationText';
 import {
-  MAX_SAMPLE_AGE_MS, meetsAlertTarget, nextPriceAlertState, normalizedAlertTarget, parseAlertRequest,
+  MAX_SAMPLE_AGE_MS, REFERENCE_ASSETS, meetsAlertTarget, nextPriceAlertState, normalizedAlertTarget, parseAlertRequest,
 } from '@/integrations/price-alerts/protocol';
 
 describe('price alerts', () => {
@@ -28,5 +29,16 @@ describe('price alerts', () => {
     expect(normalizedAlertTarget('0')).toBeNull();
     expect(normalizedAlertTarget('1e-6')).toBeNull();
     expect(parseAlertRequest({ action: 'device', deviceId: 'arbitrary', token: 'unknown' })).toBeNull();
+  });
+
+  it('displays the recorded crossing and the signed move relative to the target', () => {
+    const bitcoin = REFERENCE_ASSETS[0];
+    expect(priceAlertNotificationText(bitcoin, '47500', '47630')).toMatchObject({
+      line: 'BTC $47,500→$47,630',
+      change: '+0.27%',
+    });
+    expect(priceAlertNotificationText(bitcoin, '47500', '47400').change).toBe('−0.21%');
+    expect(priceAlertNotificationText(bitcoin, '47500', '47500').change).toBe('0%');
+    expect(priceAlertNotificationText(bitcoin, '47500', '47499.9999').change).toBe('−<0.01%');
   });
 });

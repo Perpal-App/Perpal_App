@@ -1,3 +1,5 @@
+import { dp } from './density';
+
 /**
  * Held as constants because the loss and gain hues do double duty: they are the price
  * colours, and they are also the two ends of the sentiment scale below. Naming them once
@@ -131,16 +133,21 @@ export const colors = {
   glassSelected: '#6D3DCA',
 } as const;
 
+/**
+ * Spacing and radii are designed at the reference phone width and drawn at this device's density
+ * (`./density`): on a narrower phone every step shrinks by the same ratio as the type, so a screen keeps
+ * its proportions instead of its margins eating a smaller screen.
+ */
 export const spacing = {
-  xxs: 4,
-  xs: 8,
-  sm: 12,
-  md: 16,
-  lg: 20,
-  xl: 24,
-  xxl: 32,
-  xxxl: 40,
-  jumbo: 56,
+  xxs: dp(4),
+  xs: dp(8),
+  sm: dp(12),
+  md: dp(16),
+  lg: dp(20),
+  xl: dp(24),
+  xxl: dp(32),
+  xxxl: dp(40),
+  jumbo: dp(56),
 } as const;
 
 export const radii = {
@@ -149,11 +156,11 @@ export const radii = {
    * Enough to take the hard point off a corner, not enough to read as a pill —
    * at these heights a larger radius starts to curve the whole edge.
    */
-  xs: 4,
-  sm: 10,
-  md: 16,
-  lg: 24,
-  panel: 32,
+  xs: dp(4),
+  sm: dp(10),
+  md: dp(16),
+  lg: dp(24),
+  panel: dp(32),
   pill: 999,
 } as const;
 
@@ -164,6 +171,7 @@ export const radii = {
  */
 export { fonts, typography, type FontFace } from './fonts';
 export { interfaceType } from './interfaceType';
+export { dp, FONT_SCALE_CAP, sp, textCap, uiScale } from './density';
 
 /**
  * Full-screen onboarding gradients.
@@ -395,9 +403,11 @@ export const layout = {
    * figures get the width, with every block on the same 16pt line.
    */
   screenPaddingDense: spacing.md,
-  /** Width under which a screen switches to the compact gutter. */
+  /** Width under which a screen switches to the compact gutter: a real window width, never scaled. */
   compactWidth: 360,
+  /** A column cap for wide windows, where the density is 1. */
   maxContentWidth: 520,
+  /** A physical touch size: never scaled with the density. */
   minTouchTarget: 48,
 } as const;
 

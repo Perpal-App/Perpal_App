@@ -15,8 +15,9 @@ import Animated, {
 import { RollingText } from '@/components/motion/RollingText';
 import { cleanAmountEntry } from '@/features/portfolio/components/cardForm/amountEntry';
 import { colors, light, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const CARET_WIDTH = 2;
+const CARET_WIDTH = dp(2);
 const BLINK_MS = 530;
 /** The smallest the figure shrinks to, as a share of its size (32 → about 14): small enough that the longest entry allowed (12 whole digits and 9 decimals) still fits beside the token chip. */
 const MIN_SCALE = 0.45;
@@ -160,7 +161,7 @@ const styles = StyleSheet.create({
   caret: {
     width: CARET_WIDTH,
     height: typography.amountEntry.fontSize,
-    marginLeft: 2,
+    marginLeft: dp(2),
     borderRadius: CARET_WIDTH / 2,
     backgroundColor: light.caret,
   },

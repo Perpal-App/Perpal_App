@@ -43,6 +43,7 @@ import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBala
 import { resumePhoenixCollateralWithdrawalToWallet } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { colors, interfaceType, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { dp } from '@/theme/density';
 
 
 type Props = {
@@ -307,8 +308,8 @@ function hasWithdrawableCollateral(snapshot: PhoenixPortfolioSnapshot | null): b
   }
 }
 
-const TITLE_ICON = 28;
-const HISTORY_ICON = 22;
+const TITLE_ICON = dp(28);
+const HISTORY_ICON = dp(22);
 
 const FADE_IN = FadeIn.duration(motion.valueFadeMs);
 const FADE_OUT = FadeOut.duration(motion.swapCheck.exitMs);
@@ -330,10 +331,10 @@ const styles = StyleSheet.create({
   title: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary, includeFontPadding: false },
   // A white key on its grey lip, flat on the page (no shadow), the clock and a dark label (16.86:1).
   historyChip: {
-    height: 44,
+    height: dp(44),
     borderBottomWidth: 3,
     borderBottomColor: light.neutralLip,
-    minWidth: 120,
+    minWidth: dp(120),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

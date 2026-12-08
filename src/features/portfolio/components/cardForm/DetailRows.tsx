@@ -4,8 +4,9 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { showAppToast } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
-const COPY_GLYPH = 14;
-const VALUE_PLACEHOLDER = 64;
+import { dp } from '@/theme/density';
+const COPY_GLYPH = dp(14);
+const VALUE_PLACEHOLDER = dp(64);
 export type DetailRow = {
   readonly label: string;
   /** Null while the figure is on its way: a shimmer at the value's own height holds the row. */
@@ -93,7 +94,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
   },
-  valueLine: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + 2 },
+  valueLine: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
   // Labels in the secondary ink (6.27:1 on a field, 7.36:1 on the card); values in the primary ink
   // and a step heavier (13.51:1 / 15.87:1), so the figure is what the eye lands on in each row.
   label: { ...typography.bodyCompact, flexShrink: 0, color: colors.textSecondary },

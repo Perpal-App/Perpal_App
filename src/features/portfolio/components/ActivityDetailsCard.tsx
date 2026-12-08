@@ -20,8 +20,10 @@ import {
   type ActivityState,
 } from '@/features/portfolio/components/activityTone';
 import { colors, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
+import { FitText } from '@/components/ui/FitText';
 
-const MARK = 56;
+const MARK = dp(56);
 const AMOUNT_MIN_SCALE = 0.5;
 
 /**
@@ -105,15 +107,13 @@ function Details({
           <ActivityStatePill state={state} />
         </View>
         {item.value === null ? null : (
-          <Text
-            adjustsFontSizeToFit
-            minimumFontScale={AMOUNT_MIN_SCALE}
-            numberOfLines={1}
+          <FitText
+            minScale={AMOUNT_MIN_SCALE}
             selectable
             style={[styles.amount, { color: activityAmountColor(direction === 'error' ? 'neutral' : direction) }]}
           >
             {exactActivityValue(item.value)}
-          </Text>
+          </FitText>
         )}
       </View>
       <View style={styles.facts}>

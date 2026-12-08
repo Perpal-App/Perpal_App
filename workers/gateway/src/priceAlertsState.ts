@@ -1,7 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 
+import { priceAlertNotificationText } from '../../../src/integrations/price-alerts/notificationText';
 import {
-  alertAssetKey, MAX_ACTIVE_ALERTS, MAX_ALERT_HISTORY, meetsAlertTarget, nextPriceAlertState, parseAlertQuote, parsePriceAlert,
+  alertAssetKey, MAX_ACTIVE_ALERTS, MAX_ALERT_HISTORY, meetsAlertTarget, nextPriceAlertState, normalizedAlertTarget,
+  parseAlertAsset, parseAlertQuote, parsePriceAlert,
   type AlertQuote, type AlertRequest,
 } from '../../../src/integrations/price-alerts/protocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
@@ -13,7 +15,10 @@ type StoredAlert = {
   id: string; owner: string; asset_key: string; asset: string; direction: 'above' | 'below'; target: string;
   created_ms: number; armed: number | null; last_sample_ms: number; last_feed: string; trigger: string | null;
 };
-type Outbox = { rowid: number; alert_id: string; owner: string; token: string; ticket: string | null; attempts: number };
+type Outbox = {
+  rowid: number; alert_id: string; owner: string; token: string; ticket: string | null; attempts: number;
+  asset: string; target: string; trigger: string;
+};
 type AlertResponse =
   | { readonly alerts: NonNullable<ReturnType<typeof parsePriceAlert>>[] }
   | { readonly quote: AlertQuote | null }
@@ -28,6 +33,19 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const MAX_DEVICES = 4;
 export const PRICE_ALERTS_OBJECT = 'mainnet';
+
+function queuedPushTitle(job: Outbox): string | null {
+  try {
+    const asset = parseAlertAsset(JSON.parse(job.asset) as unknown);
+    const target = normalizedAlertTarget(job.target);
+    const trigger = parseAlertQuote(JSON.parse(job.trigger) as unknown);
+    if (asset === null || target === null || trigger === null) return null;
+    const text = priceAlertNotificationText(asset, target, trigger.price);
+    return `${text.line} ${text.change}`;
+  } catch {
+    return null;
+  }
+}
 
 export class PriceAlertsState extends DurableObject<WorkerEnv> {
   private readonly sql: SqlStorage;
@@ -276,9 +294,19 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
       SELECT 1 FROM devices WHERE devices.token = push_jobs.token AND devices.owner = push_jobs.owner
     )`);
     const jobs = this.sql.exec<Outbox>(`
-      SELECT rowid, alert_id, owner, token, ticket, attempts FROM push_jobs WHERE due_ms <= ?
-      ORDER BY due_ms LIMIT ?
-    `, now, PUSH_BATCH).toArray();
+      SELECT job.rowid, job.alert_id, job.owner, job.token, job.ticket, job.attempts,
+        alert.asset, alert.target, alert.trigger
+      FROM push_jobs AS job JOIN alerts AS alert ON alert.owner = job.owner AND alert.id = job.alert_id
+      WHERE job.due_ms <= ? AND alert.trigger IS NOT NULL
+      ORDER BY job.due_ms LIMIT ?
+    `, now, PUSH_BATCH).toArray().flatMap((job) => {
+      const title = queuedPushTitle(job);
+      if (title === null) {
+        this.sql.exec('DELETE FROM push_jobs WHERE rowid = ?', job.rowid);
+        return [];
+      }
+      return [{ ...job, title }];
+    });
     for (const job of jobs) {
       this.sql.exec('UPDATE push_jobs SET attempts = attempts + 1, due_ms = ? WHERE rowid = ?',
         now + MINUTE * (job.ticket === null ? 2 ** job.attempts : 15), job.rowid);
@@ -289,7 +317,7 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
       try {
         const statuses = ticketed
           ? await readPriceAlertReceipts(this.env, batch.map((job) => job.ticket!))
-          : await sendPriceAlertPush(this.env, batch.map((job) => ({ alertId: job.alert_id, token: job.token })));
+          : await sendPriceAlertPush(this.env, batch.map((job) => ({ alertId: job.alert_id, token: job.token, title: job.title })));
         for (const [index, job] of batch.entries()) {
           const status = statuses[index];
           if (status?.kind === 'ticket') {

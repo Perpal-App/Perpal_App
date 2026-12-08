@@ -3,13 +3,14 @@ import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { colors, light, motion } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type TickDirection = 'up' | 'down' | null;
 
-const ARROW = 8;
-const ROPE_HEIGHT = 12;
-const KNOB_WIDTH = 4;
-const KNOB_HEIGHT = 20;
+const ARROW = dp(8);
+const ROPE_HEIGHT = dp(12);
+const KNOB_WIDTH = dp(4);
+const KNOB_HEIGHT = dp(20);
 
 /**
  * The colour of the last move: up after a rise, down after a fall. It holds through unchanged ticks

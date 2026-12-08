@@ -34,6 +34,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useDragDismiss } from '@/components/motion/useDragDismiss';
 import { colors, layout, light, motion, radii, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * Card geometry, concentric at every level: a nested corner's radius is its parent's radius less the
@@ -48,8 +49,8 @@ const CARD_PADDING = spacing.md; // 16
 export const ACTION_CARD_INNER_RADIUS = radii.lg; // 24
 const CARD_RADIUS = ACTION_CARD_INNER_RADIUS + CARD_PADDING; // 40
 const CARD_MARGIN = spacing.xs; // 8
-const GRABBER_WIDTH = 36;
-const GRABBER_HEIGHT = 5;
+const GRABBER_WIDTH = dp(36);
+const GRABBER_HEIGHT = dp(5);
 
 const { actionCard } = motion;
 const { dismiss } = actionCard;

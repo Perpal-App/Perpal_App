@@ -11,6 +11,7 @@ import {
 } from '@/features/trade/components/orderTicket/protectionMath';
 import type { PhoenixProtectionPrices } from '@/integrations/perps/phoenix/phoenixProtectionInstructions';
 import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const MINUS = '\u2212';
 /** One-tap targets, as the return on the collateral: gains to take, and losses to stop at. */
@@ -122,11 +123,11 @@ const styles = StyleSheet.create({
   editor: { gap: spacing.md },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: neutral[6] },
   trigger: { gap: spacing.sm },
-  titleRow: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  titleRow: { minHeight: dp(28), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   // Poppins SemiBold 16, the ticket's option names, 16.9:1 on the card.
   title: { ...typography.optionTitle, color: colors.textPrimary },
   // The result's key in the filter keys' green or red: ink 5.4:1 on its fill.
-  result: { flexShrink: 1, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radii.pill },
+  result: { flexShrink: 1, paddingHorizontal: spacing.sm, paddingVertical: dp(3), borderRadius: radii.pill },
   resultText: typography.positionStatLabel,
   // The exact price: a white field on the grey card with a light lip, the 16 corner.
   field: {

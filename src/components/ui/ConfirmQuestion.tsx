@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
@@ -7,6 +7,7 @@ import { BalloonFigure } from '@/components/ui/BalloonFigure';
 import { ConfirmDialog, type DialogOrigin } from '@/components/ui/ConfirmDialog';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { colors, light, neutral, spacing, typography } from '@/theme/tokens';
+import { dp, sp } from '@/theme/density';
 
 /** A label and its figure; `null` while the figure is still being worked out (a placeholder holds it). */
 export type ConfirmRow = {
@@ -129,24 +130,7 @@ export function ConfirmQuestionHost() {
     >
       <ScrollView contentContainerStyle={styles.groups} style={styles.scroll}>
         {shown.route === undefined ? null : <Route route={shown.route} />}
-        {shown.hero === undefined ? null : (
-          <View accessibilityLabel={`${shown.hero.label}, ${shown.hero.value ?? 'loading'}`} accessible style={styles.hero}>
-            <Text style={styles.heroLabel}>{shown.hero.label}</Text>
-            {shown.hero.value === null ? (
-              <SkeletonText metrics={typography.heroFigure} width={160} />
-            ) : (
-              <View style={styles.heroLine}>
-                {shown.hero.credit === true ? (
-                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                    <Icon3D name="deposit" size={HERO_ICON} />
-                  </View>
-                ) : null}
-                <BalloonFigure size={HERO_SIZE} text={shown.hero.value} tone="up" />
-                {shown.hero.unit === undefined ? null : <Text style={styles.heroUnit}>{shown.hero.unit}</Text>}
-              </View>
-            )}
-          </View>
-        )}
+        {shown.hero === undefined ? null : <HeroFigure hero={shown.hero} />}
         {sections(shown.rows).map((group) => (
           <View key={group.name ?? 'main'} style={styles.group}>
             {group.name === undefined ? null : (
@@ -163,7 +147,7 @@ export function ConfirmQuestionHost() {
                 >
                   <Text style={styles.label}>{row.label}</Text>
                   {row.value === null ? (
-                    <SkeletonText align="right" metrics={typography.rowFigure} width={88} />
+                    <SkeletonText align="right" metrics={typography.rowFigure} width={dp(88)} />
                   ) : (
                     <Text selectable style={[styles.value, row.stacked && styles.stackedValue]}>{row.value}</Text>
                   )}
@@ -203,11 +187,58 @@ function Route({ route }: { readonly route: ConfirmRoute }) {
   );
 }
 
+/**
+ * The figure the question is about, centred: its label, then the 3D plus (for money arriving), the balloon
+ * figure, and its unit on one line. The line is measured, and a long figure draws its balloon smaller to
+ * fit the card (`maxWidth`), so the plus and the unit never fall off its edges on a narrow phone.
+ */
+function HeroFigure({ hero }: { readonly hero: NonNullable<ConfirmQuestion['hero']> }) {
+  const [room, setRoom] = useState(0);
+  const [unitWidth, setUnitWidth] = useState(0);
+  const fixed = (hero.credit === true ? HERO_ICON + spacing.xs : 0) + (hero.unit === undefined ? 0 : unitWidth + spacing.xs);
+  return (
+    <View
+      accessibilityLabel={`${hero.label}, ${hero.value ?? 'loading'}`}
+      accessible
+      onLayout={(event) => {
+        const next = Math.floor(event.nativeEvent.layout.width);
+        if (next !== room) setRoom(next);
+      }}
+      style={styles.hero}
+    >
+      <Text style={styles.heroLabel}>{hero.label}</Text>
+      {hero.value === null ? (
+        <SkeletonText metrics={typography.heroFigure} width={dp(160)} />
+      ) : (
+        <View style={styles.heroLine}>
+          {hero.credit === true ? (
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Icon3D name="deposit" size={HERO_ICON} />
+            </View>
+          ) : null}
+          <BalloonFigure maxWidth={room > 0 ? room - fixed : undefined} size={HERO_SIZE} text={hero.value} tone="up" />
+          {hero.unit === undefined ? null : (
+            <Text
+              numberOfLines={1}
+              onLayout={(event) => {
+                const next = Math.ceil(event.nativeEvent.layout.width);
+                if (next !== unitWidth) setUnitWidth(next);
+              }}
+              style={styles.heroUnit}
+            >
+              {hero.unit}
+            </Text>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
 /** The hero's balloon figure and the 3D plus beside a credit. */
-const HERO_SIZE = 34;
-const HERO_ICON = 30;
-const ROUTE_ICON = 56;
-const VIA_ICON = 28;
+const HERO_SIZE = dp(34);
+const HERO_ICON = dp(30);
+const ROUTE_ICON = dp(56);
+const VIA_ICON = dp(28);
 
 /** The rows in order, grouped by section: the unnamed rows first as the summary, then each named group. */
 function sections(rows: readonly ConfirmRow[]): readonly { readonly name: string | undefined; readonly rows: readonly ConfirmRow[] }[] {
@@ -235,12 +266,12 @@ const styles = StyleSheet.create({
   // The figure the question is about, centred and large: Inter Bold 26, 16.9:1 on white.
   hero: { alignItems: 'center', gap: spacing.xs },
   heroLabel: { ...typography.positionStatLabel, color: colors.textSecondary },
-  heroLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  heroLine: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   // The unit beside the balloon, in the same green it is lit in, a step down so the number leads.
-  heroUnit: { ...typography.assetTicker, color: light.balloon.up.deep },
+  heroUnit: { ...typography.assetTicker, flexShrink: 0, color: light.balloon.up.deep },
   group: { gap: spacing.xs },
   // A small group name over its rows: 13 semibold, 7.9:1 on white.
-  sectionName: { ...typography.caption, fontSize: 13, color: colors.textSecondary },
+  sectionName: { ...typography.caption, fontSize: sp(13), color: colors.textSecondary },
   // The rows straight on the white card, like the analysis legend: no panel, no box, an even 8pt rhythm.
   panel: { gap: spacing.xs },
   row: {

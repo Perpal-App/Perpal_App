@@ -19,13 +19,14 @@ import { listTradingCollateralOptions } from '@/integrations/perps/providerColla
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { openActionCard } from '@/storage/actionCard';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const LOGO_SIZE = 40;
+const LOGO_SIZE = dp(40);
 const CARD_PADDING = spacing.sm; // 12
 /** The logo's 20 radius plus the 12 of padding, the same card as the markets list. */
 const CARD_RADIUS = LOGO_SIZE / 2 + CARD_PADDING; // 32
 const USD_DECIMALS = 6;
-const EMPTY_ICON = 48;
+const EMPTY_ICON = dp(48);
 
 export type Asset = {
   readonly id: string;
@@ -125,12 +126,12 @@ function AssetSkeleton() {
       <Skeleton height={LOGO_SIZE} radius={radii.pill} width={LOGO_SIZE} />
       <View style={styles.body}>
         <View style={styles.line}>
-          <SkeletonText metrics={typography.assetTicker} width={64} />
-          <SkeletonText align="right" metrics={typography.assetValue} width={72} />
+          <SkeletonText metrics={typography.assetTicker} width={dp(64)} />
+          <SkeletonText align="right" metrics={typography.assetValue} width={dp(72)} />
         </View>
         <View style={styles.line}>
-          <SkeletonText metrics={typography.assetDetail} width={84} />
-          <SkeletonText align="right" metrics={typography.assetAmount} width={64} />
+          <SkeletonText metrics={typography.assetDetail} width={dp(84)} />
+          <SkeletonText align="right" metrics={typography.assetAmount} width={dp(64)} />
         </View>
       </View>
     </View>
@@ -319,7 +320,7 @@ const styles = StyleSheet.create({
   // On the screen's 16pt line, like every other block on Portfolio.
   list: { gap: spacing.xs },
   card: {
-    minHeight: 72,
+    minHeight: dp(72),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -332,7 +333,7 @@ const styles = StyleSheet.create({
   },
   // Two lines on one centre: the ticker and its value, then where it is held and the amount. The right
   // column ends on the card's padding, so every value lines up down the list.
-  body: { flex: 1, minWidth: 0, gap: 2 },
+  body: { flex: 1, minWidth: 0, gap: dp(2) },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   shrink: { flexShrink: 1 },
   // Inter Bold 16, 16.9:1 on the card.
@@ -351,5 +352,5 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xl,
   },
   emptyTitle: { ...typography.rowLabel, color: colors.textPrimary },
-  emptyAction: { minWidth: 200, marginTop: spacing.xs },
+  emptyAction: { minWidth: dp(200), marginTop: spacing.xs },
 });

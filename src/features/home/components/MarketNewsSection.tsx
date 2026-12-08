@@ -7,6 +7,7 @@ import { LoopCarousel } from '@/features/home/components/LoopCarousel';
 import { NewsSlide } from '@/features/home/components/NewsSlide';
 import type { MarketBriefingState } from '@/features/home/hooks/useMarketBriefing';
 import { colors, interfaceType, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Stories in the carousel: enough to turn through, few enough to stay a glance. */
 const STORIES = 6;
@@ -64,7 +65,7 @@ const styles = StyleSheet.create({
   title: { ...typography.cardHeading, color: light.text },
   // 36 tall (44 to touch with its slop), 16 in, fully round, white on the grey page.
   all: {
-    minHeight: 36,
+    minHeight: dp(36),
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
     borderRadius: radii.pill,

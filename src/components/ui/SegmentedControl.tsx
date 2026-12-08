@@ -13,10 +13,11 @@ import Animated, {
 
 import { RaisedMaterial } from '@/components/ui/RaisedMaterial';
 import { colors, interfaceType, motion, radii, spacing } from '@/theme/tokens';
+import { dp, sp } from '@/theme/density';
 
-const TRACK_HEIGHT = 40;
+const TRACK_HEIGHT = dp(40);
 /** The gap between the track's edge and the thumb, all round. */
-const INSET = 3;
+const INSET = dp(3);
 /** The thumb's corner, and the track's one ring out from it, so the two curves run parallel. */
 const THUMB_RADIUS = radii.sm;
 const TRACK_RADIUS = THUMB_RADIUS + INSET;
@@ -251,15 +252,15 @@ const styles = StyleSheet.create({
   quietText: { ...interfaceType.control, fontWeight: '500', color: colors.textMuted },
   chosenText: { ...interfaceType.control, color: colors.textPrimary },
   count: {
-    minWidth: 18,
-    height: 18,
+    minWidth: dp(18),
+    height: dp(18),
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 5,
+    paddingHorizontal: dp(5),
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceElevated,
   },
   countChosen: { backgroundColor: colors.accent },
-  countText: { ...interfaceType.badge, fontSize: 11, lineHeight: 14, color: colors.textMuted },
+  countText: { ...interfaceType.badge, fontSize: sp(11), lineHeight: sp(14), color: colors.textMuted },
   countTextChosen: { color: colors.onAccent },
 });

@@ -4,11 +4,13 @@ import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { avatarForAddress } from '@/components/brand/catAvatars';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
+import { FitText } from '@/components/ui/FitText';
 
-const AVATAR_SIZE = 96;
-const AVATAR_RING = 5;
+const AVATAR_SIZE = dp(96);
+const AVATAR_RING = dp(5);
 const AVATAR_BOX = AVATAR_SIZE + AVATAR_RING * 2;
-const STAT_ICON = 32;
+const STAT_ICON = dp(32);
 
 export type ProfileStats = {
   /** Lesson progress, 0 to 100. */
@@ -94,10 +96,10 @@ function StatCell({
       </View>
       {/* The figure leads and the name sits under it, the way a game's stat row reads. One line each:
           a long figure (`Aug 2026`) shrinks to fit its column rather than wrapping. */}
-      <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.3} minimumFontScale={0.75} numberOfLines={1} style={styles.cellValue}>
+      <FitText maxFontSizeMultiplier={textCap(1.3)} minScale={0.75} style={styles.cellValue}>
         {value ?? '–'}
-      </Text>
-      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} style={styles.cellLabel}>{label}</Text>
+      </FitText>
+      <Text maxFontSizeMultiplier={textCap(1.3)} numberOfLines={1} style={styles.cellLabel}>{label}</Text>
     </View>
   );
 }
@@ -173,11 +175,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: dp(2),
     paddingHorizontal: spacing.xs,
   },
   // The icon's slot, its own size, centred; 8 under it before the figure (6 here, on the stack's 2).
-  cellIcon: { width: STAT_ICON, height: STAT_ICON, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  cellIcon: { width: STAT_ICON, height: STAT_ICON, alignItems: 'center', justifyContent: 'center', marginBottom: dp(6) },
   // The figure in the face's deep ink (9.8:1), the name in its body ink (6.1:1).
   cellValue: {
     ...typography.statValue,

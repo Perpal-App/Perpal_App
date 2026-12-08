@@ -7,14 +7,15 @@ import {
 } from '@/features/trade/components/orderTicket/keypadEntry';
 import { KeypadKey } from '@/features/trade/components/orderTicket/KeypadKey';
 import { spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** A row never gets shorter than the app's minimum touch target, whatever phone it is on. */
-const ROW_MIN_HEIGHT = 48;
+const ROW_MIN_HEIGHT = dp(48);
 /**
  * Nor taller than this. Past it the keys stop reading as a keypad and start reading as a grid of empty
  * cells, and any height still left over is split evenly above and below the pad instead.
  */
-const ROW_MAX_HEIGHT = 76;
+const ROW_MAX_HEIGHT = dp(76);
 
 /**
  * The ticket's number pad, in place of the system keyboard.

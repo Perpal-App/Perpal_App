@@ -20,13 +20,14 @@ import {
   type AppToast,
 } from '@/storage/appToast';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * How long a completed toast stays before it closes itself. Measured from when the
  * toast is up; the entrance and exit are on top of this. Every toast is one short line.
  */
 const DISMISS_AFTER_MS = 2_200;
-const MARK = 18;
+const MARK = dp(18);
 const { toast: timing } = motion;
 const EXIT_EASING = Easing.in(Easing.cubic);
 const NUDGE_TO = 0.92;
@@ -203,14 +204,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   presence: {
-    maxWidth: 400,
+    maxWidth: dp(400),
     transformOrigin: 'top',
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    minHeight: 44,
+    minHeight: dp(44),
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     // One line, so a full pill.

@@ -26,6 +26,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import { isPhoenixPriceTimestampCurrent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 type AggregationId = `${PhoenixBookAggregation}`;
 
@@ -40,7 +41,7 @@ type AggregationId = `${PhoenixBookAggregation}`;
 const DEPTH: Record<OrderBookWidth, number> = { full: 12, split: 9 };
 
 /** Width of the price-step menu, enough for the largest aggregated step. */
-const STEP_MENU_WIDTH = 176;
+const STEP_MENU_WIDTH = dp(176);
 
 /**
  * Phoenix's order book: a toolbar (the title, the price step to group by, the unit) over the live
@@ -131,7 +132,7 @@ export function PhoenixDepthPanel({
               style={({ pressed }) => [styles.stepButton, pressed && styles.pressed]}
             >
               <Text numberOfLines={1} style={styles.stepValue}>{selectedStep}</Text>
-              <ChevronDown size={12} />
+              <ChevronDown size={dp(12)} />
             </Pressable>
           </View>
           <Text style={styles.unit}>USD</Text>
@@ -175,7 +176,7 @@ const styles = StyleSheet.create({
   // bands meet its sides; it clips them to its corners.
   card: { paddingHorizontal: 0, paddingVertical: 0, overflow: 'hidden' },
   toolbar: {
-    minHeight: 56,
+    minHeight: dp(56),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -191,7 +192,7 @@ const styles = StyleSheet.create({
   unit: { ...typography.caption, color: colors.textMuted },
   // A raised chip on the card: the page grey, a hairline, the inner 10 corner.
   stepButton: {
-    minHeight: 32,
+    minHeight: dp(32),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xxs,
@@ -207,7 +208,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.72 },
   // The screen's own layout: straight on the page, the ladder edge to edge.
   page: {},
-  pageToolbar: { minHeight: 48, borderBottomWidth: 0, paddingBottom: spacing.xs },
+  pageToolbar: { minHeight: dp(48), borderBottomWidth: 0, paddingBottom: spacing.xs },
   // The screen title, in the toolbar's row; 16.8:1 on the page.
   pageTitle: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary, includeFontPadding: false },
 });

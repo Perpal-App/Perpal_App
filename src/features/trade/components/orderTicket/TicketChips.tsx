@@ -12,10 +12,11 @@ import Animated, {
 import { PressableScale } from '@/components/ui/PressableScale';
 import type { TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const CHIP_HEIGHT = 40;
+const CHIP_HEIGHT = dp(40);
 /** The chosen chip's raised edge: the filter chips' and buttons' depth language. */
-const LIP = 3;
+const LIP = dp(3);
 /**
  * The chosen chip as the side's own raised button: its solid face on its deeper lip, the label white
  * (4.70:1 green, 5.02:1 red, 5.30:1 violet), so the choice stands out at a glance.

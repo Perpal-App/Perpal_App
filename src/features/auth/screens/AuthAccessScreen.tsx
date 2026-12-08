@@ -23,12 +23,13 @@ import { useAuthHandoff } from '@/navigation/authHandoff';
 import { useLaunchMotion } from '@/navigation/LaunchTransition';
 import { dismissAppToast, readAppToast, showAppToast } from '@/storage/appToast';
 import { layout, light, motion, radii, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const SUCCESS_SHEET_TRAVEL = 48;
 // Height of the gentle hill the sheet's top edge rises into.
-const HILL = 28;
+const HILL = dp(28);
 // The brand block rises this far as it fades in, a beat after the character lands.
-const BRAND_TRAVEL = 12;
+const BRAND_TRAVEL = dp(12);
 // Until the sheet reports its height, assume it is tall enough to start fully below the screen.
 const UNMEASURED_TRAVEL = 900;
 // When a step changes the sheet's height, the sheet's top glides to its new place instead of jumping.
@@ -243,7 +244,7 @@ const styles = StyleSheet.create({
   sheetContent: {
     alignSelf: 'center',
     width: '100%',
-    maxWidth: 440,
+    maxWidth: dp(440),
     paddingTop: spacing.xs,
     paddingBottom: spacing.lg,
   },
@@ -264,7 +265,7 @@ const styles = StyleSheet.create({
   successContent: {
     alignSelf: 'center',
     width: '100%',
-    maxWidth: 440,
+    maxWidth: dp(440),
   },
   successSheet: {
     position: 'absolute',

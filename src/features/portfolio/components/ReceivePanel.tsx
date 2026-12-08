@@ -14,6 +14,7 @@ import { WalletQr } from '@/features/portfolio/components/WalletQr';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { showAppToast } from '@/storage/appToast';
 import { colors, light, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * QR geometry, all on the 8-point grid where it is a spacing value. Modules are rounded and glued so
@@ -34,7 +35,7 @@ const PLATE_RADIUS = OUTER_EYE_RADIUS + PLATE_PADDING; // 16
 const BADGE_SHARE = 0.24;
 const MARK_SHARE = 0.64;
 const BADGE_RADIUS = spacing.xs;
-const ADDRESS_MARK = 20;
+const ADDRESS_MARK = dp(20);
 /**
  * Fitting the full address on one line. Monospace glyphs advance about 0.6 em, so the largest size
  * that fits is the line's width over 0.6 × the character count, capped at the address style's own

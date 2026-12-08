@@ -20,12 +20,18 @@ export type PhoenixPublicMarketState = {
 
 const EMPTY: PhoenixPublicMarketState = { book: null, status: 'loading' };
 const FALLBACK_MS = 12_000;
-const STREAM_FLUSH_MS = 200;
+/**
+ * The fastest the order book re-renders, whatever the stream's rate. Each render redraws every rolling
+ * figure and restarts the depth glide, so a consumer picks the slowest rate that still reads as live:
+ * the order book screen 2 a second, the market screen's summary once a second.
+ */
+const STREAM_FLUSH_MS = 500;
 
 export function usePhoenixPublicMarket(
   apiOrigin: string,
   wsOrigin: string,
   symbol: string,
+  flushMs: number = STREAM_FLUSH_MS,
 ): PhoenixPublicMarketState {
   const [state, setState] = useState<PhoenixPublicMarketState>(EMPTY);
 
@@ -113,7 +119,7 @@ export function usePhoenixPublicMarket(
             } catch {
               // The REST snapshot can recover an invalid stream update.
             }
-          }, STREAM_FLUSH_MS);
+          }, flushMs);
         }
       })().catch(() => {
         if (!signal.aborted && latest === null) setState({ book: null, status: 'reconnecting' });
@@ -128,7 +134,7 @@ export function usePhoenixPublicMarket(
       clearTimeout(expiry);
       clearTimeout(flush);
     };
-  }, [apiOrigin, symbol, wsOrigin]));
+  }, [apiOrigin, flushMs, symbol, wsOrigin]));
 
   return state;
 }

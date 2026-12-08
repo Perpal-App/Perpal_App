@@ -6,6 +6,7 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { readPrivyPublicConfig } from '@/config/publicEnv';
 import { PrivyInitRetryContext } from '@/integrations/privy/privyInitRetry';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 type PrivyBoundaryProps = {
   children: ReactNode;
@@ -81,7 +82,7 @@ const styles = StyleSheet.create({
   },
   message: {
     ...typography.body,
-    maxWidth: 360,
+    maxWidth: dp(360),
     marginTop: spacing.md,
     color: colors.textSecondary,
     textAlign: 'center',

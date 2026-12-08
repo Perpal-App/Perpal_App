@@ -43,6 +43,7 @@ import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePhoe
 import { readInAppNotifications, subscribeInAppNotifications } from '@/storage/inAppNotifications';
 import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { dp } from '@/theme/density';
 
 type AccountTab = 'positions' | 'orders' | 'history';
 const EMPTY_ACTIVITY: PhoenixActivitySnapshot = {
@@ -52,7 +53,7 @@ const EMPTY_ACTIVITY: PhoenixActivitySnapshot = {
 };
 
 /** The content's floor, so moving between tabs or states never collapses the page under the reader. */
-const CONTENT_MIN_HEIGHT = 184;
+const CONTENT_MIN_HEIGHT = dp(184);
 const SWAP = FadeIn.duration(motion.valueFadeMs);
 
 /**
@@ -348,9 +349,9 @@ const styles = StyleSheet.create({
   // History rows apart, as on the History screen.
   rows: { gap: spacing.xs },
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  historyRow: { minHeight: 64, paddingHorizontal: spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingVertical: spacing.sm },
-  historyText: { flex: 1, minWidth: 0, gap: 2 },
-  historyValue: { alignItems: 'flex-end', gap: 2 },
+  historyRow: { minHeight: dp(64), paddingHorizontal: spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingVertical: spacing.sm },
+  historyText: { flex: 1, minWidth: 0, gap: dp(2) },
+  historyValue: { alignItems: 'flex-end', gap: dp(2) },
   // 16.8:1 on the page.
   itemTitle: { ...interfaceType.cardTitle, color: colors.textPrimary },
   // 5.9:1 on the page.

@@ -5,6 +5,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { light, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 // dotLottie brand success animation (registered as a Metro asset in
 // metro.config.js). It is already in the brand purple, so no tint is applied.
@@ -26,7 +27,7 @@ const successAnimation = require('../../../assets/lotties/success-purple.lottie'
  * at `132 * 3` renders the badge at 3x its original size for any amount of
  * padding, while the sheet stays short enough to keep the button in view.
  */
-const ANIMATION_BOX = 170;
+const ANIMATION_BOX = dp(170);
 const ANIMATION_SCALE = (132 * 3) / ANIMATION_BOX;
 
 type SuccessViewProps = {

@@ -9,8 +9,9 @@ import { formatPositionPrice } from '@/features/trade/components/positionText';
 import { usePositionProtection } from '@/features/trade/hooks/usePositionProtection';
 import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, light, motion, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const ICON = 24;
+const ICON = dp(24);
 const PRICE_DECIMALS = 10;
 const CLOSE_HIT_SLOP = { top: 6, bottom: 6, left: 8, right: 8 } as const;
 
@@ -44,7 +45,7 @@ export function PositionProtectionRow({ disabled, onEdit, places, position, spok
           <Icon3D name="bullseye" size={ICON} />
         </View>
         {prices === undefined ? (
-          <SkeletonText metrics={typography.positionStatValue} width={120} />
+          <SkeletonText metrics={typography.positionStatValue} width={dp(120)} />
         ) : (
           // The set triggers fade in where the placeholder was; nothing moves around them.
           <Animated.View {...(reduceMotion ? {} : { entering: FadeIn.duration(motion.valueFadeMs) })} style={styles.triggers}>
@@ -95,7 +96,7 @@ function price(value: string, places: number | null): string {
 const styles = StyleSheet.create({
   // Its own band at the card's foot: a hairline above, the state on the left, the action on the right.
   row: {
-    minHeight: 44,
+    minHeight: dp(44),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -105,10 +106,10 @@ const styles = StyleSheet.create({
     borderTopColor: neutral[6],
   },
   state: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  triggers: { flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm, rowGap: 2 },
+  triggers: { flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm, rowGap: dp(2) },
   trigger: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
   // The tag's key: the filter keys' green or red, ink 5.4:1.
-  tag: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radii.pill },
+  tag: { paddingHorizontal: dp(6), paddingVertical: 1, borderRadius: radii.pill },
   tagText: typography.positionStatLabel,
   // Inter SemiBold 15 tabular, 16.9:1 on white.
   value: { ...typography.positionStatValue, color: colors.textPrimary },

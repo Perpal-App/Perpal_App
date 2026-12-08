@@ -1,9 +1,10 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Visual height. `hitSlop` brings the touch target to the 48 minimum. */
-const CHIP_HEIGHT = 36;
+const CHIP_HEIGHT = dp(36);
 const SLOP = (layout.minTouchTarget - CHIP_HEIGHT) / 2;
 
 /**

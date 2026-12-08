@@ -26,6 +26,7 @@ import {
 } from '@/storage/marketBookmarks';
 import { usePageScrollHandler } from '@/navigation/tabs/pageScrollState';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export function TradeScreen() {
   const router = useRouter();
@@ -283,7 +284,7 @@ function MarketListPlaceholder({
   );
 }
 
-const TITLE_ICON = 32;
+const TITLE_ICON = dp(32);
 
 const styles = StyleSheet.create({
   // No side padding: the list runs edge to edge; the title and search carry the gutter themselves.

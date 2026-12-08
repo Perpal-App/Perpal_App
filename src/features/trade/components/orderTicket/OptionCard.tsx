@@ -12,6 +12,7 @@ import { MorphView } from '@/components/motion/MorphView';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
 import { colors, interfaceType, motion, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /** What the card hands its glyph, so every option's mark is drawn at one size and in one ink. */
 export type OptionGlyph = { readonly color: string; readonly size: number };
@@ -21,8 +22,8 @@ export type OptionGlyph = { readonly color: string; readonly size: number };
  * sits in a disc: bare, it has to hold the row's left edge by itself.
  */
 /** The 3D mark at its slot's full size, the slot square so the title starts on a fixed line. */
-const GLYPH = 30;
-const CHEVRON = 16;
+const GLYPH = dp(30);
+const CHEVRON = dp(16);
 
 /**
  * Ceiling on the OS text size in the header. It still scales, but a title, a subtitle and a value share
@@ -116,16 +117,16 @@ export function OptionCard({
           {icon({ color: colors.textPrimary, size: GLYPH })}
         </View>
         <View style={styles.copy}>
-          <Text maxFontSizeMultiplier={OPTION_TEXT_SCALE} numberOfLines={1} style={styles.title}>{title}</Text>
+          <Text maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} numberOfLines={1} style={styles.title}>{title}</Text>
           {subtitle === undefined ? null : (
-            <Text maxFontSizeMultiplier={OPTION_TEXT_SCALE} numberOfLines={1} style={styles.subtitle}>
+            <Text maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} numberOfLines={1} style={styles.subtitle}>
               {subtitle}
             </Text>
           )}
         </View>
         {textValue === null ? null : (
           <Animated.Text
-            maxFontSizeMultiplier={OPTION_TEXT_SCALE}
+            maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)}
             numberOfLines={1}
             style={[styles.value, valueStyle]}
           >
@@ -167,7 +168,7 @@ const styles = StyleSheet.create({
   // One line, every part on its centre: the mark, the title, the value, the chevron. Its 16 edges are
   // the editor's below, so the stepper's buttons sit under the mark and the chevron.
   header: {
-    minHeight: 56,
+    minHeight: dp(56),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,

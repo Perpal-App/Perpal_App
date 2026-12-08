@@ -3,6 +3,7 @@ import Svg, { Path } from 'react-native-svg';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
 import { light } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const providerLabels: Record<SocialAuthProvider, { label?: string; accessibilityLabel: string }> = {
   google: { accessibilityLabel: 'Continue with Google' },
@@ -42,7 +43,7 @@ export function AuthProviderButton({
 function ProviderIcon({ provider }: { provider: SocialAuthProvider }) {
   if (provider === 'twitter') {
     return (
-      <Svg height={24} viewBox="0 0 24 24" width={24}>
+      <Svg height={dp(24)} viewBox="0 0 24 24" width={dp(24)}>
         <Path
           d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"
           fill={light.text}
@@ -52,7 +53,7 @@ function ProviderIcon({ provider }: { provider: SocialAuthProvider }) {
   }
 
   return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
+    <Svg height={dp(24)} viewBox="0 0 24 24" width={dp(24)}>
       <Path
         d="M17.382 13.486h-4.818v-2.74h8.372q.1.717.1 1.481c0 2.82-.977 5.168-2.642 6.786H15.95v-1.654a5.15 5.15 0 0 0 1.986-3.206l.123-.667z"
         fill="#4285F4"

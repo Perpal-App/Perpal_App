@@ -16,17 +16,18 @@ import {
   type ActivityState,
 } from '@/features/portfolio/components/activityTone';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /** The 3D mark is the icon, container-free, at the full size of its slot. */
-const MARK = 36;
+const MARK = dp(36);
 const CARD_PADDING = spacing.sm; // 12
 /** The same 32 card as assets and markets (their 40 logo's 20 radius plus the 12 of padding). */
-const CARD_RADIUS = 32;
+const CARD_RADIUS = dp(32);
 const AMOUNT_MAX_WIDTH = '50%';
 const MAX_TEXT_SCALE = 1.3;
 /** A token's logo beside its ticker in a swap's title, sized to the title's cap height. */
-const PAIR_LOGO = 18;
-const ARROW = 14;
+const PAIR_LOGO = dp(18);
+const ARROW = dp(14);
 
 /** Each kind's 3D mark, the same marks the filters show. */
 export const ACTIVITY_MARKS: Readonly<Record<ActivityKind, Icon3DName>> = {
@@ -42,7 +43,7 @@ export function ActivityStatePill({ state }: { readonly state: ActivityState }) 
   if (!state.failed && !state.pending) return null;
   return (
     <View style={state.failed ? styles.failed : styles.pending}>
-      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} style={state.failed ? styles.failedText : styles.pendingText}>
+      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} style={state.failed ? styles.failedText : styles.pendingText}>
         {state.failed ? 'Failed' : 'Pending'}
       </Text>
     </View>
@@ -65,13 +66,13 @@ function PairTitle({ item, title }: { readonly item: ActivityItem; readonly titl
   const pair = item.pair;
   const [from, to] = title.split(' → ');
   if (pair === undefined || from === undefined || to === undefined) {
-    return <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.title}>{title}</Text>;
+    return <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.title}>{title}</Text>;
   }
   const metadata = sharedWalletData.metadata;
   return (
     <View style={styles.pairLine}>
       <TokenLogo size={PAIR_LOGO} url={metadata.get(pair.from)?.imageUrl ?? null} />
-      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.title}>{from}</Text>
+      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.title}>{from}</Text>
       {/* Drawn, not typed: a text arrow sits on the baseline, low against the logos; this one is centred. */}
       <View style={styles.arrow}>
         <Svg height={ARROW} viewBox="0 0 24 24" width={ARROW}>
@@ -79,7 +80,7 @@ function PairTitle({ item, title }: { readonly item: ActivityItem; readonly titl
         </Svg>
       </View>
       <TokenLogo size={PAIR_LOGO} url={metadata.get(pair.to)?.imageUrl ?? null} />
-      <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.title}>{to}</Text>
+      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.title}>{to}</Text>
     </View>
   );
 }
@@ -116,7 +117,7 @@ export const ActivityRow = memo(function ActivityRow({
       </View>
       {value === null ? null : (
         <Text
-          maxFontSizeMultiplier={MAX_TEXT_SCALE}
+          maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)}
           numberOfLines={1}
           style={[styles.amount, { color: activityAmountColor(direction === 'error' ? 'neutral' : direction) }]}
         >
@@ -154,7 +155,7 @@ function sameActivity(a: ActivityItem, b: ActivityItem): boolean {
 /** The day over a group of events: "Today", "Yesterday", or the date. */
 export function ActivityDayHeader({ label }: { readonly label: string }) {
   return (
-    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_TEXT_SCALE} style={styles.day}>
+    <Text accessibilityRole="header" maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} style={styles.day}>
       {label}
     </Text>
   );
@@ -184,14 +185,14 @@ export function ActivityRowSkeleton({ amountWidth = 84, titleWidth = '48%' }: {
 export function ActivityDayHeaderSkeleton() {
   return (
     <View style={styles.daySkeleton}>
-      <SkeletonText metrics={typography.fieldLabel} width={56} />
+      <SkeletonText metrics={typography.fieldLabel} width={dp(56)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    minHeight: 64,
+    minHeight: dp(64),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -208,15 +209,15 @@ const styles = StyleSheet.create({
   markFailed: { opacity: 0.45 },
   // Logo hugs its ticker; the arrow sits a little further out on each side, all on one centre line.
   pairLine: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-  arrow: { width: ARROW, height: ARROW, marginHorizontal: 2 },
-  body: { flex: 1, minWidth: 0, gap: 2 },
+  arrow: { width: ARROW, height: ARROW, marginHorizontal: dp(2) },
+  body: { flex: 1, minWidth: 0, gap: dp(2) },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
   // 16.86:1 on the card.
   title: { ...typography.activityTitle, flexShrink: 1, color: colors.textPrimary },
   // The loss tint over white with the loss ink, 4.93:1.
   failed: {
     flexShrink: 0,
-    paddingHorizontal: spacing.xs - 2,
+    paddingHorizontal: spacing.xs - dp(2),
     paddingVertical: 1,
     borderRadius: radii.pill,
     backgroundColor: light.historyFailedFill,
@@ -224,7 +225,7 @@ const styles = StyleSheet.create({
   failedText: { ...typography.eyebrow, letterSpacing: 0, color: colors.negative },
   pending: {
     flexShrink: 0,
-    paddingHorizontal: spacing.xs - 2,
+    paddingHorizontal: spacing.xs - dp(2),
     paddingVertical: 1,
     borderRadius: radii.pill,
     backgroundColor: light.historyPendingFill,

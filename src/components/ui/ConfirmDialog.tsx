@@ -10,13 +10,14 @@ import type { ActionButtonTone } from '@/components/ui/ActionButton';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type { DialogOrigin } from '@/components/motion/useDialogMorph';
 
 /** The card's resting corner, which the morph eases into from a full round. */
 const CARD_RADIUS = radii.lg;
 /** The card's lip, as on the position card and the raised buttons. */
-const CARD_LIP = 4;
+const CARD_LIP = dp(4);
 
 /**
  * The app's confirmation, in the app's own materials.
@@ -186,7 +187,7 @@ export function ConfirmDialog({
 
 function CloseIcon() {
   return (
-    <Svg accessibilityElementsHidden height={18} viewBox="0 0 24 24" width={18}>
+    <Svg accessibilityElementsHidden height={dp(18)} viewBox="0 0 24 24" width={dp(18)}>
       <Path
         d="M6 6 18 18M18 6 6 18"
         fill="none"
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
   scrim: { backgroundColor: light.scrim, opacity: light.scrimOpacity },
   card: {
     width: '100%',
-    maxWidth: 360,
+    maxWidth: dp(360),
     maxHeight: '100%',
     flexShrink: 1,
     padding: spacing.xl,
@@ -222,7 +223,7 @@ const styles = StyleSheet.create({
   // 8pt grid: 16 between the title, the content and the actions.
   body: { flexShrink: 1, gap: spacing.md },
   titleRow: {
-    minHeight: 36,
+    minHeight: dp(36),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -230,8 +231,8 @@ const styles = StyleSheet.create({
   // Poppins Bold, 16.9:1 on white.
   title: { ...typography.navTitle, flex: 1, color: colors.textPrimary },
   close: {
-    width: 36,
-    height: 36,
+    width: dp(36),
+    height: dp(36),
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,

@@ -13,16 +13,17 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Loader } from '@/components/feedback/Loader';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 // The face sits on a darker lip of the same shape; pressing pushes the face down onto it.
-const LIP = 4;
-const FACE_HEIGHT = 52;
+const LIP = dp(4);
+const FACE_HEIGHT = dp(52);
 /** Compact face: 44 plus the lip is a 48 target, for a pair of actions inside a card. */
-const COMPACT_FACE_HEIGHT = 44;
+const COMPACT_FACE_HEIGHT = dp(44);
 /** Small face: a 32 key plus its lip, for the one action in a card's header; `hitSlop` makes up the target. */
-const SMALL_FACE_HEIGHT = 32;
+const SMALL_FACE_HEIGHT = dp(32);
 /** A third of a row: a 40 face with the icon beside a one-word label, for three actions sharing one row. */
-const THIRD_FACE_HEIGHT = 40;
+const THIRD_FACE_HEIGHT = dp(40);
 const PRESS_IN = { duration: 70, easing: Easing.out(Easing.quad) } as const;
 
 export type ChunkyButtonVariant = 'primary' | 'soft' | 'grey' | 'orange' | 'green' | 'red' | 'blue' | 'neutral' | 'onSolid';

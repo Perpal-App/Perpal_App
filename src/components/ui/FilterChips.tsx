@@ -12,12 +12,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const CHIP_HEIGHT = 36;
-const ICON_SIZE = 18;
+const CHIP_HEIGHT = dp(36);
+const ICON_SIZE = dp(18);
 const PRESSED_SCALE = 0.95;
 /** The chosen chip's raised edge, the same depth language as the raised buttons. */
-const LIP = 3;
+const LIP = dp(3);
 const { filterChip } = motion;
 const FADE_IN = { duration: filterChip.fadeInMs, easing: Easing.out(Easing.quad) } as const;
 const FADE_OUT = { duration: filterChip.fadeOutMs, easing: Easing.out(Easing.quad) } as const;
@@ -173,14 +174,14 @@ function Chip<T extends string>({
 }
 
 const styles = StyleSheet.create({
-  row: { gap: spacing.xs, paddingBottom: 2 },
+  row: { gap: spacing.xs, paddingBottom: dp(2) },
   // White on the page with a hairline, so every chip reads as its own control (1.16:1 plus the edge).
   chip: {
     height: CHIP_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs - 2,
-    paddingLeft: spacing.sm - 2,
+    gap: spacing.xs - dp(2),
+    paddingLeft: spacing.sm - dp(2),
     paddingRight: spacing.sm,
     borderRadius: radii.pill,
     borderCurve: 'continuous',

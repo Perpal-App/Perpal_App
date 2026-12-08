@@ -6,6 +6,7 @@ import { amountFromBaseUnits, formatAmount, formatPerpPrice, parseAmount } from 
 import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { TicketFigure } from './TicketFigure';
+import { dp } from '@/theme/density';
 const price = (value: string) => formatPerpPrice(parseAmount(value, 10));
 const sol = (value: bigint) => `${formatAmount(amountFromBaseUnits(value, 9))} SOL`;
 export function TicketOrderQuote({ plan }: { readonly plan: PhoenixOrderPlan }) {
@@ -95,7 +96,7 @@ function TicketNotice({ icon, live = false, text, tone, value }: {
   );
 }
 
-const NOTICE_ICON = 24;
+const NOTICE_ICON = dp(24);
 
 const styles = StyleSheet.create({
   // The notes as one group: 12 clear of the last figure, 8 between them.
@@ -103,7 +104,7 @@ const styles = StyleSheet.create({
   // Its own card across the ticket's width. 8 in at the sides, the figures' own inset, so the icon starts on
   // the labels' edge and the size ends on the values'; 12 top and bottom; the 16 corner; the hue's lip.
   notice: {
-    minHeight: 48,
+    minHeight: dp(48),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,

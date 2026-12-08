@@ -23,13 +23,14 @@ import { OpenKey } from '@/features/home/components/OpenKey';
 import type { FearGreedState } from '@/features/home/hooks/useFearGreed';
 import { openActionCard } from '@/storage/actionCard';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-const ICON = 32;
-const KEY = 44;
+const ICON = dp(32);
+const KEY = dp(44);
 /** A full disc on the 24 grid, the ball's silhouette. */
 const BALL = 'M12 1.6a10.4 10.4 0 1 1 0 20.8 10.4 10.4 0 0 1 0-20.8Z';
 /** The key's slot leaves room for the rings to grow inside the row, never past its edge. */
-const SLOT = 52;
+const SLOT = dp(52);
 
 /** Whether Home has anything to show for Fear & Greed: a reading, or the first one on its way. */
 export function hasMarketMood({ data, status }: FearGreedState): boolean {
@@ -68,7 +69,7 @@ export function MarketMoodRow({ data }: FearGreedState) {
         {ready && tone !== null ? (
           <Text style={[styles.band, { color: tone.deep }]}>{sentence(data.classification)}</Text>
         ) : (
-          <SkeletonText role="label" width={88} />
+          <SkeletonText role="label" width={dp(88)} />
         )}
       </View>
       <View style={styles.slot}>
@@ -79,7 +80,7 @@ export function MarketMoodRow({ data }: FearGreedState) {
             <View style={styles.key}>
               <Object3D shape={BALL} size={KEY} tone={{ light: tone.base, base: tone.deep, deep: tone.shade }} />
               <View style={styles.keyFigure}>
-                <Text maxFontSizeMultiplier={1.2} style={styles.figure}>{data.value}</Text>
+                <Text maxFontSizeMultiplier={textCap(1.2)} style={styles.figure}>{data.value}</Text>
               </View>
             </View>
           </>
@@ -137,7 +138,7 @@ const styles = StyleSheet.create({
   // Flat: one white face on the grey page, no edge, no lip, no shadow, the 24 corner. 12 above and below,
   // 16 at the sides, 12 between the parts.
   row: {
-    minHeight: 72,
+    minHeight: dp(72),
     borderRadius: radii.lg,
     borderCurve: 'continuous',
     backgroundColor: light.sheet,
@@ -148,17 +149,17 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.md,
     paddingRight: spacing.sm,
   },
-  copy: { flex: 1, minWidth: 0, gap: 2 },
+  copy: { flex: 1, minWidth: 0, gap: dp(2) },
   // Poppins SemiBold 16, 16.9:1 on white; the band under it in its deep colour (4.6:1 or more).
   title: { ...typography.optionTitle, color: colors.textPrimary },
   band: typography.moodLabel,
   slot: { width: SLOT, height: SLOT, alignItems: 'center', justifyContent: 'center' },
   key: { width: KEY, height: KEY },
   // The figure centred on the ball's face, which sits a little above the ball's middle (its side drops).
-  keyFigure: { position: 'absolute', top: 0, right: 0, bottom: 2, left: 0, alignItems: 'center', justifyContent: 'center' },
+  keyFigure: { position: 'absolute', top: 0, right: 0, bottom: dp(2), left: 0, alignItems: 'center', justifyContent: 'center' },
   // White, rounded and heavy, 18 or more: large text, 4.6:1 or more on the ball's deep face.
   figure: { ...typography.moodScore, color: light.textOnSolid },
   // A ring the key's size, centred under it; it grows to fill the slot as it fades.
   ring: { position: 'absolute', width: KEY, height: KEY, borderRadius: KEY / 2 },
-  stillRing: { width: SLOT - 4, height: SLOT - 4, borderRadius: (SLOT - 4) / 2, borderWidth: 2, opacity: 0.5 },
+  stillRing: { width: SLOT - dp(4), height: SLOT - dp(4), borderRadius: (SLOT - 4) / 2, borderWidth: 2, opacity: 0.5 },
 });

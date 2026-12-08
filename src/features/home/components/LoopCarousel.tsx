@@ -17,14 +17,15 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { colors, light, motion, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const GAP = spacing.xs;
 /** How far a card beside the current one shrinks, so the one in front reads as chosen (iOS-style). */
 const SIDE_SCALE = 0.94;
 /** The autoplay's glide: UIKit's ease-in-out, on the UI thread at the display's rate. */
 const GLIDE = { duration: motion.banner.glideMs, easing: Easing.bezier(0.42, 0, 0.58, 1) } as const;
-const DOT = 8;
-const DOT_ACTIVE = 20;
+const DOT = dp(8);
+const DOT_ACTIVE = dp(20);
 
 /**
  * Home's looping carousel, shared by the lesson banners and the news: one card per page, the front one

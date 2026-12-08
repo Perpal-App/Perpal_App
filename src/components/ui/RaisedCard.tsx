@@ -3,10 +3,11 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** The card's lip, as on the position card and the raised buttons. */
-const LIP = 4;
-const ICON = 28;
+const LIP = dp(4);
+const ICON = dp(28);
 
 /**
  * The app's card: a solid white face with a grey edge and a deeper lip along its foot (the raised

@@ -4,6 +4,7 @@ import { Loader } from '@/components/feedback/Loader';
 import { GOOEY_ACTION_EFFECT, PressableScale } from '@/components/ui/PressableScale';
 import { RaisedMaterial } from '@/components/ui/RaisedMaterial';
 import { colors, gradients, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * Compact by intent: tall enough to hit, short enough to leave the data room.
@@ -12,7 +13,7 @@ import { colors, gradients, radii, spacing, typography } from '@/theme/tokens';
  * only falls back to this when that comes out shorter, which is every normal text size — so it
  * measures exactly this today and grows rather than clips when the reader scales type up.
  */
-const MIN_HEIGHT = 42;
+const MIN_HEIGHT = dp(42);
 
 export type ActionButtonTone = 'accent' | 'negative' | 'neutral' | 'positive' | 'secondary';
 
@@ -233,7 +234,7 @@ export function ActionButton({
           // taller than its neighbour, and the pair stops reading as a pair — which is the whole
           // reason this is `numberOfLines={1}` and the height is fixed rather than intrinsic.
           <Text
-            maxFontSizeMultiplier={MAX_TEXT_SCALE}
+            maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)}
             numberOfLines={1}
             style={[large ? styles.labelLarge : styles.label, labelStyle, { color: material.label }]}
           >
@@ -276,7 +277,7 @@ const styles = StyleSheet.create({
   // 52 against the regular 42. Still a minimum, so the same growth-not-clipping rule applies: the
   // `action` label's line plus the fill's padding comes to 40, which leaves the height to the minimum
   // at normal scale and to the label past it.
-  buttonLarge: { minHeight: 52 },
+  buttonLarge: { minHeight: dp(52) },
   // Rounds and clips itself rather than relying on the parent, so the halo above stays unmasked. It also
   // holds the label, which the gradients behind it deliberately do not.
   fill: {

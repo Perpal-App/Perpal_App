@@ -16,8 +16,9 @@ import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { WALLET_SWAP_PLAN_TTL_MS } from '@/integrations/solana/walletStablecoinSwap';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const FOOTER_HEIGHT = 32;
+const FOOTER_HEIGHT = dp(32);
 const TURN = { duration: motion.cardResize.ms, easing: Easing.bezier(...motion.cardResize.curve) };
 const QUOTE_ROW_IDS = new Set(['minimum', 'fee', 'rent', 'back']);
 /** The panel's frame glides on the card's own resize curve, so the panel and the card's edge move together. */
@@ -111,7 +112,7 @@ export function BuyExitCheck({
   );
 }
 
-const FIT = { adjustsFontSizeToFit: true, minimumFontScale: 0.8, numberOfLines: 1 } as const;
+const FIT = { numberOfLines: 1 } as const;
 
 /**
  * The panel's details key: a flat white pill on the grey panel, `Details` and a chevron that turns as the
@@ -136,7 +137,7 @@ function DetailsToggle({ expanded, onPress }: { readonly expanded: boolean; read
     >
       <Text style={styles.toggleLabel}>Details</Text>
       <Animated.View style={chevron}>
-        <Ionicons color={colors.textPrimary} name="chevron-down" size={14} />
+        <Ionicons color={colors.textPrimary} name="chevron-down" size={dp(14)} />
       </Animated.View>
     </Pressable>
   );

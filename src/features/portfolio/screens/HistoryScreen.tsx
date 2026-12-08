@@ -14,8 +14,9 @@ import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfo
 import { privateIdentifier } from '@/storage/privateIdentifier';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { dp } from '@/theme/density';
 
-const BACK_SIZE = 40;
+const BACK_SIZE = dp(40);
 /** Rows draw by now even if the navigator never reports the push landing (reduced motion, Android). */
 const ROWS_FALLBACK_MS = 360;
 
@@ -67,7 +68,7 @@ export function HistoryScreen() {
           onPress={() => router.back()}
           style={styles.back}
         >
-          <Svg height={18} viewBox="0 0 24 24" width={18}>
+          <Svg height={dp(18)} viewBox="0 0 24 24" width={dp(18)}>
             <Path d="M14.5 5 7.5 12l7 7" fill="none" stroke={colors.textPrimary} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} />
           </Svg>
         </PressableScale>

@@ -9,6 +9,7 @@ import {
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export const MarketStatsList = memo(function MarketStatsList({
   fundingSchedule,
@@ -83,7 +84,7 @@ function fundingTime(now: number, schedule: PhoenixFundingSchedule | undefined):
   return parts.map((value) => String(value).padStart(2, '0')).join(':');
 }
 
-const ROW_HEIGHT = 48;
+const ROW_HEIGHT = dp(48);
 
 const styles = StyleSheet.create({
   row: { minHeight: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },

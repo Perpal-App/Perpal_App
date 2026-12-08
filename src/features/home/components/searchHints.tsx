@@ -2,8 +2,9 @@ import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { SolanaMark } from '@/assets/svg/brand/SolanaMark';
 import type { Hint } from '@/components/ui/RollingHint';
 import { MarketLogo } from '@/features/trade/public';
+import { dp } from '@/theme/density';
 
-const MARK = 16;
+const MARK = dp(16);
 
 /**
  * What Home's search bar suggests, turning one at a time: popular things to look for, each with its mark

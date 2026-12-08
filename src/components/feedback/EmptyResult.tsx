@@ -2,8 +2,9 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const MARK = 56;
+const MARK = dp(56);
 
 /**
  * A list, filter, or search with nothing to show, centred in the space it was given: the filter's
@@ -54,14 +55,14 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xl,
     paddingBottom: spacing.xxl * 2,
   },
-  copy: { alignItems: 'center', gap: spacing.xxs, maxWidth: 280 },
+  copy: { alignItems: 'center', gap: spacing.xxs, maxWidth: dp(280) },
   // 14.62:1 on the page.
   title: { ...typography.rowLabel, textAlign: 'center', color: colors.textPrimary },
   // 6.78:1 on the page.
   hint: { ...typography.bodyCompact, textAlign: 'center', color: colors.textSecondary },
   // The filter chips' white pill, so the way out reads as one more control in the same set.
   action: {
-    minHeight: 40,
+    minHeight: dp(40),
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
     borderRadius: radii.pill,

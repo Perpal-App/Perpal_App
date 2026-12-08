@@ -8,16 +8,17 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { DetailRows, type DetailRow } from '@/features/portfolio/components/cardForm/DetailRows';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type WithdrawReviewRow = DetailRow;
 
-const BACK_SIZE = 40;
+const BACK_SIZE = dp(40);
 /** The token's logo, the hero of the review, with the task's 3D mark as a badge on its corner. */
-const LOGO_SIZE = 56;
-const BADGE_SIZE = 28;
-const BADGE_ICON = 18;
+const LOGO_SIZE = dp(56);
+const BADGE_SIZE = dp(28);
+const BADGE_ICON = dp(18);
 /** The task's mark on its own when the token has no logo from the metadata read. */
-const ICON_ONLY_SIZE = 48;
+const ICON_ONLY_SIZE = dp(48);
 
 /**
  * The last step before money moves, shown where the form was: what leaves, where it goes, what it
@@ -154,7 +155,7 @@ function BackButton({ disabled, onPress }: { readonly disabled: boolean; readonl
       onPress={onPress}
       style={[styles.back, disabled && styles.backLocked]}
     >
-      <Svg height={18} viewBox="0 0 24 24" width={18}>
+      <Svg height={dp(18)} viewBox="0 0 24 24" width={dp(18)}>
         <Path d="M14.5 5 7.5 12l7 7" fill="none" stroke={colors.textPrimary} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} />
       </Svg>
     </PressableScale>
@@ -227,7 +228,7 @@ const styles = StyleSheet.create({
     ...typography.label,
     color: colors.textPrimary,
     fontVariant: ['tabular-nums'],
-    letterSpacing: 0.3,
+    letterSpacing: dp(0.3),
   },
   foot: { gap: spacing.sm, paddingTop: spacing.xs },
   note: { ...typography.caption, textAlign: 'center', color: colors.textSecondary },

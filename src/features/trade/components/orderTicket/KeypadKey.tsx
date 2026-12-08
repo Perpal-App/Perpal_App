@@ -10,14 +10,15 @@ import Animated, {
 
 import type { KeypadKey as Key } from '@/features/trade/components/orderTicket/keypadEntry';
 import { colors, motion, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * The press disc. Fixed rather than following the row, which can be anything from its 48pt floor to its
  * ceiling: a disc that grew with the row would read as a different key on every phone. On the shortest
  * rows it reaches a hair past the key's edge, which is fine for something only drawn under a finger.
  */
-const HALO = 54;
-const DELETE_GLYPH = 24;
+const HALO = dp(54);
+const DELETE_GLYPH = dp(24);
 /** Holding delete clears the figure. Long enough that a slow single tap never reaches it. */
 const CLEAR_DELAY_MS = 450;
 
@@ -80,7 +81,7 @@ export function KeypadKey({
         {keyValue === 'delete' ? (
           <Ionicons color={colors.textPrimary} name="backspace-outline" size={DELETE_GLYPH} />
         ) : (
-          <Text maxFontSizeMultiplier={1.2} style={styles.digit}>{keyValue}</Text>
+          <Text maxFontSizeMultiplier={textCap(1.2)} style={styles.digit}>{keyValue}</Text>
         )}
       </View>
     </Pressable>

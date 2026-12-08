@@ -15,6 +15,7 @@ import { LaunchTransition } from '@/navigation/LaunchTransition';
 import { resolveRootRouteMode } from '@/navigation/rootRouteMode';
 import { globalScreenOptions, renderStackScreen } from '@/navigation/screenOptions';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 type ResolvedSession = 'authenticated' | 'unauthenticated';
 
@@ -161,7 +162,7 @@ const styles = StyleSheet.create({
   },
   message: {
     ...typography.bodyCompact,
-    maxWidth: 360,
+    maxWidth: dp(360),
     color: colors.textSecondary,
     textAlign: 'center',
   },

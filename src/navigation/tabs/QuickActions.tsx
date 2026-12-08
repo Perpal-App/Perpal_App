@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { ACTION_LIP, ACTION_SIZE } from '@/navigation/tabs/tabBarGeometry';
 import { layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const { tabBar } = motion;
 const { menu } = tabBar;
@@ -38,9 +39,9 @@ const CARD_GAP = spacing.sm;
 const ORIGIN_X = -ACTION_SIZE / 2;
 const ORIGIN_Y = CARD_GAP + ACTION_SIZE / 2;
 const PRESS_IN = { duration: 60, easing: Easing.out(Easing.quad) } as const;
-const ICON = 40;
-const PLUS_BAR = 4;
-const PLUS_LENGTH = 24;
+const ICON = dp(40);
+const PLUS_BAR = dp(4);
+const PLUS_LENGTH = dp(24);
 
 export type QuickAction = 'receive' | 'swap' | 'withdraw' | 'price-alerts';
 export type QuickActionsHandle = { close: () => void };
@@ -291,7 +292,7 @@ const styles = StyleSheet.create({
     gap: spacing.xxs,
   },
   row: {
-    minHeight: 60,
+    minHeight: dp(60),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,

@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { colors, interfaceType, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * Where the menu sits, resolved by the caller from its own control.
@@ -48,14 +49,14 @@ export type MenuOption<Id extends string> = {
  * anything in it reads as detached from the control it belongs to. 196 keeps 26pt of slack, so the
  * label only ellipsises past about a 1.2x text setting, and it has `flexShrink` for that case.
  */
-export const MENU_WIDTH = 196;
+export const MENU_WIDTH = dp(196);
 
 /** How far from the control the menu sits. Enough to read as detached, not as floating. */
-const ANCHOR_GAP = 6;
+const ANCHOR_GAP = dp(6);
 
 const { menu } = motion;
 const CLOSE = { duration: menu.closeMs, easing: Easing.in(Easing.cubic) } as const;
-const TICK = 18;
+const TICK = dp(18);
 
 /**
  * A menu that unfolds out of the control that opened it.
@@ -350,7 +351,7 @@ const styles = StyleSheet.create({
     ],
     transformOrigin: 'top right',
   },
-  content: { flexShrink: 1, padding: spacing.xs, gap: 2 },
+  content: { flexShrink: 1, padding: spacing.xs, gap: dp(2) },
   scroller: { flexGrow: 0, flexShrink: 1 },
   // Sentence case, quiet: what the choice is.
   title: {
@@ -363,7 +364,7 @@ const styles = StyleSheet.create({
   // 44pt rows on the card's 8pt inner padding, each a rounded pill so the chosen one's layer has
   // somewhere to sit; no rules between them (they are one group).
   option: {
-    minHeight: 44,
+    minHeight: dp(44),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
