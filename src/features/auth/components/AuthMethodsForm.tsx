@@ -4,7 +4,6 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { AuthMailIcon } from '@/features/auth/components/AuthMailIcon';
 import { AuthProviderButton } from '@/features/auth/components/AuthProviderButton';
 import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
-import { mobileWalletSupported } from '@/integrations/mwa/mobileWallet';
 import { light, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
@@ -17,9 +16,9 @@ type AuthMethodsFormProps = {
   onChangeEmail: (value: string) => void;
   onSendCode: () => void;
   onSocialLogin: (provider: SocialAuthProvider) => void;
+  walletSelected: boolean;
 };
 
-/** First sign-in view: email with its own continue action, then the social providers. */
 export function AuthMethodsForm({
   email,
   emailError,
@@ -29,10 +28,61 @@ export function AuthMethodsForm({
   onChangeEmail,
   onSendCode,
   onSocialLogin,
+  walletSelected,
 }: AuthMethodsFormProps) {
-  const [focused, setFocused] = useState(false);
   return (
     <View accessibilityLabel="Login or sign up options" style={styles.form}>
+      {walletSelected ? (
+        <ChunkyButton
+          disabled={isBusy}
+          label="Connect wallet"
+          loading={pending === 'wallet'}
+          onPress={onConnectWallet}
+        />
+      ) : (
+        <EmailFields
+          email={email}
+          emailError={emailError}
+          isBusy={isBusy}
+          onChangeEmail={onChangeEmail}
+          onSendCode={onSendCode}
+          pending={pending}
+        />
+      )}
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.divider}>
+        <View style={styles.rule} />
+        <Text style={styles.dividerLabel}>or</Text>
+        <View style={styles.rule} />
+      </View>
+      <View style={styles.socialRow}>
+        <AuthProviderButton
+          disabled={isBusy}
+          loading={pending === 'google'}
+          onPress={() => onSocialLogin('google')}
+          provider="google"
+        />
+        <AuthProviderButton
+          disabled={isBusy}
+          loading={pending === 'twitter'}
+          onPress={() => onSocialLogin('twitter')}
+          provider="twitter"
+        />
+      </View>
+    </View>
+  );
+}
+
+function EmailFields({
+  email,
+  emailError,
+  isBusy,
+  onChangeEmail,
+  onSendCode,
+  pending,
+}: Pick<AuthMethodsFormProps, 'email' | 'emailError' | 'isBusy' | 'onChangeEmail' | 'onSendCode' | 'pending'>) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <>
       <View
         style={[
           styles.inputShell,
@@ -66,35 +116,7 @@ export function AuthMethodsForm({
         loading={pending === 'send-email'}
         onPress={onSendCode}
       />
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.divider}>
-        <View style={styles.rule} />
-        <Text style={styles.dividerLabel}>or</Text>
-        <View style={styles.rule} />
-      </View>
-      {mobileWalletSupported ? (
-        <ChunkyButton
-          disabled={isBusy}
-          label="Connect wallet"
-          loading={pending === 'wallet'}
-          onPress={onConnectWallet}
-          variant="neutral"
-        />
-      ) : null}
-      <View style={styles.socialRow}>
-        <AuthProviderButton
-          disabled={isBusy}
-          loading={pending === 'google'}
-          onPress={() => onSocialLogin('google')}
-          provider="google"
-        />
-        <AuthProviderButton
-          disabled={isBusy}
-          loading={pending === 'twitter'}
-          onPress={() => onSocialLogin('twitter')}
-          provider="twitter"
-        />
-      </View>
-    </View>
+    </>
   );
 }
 

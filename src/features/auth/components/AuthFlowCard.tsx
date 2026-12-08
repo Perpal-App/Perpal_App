@@ -11,7 +11,8 @@ import {
   type SocialAuthProvider,
 } from '@/integrations/privy/usePrivyAuth';
 import { useMobileWalletSession } from '@/integrations/mwa/MobileWalletSessionProvider';
-import { light, spacing, typography } from '@/theme/tokens';
+import { mobileWalletSupported } from '@/integrations/mwa/mobileWallet';
+import { layout, light, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 type AuthStep = 'methods' | 'otp';
 type PendingAction = 'send-email' | 'verify-email' | 'wallet' | SocialAuthProvider;
@@ -58,6 +59,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   const mobile = useMobileWalletSession();
   const actionInFlight = useRef(false);
   const [step, setStep] = useState<AuthStep>('methods');
+  const [walletSelected, setWalletSelected] = useState(false);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -300,6 +302,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
     step === 'otp'
       ? { title: 'Enter confirmation code', body: `Please check ${email} for a message with your login code.` }
       : { title: 'Get Started', body: null };
+  const canChooseWallet = step === 'methods' && mobileWalletSupported;
   const resendDisabled = isBusy || resendRemaining > 0;
   const resendLabel = resendRemaining > 0 ? `Resend in ${resendRemaining}s` : 'Resend code';
 
@@ -310,9 +313,23 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
       key={step}
       style={styles.screen}
     >
-      <View style={styles.heading}>
+      <View style={[styles.heading, canChooseWallet && styles.methodHeading]}>
         <Text accessibilityRole="header" style={styles.title}>{heading.title}</Text>
         {heading.body ? <Text style={styles.body}>{heading.body}</Text> : null}
+        {canChooseWallet ? (
+          <AuthTextAction
+            disabled={isBusy}
+            label={walletSelected ? 'Use email' : 'Use wallet'}
+            onPress={() => {
+              if (actionInFlight.current) return;
+              Keyboard.dismiss();
+              setWalletSelected((selected) => !selected);
+              setEmailError(false);
+              setMessage(null);
+            }}
+            style={styles.methodToggle}
+          />
+        ) : null}
       </View>
       {step === 'otp' ? (
         <View style={styles.form}>
@@ -364,6 +381,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
           onSendCode={() => void handleSendCode()}
           onSocialLogin={(provider) => void handleSocialLogin(provider)}
           pending={pending}
+          walletSelected={walletSelected}
         />
       )}
       <PrivyFooter />
@@ -387,6 +405,16 @@ const styles = StyleSheet.create({
   heading: {
     alignItems: 'flex-start',
     gap: spacing.xxs,
+  },
+  methodHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: spacing.sm,
+  },
+  methodToggle: {
+    minHeight: layout.minTouchTarget,
   },
   form: {
     alignSelf: 'stretch',

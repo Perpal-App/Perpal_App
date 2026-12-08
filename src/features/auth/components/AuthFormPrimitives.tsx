@@ -4,6 +4,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 
 import { Loader } from '@/components/feedback/Loader';
@@ -22,6 +24,7 @@ type AuthTextActionProps = {
   label: string;
   loading?: boolean;
   onPress: () => void;
+  style?: StyleProp<ViewStyle>;
 };
 
 /** Static text action; intentionally has no press or entrance animation. */
@@ -30,6 +33,7 @@ export function AuthTextAction({
   label,
   loading = false,
   onPress,
+  style,
 }: AuthTextActionProps) {
   const unavailable = disabled || loading;
 
@@ -41,7 +45,7 @@ export function AuthTextAction({
       disabled={unavailable}
       onPress={onPress}
       pressedScale={TEXT_ACTION_PRESSED_SCALE}
-      style={styles.textAction}
+      style={[styles.textAction, style]}
     >
       {loading ? (
         <View
