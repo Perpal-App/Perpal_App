@@ -83,6 +83,15 @@ export const light = {
   canvas: violet[2],
   /** Plain solid surface the sign-in character and brand stand on: a clear but light violet tint. */
   stage: violet[5],
+  /**
+   * The sign-in stage, top to bottom, from the brand's own violet scale: a rich lavender at the top
+   * (the launch cover's family, so its fade lands on its own hue) melting through paler steps to near
+   * white where the sheet's cloud meets it, the way the reference's warm tone melts to white. The title,
+   * at the foot, sits on the palest steps.
+   */
+  authStage: [violet[7], violet[6], violet[4], violet[2]] as const,
+  /** The stage's sparkles: solid white, flat. */
+  authSparkle: '#FFFFFF',
   sheet: '#FFFFFF',
   /** The wordmark and logo on light surfaces: the solid brand step, 5.30:1 on white. */
   brand: violet[9],
@@ -348,6 +357,17 @@ export const light = {
    */
   statSoft: { face: '#DAC9FB', ink: '#2E1466', body: '#503884', rule: '#C5ABF9' },
   wallet: { face: '#1D1C21', key: '#34333A', ink: '#FFFFFF', muted: '#C9C8CF', skeleton: '#3A3940' },
+  /**
+   * The balance card's print (`WalletNoteArt`): one dollar sign the card's height in white at 7%, and a
+   * silver sheen over it (white at 9% at the top left, 4% in a second band), so white text keeps 10.5:1
+   * at worst where the sign and the sheen overlap. `face` and `clear` are the face at full and no opacity,
+   * for the fade at the sign's sides.
+   */
+  walletArt: {
+    mark: 'rgba(255, 255, 255, 0.07)',
+    sheen: ['rgba(255, 255, 255, 0.09)', 'rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.04)', 'rgba(255, 255, 255, 0)'] as const,
+    face: '#1D1C21', clear: 'rgba(29, 28, 33, 0)',
+  },
   /**
    * The balance card's wallpaper of dollar notes (`DollarBrickBand`), laid like a brick wall across the
    * whole card at 80% opacity: a bright money green face on a deeper green side, with pale mint engraving

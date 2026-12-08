@@ -30,12 +30,16 @@ import { colors, layout, light, motion, radii, spacing } from '@/theme/tokens';
 
 const { notifications } = motion;
 const CLOSE = { duration: notifications.closeMs, easing: Easing.in(Easing.cubic) } as const;
+/**
+ * The contents leave first, on their own quick ease-out, while the shape has barely begun to shrink (at
+ * 90 ms of the 220 ms ease-in it is still at about 93%). Driven off the shape's own progress they stayed
+ * fully drawn until it was under half its size, and spilled past its edge for a moment.
+ */
+const CONTENT_OUT = { duration: notifications.contentOutMs, easing: Easing.out(Easing.quad) } as const;
 /** An upward drag past this share of the panel, or a flick faster than this (pt/s), puts it away. */
 const CLOSE_SHARE = 0.22;
 const CLOSE_VELOCITY = -700;
 const FROM_CONTENT_SCALE = 0.94;
-/** How long the idle pre-mount may wait for a quiet moment before it goes ahead anyway. */
-const PREMOUNT_TIMEOUT_MS = 2_500;
 
 /**
  * The notifications panel, drawn over the tab shell in the app's own tree (no native modal). It grows out of the bell the way the tab bar's + grows into
@@ -44,8 +48,7 @@ const PREMOUNT_TIMEOUT_MS = 2_500;
  * quicker. Drag its foot up, tap outside, or press back to close. The panel's height follows its
  * contents on the card curve, so deleting rows or emptying it glides to the new size.
  *
- * Transform and opacity only, on the UI thread. The panel is pre-mounted, hidden, once the app is idle,
- * so a tap only starts the morph; its place comes from layout, with no measure round-trip.
+ * The panel mounts on the first open and begins its morph when its bounds are available.
  */
 export function NotificationsHost() {
   const panel = useSyncExternalStore(subscribeNotificationsPanel, readNotificationsPanel, readNotificationsPanel);
@@ -53,21 +56,20 @@ export function NotificationsHost() {
   useEffect(() => { if (panel.open) void refresh(); }, [panel.open, refresh]);
   const activity = useSyncExternalStore(subscribeInAppNotifications, readVisibleNotifications, readVisibleNotifications);
   const reduceMotion = useReducedMotion();
-  // Mounted once the app is idle and kept mounted, hidden, from then on: opening is then only an
-  // animation, with nothing to render, lay out or measure after the tap. A tap before that mounts it
-  // at once and starts as soon as it has laid out.
   const [ready, setReady] = useState(false);
   if (panel.open && !ready) setReady(true);
-  useEffect(() => {
-    if (typeof requestIdleCallback !== 'function') {
-      const timer = setTimeout(() => setReady(true), PREMOUNT_TIMEOUT_MS);
-      return () => clearTimeout(timer);
-    }
-    const handle = requestIdleCallback(() => setReady(true), { timeout: PREMOUNT_TIMEOUT_MS });
-    return () => cancelIdleCallback(handle);
-  }, []);
   const [settling, setSettling] = useState(false);
+  // Drawn only while open or on its way out. Closed, the morph shape rests on the bell at its size, and
+  // a trace of it left drawn there read as a grey box behind the bell.
+  const [shown, setShown] = useState(false);
+  if (panel.open && !shown) setShown(true);
+  const hide = useCallback(() => {
+    setSettling(false);
+    if (!readNotificationsPanel().open) setShown(false);
+  }, []);
   const progress = useSharedValue(0);
+  // 1 while open; it goes to 0 the moment the panel starts closing, ahead of the shape.
+  const contentGate = useSharedValue(0);
   const drag = useSharedValue(0);
   const dragStart = useSharedValue(0);
   const cardWidth = useSharedValue(1);
@@ -80,21 +82,21 @@ export function NotificationsHost() {
   // layout pass, the host being at the window's origin): no asynchronous measure before it can move.
   const stageAt = useRef<{ x: number; y: number } | null>(null);
   const cardAt = useRef<{ x: number; y: number; width: number } | null>(null);
-
-  const aim = useCallback(() => {
-    const origin = readNotificationsPanel().origin;
-    const stage = stageAt.current;
-    const box = cardAt.current;
-    if (origin === null || stage === null || box === null) return;
-    fromWidth.set(origin.width);
-    fromHeight.set(origin.height);
-    fromX.set(origin.x + origin.width - (stage.x + box.x + box.width));
-    fromY.set(origin.y - (stage.y + box.y));
-  }, [fromHeight, fromWidth, fromX, fromY]);
+  const openingOrigin = useRef<ReturnType<typeof readNotificationsPanel>['origin'] | undefined>(undefined);
 
   const start = useCallback(() => {
-    aim();
+    const { open, origin } = readNotificationsPanel();
+    const stage = stageAt.current;
+    const box = cardAt.current;
+    if (!open || stage === null || box === null) return;
+    fromWidth.set(origin?.width ?? layout.minTouchTarget);
+    fromHeight.set(origin?.height ?? layout.minTouchTarget);
+    fromX.set(origin === null ? 0 : origin.x + origin.width - (stage.x + box.x + box.width));
+    fromY.set(origin === null ? 0 : origin.y - (stage.y + box.y));
+    if (openingOrigin.current === origin) return;
+    openingOrigin.current = origin;
     drag.set(0);
+    contentGate.set(1);
     if (reduceMotion) {
       progress.set(1);
       return;
@@ -104,21 +106,29 @@ export function NotificationsHost() {
     progress.set(withSpring(1, notifications.open, (done) => {
       if (done === true) runOnJS(setSettling)(false);
     }));
-  }, [aim, drag, progress, reduceMotion]);
+  }, [contentGate, drag, fromHeight, fromWidth, fromX, fromY, progress, reduceMotion]);
 
   useEffect(() => {
     if (!ready) return;
     if (panel.open) {
-      if (cardAt.current !== null) start();
+      start();
       return;
     }
-    if (!reduceMotion) setSettling(true);
-    drag.set(reduceMotion ? 0 : withTiming(0, CLOSE));
-    progress.set(reduceMotion ? 0 : withTiming(0, CLOSE, (done) => {
-      if (done === true) runOnJS(setSettling)(false);
+    openingOrigin.current = undefined;
+    contentGate.set(reduceMotion ? 0 : withTiming(0, CONTENT_OUT));
+    if (reduceMotion) {
+      drag.set(0);
+      progress.set(0);
+      hide();
+      return;
+    }
+    setSettling(true);
+    drag.set(withTiming(0, CLOSE));
+    progress.set(withTiming(0, CLOSE, (done) => {
+      if (done === true) runOnJS(hide)();
     }));
     // `panel.origin` is a dependency so a reopen from a moved bell aims at where it is now.
-  }, [drag, panel.open, panel.origin, progress, ready, reduceMotion, start]);
+  }, [contentGate, drag, hide, panel.open, panel.origin, progress, ready, reduceMotion, start]);
   useEffect(() => {
     if (!panel.open) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -130,15 +140,14 @@ export function NotificationsHost() {
 
   const onStageLayout = useCallback((event: LayoutChangeEvent) => {
     stageAt.current = { x: event.nativeEvent.layout.x, y: event.nativeEvent.layout.y };
-  }, []);
+    start();
+  }, [start]);
   const onCardLayout = useCallback((event: LayoutChangeEvent) => {
     const { height, width, x, y } = event.nativeEvent.layout;
     cardWidth.set(Math.max(width, 1));
     cardHeight.set(Math.max(height, 1));
-    const first = cardAt.current === null;
     cardAt.current = { x, y, width };
-    // A tap that mounted the panel itself starts it here, on its first layout.
-    if (first && readNotificationsPanel().open) start();
+    start();
   }, [cardHeight, cardWidth, start]);
 
   const dragGesture = useMemo(() => Gesture.Pan()
@@ -165,7 +174,8 @@ export function NotificationsHost() {
     const sx = fromWidth.get() / w;
     const sy = fromHeight.get() / h;
     return {
-      opacity: interpolate(p, [0, 0.05], [0, 1], Extrapolation.CLAMP),
+      // Fully clear at rest on the bell, never a faint square.
+      opacity: p <= 0.001 ? 0 : interpolate(p, [0, 0.05], [0, 1], Extrapolation.CLAMP),
       borderRadius: interpolate(p, [0, 1], [Math.min(w, h) / 2, radii.panel]),
       transform: [
         { translateX: (1 - p) * fromX.get() },
@@ -175,12 +185,13 @@ export function NotificationsHost() {
       ],
     };
   });
-  // The contents: in once the shape is mostly open, out first when it closes.
+  // The contents: in once the shape is mostly open, out first and quicker when it closes (`contentGate`).
   const contentStyle = useAnimatedStyle(() => {
     const p = progress.get();
-    if (reduceMotion) return { opacity: p };
+    const gate = contentGate.get();
+    if (reduceMotion) return { opacity: Math.min(p, gate) };
     return {
-      opacity: interpolate(p, [0.45, 0.9], [0, 1], Extrapolation.CLAMP),
+      opacity: Math.min(interpolate(p, [0.45, 0.9], [0, 1], Extrapolation.CLAMP), gate),
       transform: [
         { translateX: (1 - p) * fromX.get() * 0.2 },
         { translateY: (1 - p) * fromY.get() * 0.2 },
@@ -210,7 +221,7 @@ export function NotificationsHost() {
           <Animated.View
             {...(reduceMotion ? {} : { layout: CARD_RESIZE })}
             onLayout={onCardLayout}
-            style={styles.card}
+            style={[styles.card, !shown && styles.hidden]}
           >
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shape, shapeStyle]} />
             <Animated.View
@@ -243,5 +254,7 @@ const styles = StyleSheet.create({
   },
   // The page grey as one solid card over the dimmed screen; white rows and chips sit on it.
   shape: { backgroundColor: colors.background, transformOrigin: 'top right' },
+  // Closed: still laid out (so the next open measures at once), never drawn.
+  hidden: { opacity: 0 },
   content: { flexShrink: 1, transformOrigin: 'top right' },
 });

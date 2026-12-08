@@ -1,8 +1,11 @@
 import { useId, type ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 import Svg, {
   ClipPath,
   Defs,
   Ellipse,
+  FeGaussianBlur,
+  Filter,
   G,
   LinearGradient,
   Path,
@@ -27,6 +30,11 @@ export type Object3DProps = {
   /** Details that also extrude with the body, such as an arrowhead on a stroked line. */
   readonly extruded?: (paint: string) => ReactNode;
   readonly size?: number;
+  /**
+   * Out of focus by this much, in grid units (a depth-of-field blur, for an object far behind the scene).
+   * Drawn once: the icon is static, so the filter costs one pass, never a frame.
+   */
+  readonly blur?: number;
 };
 
 const SIDE = 'translate(0 1.3)';
@@ -39,10 +47,10 @@ const SIDE = 'translate(0 1.3)';
  * Layers, back to front: the contact shadow; the side, which is the silhouette in the deep colour
  * dropped 1.3 units; the face, lit from the upper left; a soft specular glow clipped to the face;
  * then the details. Gradients fade to zero opacity, never blur filters, so it renders the same on
- * both platforms. Gradient ids come from `useId`, so any number can share a screen. The object
+ * both platforms; the one exception is `blur`, a whole-object depth-of-field for scene art. Gradient ids come from `useId`, so any number can share a screen. The object
  * fills its 24 grid edge to edge, so the icon is the full size it is given.
  */
-export function Object3D({ details, extruded, facet, shape, size = dp(24), strokeWidth, tone }: Object3DProps) {
+export function Object3D({ blur = 0, details, extruded, facet, shape, size = dp(24), strokeWidth, tone }: Object3DProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const face = `url(#${uid}f)`;
   const stroked = strokeWidth !== undefined;
@@ -52,9 +60,17 @@ export function Object3D({ details, extruded, facet, shape, size = dp(24), strok
     ) : (
       <Path d={shape} fill={paint} />
     );
-  return (
-    <Svg height={size} viewBox="0 0 24 24" width={size}>
+  // A blurred object spreads past its grid, so it is drawn on a larger board that bleeds out of its slot.
+  const pad = blur > 0 ? blur * 3 : 0;
+  const drawn = size * ((24 + pad * 2) / 24);
+  const svg = (
+    <Svg height={drawn} viewBox={`${-pad} ${-pad} ${24 + pad * 2} ${24 + pad * 2}`} width={drawn}>
       <Defs>
+        {blur > 0 ? (
+          <Filter height="200%" id={`${uid}b`} width="200%" x="-50%" y="-50%">
+            <FeGaussianBlur stdDeviation={blur} />
+          </Filter>
+        ) : null}
         {/* In user space: a straight stroke has a zero-width box, where a box gradient paints nothing. */}
         <LinearGradient gradientUnits="userSpaceOnUse" id={`${uid}f`} x1="0" x2="13" y1="0" y2="24">
           <Stop offset={0} stopColor={tone.light} />
@@ -74,6 +90,7 @@ export function Object3D({ details, extruded, facet, shape, size = dp(24), strok
           </ClipPath>
         )}
       </Defs>
+      <G {...(blur > 0 ? { filter: `url(#${uid}b)` } : null)}>
       <Ellipse cx={12} cy={22.7} fill={`url(#${uid}s)`} rx={8.5} ry={1.2} />
       <G transform={SIDE}>
         {body(tone.deep)}
@@ -90,6 +107,18 @@ export function Object3D({ details, extruded, facet, shape, size = dp(24), strok
         </G>
       )}
       {details?.(face)}
+      </G>
     </Svg>
   );
+  if (pad === 0) return svg;
+  const offset = (drawn - size) / 2;
+  return (
+    <View style={{ width: size, height: size }}>
+      <View style={[styles.bleed, { left: -offset, top: -offset }]}>{svg}</View>
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  bleed: { position: 'absolute' },
+});

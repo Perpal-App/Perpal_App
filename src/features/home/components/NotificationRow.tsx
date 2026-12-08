@@ -1,9 +1,8 @@
-import { memo, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { memo, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
-  FadeIn,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
@@ -13,8 +12,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { Collapsible } from '@/components/motion/Collapsible';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
-import { PressableScale } from '@/components/ui/PressableScale';
 import { sharedWalletData } from '@/features/account/hooks/walletBalanceCache';
 import {
   summarizeNotification,
@@ -26,12 +25,13 @@ import { TokenLogo } from '@/features/portfolio/public';
 import { AssetMark } from '@/features/price-alerts/public';
 import { priceAlertNotificationText } from '@/integrations/price-alerts/notificationText';
 import { REFERENCE_ASSETS, type PriceAlert } from '@/integrations/price-alerts/protocol';
+import { usdAlertPrice } from '@/integrations/price-alerts/notificationText';
 import {
   removeInAppNotification,
   type InAppNotification,
   type InAppNotificationKind,
 } from '@/storage/inAppNotifications';
-import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
 const MARK = dp(30);
@@ -45,7 +45,16 @@ const DELETE_SHARE = 0.35;
 const DELETE_VELOCITY = -900;
 const SETTLE = { duration: 240, dampingRatio: 1 } as const;
 const AWAY = { duration: 180, easing: Easing.in(Easing.cubic) } as const;
-const DETAIL_IN = FadeIn.duration(motion.valueFadeMs);
+
+/** Each row's subheading names its kind, so a line like `BTC $47,560 → $47,559.7` says what it is. */
+const KIND_LABELS: Readonly<Record<InAppNotificationKind, string>> = {
+  trade: 'Trade',
+  funding: 'Funding',
+  withdrawal: 'Send',
+  wallet: 'Wallet',
+  'price-alert': 'Price alert',
+};
+const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 const MARKS: Readonly<Record<InAppNotificationKind, Icon3DName>> = {
   trade: 'trend',
@@ -105,14 +114,22 @@ export const NotificationRow = memo(function NotificationRow({
   const alertAsset = isPriceAlert ? priceAlert?.asset ?? REFERENCE_ASSETS.find((asset) =>
     asset.symbol === (item.tokens?.[0] ?? item.title.replace(/ price target reached$/u, ''))) : undefined;
   const title = alertText?.line ?? summary.title;
-  const amount = alertText?.change ?? summary.amount;
+  // A crossing too small to show reads `<0.01%`, never `−<0.01%`.
+  const amount = (alertText?.change ?? summary.amount)?.replace(/^[+\u2212-](?=<)/u, '') ?? null;
+  const facts = isPriceAlert ? priceAlertFacts(item, priceAlert) : summary.facts;
+  // The details mount on the first open and then stay, so closing folds them away instead of cutting them.
+  const [opened, setOpened] = useState(expanded);
+  if (expanded && !opened) setOpened(true);
   const { pair, amountToken } = summary;
   const amountLogo = isPriceAlert || amountToken === null ? null : logoFor(amountToken);
   const spoken = isPriceAlert ? alertText?.spoken ?? item.message : [title, amount].filter(Boolean).join(', ');
   const statusTone = summary.facts.find((fact) => fact.status !== undefined)?.status ?? null;
+  // The kind and the time; the day is the section header above.
+  const subheading = `${KIND_LABELS[item.kind]} · ${TIME.format(new Date(item.createdAtMs))}`;
 
+  const glide = reduceMotion ? {} : { layout: CARD_RESIZE };
   return (
-    <Animated.View {...(reduceMotion ? {} : { layout: CARD_RESIZE })} onLayout={(event) => width.set(event.nativeEvent.layout.width)}>
+    <Animated.View {...glide} onLayout={(event) => width.set(event.nativeEvent.layout.width)}>
       {/* The bin behind the row, revealed as it slides away. Only read rows can be deleted. */}
       {unread ? null : (
         <Animated.View pointerEvents="none" style={[styles.bin, binStyle]}>
@@ -122,18 +139,19 @@ export const NotificationRow = memo(function NotificationRow({
         </Animated.View>
       )}
       <GestureDetector gesture={swipe}>
-        <Animated.View style={rowStyle}>
-          <PressableScale
+        {/* The white card itself glides to its new height on the card curve, with the fold inside it and
+            the rows around it, so nothing snaps while the details open or close. */}
+        <Animated.View {...glide} style={[styles.card, rowStyle]}>
+          <Pressable
             accessibilityActions={unread ? undefined : [{ name: 'delete', label: 'Delete' }]}
             accessibilityHint={expanded ? 'Hides the details' : 'Shows the details'}
-            accessibilityLabel={unread ? `${spoken}, unread` : spoken}
+            accessibilityLabel={`${KIND_LABELS[item.kind]}, ${spoken}${unread ? ', unread' : ''}`}
             accessibilityRole="button"
             accessibilityState={{ expanded }}
             onAccessibilityAction={(event) => {
               if (event.nativeEvent.actionName === 'delete') removeInAppNotification(item.id);
             }}
             onPress={() => onToggle(item)}
-            pressedScale={0.98}
             style={styles.row}
           >
             <View style={styles.line}>
@@ -143,20 +161,24 @@ export const NotificationRow = memo(function NotificationRow({
                   : <Icon3D name={MARKS[item.kind]} size={MARK} />}
                 {statusTone === null || statusTone === 'info' ? null : <OutcomeBadge tone={statusTone} />}
               </View>
-              {pair === null ? (
-                <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.title, isPriceAlert && styles.alertText, !unread && styles.read]}>
-                  {title}
-                </Text>
-              ) : (
-                // A swap names its pair, each ticker with its logo: `[USDC] USDC → [SOL] SOL`.
-                <View style={styles.pairLine}>
-                  <TokenLogo size={LOGO} url={logoFor(pair[0])} />
-                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[0]}</Text>
-                  <Arrow />
-                  <TokenLogo size={LOGO} url={logoFor(pair[1])} />
-                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[1]}</Text>
-                </View>
-              )}
+              {/* The title over its subheading (the kind and the time). */}
+              <View style={styles.copy}>
+                {pair === null ? (
+                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.title, isPriceAlert && styles.alertText, !unread && styles.read]}>
+                    {title}
+                  </Text>
+                ) : (
+                  // A swap names its pair, each ticker with its logo: `[USDC] USDC → [SOL] SOL`.
+                  <View style={styles.pairLine}>
+                    <TokenLogo size={LOGO} url={logoFor(pair[0])} />
+                    <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[0]}</Text>
+                    <Arrow />
+                    <TokenLogo size={LOGO} url={logoFor(pair[1])} />
+                    <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[1]}</Text>
+                  </View>
+                )}
+                <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.subheading}>{subheading}</Text>
+              </View>
               {amount === null ? null : (
                 <View style={styles.amountLine}>
                   {amountLogo === null ? null : <TokenLogo size={LOGO} url={amountLogo} />}
@@ -165,19 +187,54 @@ export const NotificationRow = memo(function NotificationRow({
               )}
               <View style={[styles.dot, unread && styles.dotOn]} />
             </View>
-            {expanded ? (
-              <Animated.View {...(reduceMotion ? {} : { entering: DETAIL_IN })} style={styles.details}>
-                {item.kind === 'trade'
-                  ? <TradeFacts facts={summary.facts} item={item} />
-                  : summary.facts.map((fact) => <FactRow fact={fact} key={fact.label} />)}
-              </Animated.View>
+            {opened ? (
+              <Collapsible collapsed={!expanded} fade="fold">
+                <View style={styles.details}>
+                  {item.kind === 'trade' && expanded
+                    ? <TradeFacts facts={facts} item={item} />
+                    : facts.map((fact) => <FactRow fact={fact} key={fact.label} />)}
+                </View>
+              </Collapsible>
             ) : null}
-          </PressableScale>
+          </Pressable>
         </Animated.View>
       </GestureDetector>
     </Animated.View>
   );
 });
+
+/**
+ * A price alert's details, one fact a line: the target, the price it was seen at (cents from $1 up, four
+ * significant digits under), and which way it crossed. The time is on the row already, so not here.
+ */
+function priceAlertFacts(item: InAppNotification, alert: PriceAlert | undefined): readonly NotificationFact[] {
+  if (alert?.trigger == null) {
+    // Without the alert on hand, its sentence up to the price, without the trailing "at …".
+    return [{ icon: 'dollar', label: 'Alert', value: item.message.replace(/\s+at\s.*$/u, '').replace(/\.$/u, '') }];
+  }
+  return [
+    { icon: 'bullseye', label: 'Target', value: usdAlertPrice(alert.target) },
+    { icon: 'dollar', label: 'Price', value: shortUsd(alert.trigger.price) },
+    {
+      icon: alert.direction === 'above' ? 'trend' : 'trendDown',
+      label: 'Move',
+      value: alert.direction === 'above' ? 'Rose above target' : 'Fell below target',
+      tone: alert.direction === 'above' ? 'up' : 'down',
+    },
+  ];
+}
+
+/** A price at a glance: two places from $1 up (rounded half up), four significant digits under $1. */
+function shortUsd(price: string): string {
+  const [whole = '0', fraction = ''] = price.split('.');
+  if (/[1-9]/u.test(whole)) {
+    const cents = (BigInt(whole + fraction.padEnd(3, '0').slice(0, 3)) + 5n) / 10n;
+    const text = cents.toString().padStart(3, '0');
+    return usdAlertPrice(`${text.slice(0, -2)}.${text.slice(-2)}`);
+  }
+  const lead = fraction.search(/[1-9]/u);
+  return lead === -1 ? '$0.00' : usdAlertPrice(`0.${fraction.slice(0, lead + 4).padEnd(2, '0')}`);
+}
 
 /**
  * A trade's details: while it is live, its status and profit or loss at the streamed mark; once it is
@@ -269,15 +326,13 @@ function OutcomeBadge({ tone }: { readonly tone: NotificationStatusTone }) {
 }
 
 const styles = StyleSheet.create({
-  // A solid white pill on the grey panel, so each row stands off it without a border.
+  // A solid white card on the grey panel, so each row stands off it without a border; clipped to its
+  // corners so the fold inside it never shows past them.
+  card: { overflow: 'hidden', borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
   row: {
-    gap: spacing.xxs,
     paddingVertical: spacing.sm,
     paddingLeft: spacing.sm,
     paddingRight: spacing.md,
-    borderRadius: radii.lg,
-    borderCurve: 'continuous',
-    backgroundColor: light.sheet,
   },
   line: { minHeight: MARK, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   mark: { width: MARK, height: MARK },
@@ -293,11 +348,14 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: light.sheet,
   },
+  copy: { flex: 1, minWidth: 0, gap: dp(2) },
   // System face, medium, one line: 16.9:1 on white; read rows step back to 5.9:1.
-  title: { ...typography.notificationTitle, flex: 1, minWidth: 0, color: colors.textPrimary },
+  title: { ...typography.notificationTitle, color: colors.textPrimary },
+  // The kind and the time, 13 in the secondary ink (5.9:1 on white).
+  subheading: { ...typography.notificationDetail, color: colors.textSecondary },
   alertText: { ...typography.bodyCompact, fontVariant: typography.notificationFigure.fontVariant },
   read: { color: colors.textSecondary },
-  pairLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  pairLine: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
   pairText: { ...typography.notificationTitle, flexShrink: 1, color: colors.textPrimary },
   amountLine: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
   amount: { ...typography.notificationFigure, flexShrink: 0, color: colors.textPrimary },

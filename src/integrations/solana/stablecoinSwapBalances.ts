@@ -28,6 +28,8 @@ type RpcAccountInfo = {
   readonly lamports: number;
   readonly owner: string;
 };
+type EncodedSwapAccount = RpcAccountInfo & { readonly data: readonly [string, string] };
+type SwapMint = { readonly mint: string; readonly decimals: number };
 
 type RpcInput = {
   readonly owner: string;
@@ -68,12 +70,41 @@ const PASSIVE_MINT_EXTENSIONS = new Set([
 ]);
 
 export async function verifySwapMint(input: Omit<RpcInput, 'owner'> & { readonly mint: string; readonly decimals: number }) {
-  if (input.mint === NATIVE_MINT.toBase58() && input.decimals === 9) {
-    return { program: TOKEN_PROGRAM_ID, accountBytes: TOKEN_ACCOUNT_BYTES };
-  }
+  if (isNativeSwapMint(input)) return nativeMintTerms;
   const { mint, program } = await readMintAccount(input);
+  return verifyMintTerms(mint, program, input.decimals);
+}
+
+const nativeMintTerms = { program: TOKEN_PROGRAM_ID, accountBytes: TOKEN_ACCOUNT_BYTES };
+
+function isNativeSwapMint(input: { readonly mint: string; readonly decimals: number }): boolean {
+  return input.mint === NATIVE_MINT.toBase58() && input.decimals === 9;
+}
+
+/** Verify both SPL mints from one confirmed RPC snapshot when neither side is native SOL. */
+export async function verifySwapPairMints(input: Omit<RpcInput, 'owner'> & {
+  readonly from: SwapMint;
+  readonly to: SwapMint;
+}): Promise<readonly [typeof nativeMintTerms, typeof nativeMintTerms]> {
+  const { from, to } = input;
+  if (isNativeSwapMint(from)) return [nativeMintTerms, await verifySwapMint({ ...input, ...to })];
+  if (isNativeSwapMint(to)) return [await verifySwapMint({ ...input, ...from }), nativeMintTerms];
+  const { value } = await signedSolanaRpc<{ readonly value: readonly (EncodedSwapAccount | null)[] }>({
+    method: 'getMultipleAccounts',
+    params: [[from.mint, to.mint], { commitment: 'confirmed', encoding: 'base64' }],
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  if (!Array.isArray(value) || value.length !== 2) throw invalidBalance();
+  const first = decodeMintAccount(from.mint, value[0] ?? null);
+  const second = decodeMintAccount(to.mint, value[1] ?? null);
+  return [verifyMintTerms(first.mint, first.program, from.decimals), verifyMintTerms(second.mint, second.program, to.decimals)];
+}
+
+function verifyMintTerms(mint: ReturnType<typeof unpackMint>, program: PublicKey, decimals: number) {
   const extended = program.equals(TOKEN_2022_PROGRAM_ID);
-  if (!isSwapTokenDecimals(input.decimals) || mint.decimals !== input.decimals || (extended &&
+  if (!isSwapTokenDecimals(decimals) || mint.decimals !== decimals || (extended &&
       getExtensionTypes(mint.tlvData).some((extension) => !PASSIVE_MINT_EXTENSIONS.has(extension)))) {
     throw new StablecoinSwapError('Token is unsupported.', 'swap_mint_unsupported');
   }
@@ -86,20 +117,22 @@ export async function readSwapMintAuthorities(input: Omit<RpcInput, 'owner'> & {
 }
 
 async function readMintAccount(input: Omit<RpcInput, 'owner'> & { readonly mint: string }) {
-  const { value } = await signedSolanaRpc<{ readonly value: (RpcAccountInfo & {
-    readonly data: readonly [string, string];
-  }) | null }>({
+  const { value } = await signedSolanaRpc<{ readonly value: EncodedSwapAccount | null }>({
     method: 'getAccountInfo',
     params: [input.mint, { commitment: 'confirmed', encoding: 'base64' }],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
+  return decodeMintAccount(input.mint, value);
+}
+
+function decodeMintAccount(address: string, value: EncodedSwapAccount | null) {
   try {
     if (value === null || value.executable || value.data[1] !== 'base64') throw invalidBalance();
     const program = new PublicKey(value.owner);
     if (!program.equals(TOKEN_2022_PROGRAM_ID) && !program.equals(TOKEN_PROGRAM_ID)) throw invalidBalance();
-    const mint = unpackMint(new PublicKey(input.mint), {
+    const mint = unpackMint(new PublicKey(address), {
       data: Buffer.from(value.data[0], 'base64'), executable: false, lamports: value.lamports, owner: program,
     }, program);
     if (!mint.isInitialized) throw invalidBalance();
@@ -201,7 +234,6 @@ export async function readTokenAccountRent(input: Omit<RpcInput, 'owner'>, accou
 }
 
 type SwapAccountMint = { readonly mint: string; readonly program: string };
-type EncodedSwapAccount = RpcAccountInfo & { readonly data: readonly [string, string] };
 
 /** Read both token accounts and the fee payer from the same confirmed RPC snapshot before signing. */
 export async function readSwapSubmissionAccounts(input: RpcInput & {

@@ -74,12 +74,13 @@ export async function syncAlertPush(signer: GatewayRequestSigner, mode: 'enable'
     return false;
   }
   if (native === null) throw new PushSetupError('build');
+  const existing = await native.getPermissionsAsync();
+  if (mode === 'refresh' && !existing.granted) return await syncAlertPush(signer, 'disable', signal);
   const channel = Platform.OS === 'android'
     ? await native.setNotificationChannelAsync(PRICE_ALERT_CHANNEL, {
         name: 'Price alerts', importance: native.AndroidImportance.HIGH,
       })
     : null;
-  const existing = await native.getPermissionsAsync();
   const permission = mode === 'enable' && !existing.granted && existing.canAskAgain
     ? await native.requestPermissionsAsync() : existing;
   if (signal?.aborted) return false;

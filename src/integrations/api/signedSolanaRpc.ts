@@ -37,6 +37,8 @@ type SignedRpcRequest = {
   readonly idempotencyKey?: string;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  /** An interactive preview may handle expected simulation rejections itself. */
+  readonly logSimulationFailure?: boolean;
 };
 
 export type SignedRpcBatchEntry = {
@@ -67,6 +69,7 @@ export async function signedSolanaRpc<T>({
   idempotencyKey,
   signal,
   timeoutMs,
+  logSimulationFailure = true,
 }: SignedRpcRequest): Promise<T> {
   // A write's idempotency key also fixes its JSON-RPC correlation id. Recovery then recreates the exact
   // body hash—same signed bytes, options and id—instead of deterministically conflicting at the gateway
@@ -115,7 +118,7 @@ export async function signedSolanaRpc<T>({
   }
 
   const result = response.result as T;
-  if (method === 'simulateTransaction') {
+  if (method === 'simulateTransaction' && logSimulationFailure && !signal?.aborted) {
     const diagnostic = createSolanaSimulationDiagnostic(result);
     if (diagnostic !== null) {
       console.error('[Perpal RPC simulation]', JSON.stringify({

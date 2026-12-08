@@ -1,5 +1,6 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Extrapolation,
@@ -19,6 +20,9 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { PresenceView } from '@/components/motion/PresenceView';
 import { AuthFlowCard } from '@/features/auth/components/AuthFlowCard';
 import { AuthBrandHeader } from '@/features/auth/components/AuthBrandHeader';
+import { AuthOrbit } from '@/features/auth/components/AuthOrbit';
+import { AuthSparkles } from '@/features/auth/components/AuthSparkles';
+import { cloudEdgePath } from '@/features/auth/components/cloudEdge';
 import { useAuthHandoff } from '@/navigation/authHandoff';
 import { useLaunchMotion } from '@/navigation/LaunchTransition';
 import { dismissAppToast, readAppToast, showAppToast } from '@/storage/appToast';
@@ -26,8 +30,8 @@ import { layout, light, motion, radii, spacing } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
 const SUCCESS_SHEET_TRAVEL = 48;
-// Height of the gentle hill the sheet's top edge rises into.
-const HILL = dp(28);
+// Height of the cloud the sheet's top edge rises into.
+const HILL = dp(72);
 // The brand block rises this far as it fades in, a beat after the character lands.
 const BRAND_TRAVEL = dp(12);
 // Until the sheet reports its height, assume it is tall enough to start fully below the screen.
@@ -46,6 +50,9 @@ export function AuthAccessScreen() {
   const { phase, mascot, heroIn, reveal, onHeroLayout } = useLaunchMotion();
   const reduceMotion = useReducedMotion();
   const { width } = useWindowDimensions();
+  const windowWidth = width;
+  const cloud = useMemo(() => cloudEdgePath(windowWidth, HILL), [windowWidth]);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
   // A narrow window buys form width back from the margin, not from the controls.
   const gutter = width < layout.compactWidth ? layout.screenPaddingCompact : layout.screenPadding;
   // Mounted after launch (for example after signing out): there is no splash to hand over from,
@@ -118,6 +125,8 @@ export function AuthAccessScreen() {
 
   const background = (
     <View style={styles.backdrop}>
+      {/* The stage's colour, top to bottom, behind the status bar and the mascot. */}
+      <LinearGradient colors={light.authStage} end={{ x: 0.5, y: 1 }} start={{ x: 0.5, y: 0 }} style={StyleSheet.absoluteFill} />
       <Animated.View onLayout={measureBase} style={[styles.backdropBase, baseStyle]} />
     </View>
   );
@@ -126,7 +135,19 @@ export function AuthAccessScreen() {
     <AppScreen background={background}>
       <StatusBar style="dark" />
       <View style={styles.page}>
-        <View style={styles.stage}>
+        <View
+          onLayout={(event) => {
+            const { width: stageWidth, height } = event.nativeEvent.layout;
+            setStageSize((size) => size !== null && size.width === stageWidth && size.height === height ? size : { width: stageWidth, height });
+          }}
+          style={styles.stage}
+        >
+          {stageSize === null ? null : (
+            <>
+              <AuthSparkles appear={heroIn} stage={stageSize} />
+              <AuthOrbit appear={heroIn} bottomInset={HILL} stage={stageSize} />
+            </>
+          )}
           <Animated.View
             onLayout={onHeroLayout}
             style={[
@@ -149,17 +170,16 @@ export function AuthAccessScreen() {
         {isAwaitingEntry ? null : (
           <Animated.View {...resize}>
             <Animated.View onLayout={measureSheet} style={[styles.sheet, sheetStyle]}>
+              {/* A cloud's uneven puffs, drawn at the window's width so they keep their round shape. */}
               <Svg
                 accessibilityElementsHidden
                 height={HILL}
                 importantForAccessibility="no-hide-descendants"
                 pointerEvents="none"
-                preserveAspectRatio="none"
                 style={styles.hill}
-                viewBox="0 0 100 28"
-                width="100%"
+                width={windowWidth}
               >
-                <Path d="M0 28 Q50 -28 100 28 Z" fill={light.sheet} />
+                <Path d={cloud} fill={light.sheet} />
               </Svg>
               {/* The first step is in place before the sheet rises; only later steps spring in. */}
               <LayoutAnimationConfig skipEntering>
@@ -201,14 +221,14 @@ const styles = StyleSheet.create({
   // Stage colour behind the status bar; white behind the home indicator, under the sheet.
   backdrop: {
     flex: 1,
-    backgroundColor: light.stage,
   },
   backdropBase: {
     position: 'absolute',
     right: 0,
     bottom: 0,
     left: 0,
-    height: '50%',
+    // Only as high as the sheet always reaches, so the stage's gradient shows through above it.
+    height: '25%',
     backgroundColor: light.sheet,
   },
   page: {
@@ -218,11 +238,14 @@ const styles = StyleSheet.create({
   // hill's rise added below so nothing sits on it.
   stage: {
     flexGrow: 1,
+    // The outer ring runs off the screen; the stage clips it.
+    overflow: 'hidden',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: light.stage,
+    // The mascot and the title sit at the foot of the stage, the title just above the cloud, so the open
+    // space above is the icons'.
+    justifyContent: 'flex-end',
     paddingTop: spacing.xl,
-    paddingBottom: HILL + spacing.md,
+    paddingBottom: HILL + spacing.xs,
   },
   brand: {
     alignSelf: 'stretch',

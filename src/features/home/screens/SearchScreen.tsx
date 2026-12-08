@@ -17,6 +17,7 @@ import { marketEventKey, splitEvents } from '@/features/home/components/eventsMa
 import { NewsArticleCard } from '@/features/home/components/NewsArticleCard';
 import { NewsScreenHeader } from '@/features/home/components/NewsScreenHeader';
 import { OpenKey } from '@/features/home/components/OpenKey';
+import { SpotSearchRow, SpotSearchRowSkeleton } from '@/features/home/components/SpotSearchRow';
 import { StarToggle } from '@/features/home/components/StarToggle';
 import { isFedEvent } from '@/features/home/components/searchCategories';
 import { searchHints } from '@/features/home/components/searchHints';
@@ -25,7 +26,7 @@ import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { useSearchTokens } from '@/features/home/hooks/useSearchTokens';
 import { rememberTokenDetailsSelection } from '@/features/home/tokenDetailsSelection';
 import {
-  TokenPickerRow, TokenPickerSkeletonRow, trendingTokenMarket, useTrendingSwapFeed,
+  trendingTokenMarket, useTrendingSwapFeed,
 } from '@/features/portfolio/public';
 import { MarketTableRow, usePhoenixMarkets, type MarketTableEntry } from '@/features/trade/public';
 import { PriceAlertBell, useSpotBookmarks } from '@/features/price-alerts/public';
@@ -262,6 +263,7 @@ export function SearchScreen() {
           <MarketTableRow
             compact={compact}
             entry={item.entry}
+            gutter={gutter}
             favorite={favorites.has(item.entry.market.venueRef)}
             index={item.index}
             onFavorite={toggleFavorite}
@@ -271,29 +273,29 @@ export function SearchScreen() {
       case 'token': {
         const asset = { kind: 'token', token: item.token } as const;
         const bookmarked = spotFavorites.has(item.token.mint);
+        // The Perps card's look, with the bookmark star and the alert bell inside it at the right.
         return (
-          <View style={[styles.cell, styles.spotRow, { paddingHorizontal: gutter }]}>
-            <View style={styles.spotResult}>
-              <TokenPickerRow
-                balance={null}
-                logoUrl={item.token.imageUrl}
-                market={item.token.market ?? null}
-                onPress={() => openTokenDetails(item.token)}
-                selected={false}
-                source={item.token.name ?? `${item.token.mint.slice(0, 4)}…${item.token.mint.slice(-4)}`}
-                symbol={item.token.symbol}
-              />
-            </View>
-            {mainWalletAddress === null ? null : (
-              <StarToggle
-                ink={colors.textSecondary}
-                label={bookmarked ? `Remove ${item.token.symbol} bookmark` : `Bookmark ${item.token.symbol}`}
-                on={bookmarked}
-                onToggle={() => setSpotBookmark(mainWalletAddress, asset, !bookmarked)}
-              />
+          <SpotSearchRow
+            actions={(
+              <>
+                {mainWalletAddress === null ? null : (
+                  <StarToggle
+                    ink={colors.textSecondary}
+                    label={bookmarked ? `Remove ${item.token.symbol} bookmark` : `Bookmark ${item.token.symbol}`}
+                    on={bookmarked}
+                    onToggle={() => setSpotBookmark(mainWalletAddress, asset, !bookmarked)}
+                  />
+                )}
+                <PriceAlertBell asset={asset} compact onPress={() => showAlerts(asset)} />
+              </>
             )}
-            <PriceAlertBell asset={asset} onPress={() => showAlerts(asset)} />
-          </View>
+            gutter={gutter}
+            logoUrl={item.token.imageUrl}
+            market={item.token.market ?? null}
+            name={item.token.name ?? `${item.token.mint.slice(0, 4)}…${item.token.mint.slice(-4)}`}
+            onPress={() => openTokenDetails(item.token)}
+            symbol={item.token.symbol}
+          />
         );
       }
       case 'news':
@@ -392,8 +394,8 @@ function IdleMark() {
 /** Token cards' shapes while a lookup runs, so the results land where they were held. */
 function LoadingRows({ count = 4, gutter }: { readonly count?: number; readonly gutter: number }) {
   return (
-    <View accessibilityLabel="Searching" accessibilityRole="progressbar" style={[styles.loading, { paddingHorizontal: gutter }]}>
-      {Array.from({ length: count }, (_, at) => <TokenPickerSkeletonRow key={at} />)}
+    <View accessibilityLabel="Searching" accessibilityRole="progressbar" style={styles.loading}>
+      {Array.from({ length: count }, (_, at) => <SpotSearchRowSkeleton gutter={gutter} key={at} />)}
     </View>
   );
 }
@@ -429,14 +431,13 @@ const styles = StyleSheet.create({
   // Poppins SemiBold 15, 16.9:1 on the page; 16 above a section, 8 to its first result.
   heading: { ...typography.moodLabel, paddingTop: spacing.md, paddingBottom: spacing.xs, color: colors.textPrimary },
   cell: { marginBottom: spacing.xs },
-  spotRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  spotResult: { flex: 1, minWidth: 0 },
   events: { paddingTop: spacing.md },
   // With nothing listed, the list takes the room under the field and the empty state sits in its middle.
   contentEmpty: { flexGrow: 1 },
   empty: { flexGrow: 1, justifyContent: 'center', paddingTop: 0, paddingBottom: spacing.xxl },
   idle: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: spacing.xxl },
-  loading: { gap: spacing.xs, paddingTop: spacing.md },
+  // The cards carry their own 8 under them.
+  loading: { paddingTop: spacing.md },
   // Flat white, as Home's rows: the 24 corner, 56 tall, 12 between its parts.
   place: {
     minHeight: dp(56),

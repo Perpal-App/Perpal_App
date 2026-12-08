@@ -23,21 +23,34 @@ export function priceAlertPushConfigured(env: WorkerEnv): boolean {
 async function pushRequest(env: WorkerEnv, path: string, body: unknown) {
   const origin = pushOrigin(env);
   if (origin === null) throw new Error('Push delivery is not configured.');
+  const phase = path.endsWith('/send') ? 'ticket' : 'receipt';
   const accessToken = env.EXPO_PUSH_ACCESS_TOKEN?.trim();
   const response = await fetch(new URL(path, origin), {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+    },
     body: JSON.stringify(body),
-    redirect: 'error',
+    // Explicitly reject non-2xx below without following redirects or forwarding credentials.
+    redirect: 'manual',
     signal: AbortSignal.timeout(8_000),
+  }).catch((cause: unknown) => {
+    const code = cause instanceof Error && cause.name === 'TimeoutError' ? 'timeout' : 'fetch_failed';
+    console.warn('[Price alerts]', { event: 'push_request_failed', phase, code });
+    throw cause;
   });
-  if (response.status === 429 || response.status >= 500) throw new Error('Push delivery temporarily unavailable.');
   if (!response.ok) {
-    console.warn('[Price alerts]', { event: 'push_request_rejected', status: response.status });
+    console.warn('[Price alerts]', { event: 'push_request_rejected', phase, status: response.status });
+    if (response.status === 429 || response.status >= 500) throw new Error('Push delivery temporarily unavailable.');
     return null;
   }
   const parsed = await readJsonBody(response, 64 * 1024);
-  if (!parsed.ok) throw new Error('Invalid push response.');
+  if (!parsed.ok) {
+    console.warn('[Price alerts]', { event: 'push_response_invalid', phase, code: parsed.code });
+    throw new Error('Invalid push response.');
+  }
   return alertObject(parsed.payload)?.data;
 }
 
@@ -68,7 +81,10 @@ export async function sendPriceAlertPush(env: WorkerEnv, jobs: readonly PushJob[
     data: { type: PRICE_ALERT_PUSH_TYPE, alertId },
   })));
   if (data === null) return jobs.map(() => ({ kind: 'failed' }));
-  if (!Array.isArray(data) || data.length !== jobs.length) throw new Error('Missing push tickets.');
+  if (!Array.isArray(data) || data.length !== jobs.length) {
+    console.warn('[Price alerts]', { event: 'push_response_invalid', phase: 'ticket', code: 'missing_tickets' });
+    throw new Error('Missing push tickets.');
+  }
   return data.map((ticket) => readStatus(ticket, true));
 }
 

@@ -1,3 +1,3 @@
 export { CardField, cardFieldStyles } from '@/features/portfolio/components/cardForm/CardField';
 export { RollingAmountInput } from '@/features/portfolio/components/cardForm/RollingAmountInput';
-export { SegmentedField } from '@/features/portfolio/components/cardForm/SegmentedField';
+export { SegmentedField, SegmentedTrack } from '@/features/portfolio/components/cardForm/SegmentedField';

@@ -7,6 +7,7 @@ import Animated from 'react-native-reanimated';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { AppScreen } from '@/components/layout/AppScreen';
+import { useContentGutter } from '@/components/layout/useContentGutter';
 import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
 import {
@@ -38,6 +39,10 @@ export function TradeScreen() {
   const favorites = useMemo(() => new Set(bookmarks), [bookmarks]);
   const onScroll = usePageScrollHandler();
   const compact = useWindowDimensions().width < layout.compactWidth;
+  // One edge for the whole screen: the title, the search, the filters and every card sit on the same
+  // content gutter (about 4% of the width, 12–20), so the cards never run to the glass while the
+  // controls above them sit far in.
+  const gutter = useContentGutter();
   const phoenix = usePhoenixMarkets(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
     config.ok ? config.value.perps.phoenixAssetOrigin : '',
@@ -105,13 +110,14 @@ export function TradeScreen() {
         entry={item}
         first={index === 0}
         favorite={favorites.has(item.market.venueRef)}
+        gutter={gutter}
         onFavorite={toggleFavorite}
         index={index}
         last={index === count - 1}
         onSelect={openMarket}
       />
     ),
-    [compact, count, favorites, openMarket, toggleFavorite],
+    [compact, count, favorites, gutter, openMarket, toggleFavorite],
   );
 
   return (
@@ -124,15 +130,17 @@ export function TradeScreen() {
         keyExtractor={(entry) => entry.market.venueRef}
         ListHeaderComponent={(
           <View>
-            <View style={[styles.header, compact && styles.compactGutter]}>
+            <View style={[styles.header, { paddingHorizontal: gutter }]}>
               <Text accessibilityRole="header" style={styles.title}>Markets</Text>
               <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                 <Icon3D name="trend" size={TITLE_ICON} />
               </View>
             </View>
-            <SearchField compact={compact} onChangeText={setQuery} placeholder="Search markets" value={query} />
+            <View style={[styles.search, { paddingHorizontal: gutter }]}>
+              <SearchField flush onChangeText={setQuery} placeholder="Search markets" value={query} />
+            </View>
             <View style={styles.filters}>
-              <MarketFilters counts={counts} filter={filter} onFilter={setFilter} />
+              <MarketFilters counts={counts} filter={filter} inset={gutter} onFilter={setFilter} />
             </View>
             {venueStatus === 'error' ? (
               <Text accessibilityRole="alert" style={styles.notice}>
@@ -144,6 +152,7 @@ export function TradeScreen() {
         ListEmptyComponent={(
           <MarketListPlaceholder
             compact={compact}
+            gutter={gutter}
             filter={filter}
             onClearSearch={() => setQuery('')}
             onShowAll={() => setFilter('all')}
@@ -217,6 +226,7 @@ const PLACEHOLDER_ROWS = 9;
 function MarketListPlaceholder({
   compact,
   filter,
+  gutter,
   onClearSearch,
   onShowAll,
   query,
@@ -225,6 +235,7 @@ function MarketListPlaceholder({
 }: {
   readonly compact: boolean;
   readonly filter: MarketFilter;
+  readonly gutter: number;
   readonly onClearSearch: () => void;
   readonly onShowAll: () => void;
   readonly query: string;
@@ -276,6 +287,7 @@ function MarketListPlaceholder({
         <MarketTableSkeletonRow
           compact={compact}
           first={index === 0}
+          gutter={gutter}
           key={index}
           last={index === PLACEHOLDER_ROWS - 1}
         />
@@ -297,15 +309,14 @@ const styles = StyleSheet.create({
     // The floating tab bar draws over the list, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
   },
-  compactGutter: { paddingHorizontal: layout.screenPaddingCompact },
   // The screen's title with its 3D mark, the same pairing the tab bar shows for this tab.
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    paddingHorizontal: layout.screenPadding,
     marginBottom: spacing.md,
   },
+  search: { marginBottom: spacing.sm },
   title: { ...typography.cardHeading, color: colors.textPrimary, includeFontPadding: false },
   filters: { marginBottom: spacing.sm },
   // Not an error colour: the data is reconnecting, not failing. 7.36:1 on the surface.

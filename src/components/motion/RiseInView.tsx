@@ -1,37 +1,29 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { ViewProps } from 'react-native';
 import Animated, {
   Easing,
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
-  type BaseAnimationBuilder,
-  type LayoutAnimationFunction,
 } from 'react-native-reanimated';
 
+import { layoutMorph } from '@/components/motion/layoutMorph';
 import { motion } from '@/theme/tokens';
 
 type RiseInViewProps = ViewProps & {
   /** Reveal duration, in ms. */
   duration?: number;
-  /**
-   * Hold the layer hidden for this many ms before it rises, so it can be
-   * sequenced after another animation. Ignored under reduce motion.
-   */
+  /** Delay before the rise. Ignored under reduced motion. */
   delay?: number;
   /** Distance in px the layer travels upward into place. */
   offsetY?: number;
-  /**
-   * Layout transition for the wrapper itself, for sections that get pushed up or down when a
-   * neighbour changes size. Declared explicitly because `ViewProps` has no `layout`, so it would
-   * otherwise be dropped by the spread below rather than reaching the animated view.
-   *
-   * Typed exactly as Reanimated types the prop. Pass `layoutMorph()` unless there is a reason not
-   * to — every displaced box in a column has to share one spring or they arrive out of step.
-   */
-  layout?: BaseAnimationBuilder | LayoutAnimationFunction | typeof BaseAnimationBuilder;
+  /** A screen that already fades in can keep each section readable during its rise. */
+  fade?: boolean;
+  /** Animate frame changes on a separate host to keep them independent from the entrance. */
+  animateLayout?: boolean;
 };
 
 /**
@@ -51,17 +43,19 @@ export function RiseInView({
   duration = motion.rise.duration,
   delay = 0,
   offsetY = motion.rise.offsetY,
-  layout,
+  fade = true,
+  animateLayout = false,
   style,
   ...rest
 }: RiseInViewProps) {
   const reduceMotion = useReducedMotion();
+  const layout = useMemo(() => animateLayout && !reduceMotion ? layoutMorph() : undefined, [animateLayout, reduceMotion]);
   const progress = useSharedValue(reduceMotion ? 1 : 0);
 
   useEffect(() => {
     if (reduceMotion) {
       progress.set(1);
-      return;
+      return undefined;
     }
 
     progress.set(0);
@@ -71,26 +65,22 @@ export function RiseInView({
         withTiming(1, { duration, easing: Easing.inOut(Easing.cubic) }),
       ),
     );
+    return () => cancelAnimation(progress);
   }, [delay, duration, progress, reduceMotion]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [{ translateY: (1 - progress.value) * offsetY }],
-  }));
+  const animatedStyle = useAnimatedStyle(() => {
+    const value = progress.get();
+    return { opacity: fade ? value : 1, transform: [{ translateY: (1 - value) * offsetY }] };
+  });
 
-  return (
-    // The entrance is a transform and the layout transition is a frame change, so the two compose
-    // instead of overwriting each other. The transition also cannot fire on the first frame —
-    // there is no previous layout to travel from — so it never collides with the rise.
-    // `layout` is spread conditionally rather than passed directly: under
-    // `exactOptionalPropertyTypes` an optional prop will not accept an explicit `undefined`, so
-    // forwarding it unconditionally would hand the animated view a value it has no type for.
-    <Animated.View
-      {...rest}
-      {...(layout === undefined ? {} : { layout })}
-      style={[style, animatedStyle]}
-    >
+  const content = (
+    <Animated.View {...rest} collapsable={false} style={[style, animatedStyle]}>
       {children}
     </Animated.View>
   );
+  return animateLayout ? (
+    <Animated.View collapsable={false} {...(layout === undefined ? {} : { layout })}>
+      {content}
+    </Animated.View>
+  ) : content;
 }

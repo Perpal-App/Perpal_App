@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { memo, useMemo } from 'react';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -12,8 +12,14 @@ import type { MarketBriefing } from '@/integrations/market-data/marketBriefing';
 import { light, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
-/** The lesson's object: large enough to read as the card's picture beside a two-line headline. */
-const ICON = dp(80);
+/** The lesson's object: the card's picture, sized to sit beside the copy without crowding it. */
+const ICON = dp(64);
+/**
+ * Every banner keeps one shape on every phone: its height at least its width over this (a 360dp phone and a
+ * tablet's column both get an 11:5 card), so it is never a tall block on a narrow screen or a strip on a
+ * wide one. It still grows past that when a larger text size needs the room.
+ */
+const ASPECT = 2.2;
 
 /**
  * Home's banners, on the shared looping carousel (`LoopCarousel`): the upcoming lessons first, then what is
@@ -22,8 +28,14 @@ const ICON = dp(80);
  * under it, every banner the same size. A lesson says it is coming soon; the release opens the events
  * timeline; a topic opens the news.
  */
-export function HomeBanners({ briefing, gutter }: { readonly briefing: MarketBriefing | null; readonly gutter: number }) {
+export const HomeBanners = memo(function HomeBanners({ briefing, gutter }: {
+  readonly briefing: MarketBriefing | null;
+  readonly gutter: number;
+}) {
   const router = useRouter();
+  // The front card's width, as the carousel lays it out (the column less a gutter each side).
+  const { width } = useWindowDimensions();
+  const shape = useMemo(() => ({ minHeight: Math.round(Math.max(0, width - gutter * 2) / ASPECT) }), [gutter, width]);
   // Rebuilt only when the briefing changes (its countdown is the briefing's age, at most a few minutes).
   const items = useMemo(() => [...HOME_BANNERS, ...liveBanners(briefing, Date.now())], [briefing]);
   return (
@@ -36,6 +48,7 @@ export function HomeBanners({ briefing, gutter }: { readonly briefing: MarketBri
       renderItem={(banner, hold) => (
         <BannerCard
           banner={banner}
+          shape={shape}
           onPress={() => {
             hold();
             if (banner.action === 'events') router.push({ pathname: '/news', params: { tab: 'events' } });
@@ -46,10 +59,14 @@ export function HomeBanners({ briefing, gutter }: { readonly briefing: MarketBri
       )}
     />
   );
-}
+});
 
 /** One banner: a flat pastel face, the eyebrow, headline and line, and the lesson's 3D object at the right. */
-function BannerCard({ banner, onPress }: { readonly banner: HomeBanner; readonly onPress: () => void }) {
+function BannerCard({ banner, onPress, shape }: {
+  readonly banner: HomeBanner;
+  readonly onPress: () => void;
+  readonly shape: { readonly minHeight: number };
+}) {
   const tone = light.banner[banner.tone];
   return (
     <PressableScale
@@ -58,7 +75,7 @@ function BannerCard({ banner, onPress }: { readonly banner: HomeBanner; readonly
       accessibilityRole="button"
       onPress={onPress}
       pressedScale={0.98}
-      style={[styles.card, { backgroundColor: tone.face }]}
+      style={[styles.card, shape, { backgroundColor: tone.face }]}
     >
       <View style={styles.copy}>
         {/* Two tags on one line: which lesson, on white in the banner's ink, and where it stands, solid in
@@ -84,17 +101,16 @@ function BannerCard({ banner, onPress }: { readonly banner: HomeBanner; readonly
 }
 
 const styles = StyleSheet.create({
-  // Flat: one pastel face, no lip, no border, no shadow, the large 32 corner on a continuous curve. 24 all
+  // Flat: one pastel face, no lip, no border, no shadow, the large 32 corner on a continuous curve. 20 all
   // round; the copy and the object side by side, centred on the card's height. It fills its slot, so all
-  // banners share one height: at least 176, more if a larger text size needs it.
+  // banners share one height: the 11:5 shape, more if a larger text size needs it.
   card: {
     flexGrow: 1,
-    minHeight: dp(176),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
     borderRadius: radii.panel,
     borderCurve: 'continuous',
   },
@@ -103,8 +119,8 @@ const styles = StyleSheet.create({
   copy: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
   // The object at its own size, centred on the card's height, 16 clear of the copy.
   art: { width: ICON, height: ICON },
-  // The tags, 6 apart, 14 above the headline.
-  tags: { flexDirection: 'row', alignItems: 'center', gap: dp(6), marginBottom: spacing.sm + dp(2) },
+  // The tags, 6 apart, 12 above the headline.
+  tags: { flexDirection: 'row', alignItems: 'center', gap: dp(6), marginBottom: spacing.sm },
   // A flat white tag, the lesson in the banner's ink (14.9, 11.6, 12.1 on white).
   chip: {
     paddingHorizontal: spacing.sm,
@@ -126,5 +142,5 @@ const styles = StyleSheet.create({
   // Poppins SemiBold 22 in the banner's ink (9.8, 8.8, 9.2); the line under it in the system face, medium,
   // in the banner's body ink (6.1, 5.4, 5.5), 6 below.
   title: typography.bannerTitle,
-  body: { ...typography.bannerBody, marginTop: dp(6) },
+  body: { ...typography.bannerBody, marginTop: spacing.xxs },
 });

@@ -420,7 +420,12 @@ export type Icon3DName = keyof typeof ALL | 'x';
  * exception: a brand logo, it keeps the dark rounded plate it is always shown on. Decorative; the
  * label beside it carries the meaning.
  */
-export function Icon3D({ name, size = dp(28) }: { readonly name: Icon3DName; readonly size?: number }) {
+export function Icon3D({ blur, name, size = dp(28) }: {
+  readonly name: Icon3DName;
+  readonly size?: number;
+  /** Out of focus, in grid units: for an object far behind a scene (see `Object3D`). */
+  readonly blur?: number;
+}) {
   if (name === 'x') return <XTile3D size={size} />;
-  return <Object3D {...ALL[name]} size={size} />;
+  return <Object3D {...ALL[name]} {...(blur === undefined ? null : { blur })} size={size} />;
 }

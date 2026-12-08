@@ -14,10 +14,11 @@ import {
   type GatewayRequestSigner,
 } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { isJupiterSlippage, jupiterRouteIndex, SWAP_PRICE_MOVED, SWAP_PRICE_MOVED_MESSAGE } from '@/integrations/solana/jupiterSwapFailure';
 import {
   readSwapSubmissionAccounts,
   readTokenAccountRent,
-  verifySwapMint,
+  verifySwapPairMints,
 } from '@/integrations/solana/stablecoinSwapBalances';
 import {
   decodeStablecoinSwapBuildResponse,
@@ -33,6 +34,7 @@ import {
   type SwapAsset,
   type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
+import { describeTransactionFailure } from '@/integrations/solana/transactionConfirmation';
 
 const MAX_COMPUTE_UNITS = 1_400_000;
 export const MAX_SWAP_NETWORK_FEE_LAMPORTS = 2_000_000n;
@@ -79,6 +81,10 @@ export async function prepareStablecoinSwap(
     readSwapAccounts(input, inputDecimals, outputDecimals),
     requestSwapBuild(input),
   ]);
+  if (solBalanceLamports === 0n) throw new StablecoinSwapError('Add SOL for the fee.', 'insufficient_sol');
+  if (!inputMint.equals(NATIVE_MINT) && inputTokenAccount.amountBaseUnits < input.amountBaseUnits) {
+    throw new StablecoinSwapError('Not enough tokens to swap.', 'insufficient_balance');
+  }
   assertWrappedSolAccountEmpty(input, inputTokenAccount, outputTokenAccount);
 
   const decoded = decodeStablecoinSwapBuildResponse({
@@ -97,7 +103,28 @@ export async function prepareStablecoinSwap(
     response,
   });
   const previewTransaction = buildTransaction(decoded, lookupTables, owner, MAX_COMPUTE_UNITS);
-  const simulationRead = signedSolanaRpc<{
+  const [rent, previewFee, feePayerRentMinimumLamports] = await Promise.all([
+    resolveSwapRent({
+      decoded,
+      input,
+      inputTokenAccount,
+      outputTokenAccount,
+      inputAccountBytes: inputTerms.accountBytes,
+      outputAccountBytes: outputTerms.accountBytes,
+    }),
+    feeForMessage(previewTransaction, input),
+    readTokenAccountRent(input, 0),
+  ]);
+  const nativeInputLamports = inputMint.equals(NATIVE_MINT) ? input.amountBaseUnits : 0n;
+  const wrapped = wrappedSolSnapshot(input, inputTokenAccount, outputTokenAccount);
+  const refundableRentLamports = wrapped?.exists ? wrapped.lamports : rent.temporary;
+  const conservativeSolProceeds = outputMint.equals(NATIVE_MINT) ? decoded.minimumOutputBaseUnits : 0n;
+  const creditedLamports = refundableRentLamports + conservativeSolProceeds;
+  const feePayer = { minimumRentLamports: feePayerRentMinimumLamports, creditedLamports };
+
+  assertStablecoinSwapSolFunding(previewFee, solBalanceLamports, rent.total, nativeInputLamports, feePayer);
+  // Funding can change on chain between the snapshot and simulation. Classify that rejection locally.
+  const simulation = await signedSolanaRpc<{
     readonly value: { readonly err: unknown; readonly unitsConsumed?: number };
   }>({
     method: 'simulateTransaction',
@@ -113,34 +140,11 @@ export async function prepareStablecoinSwap(
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     timeoutMs: 12_000,
+    logSimulationFailure: false,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
-  // A low balance still gets its funding error, even if simulation fails first.
-  void simulationRead.catch(() => undefined);
-  const [rent, previewFee] = await Promise.all([
-    resolveSwapRent({
-      decoded,
-      input,
-      inputTokenAccount,
-      outputTokenAccount,
-      inputAccountBytes: inputTerms.accountBytes,
-      outputAccountBytes: outputTerms.accountBytes,
-    }),
-    feeForMessage(previewTransaction, input),
-  ]);
-  const nativeInputLamports = inputMint.equals(NATIVE_MINT)
-    ? input.amountBaseUnits
-    : 0n;
-  assertStablecoinSwapSolFunding(
-    previewFee,
-    solBalanceLamports,
-    rent.total,
-    nativeInputLamports,
-  );
-
-  const simulation = await simulationRead;
+  assertSwapSimulationSuccess(previewTransaction, simulation.value.err);
   if (
-    simulation.value.err !== null ||
     simulation.value.unitsConsumed === undefined ||
     !Number.isSafeInteger(simulation.value.unitsConsumed) ||
     simulation.value.unitsConsumed <= 0
@@ -157,34 +161,17 @@ export async function prepareStablecoinSwap(
   );
   const transaction = buildTransaction(decoded, lookupTables, owner, computeUnits);
   const feeLamports = feeNumberToBigInt(await feeForMessage(transaction, input));
-  assertStablecoinSwapSolFunding(
-    feeLamports,
-    solBalanceLamports,
-    rent.total,
-    nativeInputLamports,
-  );
+  assertStablecoinSwapSolFunding(feeLamports, solBalanceLamports, rent.total, nativeInputLamports, feePayer);
   const requiredSolLamports = feeLamports + rent.total + nativeInputLamports;
-  const wrapped = wrappedSolSnapshot(
-    input,
-    inputTokenAccount,
-    outputTokenAccount,
-  );
-  const refundableRentLamports = wrapped?.exists
-    ? wrapped.lamports
-    : rent.temporary;
-  const conservativeSolProceeds = outputMint.equals(NATIVE_MINT)
-    ? decoded.minimumOutputBaseUnits
-    : 0n;
 
   return {
     amountBaseUnits: input.amountBaseUnits,
     createsTokenAccount:
       decoded.createsInputTokenAccount || decoded.createsOutputTokenAccount,
-    estimatedEndingSolLamports:
-      solBalanceLamports - requiredSolLamports +
-      refundableRentLamports + conservativeSolProceeds,
+    estimatedEndingSolLamports: solBalanceLamports - requiredSolLamports + creditedLamports,
     expectedOutputBaseUnits: decoded.expectedOutputBaseUnits,
     feeLamports,
+    feePayerRentMinimumLamports,
     inputDecimals,
     inputMint: input.inputMint,
     inputTokenProgram: inputTerms.program.toBase58(),
@@ -202,7 +189,6 @@ export async function prepareStablecoinSwap(
     refundableRentLamports,
     rentLamports: rent.total,
     reviewedMessage: transaction.message.serialize(),
-    requiredSolLamports,
     slippageBps: response.slippageBps,
     solBalanceLamports,
     temporaryRentLamports: rent.temporary,
@@ -211,10 +197,11 @@ export async function prepareStablecoinSwap(
 }
 
 async function readSwapAccounts(input: PrepareSwapInput, inputDecimals: number, outputDecimals: number) {
-  const [inputTerms, outputTerms] = await Promise.all([
-    verifySwapMint({ ...input, mint: input.inputMint, decimals: inputDecimals }),
-    verifySwapMint({ ...input, mint: input.outputMint, decimals: outputDecimals }),
-  ]);
+  const [inputTerms, outputTerms] = await verifySwapPairMints({
+    ...input,
+    from: { mint: input.inputMint, decimals: inputDecimals },
+    to: { mint: input.outputMint, decimals: outputDecimals },
+  });
   const { from, to, solBalance } = await readSwapSubmissionAccounts({
     ...input,
     from: { mint: input.inputMint, program: inputTerms.program.toBase58() },
@@ -270,6 +257,7 @@ export function assertStablecoinSwapSolFunding(
   solBalanceLamports: number | bigint,
   rentLamports: number | bigint,
   nativeInputLamports: bigint = 0n,
+  feePayer?: { readonly minimumRentLamports: bigint; readonly creditedLamports: bigint },
 ): asserts feeLamports is number | bigint {
   const fee = safeLamports(feeLamports);
   const balance = safeLamports(solBalanceLamports);
@@ -286,7 +274,8 @@ export function assertStablecoinSwapSolFunding(
       'fee_invalid',
     );
   }
-  if (balance < fee + rent + nativeInputLamports) {
+  const upfront = fee + rent + nativeInputLamports;
+  if (balance < upfront) {
     throw new StablecoinSwapError(
       nativeInputLamports > 0n
         ? 'Not enough SOL with the fee.'
@@ -296,6 +285,37 @@ export function assertStablecoinSwapSolFunding(
       'insufficient_sol',
     );
   }
+  if (feePayer !== undefined) {
+    const afterFee = balance - fee;
+    const afterSwap = balance - upfront + feePayer.creditedLamports;
+    if (violatesRentMinimum(balance, afterFee, feePayer.minimumRentLamports) ||
+      violatesRentMinimum(afterFee, afterSwap, feePayer.minimumRentLamports)) {
+      throw new StablecoinSwapError('Add SOL for rent and fee.', 'insufficient_sol');
+    }
+  }
+}
+
+function violatesRentMinimum(before: bigint, after: bigint, minimum: bigint): boolean {
+  // A legacy rent-paying account can spend down, but a funded account cannot enter that state.
+  return after > 0n && after < minimum && (before >= minimum || after > before);
+}
+
+export function assertSwapSimulationSuccess(transaction: VersionedTransaction, error: unknown): void {
+  if (error === null) return;
+  const failure = describeTransactionFailure(error);
+  if (typeof error === 'object' && 'InsufficientFundsForRent' in error) {
+    const rent = error.InsufficientFundsForRent;
+    if (typeof rent === 'object' && rent !== null && 'account_index' in rent && rent.account_index === 0) {
+      throw new StablecoinSwapError('Add SOL for rent and fee.', 'insufficient_sol');
+    }
+  }
+  if (failure.errorType === 'InsufficientFundsForFee' || failure.errorType === 'AccountNotFound') {
+    throw new StablecoinSwapError('Add SOL for the fee.', 'insufficient_sol');
+  }
+  if (isJupiterSlippage(failure, jupiterRouteIndex(transaction))) {
+    throw new StablecoinSwapError(SWAP_PRICE_MOVED_MESSAGE, SWAP_PRICE_MOVED);
+  }
+  throw new StablecoinSwapError('Preview failed. Nothing signed.', 'simulation_failed');
 }
 
 async function resolveSwapRent(input: {

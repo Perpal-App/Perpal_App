@@ -3,6 +3,7 @@ import { MAX_V0_SWAP_ACCOUNT_LOCKS } from '../../../src/integrations/solana/stab
 
 import type { GatewayConfig } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
+import { jupiterRateLimitResponse, observeJupiterRateLimit } from './jupiterRateLimit';
 
 export const SWAP_BUILD_PATH = '/v1/swap/build';
 
@@ -35,6 +36,7 @@ type ParsedPayload =
 export async function handleSwapBuildRequest(input: {
   readonly config: NonNullable<GatewayConfig['jupiter']>;
   readonly payload: unknown;
+  readonly signal?: AbortSignal;
   readonly traceId: string;
 }): Promise<{
   readonly response: Response;
@@ -69,20 +71,32 @@ export async function handleSwapBuildRequest(input: {
   url.search = new URLSearchParams(query).toString();
 
   const started = performance.now();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+  const signal = input.signal === undefined ? deadline : AbortSignal.any([deadline, input.signal]);
 
   try {
     let maxAccounts = MAX_V0_SWAP_ACCOUNT_LOCKS;
     for (let attempt = 0; attempt < MAX_BUILD_ATTEMPTS; attempt += 1) {
+      signal.throwIfAborted();
+      const limited = jupiterRateLimitResponse(url.origin, input.traceId);
+      if (limited !== null) return { response: limited, outcome: 'rejected' };
       url.searchParams.set('maxAccounts', String(maxAccounts));
       const response = await fetch(url, {
         headers: { 'x-api-key': input.config.apiKey },
-        signal: controller.signal,
+        signal,
       });
+      observeJupiterRateLimit(url.origin, response);
       const body = await response.text();
       const upstreamMs = performance.now() - started;
       if (!response.ok) {
+        if (response.status === 429) {
+          return {
+            response: jupiterRateLimitResponse(url.origin, input.traceId) ??
+              errorResponse(429, 'rate_limited', 'Jupiter is busy. Retrying shortly.', input.traceId),
+            outcome: 'error',
+            upstreamMs,
+          };
+        }
         const noRoute = response.status === 400 && isNoRouteResponse(body);
         return {
           response: errorResponse(
@@ -125,7 +139,13 @@ export async function handleSwapBuildRequest(input: {
       upstreamMs: performance.now() - started,
     };
   } catch {
-    const timedOut = controller.signal.aborted;
+    if (input.signal?.aborted) {
+      return {
+        response: errorResponse(499, 'request_cancelled', 'Swap preparation cancelled.', input.traceId),
+        outcome: 'rejected',
+      };
+    }
+    const timedOut = deadline.aborted;
     return {
       response: errorResponse(
         502,
@@ -138,8 +158,6 @@ export async function handleSwapBuildRequest(input: {
       outcome: 'error',
       upstreamMs: performance.now() - started,
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

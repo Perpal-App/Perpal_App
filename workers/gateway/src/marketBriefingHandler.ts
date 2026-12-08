@@ -147,7 +147,7 @@ function economicCalendarWindow(origin: string, nowMs: number): string {
   return url.toString();
 }
 
-async function fetchCoinGeckoNews(env: WorkerEnv, nowMs: number, signal: AbortSignal) {
+export async function fetchCoinGeckoNews(env: WorkerEnv, nowMs: number, signal: AbortSignal, coinId?: string) {
   const config = resolveCoinGeckoConfig(env);
   if (config.keyHeader !== 'x-cg-pro-api-key' || config.apiKey === null) {
     throw new Error('CoinGecko news requires a Pro API key with news access.');
@@ -155,6 +155,10 @@ async function fetchCoinGeckoNews(env: WorkerEnv, nowMs: number, signal: AbortSi
 
   const url = new URL('/api/v3/news', config.origin);
   url.searchParams.set('per_page', '20');
+  if (coinId !== undefined) {
+    url.searchParams.set('coin_id', coinId);
+    url.searchParams.set('type', 'news');
+  }
   const upstream = await fetch(url, {
     headers: { accept: 'application/json', [config.keyHeader]: config.apiKey },
     redirect: 'manual',
@@ -164,7 +168,9 @@ async function fetchCoinGeckoNews(env: WorkerEnv, nowMs: number, signal: AbortSi
   const body = await readJsonBody(upstream, 128 * 1024);
   if (!body.ok) throw new Error(`CoinGecko news returned ${body.code}.`);
   const articles = parseCoinGeckoNews(body.payload, nowMs);
-  if (articles.length === 0) throw new Error('CoinGecko news returned no usable articles.');
+  if (articles.length === 0 && (coinId === undefined || !Array.isArray(body.payload))) {
+    throw new Error('CoinGecko news returned no usable articles.');
+  }
   return articles;
 }
 

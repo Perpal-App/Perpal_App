@@ -58,7 +58,6 @@ const SHORT_TITLES: Readonly<Record<string, string>> = {
 
 const SWAP_MESSAGE = /([<\d][\d.,]*)\s+([A-Za-z0-9]{2,10})\s*→\s*([A-Za-z0-9]{2,10})/u;
 const SEND_MESSAGE = /^([<\d][\d.,]*)\s+([A-Za-z0-9]{2,10})\s+reached\s+(\S+?)\.?$/u;
-const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /**
  * What a notification shows: one line, and a few facts for its details. Read from the amount and tokens
@@ -68,14 +67,14 @@ const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-di
 export function summarizeNotification(item: InAppNotification): NotificationSummary {
   const stale = isStalePending(item, Date.now());
   const failed = item.outcome === 'error' || stale;
-  const time: NotificationFact = { icon: 'clock', label: 'Time', value: TIME.format(new Date(item.createdAtMs)) };
+  // No time fact: the row's subheading already shows the time, under the day's header.
   if (item.kind === 'price-alert') {
     return {
       title: item.title,
       pair: null,
       amount: item.amount ?? null,
       amountToken: null,
-      facts: [{ icon: 'dollar', label: 'Crossing', value: item.message }, time],
+      facts: [{ icon: 'dollar', label: 'Crossing', value: item.message }],
     };
   }
   const state = statusOf(item);
@@ -99,7 +98,6 @@ export function summarizeNotification(item: InAppNotification): NotificationSumm
         ...(amount === null ? [] : [{ icon: 'swap' as const, label: 'Paid', value: amount, ...(from === null ? {} : { token: from }) }]),
         ...(to === null ? [] : [{ icon: 'swap' as const, label: 'For', value: to, token: to }]),
         status,
-        time,
         ...(reason === null ? [] : [reason]),
       ],
     };
@@ -120,7 +118,6 @@ export function summarizeNotification(item: InAppNotification): NotificationSumm
         ...(amount === null ? [] : [{ icon: 'withdraw' as const, label: 'Amount', value: amount, ...(token === null ? {} : { token }) }]),
         ...(parsed === null ? [] : [{ icon: 'withdraw' as const, label: 'To', value: parsed[3] ?? '' }]),
         status,
-        time,
         ...(reason === null ? [] : [reason]),
       ],
     };
@@ -144,7 +141,6 @@ export function summarizeNotification(item: InAppNotification): NotificationSumm
         ...(token === null ? {} : { token }),
       }]),
       ...(item.trade?.price === undefined ? [] : [{ icon: 'dollar' as const, label: 'Price', value: item.trade.price }]),
-      time,
       ...(reason === null ? [] : [reason]),
     ],
   };

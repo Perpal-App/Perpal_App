@@ -48,6 +48,11 @@ export type MarketTableEntry = {
 /** `compact` takes the narrow gutter; `index` staggers the first screenful's entrance. */
 type RowPlace = {
   readonly compact: boolean;
+  /**
+   * The card's distance from the screen's sides: the screen's own content gutter, so the cards share one
+   * edge with its title, search, and filters. Without it, the cards sit a fixed 12 in.
+   */
+  readonly gutter?: number | undefined;
   /** Accepted for callers that pass a list position; each market is its own card either way. */
   readonly first?: boolean;
   readonly last?: boolean;
@@ -58,9 +63,9 @@ type RowPlace = {
  * A row's geometry with every cell shimmering, for the wait before the venue's first answer. Same
  * paddings and type roles as the real row, so the list does not move when rows replace it.
  */
-export function MarketTableSkeletonRow({ compact }: Omit<RowPlace, 'index'>) {
+export function MarketTableSkeletonRow({ compact, gutter }: Omit<RowPlace, 'index'>) {
   return (
-    <View style={[styles.card, compact && styles.cardCompact]}>
+    <View style={[styles.card, compact && styles.cardCompact, gutter === undefined ? null : { marginHorizontal: gutter }]}>
       <Skeleton height={LOGO_SIZE} radius={radii.pill} width={LOGO_SIZE} />
       <View style={styles.body}>
         <View style={styles.line}>
@@ -95,6 +100,7 @@ export const MarketTableRow = memo(
     && previous.onFavorite === next.onFavorite
     && previous.favorite === next.favorite
     && previous.compact === next.compact
+    && previous.gutter === next.gutter
     && previous.entry.market === next.entry.market
     && previous.entry.venue === next.entry.venue,
 );
@@ -105,7 +111,7 @@ export const MarketTableRow = memo(
  * funding live on the market's own screen (and in the row's spoken label), not in the list. The move carries its sign, so direction never rests on colour alone. The first screenful
  * rises in once, staggered, the first time the list appears; everything after that is still.
  */
-function MarketRow({ compact, entry, favorite, index, onFavorite, onSelect }: MarketTableRowProps) {
+function MarketRow({ compact, entry, favorite, gutter, index, onFavorite, onSelect }: MarketTableRowProps) {
   const reduceMotion = useReducedMotion();
   const { market, venue } = entry;
   const price = venue !== null && !venue.priceStale ? venue.price : null;
@@ -147,7 +153,9 @@ function MarketRow({ compact, entry, favorite, index, onFavorite, onSelect }: Ma
         onAccessibilityAction={() => onFavorite(market.venueRef, market.baseAsset)}
         onLongPress={() => onFavorite(market.venueRef, market.baseAsset)}
         onPress={() => onSelect(market.venueRef)}
-        style={({ pressed }) => [styles.card, compact && styles.cardCompact, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.card, compact && styles.cardCompact, gutter === undefined ? null : { marginHorizontal: gutter }, pressed && styles.pressed,
+        ]}
       >
         <MarketLogo size={LOGO_SIZE} symbol={market.baseAsset} url={market.iconUrl} />
         {/* Two lines, each split left and right, so every figure sits level with what it

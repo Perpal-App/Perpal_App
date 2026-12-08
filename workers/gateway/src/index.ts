@@ -1,5 +1,6 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
 import { PRICE_ALERTS_OPERATION, PRICE_ALERTS_PATH } from '../../../src/integrations/price-alerts/protocol';
+import { SWAP_EXIT_QUOTE_OPERATION, WALLET_SWAP_QUOTE_OPERATION } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import {
   ConfigurationError,
   resolveConfig,
@@ -262,12 +263,16 @@ export default {
     }
 
     const authStarted = performance.now();
+    const isSwapRead = actionOperation === WALLET_SWAP_QUOTE_OPERATION ||
+      actionOperation === SWAP_EXIT_QUOTE_OPERATION || actionOperation === 'swap.build';
+    const authStages: Record<string, number> = {};
     const auth = await authenticateRequest({
       body: bodyResult.body,
       cluster: config.cluster,
       nowMs: Date.now(),
       operation,
       request,
+      ...(isSwapRead ? { signal: request.signal, timings: authStages } : {}),
       security: {
         state: env.REQUEST_STATE,
         rateLimiter: env.RATE_LIMITER,
@@ -282,12 +287,13 @@ export default {
           auth.status,
           auth.code,
           auth.code === 'state_unavailable' ? 'Gateway security state is unavailable.'
-            : auth.code === 'rate_limited' ? 'Too many requests.' : 'Request authorization failed.',
+            : auth.code === 'rate_limited' ? 'Too many requests.'
+              : auth.code === 'request_cancelled' ? 'Swap request cancelled.' : 'Request authorization failed.',
           traceId,
         ),
         'rejected',
         operation,
-        { auth: authDuration },
+        { auth: authDuration, ...authStages },
       );
     }
 
@@ -308,9 +314,11 @@ export default {
             env, payload: bodyResult.payload, traceId, owner: auth.actorHash, bodyHash: auth.bodyHash,
             key: request.headers.get(gatewayHeaders.idempotencyKey),
           }), upstreamMs: undefined }
-        : await handleSignedAction({ operation: actionOperation, config, payload: bodyResult.payload, traceId });
+        : await handleSignedAction({ operation: actionOperation, config, payload: bodyResult.payload,
+            requestStartedAt: started, signal: request.signal, traceId });
       return complete(result.response, result.outcome, operation, {
         auth: authDuration,
+        ...authStages,
         ...(result.upstreamMs === undefined ? {} : { upstream: result.upstreamMs }),
       });
     }

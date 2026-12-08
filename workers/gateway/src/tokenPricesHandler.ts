@@ -3,6 +3,7 @@ import { base58 } from '@scure/base';
 import { ConfigurationError, resolveConfig, type WorkerEnv } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { isOriginAllowed } from './http';
+import { jupiterRateLimitResponse, jupiterRetryAfterMs, observeJupiterRateLimit } from './jupiterRateLimit';
 
 export const TOKEN_PRICES_PATH = '/v1/token-prices';
 
@@ -20,6 +21,10 @@ class TokenPriceUpstreamError extends Error {
     super(code);
     this.name = 'TokenPriceUpstreamError';
   }
+}
+
+class TokenPriceRateLimit extends Error {
+  constructor(readonly origin: string) { super('Jupiter rate limit'); }
 }
 
 export async function handleTokenPricesRequest(
@@ -77,6 +82,11 @@ export async function handleTokenPricesRequest(
       performance.now() - started,
     );
   } catch (cause) {
+    if (cause instanceof TokenPriceRateLimit) {
+      const response = jupiterRateLimitResponse(cause.origin, traceId) ??
+        errorResponse(429, 'rate_limited', 'Token prices are temporarily limited.', traceId);
+      return result(response, 'rejected', performance.now() - started);
+    }
     const misconfigured = cause instanceof ConfigurationError;
     const code = misconfigured
       ? 'gateway_misconfigured'
@@ -110,6 +120,7 @@ async function requestJupiterPrices(
       failure = cause;
       if (
         attempt === UPSTREAM_ATTEMPTS ||
+        cause instanceof TokenPriceRateLimit ||
         (cause instanceof TokenPriceUpstreamError && !cause.retryable)
       ) {
         throw cause;
@@ -126,6 +137,7 @@ async function requestJupiterPricesOnce(
   apiKey: string,
   ids: readonly string[],
 ): Promise<Readonly<Record<string, string>>> {
+  if (jupiterRetryAfterMs(url.origin) > 0) throw new TokenPriceRateLimit(url.origin);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
 
@@ -134,6 +146,8 @@ async function requestJupiterPricesOnce(
       headers: { accept: 'application/json', 'x-api-key': apiKey },
       signal: controller.signal,
     });
+    observeJupiterRateLimit(url.origin, response);
+    if (response.status === 429) throw new TokenPriceRateLimit(url.origin);
     const body = await response.text();
     if (response.status === 401 || response.status === 403) {
       throw new TokenPriceUpstreamError('token_prices_upstream_auth_failed', false);
@@ -151,7 +165,7 @@ async function requestJupiterPricesOnce(
       throw new TokenPriceUpstreamError('token_prices_response_invalid', true);
     }
   } catch (cause) {
-    if (cause instanceof TokenPriceUpstreamError) throw cause;
+    if (cause instanceof TokenPriceUpstreamError || cause instanceof TokenPriceRateLimit) throw cause;
     throw new TokenPriceUpstreamError(
       controller.signal.aborted
         ? 'token_prices_upstream_timeout'

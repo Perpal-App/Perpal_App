@@ -1,0 +1,185 @@
+import { Children, Fragment, type ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { Skeleton } from '@/components/feedback/Skeleton';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
+
+const ICON = dp(24);
+
+export type PillTone = 'good' | 'bad' | 'warn' | 'neutral';
+
+/** A titled white card of rows, a hairline between each, the way iOS groups its settings. */
+export function DetailGroup({ children, title }: { readonly children: ReactNode; readonly title: string }) {
+  const rows = Children.toArray(children);
+  return (
+    <View style={styles.group}>
+      <Text accessibilityRole="header" style={styles.groupTitle}>{title}</Text>
+      <View style={styles.groupCard}>
+        {rows.map((row, index) => (
+          <Fragment key={index}>
+            {index === 0 ? null : <View style={styles.divider} />}
+            {row}
+          </Fragment>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * One fact: its 3D mark, its name, and its value at the right as a figure or, for a yes-or-no check, a
+ * coloured pill. An optional note runs under the name in the quiet caption.
+ */
+export function DetailRow({ icon, label, note, pill, value }: {
+  readonly icon: Icon3DName;
+  readonly label: string;
+  readonly note?: string | undefined;
+  /** A tone for the value: it is drawn as a pill in that tone's tint and ink. */
+  readonly pill?: PillTone | undefined;
+  readonly value: string;
+}) {
+  return (
+    <View accessibilityLabel={[label, value, note].filter(Boolean).join(', ')} accessible style={styles.row}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={icon} size={ICON} />
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.label}>{label}</Text>
+        {note === undefined ? null : <Text style={styles.note}>{note}</Text>}
+      </View>
+      {pill === undefined ? (
+        <Text numberOfLines={1} style={styles.value}>{value}</Text>
+      ) : (
+        <View style={[styles.pill, { backgroundColor: PILL[pill].fill }]}>
+          <Text numberOfLines={1} style={[styles.pillText, { color: PILL[pill].ink }]}>{value}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * One pool: its DEX in bold over the pair, and its liquidity at the right over its 24h volume. The deepest
+ * pool carries a small `Deepest` tag.
+ */
+export function PoolRow({ deepest, dex, liquidity, pair, volume }: {
+  readonly deepest: boolean;
+  readonly dex: string;
+  readonly liquidity: string;
+  readonly pair: string | null;
+  readonly volume: string | null;
+}) {
+  return (
+    <View accessibilityLabel={[dex, pair, `liquidity ${liquidity}`, volume === null ? null : `24 hour volume ${volume}`].filter(Boolean).join(', ')} accessible style={styles.row}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name="pool" size={ICON} />
+      </View>
+      <View style={styles.rowText}>
+        <View style={styles.dexLine}>
+          <Text numberOfLines={1} style={styles.dex}>{dex}</Text>
+          {deepest ? <View style={styles.tag}><Text style={styles.tagText}>Deepest</Text></View> : null}
+        </View>
+        {pair === null ? null : <Text numberOfLines={1} style={styles.note}>{pair}</Text>}
+      </View>
+      <View style={styles.figures}>
+        <Text numberOfLines={1} style={styles.value}>{liquidity}</Text>
+        {volume === null ? null : <Text numberOfLines={1} style={styles.note}>{`Vol ${volume}`}</Text>}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The last hour's trades as a tug of war: buys in green from the left, sells in red from the right, each
+ * share's count at its end, and the volumes under it when known. Shares are words too, never colour alone.
+ */
+export function TradeSplit({ buys, buyVolume, sells, sellVolume }: {
+  readonly buys: number | null;
+  readonly sells: number | null;
+  readonly buyVolume: string | null;
+  readonly sellVolume: string | null;
+}) {
+  const total = (buys ?? 0) + (sells ?? 0);
+  const share = buys === null || sells === null || total === 0 ? null : buys / total;
+  const sample = buyVolume === null || sellVolume === null ? null : 'Volume from up to 300 recent trades';
+  const spoken = [
+    `${buys ?? 'Unknown'} buys and ${sells ?? 'unknown'} sells in the deepest pool over the last hour`,
+    sample === null ? null : `${sample}. ${buyVolume} bought and ${sellVolume} sold`,
+  ].filter(Boolean).join('. ');
+  return (
+    <View accessibilityLabel={spoken} accessible style={styles.split}>
+      <View style={styles.splitLine}>
+        <Text style={[styles.splitCount, styles.buyInk]}>{buys === null ? '—' : `${buys} buys`}</Text>
+        <Text style={[styles.splitCount, styles.sellInk]}>{sells === null ? '—' : `${sells} sells`}</Text>
+      </View>
+      {share === null ? null : <View style={styles.bar}>
+        <View style={[styles.barBuy, { flex: share }]} />
+        <View style={[styles.barSell, { flex: 1 - share }]} />
+      </View>}
+      {sample === null ? null : (
+        <>
+          <View style={styles.splitLine}>
+            <Text style={styles.splitVolume}>{`${buyVolume} bought`}</Text>
+            <Text style={styles.splitVolume}>{`${sellVolume} sold`}</Text>
+          </View>
+          <Text style={styles.note}>{sample}</Text>
+        </>
+      )}
+    </View>
+  );
+}
+
+/** The shapes of the groups while the first read is on its way, so the facts land where they were held. */
+export function DetailsSkeleton() {
+  return (
+    <View accessibilityLabel="Loading token details" accessibilityRole="progressbar" style={styles.skeleton}>
+      {[dp(136), dp(184), dp(120)].map((height) => <Skeleton height={height} key={height} radius={radii.lg} />)}
+    </View>
+  );
+}
+
+/** The pills' tints and inks: green on its tint 4.9:1, red 5.9:1, orange 4.9:1, grey 6.3:1. */
+const PILL: Readonly<Record<PillTone, { readonly fill: string; readonly ink: string }>> = {
+  good: { fill: light.filterTone.green.fill, ink: light.filterTone.green.ink },
+  bad: { fill: light.filterTone.red.fill, ink: light.filterTone.red.ink },
+  warn: { fill: light.filterTone.orange.fill, ink: light.filterTone.orange.ink },
+  neutral: { fill: colors.surfaceElevated, ink: colors.textSecondary },
+};
+
+const styles = StyleSheet.create({
+  group: { gap: spacing.xs },
+  // Poppins SemiBold 15, 16.9:1 on the page, on the card's content edge.
+  groupTitle: { ...typography.moodLabel, paddingHorizontal: spacing.xxs, color: colors.textPrimary },
+  groupCard: { paddingHorizontal: spacing.md, borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  row: { minHeight: dp(52), flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
+  rowText: { flex: 1, minWidth: 0, gap: dp(2) },
+  // Regular 15 in the secondary ink (5.9:1 on white), its note in 12 (5.9:1).
+  label: { ...typography.checkLabel, color: colors.textSecondary },
+  note: { ...typography.caption, color: colors.textSecondary },
+  // Inter SemiBold 15, tabular, 16.9:1 on white.
+  value: { ...typography.rowFigure, flexShrink: 0, color: colors.textPrimary },
+  dexLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  // The DEX in semibold 15, 16.9:1 on white.
+  dex: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
+  figures: { flexShrink: 0, alignItems: 'flex-end', gap: dp(2) },
+  // The deepest pool's tag: violet ink on its tint, 7.0:1.
+  tag: { paddingHorizontal: spacing.xs - dp(2), paddingVertical: 1, borderRadius: radii.pill, backgroundColor: light.filterTone.violet.fill },
+  tagText: { ...typography.timelineBadge, color: light.filterTone.violet.ink },
+  pill: { flexShrink: 0, paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radii.pill },
+  pillText: typography.tileChip,
+  split: { gap: spacing.xs, paddingVertical: spacing.md },
+  splitLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  splitCount: typography.tileChip,
+  // Gain and loss inks on white: 5.7:1 and 5.8:1.
+  buyInk: { color: light.filterTone.green.ink },
+  sellInk: { color: colors.negative },
+  splitVolume: { ...typography.caption, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  // An 8-high rope, rounded; 2 between the shares.
+  bar: { height: dp(8), flexDirection: 'row', gap: dp(2) },
+  barBuy: { borderRadius: radii.pill, backgroundColor: light.button.green.face },
+  barSell: { borderRadius: radii.pill, backgroundColor: light.button.red.face },
+  skeleton: { gap: spacing.md },
+});

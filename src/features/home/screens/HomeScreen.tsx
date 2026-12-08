@@ -4,7 +4,6 @@ import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { avatarForAddress } from '@/components/brand/catAvatars';
 import { AppScreen } from '@/components/layout/AppScreen';
-import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { readAppConfig } from '@/config/appConfig';
@@ -139,36 +138,26 @@ export function HomeScreen() {
       </View>
 
       {/* The banners first under the header: the upcoming lessons, then what the app can do. */}
-      <RiseInView delay={motion.rise.stagger} layout={layoutMorph()}>
+      <RiseInView animateLayout delay={motion.rise.stagger} fade={false}>
         <HomeBanners briefing={briefing.data} gutter={gutter} />
       </RiseInView>
       {/* Two minimal rows held together, 8 apart: Fear & Greed, which opens into the full reading, and the
           next U.S. release, which opens the events timeline. Each is left out when it has nothing, and the
           pair (gap and all) when neither has, so Home never shows a failure. */}
       {hasMarketMood(fearGreed) || nextEvent(briefing.data?.events, Date.now()) !== null ? (
-        <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()} style={[inset, styles.pulse]}>
+        <RiseInView animateLayout delay={motion.rise.stagger * 2} fade={false} style={[inset, styles.pulse]}>
           {hasMarketMood(fearGreed) ? <MarketMoodRow {...fearGreed} /> : null}
           {briefing.data === null ? null : <EventsRow events={briefing.data.events} />}
         </RiseInView>
       ) : null}
       {/* Runs to the screen's edges: the tiles pad themselves onto the gutter. */}
-      <RiseInView delay={motion.rise.stagger * 3} layout={layoutMorph()}>
+      <RiseInView animateLayout delay={motion.rise.stagger * 3} fade={false}>
         <MarketTilesSection entries={ranked} gutter={gutter} onSelect={openMarket} pending={pending} />
       </RiseInView>
       {/* Runs to the screen's edges, as the banners do: the carousel pads itself onto the gutter. */}
-      <RiseInView delay={motion.rise.stagger * 4} layout={layoutMorph()}>
+      <RiseInView animateLayout delay={motion.rise.stagger * 4} fade={false}>
         <MarketNewsSection {...briefing} gutter={gutter} />
       </RiseInView>
-
-      {/* Every section below the header carries the same layout spring, and it has to be every one
-          of them. Reanimated animates the frame of the view the prop is on and nothing else — a
-          section further down is placed at its final position on the frame after the change — so
-          animating only the box that resized leaves all of its neighbours snapping around it. That
-          was the rough shift: the movers list grew smoothly while the news below it jumped. Shared
-          physics matters for the same reason; two springs at different rates visibly come apart. */}
-
-      {/* Each section rises a beat after the one above: one short cascade down the screen. */}
-
 
     </AppScreen>
   );

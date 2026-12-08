@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   runOnJS,
@@ -35,6 +35,7 @@ import { dp } from '@/theme/density';
 // out of it, and the character pops in on the frame the surface covers the screen.
 const RECOVER_MISSING_BLINK_MS = 1300;
 const { launch } = motion;
+const ANDROID = Platform.OS === 'android';
 // Drawn small and scaled up, so the reveal is a transform rather than a growing layout box.
 const BLOB_SIZE = dp(120);
 const BLOB_EASING = Easing.bezierFn(0.3, 0, 0.1, 1);
@@ -56,7 +57,7 @@ const MASCOT = {
 } as const;
 
 type Destination = 'pending' | 'auth' | 'app' | 'error';
-type Phase = 'blink' | 'waiting' | 'finished';
+type Phase = 'blink' | 'waiting' | 'revealing' | 'finished';
 
 type LaunchMotion = {
   phase: Phase;
@@ -67,6 +68,7 @@ type LaunchMotion = {
   reveal: SharedValue<number>;
   /** Sign-in reports its first layout, so the pop never starts before there is a screen to show. */
   onHeroLayout: () => void;
+  onAppLayout: (event: LayoutChangeEvent) => void;
 };
 
 const LaunchMotionContext = createContext<LaunchMotion | null>(null);
@@ -87,6 +89,7 @@ export function LaunchTransition({
   const reduceMotion = useReducedMotion();
   const [phase, setPhase] = useState<Phase>(reduceMotion ? 'waiting' : 'blink');
   const [heroReady, setHeroReady] = useState(false);
+  const [appReady, setAppReady] = useState(false);
   const [coverScale, setCoverScale] = useState(0);
   const started = useRef(false);
 
@@ -95,10 +98,14 @@ export function LaunchTransition({
   const blob = useSharedValue(0);
   const wobble = useSharedValue(0);
   const overlayOpacity = useSharedValue(1);
+  const coverOpacity = useSharedValue(0);
   const heroIn = useSharedValue(reduceMotion ? 1 : 0);
   const reveal = useSharedValue(reduceMotion ? 1 : 0);
 
   const onHeroLayout = useCallback(() => setHeroReady(true), []);
+  const onAppLayout = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
+    if (nativeEvent.layout.width > 0 && nativeEvent.layout.height > 0) setAppReady(true);
+  }, []);
   const finishBlink = useCallback(() => {
     setPhase((current) => (current === 'blink' ? 'waiting' : current));
   }, []);
@@ -126,8 +133,9 @@ export function LaunchTransition({
     }
     if (phase !== 'waiting' || coverScale === 0) return;
     const toAuth = destination === 'auth';
-    if (toAuth && !heroReady) return;
+    if (toAuth ? !heroReady : !appReady) return;
     started.current = true;
+    setPhase('revealing');
 
     const play = (popHero: boolean, cover: number) => {
       'worklet';
@@ -144,11 +152,19 @@ export function LaunchTransition({
       blob.set(
         withDelay(
           launch.blobDelayMs,
-          withTiming(cover, { duration: launch.blobMs, easing: BLOB_EASING }, () => {
+          withTiming(cover, { duration: launch.blobMs, easing: BLOB_EASING }, (finished) => {
+            if (!finished) return;
             if (!popHero) {
-              // The tab shell has its own content under the surface, so it is uncovered gently.
-              overlayOpacity.set(
-                withTiming(0, { duration: launch.fadeMs }, () => runOnJS(finish)()),
+              // At full coverage Android can fade one solid view instead of compositing the splash tree.
+              if (ANDROID) {
+                coverOpacity.set(1);
+                overlayOpacity.set(0);
+              }
+              const fade = ANDROID ? coverOpacity : overlayOpacity;
+              fade.set(
+                withTiming(0, { duration: launch.fadeMs }, (faded) => {
+                  if (faded) runOnJS(finish)();
+                }),
               );
               return;
             }
@@ -165,11 +181,23 @@ export function LaunchTransition({
     };
     runOnUI(play)(toAuth, coverScale);
   }, [
-    blob, coverScale, destination, faceScale, finish, heroIn, heroReady, overlayOpacity, phase,
+    appReady, blob, coverOpacity, coverScale, destination, faceScale, finish, heroIn, heroReady, overlayOpacity, phase,
     reduceMotion, reveal, squash, wobble,
   ]);
 
+  useEffect(() => {
+    if (phase !== 'revealing') return;
+    // If Android interrupts the native completion callback, reveal the laid-out screen anyway.
+    const recovery = setTimeout(() => {
+      heroIn.set(1);
+      reveal.set(1);
+      finish();
+    }, launch.blobDelayMs + launch.blobMs + launch.fadeMs + launch.recoverMs);
+    return () => clearTimeout(recovery);
+  }, [finish, heroIn, phase, reveal]);
+
   const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.get() }));
+  const coverStyle = useAnimatedStyle(() => ({ opacity: coverOpacity.get() }));
   // The system splash shows only the face, so the wordmark fades in once React draws, rather than
   // popping in, and leaves with the face: it fades as the face shrinks away.
   const wordmarkIn = useSharedValue(reduceMotion ? 1 : 0);
@@ -202,11 +230,13 @@ export function LaunchTransition({
 
   const showSplash =
     phase !== 'finished' && destination !== 'error' && !(reduceMotion && destination !== 'pending');
+  // Mounting the signed-in tree during native playback can drop frames on Android.
+  const waitingToMountApp = ANDROID && destination === 'app' && phase === 'blink';
   const blobColor = destination === 'app' ? colors.background : light.stage;
 
   const context = useMemo(
-    () => ({ phase, mascot: MASCOT, heroIn, reveal, onHeroLayout }),
-    [phase, heroIn, reveal, onHeroLayout],
+    () => ({ phase, mascot: MASCOT, heroIn, reveal, onHeroLayout, onAppLayout }),
+    [phase, heroIn, reveal, onHeroLayout, onAppLayout],
   );
 
   return (
@@ -218,7 +248,7 @@ export function LaunchTransition({
           pointerEvents={showSplash ? 'none' : 'auto'}
           style={styles.container}
         >
-          {children}
+          {waitingToMountApp ? null : children}
         </View>
         {showSplash ? (
           <Animated.View
@@ -240,15 +270,20 @@ export function LaunchTransition({
             </Animated.View>
             <Animated.View style={[styles.blob, { backgroundColor: blobColor }, blobStyle]} />
             <Animated.View style={[styles.face, faceStyle]}>
+              {/* Rasterize the small Android blink in Lottie to avoid compiling path shaders at launch. */}
               <PerpalMascotMotion
                 height={MASCOT.faceHeight}
                 onFinish={finishBlink}
                 playing={phase === 'blink'}
+                renderMode={ANDROID ? 'SOFTWARE' : undefined}
                 variant="blink"
                 width={MASCOT.faceWidth}
               />
             </Animated.View>
           </Animated.View>
+        ) : null}
+        {showSplash && ANDROID && destination === 'app' ? (
+          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: blobColor }, coverStyle]} />
         ) : null}
       </View>
     </LaunchMotionContext.Provider>

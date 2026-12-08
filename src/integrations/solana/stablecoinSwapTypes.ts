@@ -46,6 +46,7 @@ export type StablecoinSwapPlan = {
   readonly expectedOutputBaseUnits: bigint;
   readonly estimatedEndingSolLamports: bigint;
   readonly feeLamports: bigint;
+  readonly feePayerRentMinimumLamports: bigint;
   readonly inputDecimals: number;
   readonly inputMint: string;
   readonly inputTokenProgram: string;
@@ -64,8 +65,6 @@ export type StablecoinSwapPlan = {
   /** Rent that must be available before execution, including temporary WSOL rent. */
   readonly rentLamports: bigint;
   readonly reviewedMessage: Uint8Array;
-  /** Native SOL needed at signing time, including SOL sold when SOL is the input. */
-  readonly requiredSolLamports: bigint;
   readonly slippageBps: number;
   readonly solBalanceLamports: bigint;
   readonly temporaryRentLamports: bigint;

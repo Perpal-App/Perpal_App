@@ -24,6 +24,8 @@ export async function handleSignedAction(input: {
   readonly operation: string;
   readonly config: GatewayConfig;
   readonly payload: unknown;
+  readonly requestStartedAt: number;
+  readonly signal: AbortSignal;
   readonly traceId: string;
 }): Promise<{ readonly response: Response; readonly outcome: string; readonly upstreamMs?: number }> {
   const { operation, config, payload, traceId } = input;
@@ -32,7 +34,8 @@ export async function handleSignedAction(input: {
   }
 
   const swapInput = { config: config.jupiter, payload, traceId };
-  if (operation === 'swap.build') return handleSwapBuildRequest(swapInput);
-  if (operation === SWAP_TOKEN_SEARCH_OPERATION) return handleSwapTokenSearchRequest(swapInput);
-  return handleSwapQuoteRequest({ ...swapInput, exitEstimate: operation === SWAP_EXIT_QUOTE_OPERATION });
+  if (operation === 'swap.build') return handleSwapBuildRequest({ ...swapInput, signal: input.signal });
+  if (operation === SWAP_TOKEN_SEARCH_OPERATION) return handleSwapTokenSearchRequest({ ...swapInput, signal: input.signal });
+  return handleSwapQuoteRequest({ ...swapInput, signal: input.signal, requestStartedAt: input.requestStartedAt,
+    exitEstimate: operation === SWAP_EXIT_QUOTE_OPERATION });
 }

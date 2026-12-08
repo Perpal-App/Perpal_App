@@ -4,6 +4,8 @@ import { DurableObject } from 'cloudflare:workers';
 
 /** Short-lived gateway state, scoped to one network and authenticated wallet. */
 export class GatewayRequestState extends DurableObject<unknown> {
+  private nextAlarmAt: number | null = null;
+
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env);
     ctx.storage.sql.exec(`
@@ -51,6 +53,7 @@ export class GatewayRequestState extends DurableObject<unknown> {
   }
 
   override async alarm(): Promise<void> {
+    this.nextAlarmAt = null;
     this.ctx.storage.sql.exec('DELETE FROM request_state WHERE expires_at <= ?', Date.now());
     const { nextExpiry } = this.ctx.storage.sql.exec<{ nextExpiry: number | null }>(
       'SELECT MIN(expires_at) AS nextExpiry FROM request_state',
@@ -59,9 +62,13 @@ export class GatewayRequestState extends DurableObject<unknown> {
   }
 
   private async scheduleExpiry(expiresAt: number): Promise<void> {
+    if (this.nextAlarmAt !== null && this.nextAlarmAt <= expiresAt) return;
     const scheduledAt = await this.ctx.storage.getAlarm();
     if (scheduledAt === null || expiresAt < scheduledAt) {
       await this.ctx.storage.setAlarm(expiresAt);
+      this.nextAlarmAt = expiresAt;
+    } else {
+      this.nextAlarmAt = scheduledAt;
     }
   }
 }

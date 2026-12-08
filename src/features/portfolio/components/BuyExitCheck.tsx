@@ -1,11 +1,12 @@
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Collapsible } from '@/components/motion/Collapsible';
 import { MorphView } from '@/components/motion/MorphView';
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { ACTION_CARD_INNER_RADIUS, CARD_RESIZE } from '@/components/ui/ActionCard';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
 import { CheckGrid, CheckRow, CheckSection } from '@/features/portfolio/components/SwapCheckRowView';
 import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
@@ -35,15 +36,13 @@ export const SWAP_CHECK_LAYOUT = CARD_RESIZE;
  * height; and no row carries its own entering, exiting, or layout animation to fight the fold.
  */
 export function BuyExitCheck({
-  amount, quoteRows, tokenChecks, error, exit, from, history, historyPending, historySymbol,
+  amount, quoteRows, tokenChecks, exit, from, history, historyPending, historySymbol,
   exitUnavailable, quoteExpected, receive, refreshAtMs, refreshing, toMint, warning,
 }: {
   readonly amount: bigint | null;
   /** The minimum received and any extra costs from the prepared quote. */
   readonly quoteRows: readonly SwapCheckRow[];
   readonly tokenChecks: readonly SwapCheckRow[];
-  /** Why there is no quote right now, in a few words; null while there is one or one is coming. */
-  readonly error: string | null;
   /** When the swap quote next refreshes, for the countdown; null while there is no quote. */
   readonly refreshAtMs: number | null;
   /** A new quote is being fetched. */
@@ -60,7 +59,6 @@ export function BuyExitCheck({
   readonly toMint: string;
   readonly warning: string | null;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const reduceMotion = useReducedMotion();
   const rows = buildSwapCheck({
     amount,
@@ -76,24 +74,18 @@ export function BuyExitCheck({
   const quote = steady.filter((row) => QUOTE_ROW_IDS.has(row.id));
   const about = steady.filter((row) => !QUOTE_ROW_IDS.has(row.id));
   const shownWarning = useRetainedValue(warning);
-  const shownError = useRetainedValue(error);
   const credited = history !== null || warning !== null || tokenChecks.length > 0;
 
   return (
     <Animated.View {...(reduceMotion ? {} : { layout: SWAP_CHECK_LAYOUT })} style={styles.panel}>
-      <Collapsible collapsed={error === null} spaceAfter={spacing.xs}>
-        <Text {...FIT} accessibilityLiveRegion="polite" style={styles.error}>{shownError}</Text>
-      </Collapsible>
       <Collapsible collapsed={warning === null} spaceAfter={spacing.xs}>
         <Text {...FIT} style={styles.label}>{shownWarning}</Text>
       </Collapsible>
-      <MorphView style={styles.footer}>
-        <DetailsToggle expanded={expanded} onPress={() => setExpanded((current) => !current)} />
-        {refreshAtMs === null && !refreshing ? null : (
+      <DetailsFold
+        trailing={refreshAtMs === null && !refreshing ? null : (
           <QuoteTimer refreshAtMs={refreshAtMs} refreshing={refreshing} totalMs={WALLET_SWAP_PLAN_TTL_MS} />
         )}
-      </MorphView>
-      <Collapsible collapsed={!expanded}>
+      >
         <View style={styles.details}>
           {quote.length === 0 ? null : (
             <CheckSection title="Quote">
@@ -101,13 +93,13 @@ export function BuyExitCheck({
             </CheckSection>
           )}
           {about.length === 0 ? null : (
-            <CheckSection title={`About ${historySymbol}`}>
+            <CheckSection title={`About ${historySymbol}`} variant="grid">
               <CheckGrid reduceMotion={reduceMotion} rows={about} />
             </CheckSection>
           )}
           {credited ? <PoweredByCoinGecko /> : null}
         </View>
-      </Collapsible>
+      </DetailsFold>
     </Animated.View>
   );
 }
@@ -115,15 +107,35 @@ export function BuyExitCheck({
 const FIT = { numberOfLines: 1 } as const;
 
 /**
+ * The Details key, its row, and the fold under it, owning the open state themselves. Opening or closing
+ * re-renders only this: the details are passed in as `children`, an element made by the panel, so React
+ * keeps them as they are, and the countdown (`trailing`) likewise. The fold, the chevron and the card's
+ * edge all move on the card curve (`motion.cardResize`), and the details fade across the fold (`fold`).
+ */
+function DetailsFold({ children, trailing }: { readonly children: ReactNode; readonly trailing: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <MorphView style={styles.footer}>
+        <DetailsToggle expanded={expanded} onPress={() => setExpanded((current) => !current)} />
+        {trailing}
+      </MorphView>
+      <Collapsible collapsed={!expanded} fade="fold">{children}</Collapsible>
+    </>
+  );
+}
+
+/**
  * The panel's details key: a flat white pill on the grey panel, `Details` and a chevron that turns as the
- * details open, on the UI thread and on the same curve as the fold, so the two finish together.
+ * details open, on the UI thread and on the same curve as the fold, so the two finish together. It stays
+ * white when pressed (no dimming flash) and gives the app's gentle press scale instead.
  */
 function DetailsToggle({ expanded, onPress }: { readonly expanded: boolean; readonly onPress: () => void }) {
   const reduceMotion = useReducedMotion();
   const turn = useSharedValue(expanded ? 1 : 0);
   const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get() * 180}deg` }] }));
   return (
-    <Pressable
+    <PressableScale
       accessibilityLabel="Details"
       accessibilityRole="button"
       accessibilityState={{ expanded }}
@@ -133,13 +145,14 @@ function DetailsToggle({ expanded, onPress }: { readonly expanded: boolean; read
         turn.set(reduceMotion ? next : withTiming(next, TURN));
         onPress();
       }}
-      style={({ pressed }) => [styles.toggle, pressed && styles.togglePressed]}
+      pressedScale={0.96}
+      style={styles.toggle}
     >
       <Text style={styles.toggleLabel}>Details</Text>
       <Animated.View style={chevron}>
         <Ionicons color={colors.textPrimary} name="chevron-down" size={dp(14)} />
       </Animated.View>
-    </Pressable>
+    </PressableScale>
   );
 }
 function PoweredByCoinGecko() {
@@ -184,15 +197,13 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: light.sheet,
   },
-  togglePressed: { opacity: 0.8 },
   toggleLabel: { ...typography.chipLabel, color: colors.textPrimary },
-  // 16 under the Details line and between the groups and the credit; 8 inside a group.
-  details: { paddingTop: spacing.md, gap: spacing.md },
+  // 12 under the Details line, 16 between the groups and the credit.
+  details: { paddingTop: spacing.sm, gap: spacing.md },
   // 6.27:1 on the panel.
   label: { ...typography.bodyCompact, color: colors.textSecondary },
-  // The loss ink, 4.63:1 on the panel; the words carry it too.
-  error: { ...typography.bodyCompact, color: colors.negative },
-  credit: { alignSelf: 'flex-start' },
+  // On the groups' content edge, like the section names.
+  credit: { alignSelf: 'flex-start', paddingHorizontal: spacing.sm },
   creditText: { ...typography.caption, color: colors.textSecondary },
   // CoinGecko's parrot green, semibold, as the user asked (1.86:1 on the panel: the grey "Powered by"
   // carries the meaning alongside it).

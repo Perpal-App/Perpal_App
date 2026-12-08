@@ -1,7 +1,8 @@
-import { useEffect, useState, type PropsWithChildren } from 'react';
+import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import Animated, {
   Easing,
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
@@ -9,6 +10,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useLaunchMotion } from '@/navigation/LaunchTransition';
 
 type SpringConfig = { readonly duration: number; readonly dampingRatio: number };
 
@@ -39,28 +41,53 @@ const FADE_EASING = Easing.out(Easing.cubic);
  * Reduced motion: no growth; a fading screen still fades, so the change stays visible.
  */
 export function ScreenEnter({ active, children, fadeMs, fromScale, spring }: ScreenEnterProps) {
+  const { onAppLayout, phase } = useLaunchMotion();
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(active && !reduceMotion ? 0 : 1);
   const fade = useSharedValue(active && fadeMs !== undefined ? 0 : 1);
   const [settling, setSettling] = useState(false);
+  const fadeRun = useRef(0);
+  const revealTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const releaseTexture = useCallback((run: number) => {
+    if (fadeRun.current !== run) return;
+    clearTimeout(revealTimeout.current);
+    setSettling(false);
+  }, []);
 
   useEffect(() => {
     if (!active) {
       // Rewound while hidden, so the reset is never seen and the next arrival starts clean.
+      setSettling(false);
       progress.set(reduceMotion ? 1 : 0);
       fade.set(fadeMs === undefined ? 1 : 0);
-      return;
+      return undefined;
     }
+    const run = ++fadeRun.current;
     if (fadeMs !== undefined) {
       setSettling(true);
       fade.set(
         withTiming(1, { duration: fadeMs, easing: FADE_EASING }, (finished) => {
-          if (finished === true) runOnJS(setSettling)(false);
+          if (finished === true) runOnJS(releaseTexture)(run);
         }),
       );
+      // An interrupted entrance must leave the focused screen visible and release its texture.
+      revealTimeout.current = setTimeout(() => {
+        if (fadeRun.current !== run) return;
+        fade.set(1);
+        releaseTexture(run);
+      }, fadeMs * 2);
+    } else {
+      setSettling(false);
+      fade.set(1);
     }
     progress.set(reduceMotion ? 1 : withSpring(1, spring));
-  }, [active, fade, fadeMs, progress, reduceMotion, spring]);
+    return () => {
+      fadeRun.current += 1;
+      clearTimeout(revealTimeout.current);
+      cancelAnimation(fade);
+      cancelAnimation(progress);
+    };
+  }, [active, fade, fadeMs, progress, reduceMotion, releaseTexture, spring]);
 
   const animatedStyle = useAnimatedStyle(() => {
     const scale = fromScale + (1 - fromScale) * progress.get();
@@ -69,8 +96,10 @@ export function ScreenEnter({ active, children, fadeMs, fromScale, spring }: Scr
 
   return (
     <Animated.View
-      renderToHardwareTextureAndroid={Platform.OS === 'android' && settling}
-      shouldRasterizeIOS={Platform.OS === 'ios' && settling}
+      collapsable={false}
+      onLayout={active && (phase === 'blink' || phase === 'waiting') ? onAppLayout : undefined}
+      renderToHardwareTextureAndroid={Platform.OS === 'android' && phase === 'finished' && active && settling}
+      shouldRasterizeIOS={Platform.OS === 'ios' && active && settling}
       style={[styles.fill, animatedStyle]}
     >
       {children}

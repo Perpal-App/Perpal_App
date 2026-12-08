@@ -4,6 +4,7 @@ import { StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { LineIcon, type LineIconName } from '@/assets/svg/line/LineIcon';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
@@ -21,7 +22,21 @@ import { closeNotificationsPanel, type MarketPulse, type NotificationsMarket } f
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
-type ReadFilter = 'all' | 'unread';
+type ReadFilter = 'all' | 'unread' | 'alerts' | 'trades' | 'wallet';
+/** Which events each subcategory holds; `all` and `unread` are not by kind. */
+const KINDS: Readonly<Record<'alerts' | 'trades' | 'wallet', readonly InAppNotification['kind'][]>> = {
+  alerts: ['price-alert'],
+  trades: ['trade'],
+  // Money in and out of the wallet: deposits, sends, swaps, and transfers.
+  wallet: ['wallet', 'funding', 'withdrawal'],
+};
+const EMPTY_TITLE: Readonly<Record<ReadFilter, string>> = {
+  all: 'No notifications yet',
+  unread: 'All caught up',
+  alerts: 'No price alerts yet',
+  trades: 'No trades yet',
+  wallet: 'No wallet activity yet',
+};
 type Entry =
   | { readonly type: 'market'; readonly key: string }
   | { readonly type: 'day'; readonly key: string; readonly label: string }
@@ -65,7 +80,9 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   const [openId, setOpenId] = useState<string | null>(null);
   const hasMarket = market.topGainer !== null || market.topLoser !== null || market.latestNews !== null;
   const entries = useMemo<readonly Entry[]>(() => {
-    const scoped = filter === 'unread' ? activity.filter((item) => item.readAtMs === null) : activity;
+    const scoped = filter === 'all' ? activity
+      : filter === 'unread' ? activity.filter((item) => item.readAtMs === null)
+        : activity.filter((item) => KINDS[filter].includes(item.kind));
     const list: Entry[] = filter === 'all' && hasMarket ? [{ type: 'market', key: 'market' }] : [];
     let day: string | null = null;
     for (const item of scoped) {
@@ -80,17 +97,21 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   }, [activity, filter, hasMarket]);
   const toggle = useCallback((item: InAppNotification) => {
     if (item.readAtMs === null) markInAppNotificationRead(item.id);
-    if (item.kind === 'price-alert') {
-      void openTriggered(item.id.slice('price-alert:'.length)).then((opened) => {
-        if (!opened) setOpenId((current) => current === item.id ? null : item.id);
-      }).catch(() => undefined);
+    // Decided on the tap, never after a request: an alert still on hand opens its market; anything else
+    // opens or closes its details on this frame. Waiting on a refresh to find out held every tap of an
+    // older alert for the length of a round trip.
+    if (item.kind === 'price-alert' && triggeredAlerts.has(item.id)) {
+      void openTriggered(item.id.slice('price-alert:'.length)).catch(() => undefined);
       return;
     }
     setOpenId((current) => (current === item.id ? null : item.id));
-  }, [openTriggered]);
+  }, [openTriggered, triggeredAlerts]);
   const chips = useMemo<readonly FilterChip<ReadFilter>[]>(() => [
     { id: 'all', label: 'All', icon: 'bell', tone: 'gold' },
     { id: 'unread', label: 'Unread', icon: 'info', tone: 'violet', count: unread === 0 ? undefined : unread },
+    { id: 'alerts', label: 'Price alerts', icon: 'dollar', tone: 'green' },
+    { id: 'trades', label: 'Trades', icon: 'leverage', tone: 'orange' },
+    { id: 'wallet', label: 'Wallet', icon: 'transfer', tone: 'sky' },
   ], [unread]);
   const renderItem = useCallback<ListRenderItem<Entry>>(({ item: entry }) => {
     if (entry.type === 'market') return <MarketBlock market={market} />;
@@ -112,7 +133,23 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   return (
     <View accessibilityViewIsModal style={styles.panel}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>Notifications</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>Notifications</Text>
+        {/* The sheet's two actions as icon keys beside the close, so the filters get the whole row. */}
+        {unread > 0 ? (
+          <Animated.View {...(reduceMotion ? {} : { entering: FadeIn.duration(motion.valueFadeMs), exiting: FadeOut.duration(motion.valueFadeMs) })}>
+            <HeaderKey
+              hint={`Marks all ${unread} unread as read`}
+              icon="readAll"
+              label="Read all"
+              onPress={markAllInAppNotificationsRead}
+            />
+          </Animated.View>
+        ) : null}
+        <HeaderKey
+          icon="settings"
+          label="Manage price alerts"
+          onPress={() => { closeNotificationsPanel(); openPriceAlerts('manage'); }}
+        />
         {/* A flat X on a solid white disc: the same close every card in the app has. */}
         <PressableScale
           accessibilityLabel="Close notifications"
@@ -127,40 +164,12 @@ export const NotificationsSheet = memo(function NotificationsSheet({
           </Svg>
         </PressableScale>
       </View>
-      {/* The chips on the left; Read all and Manage alerts at the right of the same row, as pills
-          at the chips' height, so the header keeps only the title and the close. */}
-      <View style={styles.filters}>
-        <View style={styles.chips}>
-          <FilterChips chips={chips} inset={spacing.md} onSelect={setFilter} selected={filter} />
-        </View>
-        {unread > 0 ? (
-          <Animated.View {...(reduceMotion ? {} : { entering: FadeIn.duration(motion.valueFadeMs), exiting: FadeOut.duration(motion.valueFadeMs) })}>
-            <PressableScale
-              accessibilityHint={`Marks all ${unread} unread as read`}
-              accessibilityLabel="Read all"
-              accessibilityRole="button"
-              hitSlop={4}
-              onPress={markAllInAppNotificationsRead}
-              style={styles.readAll}
-            >
-              <Text style={styles.readAllText}>Read all</Text>
-            </PressableScale>
-          </Animated.View>
-        ) : null}
-        <PressableScale
-          accessibilityLabel="Manage alerts"
-          accessibilityRole="button"
-          hitSlop={4}
-          onPress={() => { closeNotificationsPanel(); openPriceAlerts('manage'); }}
-          style={styles.readAll}
-        >
-          <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.readAllText}>Manage alerts</Text>
-        </PressableScale>
-      </View>
+      {/* The subcategories on one line across the sheet, scrolling sideways when they run past it. */}
+      <FilterChips chips={chips} inset={spacing.md} onSelect={setFilter} selected={filter} />
       {empty ? (
         // A fixed resting size, so an emptied panel glides down to one height rather than collapsing.
         <Animated.View key={`empty:${filter}`} {...(reduceMotion ? {} : { entering: LIST_IN })} style={styles.emptyBox}>
-          <EmptyResult icon="bell" style={styles.empty} title={filter === 'unread' ? 'All caught up' : 'No notifications yet'} />
+          <EmptyResult icon="bell" style={styles.empty} title={EMPTY_TITLE[filter]} />
         </Animated.View>
       ) : (
         // Keyed by the filter, so switching fades the new list in while the card glides to its height.
@@ -191,6 +200,31 @@ export const NotificationsSheet = memo(function NotificationsSheet({
     </View>
   );
 });
+
+/**
+ * One of the header's actions: a white disc the size of the close, a line icon in the primary ink
+ * (16.9:1 on white), its name read aloud. 48 to touch with its slop.
+ */
+function HeaderKey({ hint, icon, label, onPress }: {
+  readonly hint?: string;
+  readonly icon: LineIconName;
+  readonly label: string;
+  readonly onPress: () => void;
+}) {
+  return (
+    <PressableScale
+      {...(hint === undefined ? {} : { accessibilityHint: hint })}
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={onPress}
+      pressedScale={0.9}
+      style={styles.close}
+    >
+      <LineIcon color={colors.textPrimary} name={icon} size={dp(18)} />
+    </PressableScale>
+  );
+}
 
 function entryKey(entry: Entry): string {
   return entry.key;
@@ -289,10 +323,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: spacing.xs,
     paddingHorizontal: spacing.md,
   },
-  // Poppins Bold 20, 15.9:1 on the grey card. It takes the room, so the X sits at the right.
+  // Poppins Bold 20, 15.9:1 on the grey card. It takes the room, so the keys sit at the right.
   title: { ...typography.navTitle, flex: 1, minWidth: 0, color: colors.textPrimary },
   close: {
     width: CLOSE_SIZE,
@@ -302,18 +336,6 @@ const styles = StyleSheet.create({
     borderRadius: CLOSE_SIZE / 2,
     backgroundColor: light.sheet,
   },
-  // The chips' row: they scroll in the room left of Read all, which ends on the header's 16 edge.
-  filters: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingRight: spacing.md },
-  chips: { flex: 1, minWidth: 0 },
-  // A solid white pill on the grey card at the chips' 36 height, the label in violet ink (6.6:1).
-  readAll: {
-    minHeight: dp(36),
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: light.sheet,
-  },
-  readAllText: { ...typography.notificationTitle, color: light.link },
   scroll: { flexGrow: 0, flexShrink: 1 },
   list: { gap: spacing.xs, paddingTop: spacing.xxs, paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
   emptyBox: { height: EMPTY_HEIGHT - dp(112), justifyContent: 'center' },

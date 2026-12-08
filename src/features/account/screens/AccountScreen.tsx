@@ -6,7 +6,6 @@ import { Linking, StyleSheet } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
-import { layoutMorph } from '@/components/motion/layoutMorph';
 import { RiseInView } from '@/components/motion/RiseInView';
 import { readAppConfig } from '@/config/appConfig';
 import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
@@ -114,7 +113,7 @@ export function AccountScreen() {
       >
 
         {recoveryAction === null ? null : (
-          <RiseInView layout={layoutMorph()} style={gutter}>
+          <RiseInView animateLayout style={gutter}>
             <SettingsGroup title="Needs attention">
               <SettingsRow
                 icon="retry"
@@ -126,7 +125,7 @@ export function AccountScreen() {
           </RiseInView>
         )}
 
-        <RiseInView delay={motion.rise.stagger} layout={layoutMorph()} style={gutter}>
+        <RiseInView animateLayout delay={motion.rise.stagger} style={gutter}>
           <SettingsGroup title="Support">
             {/* The address is printed on the row rather than hidden behind the label, so it can be
                 read and typed elsewhere when no mail client is set up on the device. */}
@@ -149,7 +148,7 @@ export function AccountScreen() {
           </SettingsGroup>
         </RiseInView>
 
-        <RiseInView delay={motion.rise.stagger * 2} layout={layoutMorph()} style={gutter}>
+        <RiseInView animateLayout delay={motion.rise.stagger * 2} style={gutter}>
           <SettingsGroup title="Account">
             <SettingsRow
               accessibilityHint="Ends the Privy session on this device"
@@ -162,7 +161,7 @@ export function AccountScreen() {
           </SettingsGroup>
         </RiseInView>
 
-        <RiseInView delay={motion.rise.stagger * 3} layout={layoutMorph()} style={gutter}>
+        <RiseInView animateLayout delay={motion.rise.stagger * 3} style={gutter}>
           <SettingsGroup title="About">
             {/* The build, where iOS keeps it: a row with the number on the right. */}
             <SettingsRow icon="info" label="Version" value={version} />

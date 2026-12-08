@@ -1,4 +1,22 @@
-import { parseCoinGeckoNews, parsePublicMarketBriefing } from '../../../workers/gateway/src/marketBriefing';
+import { parseCoinGeckoNews, parsePublicMarketBriefing, selectTokenNews } from '../../../workers/gateway/src/marketBriefing';
+
+it('keeps news for the exact CoinGecko ID and removes older and duplicate stories', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  const article = (id: string, url: string, postedAt: string, type = 'news') => ({
+    title: 'Market coverage', url: `https://example.com/${url}`, posted_at: postedAt,
+    source_name: 'Publisher', related_coin_ids: [id], type,
+  });
+  const matchingDate = '2026-12-07T12:00:00Z';
+  const feed = parseCoinGeckoNews([
+    article('useless-3', 'related?utm_source=feed', matchingDate),
+    article('useless-3', 'related', matchingDate),
+    article('useless-coin', 'same-ticker', matchingDate),
+    article('useless-3', 'guide', matchingDate, 'guide'),
+    article('useless-3', 'older', '2026-10-02T12:00:00Z'),
+  ], now);
+  expect(selectTokenNews(feed, 'useless-3', now).map((item) => item.url))
+    .toEqual(['https://example.com/related?utm_source=feed']);
+});
 
 it('normalizes public RSS news and keeps timed high-impact U.S. events within 30 days either way', () => {
   const now = Date.parse('2026-08-08T12:00:00Z');

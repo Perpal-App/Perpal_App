@@ -1,5 +1,4 @@
 /** What other parts of the app may use from the portfolio feature. */
-export { ActionCardHost } from '@/features/portfolio/components/ActionCardHost';
 export { CardField } from '@/features/portfolio/components/cardForm/CardField';
 export {
   fallbackTradeHistory,
@@ -10,7 +9,8 @@ export {
 export { ActivityRow } from '@/features/portfolio/components/ActivityRow';
 export { ActivityDetailsDialog } from '@/features/portfolio/components/ActivityDetailsCard';
 export { useSolanaWalletActivity } from '@/features/portfolio/hooks/useSolanaWalletActivity';
-export { TokenPickerRow } from '@/features/portfolio/components/TokenPickerRow';
+export { TokenPickerRow, type TokenRowMarket } from '@/features/portfolio/components/TokenPickerRow';
 export { TokenPickerSkeletonRow, trendingTokenMarket } from '@/features/portfolio/components/SwapTokenSelector';
 export { useTrendingSwapFeed } from '@/features/portfolio/hooks/useTrendingSwapFeed';
 export { TokenLogo } from '@/features/portfolio/components/TokenLogo';
+export { useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';

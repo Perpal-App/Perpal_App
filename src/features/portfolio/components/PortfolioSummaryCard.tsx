@@ -10,6 +10,7 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { money, totalFunds } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { BalanceFigure } from '@/features/portfolio/components/BalanceFigure';
+import { WalletNoteArt } from '@/features/portfolio/components/WalletNoteArt';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { openActionCard } from '@/storage/actionCard';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
@@ -60,6 +61,8 @@ export function PortfolioSummaryCard({
   };
   return (
     <View style={styles.card}>
+      {/* The card's print, under everything on it. */}
+      <WalletNoteArt />
       <View style={styles.top}>
         <PressableScale
           accessibilityHint="Shows where your balance is held"
@@ -150,15 +153,17 @@ function Action({ disabled = false, hint, icon, label, onPress }: {
 const FIGURE_IN = FadeIn.duration(motion.valueFadeMs);
 
 const styles = StyleSheet.create({
-  // Flat: one near-black face on the page (15.2:1 against it), the 32 corner, 20 inside.
+  // Flat: one near-black face on the page (15.2:1 against it) printed with a dollar note, the 32 corner
+  // clipping the print, 20 inside.
   card: {
+    overflow: 'hidden',
     gap: spacing.md,
     padding: spacing.lg,
     borderRadius: radii.panel,
     borderCurve: 'continuous',
     backgroundColor: light.wallet.face,
   },
-  top: { flexDirection: 'row', justifyContent: 'space-between' },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   // A round key one step lighter than the face, the mark white on it (12.5:1). 44 to touch with its slop.
   key: { width: KEY, height: KEY, alignItems: 'center', justifyContent: 'center', borderRadius: KEY / 2, backgroundColor: light.wallet.key },
   // The figure alone, centred (no label: it is the card's subject; screen readers hear what it is).

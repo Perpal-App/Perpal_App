@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { GatewayError, postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { recordClientTelemetry } from '@/integrations/observability/clientTelemetry';
 import {
   isPositiveU64String,
@@ -16,13 +16,15 @@ import {
  */
 const REFRESH_GRACE_MS = 8_000;
 const EXPIRY_MARGIN_MS = 250;
-/** A failed quote retries after 2 s, 4 s, 8 s … at most 15 s apart, while the request stands. */
-const RETRY_BASE_MS = 2_000;
+const RETRY_BASE_MS = 400;
 const RETRY_MAX_MS = 15_000;
+const RATE_LIMIT_RETRY_MS = 2_000;
+const MAX_RECENT_PREVIEWS = 12;
 /** Consecutive failures before the quote is reported unavailable (it keeps retrying behind that). */
 const FAILURES_BEFORE_UNAVAILABLE = 3;
 type QuoteState = WalletSwapPairQuote | 'loading' | 'unavailable';
-type Held = { readonly key: string; readonly state: QuoteState };
+type Request = { readonly key: string };
+type Held = { readonly request: Request; readonly state: QuoteState };
 type WalletSwapQuoteValue = bigint | 'loading' | 'unavailable' | null;
 
 /**
@@ -42,12 +44,15 @@ export function useWalletSwapQuote(
   follow?: string | number | null,
 ): WalletSwapQuoteValue {
   const [quote, setQuote] = useState<Held | null>(null);
+  const [recent, setRecent] = useState<ReadonlyMap<string, WalletSwapPairQuote>>(() => new Map());
   const inputBaseUnits = amount?.toString() ?? '';
   const selfRefresh = follow === undefined;
   const key = `${origin}:${signer?.publicKey ?? ''}:${inputMint}:${outputMint}:${inputBaseUnits}:${follow ?? ''}`;
+  const request = useMemo<Request>(() => ({ key }), [key, signer]);
+  const readRecent = useEffectEvent((requestKey: string) => recent.get(requestKey));
 
   useEffect(() => {
-    if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) return undefined;
+    if (origin === null || signer === null || inputMint === outputMint || !isPositiveU64String(inputBaseUnits)) return undefined;
     const controller = new AbortController();
     const url = new URL(WALLET_SWAP_QUOTE_PATH, origin).toString();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -57,10 +62,10 @@ export function useWalletSwapQuote(
       const pendingState = failures >= FAILURES_BEFORE_UNAVAILABLE ? 'unavailable' : 'loading';
       // A refresh of the same request keeps the quote on screen until the new one lands.
       setQuote((current) => {
-        if (current?.key !== key) return current;
+        if (current?.request !== request) return current;
         if (typeof current.state !== 'string' &&
           current.state.expiresAtMs + REFRESH_GRACE_MS > Date.now()) return current;
-        return current.state === pendingState ? current : { key, state: pendingState };
+        return current.state === pendingState ? current : { request, state: pendingState };
       });
       try {
         const result = await postSignedGatewayRequest<WalletSwapPairQuote | null>({
@@ -80,8 +85,18 @@ export function useWalletSwapQuote(
           remainingMs <= EXPIRY_MARGIN_MS || remainingMs > SWAP_EXIT_QUOTE_TTL_MS + 5_000
         ) throw new Error('Invalid swap quote.');
         failures = 0;
-        setQuote({ key, state: result });
+        setQuote({ request, state: result });
         if (selfRefresh) {
+          setRecent((previous) => {
+            const next = new Map(previous);
+            next.delete(request.key);
+            next.set(request.key, result);
+            if (next.size > MAX_RECENT_PREVIEWS) {
+              const oldest = next.keys().next().value;
+              if (oldest !== undefined) next.delete(oldest);
+            }
+            return next;
+          });
           const durationMs = performance.now() - started;
           const report = () => recordClientTelemetry({ operation: 'swap.quote.preview', outcome: 'ok', durationMs });
           if (typeof requestIdleCallback === 'function') requestIdleCallback(report);
@@ -95,41 +110,60 @@ export function useWalletSwapQuote(
           const refreshAtMs = result.expiresAtMs - EXPIRY_MARGIN_MS;
           timer = refreshAtMs < followUntil
             ? setTimeout(() => void load(activeSigner), Math.max(0, refreshAtMs - Date.now()))
-            : setTimeout(() => setQuote({ key, state: 'unavailable' }), Math.max(0, followUntil - Date.now()));
+            : setTimeout(() => setQuote({ request, state: 'unavailable' }), Math.max(0, followUntil - Date.now()));
           return;
         }
         timer = setTimeout(
           () => void load(activeSigner),
           Math.max(0, result.expiresAtMs - EXPIRY_MARGIN_MS - Date.now()),
         );
-      } catch {
+      } catch (cause) {
         if (controller.signal.aborted) return;
         // One failed refresh is not the end of the quote: keep what is on screen (it reads as
         // refreshing, held), or keep loading, and try again with backoff. Only a run of failures says
         // unavailable, and even then it keeps retrying so it recovers on its own.
         failures += 1;
+        const unavailable = failures >= FAILURES_BEFORE_UNAVAILABLE;
         setQuote((current) => {
-          if (failures < FAILURES_BEFORE_UNAVAILABLE && current?.key === key && typeof current.state !== 'string' &&
+          if (!unavailable && current?.request === request && typeof current.state !== 'string' &&
             current.state.expiresAtMs + REFRESH_GRACE_MS > Date.now()) return current;
-          return { key, state: failures >= FAILURES_BEFORE_UNAVAILABLE ? 'unavailable' : 'loading' };
+          return { request, state: unavailable ? 'unavailable' : 'loading' };
         });
-        const retryDelay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (failures - 1));
-        timer = setTimeout(() => void load(activeSigner), retryDelay * (0.8 + Math.random() * 0.2));
+        const base = cause instanceof GatewayError && cause.status === 429 ? RATE_LIMIT_RETRY_MS : RETRY_BASE_MS;
+        const backoffMs = Math.min(RETRY_MAX_MS, base * 2 ** (failures - 1));
+        const retryAfterMs = cause instanceof GatewayError ? cause.retryAfterMs ?? 0 : 0;
+        const delayMs = Math.max(retryAfterMs, backoffMs * (1 + Math.random() * 0.2));
+        if (typeof follow !== 'number' || Date.now() + delayMs < follow) {
+          timer = setTimeout(() => void load(activeSigner), delayMs);
+        } else {
+          timer = setTimeout(() => setQuote({ request, state: 'unavailable' }), Math.max(0, follow - Date.now()));
+        }
       }
     }
 
-    void load(signer);
+    const cached = selfRefresh ? readRecent(request.key) : undefined;
+    if (cached !== undefined && cached.expiresAtMs - EXPIRY_MARGIN_MS > Date.now()) {
+      setQuote({ request, state: cached });
+      timer = setTimeout(() => void load(signer), Math.max(0, cached.expiresAtMs - EXPIRY_MARGIN_MS - Date.now()));
+    } else {
+      void load(signer);
+    }
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [follow, inputMint, outputMint, inputBaseUnits, key, origin, selfRefresh, signer]);
+  }, [follow, inputMint, outputMint, inputBaseUnits, origin, request, selfRefresh, signer]);
 
   if (amount === null || amount <= 0n) return null;
-  if (origin === null || signer === null || !isPositiveU64String(inputBaseUnits)) {
+  if (origin === null || signer === null || inputMint === outputMint || !isPositiveU64String(inputBaseUnits)) {
     return 'unavailable';
   }
-  if (quote?.key !== key) return 'loading';
+  if (quote?.request !== request) {
+    const cached = selfRefresh ? recent.get(request.key) : undefined;
+    return cached !== undefined && cached.expiresAtMs - EXPIRY_MARGIN_MS > Date.now()
+      ? BigInt(cached.outputBaseUnits)
+      : 'loading';
+  }
   if (typeof quote.state === 'string') return quote.state;
   if (!selfRefresh && typeof follow === 'number' && follow <= Date.now()) return 'unavailable';
   if (quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';

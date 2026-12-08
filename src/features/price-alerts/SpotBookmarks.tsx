@@ -36,12 +36,20 @@ export function useSpotBookmarks(owner: string | null): readonly AlertAsset[] {
   return state?.owner === owner ? state.assets : EMPTY;
 }
 
-export function PriceAlertBell({ asset, onPress }: { readonly asset: AlertAsset; readonly onPress: () => void }) {
+/**
+ * The price-alert key: the 3D bell. `compact` draws it in a 32 slot inside a card (48 to touch with its
+ * slop), beside the bookmark star, instead of a full 48 key of its own.
+ */
+export function PriceAlertBell({ asset, compact = false, onPress }: {
+  readonly asset: AlertAsset;
+  readonly compact?: boolean;
+  readonly onPress: () => void;
+}) {
   return (
     <Pressable accessibilityLabel={`Set ${alertAssetSymbol(asset)} price alert`} accessibilityRole="button"
-      onPress={onPress} style={styles.key}>
+      hitSlop={compact ? 8 : undefined} onPress={onPress} style={compact ? styles.compactKey : styles.key}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon3D name="bell" size={dp(24)} />
+        <Icon3D name="bell" size={compact ? dp(22) : dp(24)} />
       </View>
     </Pressable>
   );
@@ -105,6 +113,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: radii.panel, backgroundColor: light.sheet, padding: spacing.sm },
   body: { flex: 1, minWidth: 0, gap: spacing.xxs },
   key: { minWidth: layout.minTouchTarget, minHeight: layout.minTouchTarget, alignItems: 'center', justifyContent: 'center' },
+  compactKey: { width: dp(32), height: dp(32), alignItems: 'center', justifyContent: 'center' },
   title: { ...typography.rowLabel, color: colors.textPrimary },
   caption: { ...typography.caption, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
 });

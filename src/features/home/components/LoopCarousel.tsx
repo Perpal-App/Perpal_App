@@ -1,10 +1,11 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Platform, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
+  runOnJS,
   scrollTo,
   useAnimatedReaction,
   useAnimatedRef,
@@ -16,7 +17,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
-import { colors, light, motion, spacing } from '@/theme/tokens';
+import { colors, layout, light, motion, spacing } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
 const GAP = spacing.xs;
@@ -33,9 +34,8 @@ const DOT_ACTIVE = dp(20);
  * fading into the page, and page dots under it.
  *
  * It turns in a loop: after the last card comes the first again, in the same direction, never a rewind.
- * The row holds the set three times over and stays in the middle copy; whenever it settles in an outer
- * copy it is moved, without animation, to the same card in the middle one. The copies are identical, so
- * the move cannot be seen, and screen readers are only given the middle copy.
+ * The row has wraparound cards on either side. When it settles on one, it jumps to the matching card
+ * in the main set. Each wrapped page has its matching neighbour in the gutter during the jump.
  *
  * Swipe to move a page at a time, or let it move on by itself every `motion.banner.autoplayMs` while
  * Home is in front. The glide is driven on the UI thread (`glideMs`, ease-in-out), the same pace on both
@@ -44,7 +44,7 @@ const DOT_ACTIVE = dp(20);
  * autoplay under reduce motion. The dots' pill and the side cards' scale follow the scroll on the UI
  * thread. Cards are stretched to the tallest one's height, so the row is one size.
  */
-export function LoopCarousel<T>({ accessibilityLabel, autoplayOffsetMs = 0, dots = true, gutter, items, keyOf, renderItem }: {
+export function LoopCarousel<T>({ accessibilityLabel, autoplayOffsetMs = 0, dots = true, gutter, items, keyOf, renderItem, windowImages = false }: {
   readonly accessibilityLabel: string;
   /** Shifts this carousel's beat against another on the same screen, so they never turn together. */
   readonly autoplayOffsetMs?: number;
@@ -53,20 +53,35 @@ export function LoopCarousel<T>({ accessibilityLabel, autoplayOffsetMs = 0, dots
   readonly gutter: number;
   readonly items: readonly T[];
   readonly keyOf: (item: T) => string;
-  readonly renderItem: (item: T, hold: () => void) => ReactNode;
+  readonly renderItem: (item: T, hold: () => void, loadImage: boolean) => ReactNode;
+  /** Mount photos around the current page while keeping every card's layout in the row. */
+  readonly windowImages?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const window = useWindowDimensions();
-  const [width, setWidth] = useState(() => window.width);
+  const [width, setWidth] = useState(() => Math.round(Math.min(window.width, layout.maxContentWidth)));
   const card = Math.max(0, width - gutter * 2);
   const page = card + GAP;
   const count = items.length;
   const looping = count > 1;
-  const copies = looping ? [0, 1, 2] : [1];
-  const home = looping ? count : 0;
+  const home = looping ? Math.min(2, count) : 0;
+  const before = looping ? items.slice(-home) : [];
+  const after = looping ? items.slice(0, home) : [];
   const scroll = useAnimatedRef<Animated.ScrollView>();
   const offset = useSharedValue(home * page);
-  // The page the row is on, counted across all three copies; it rests in the middle one.
+  const initialOffset = useRef({ x: home * page, y: 0 }).current;
+  const [imagePage, setImagePage] = useState(home);
+  // Only cross to JavaScript at page boundaries. The glide and scales still run frame by frame natively.
+  useAnimatedReaction(
+    () => windowImages && page > 0 ? Math.round(offset.get() / page) : home,
+    (next, previous) => {
+      if (windowImages && next !== previous) runOnJS(setImagePage)(next);
+    },
+  );
+  // Preload the destination of an invisible wrap jump before the scroll settles there.
+  const centredImagePage = looping ? home + wrapIndex(imagePage - home, count) : home;
+  const geometry = useRef({ count, home, page });
+  // The page the row is on, including the wraparound cards.
   const index = useRef(home);
   const heldUntil = useRef(0);
   const onScroll = useAnimatedScrollHandler((event) => {
@@ -92,16 +107,21 @@ export function LoopCarousel<T>({ accessibilityLabel, autoplayOffsetMs = 0, dots
   // Back to the same card in the middle copy, instantly, so the loop can go on either way.
   const recentre = useCallback(() => {
     if (!looping) return;
-    const wrapped = ((index.current % count) + count) % count + count;
+    const wrapped = home + wrapIndex(index.current - home, count);
     if (wrapped === index.current) return;
     index.current = wrapped;
     scroll.current?.scrollTo({ x: wrapped * page, animated: false });
-  }, [count, looping, page, scroll]);
-  // On first layout, if the column's width changes, or if the set changes size, sit on a middle page.
+  }, [count, home, looping, page, scroll]);
+  // The native initial offset already positions the first page. Reposition only if its geometry changes.
   useEffect(() => {
-    if (index.current >= count * copies.length) index.current = home;
+    const previous = geometry.current;
+    if (previous.count === count && previous.home === home && previous.page === page) return;
+    const current = previous.count === 0 ? 0 : wrapIndex(index.current - previous.home, previous.count);
+    geometry.current = { count, home, page };
+    index.current = home + Math.min(current, Math.max(0, count - 1));
+    if (windowImages) setImagePage(index.current);
     scroll.current?.scrollTo({ x: index.current * page, animated: false });
-  }, [copies.length, count, home, page, scroll]);
+  }, [count, home, page, scroll, windowImages]);
   // Autoplay only while Home is the screen in front.
   useFocusEffect(useCallback(() => {
     if (reduceMotion || !looping) return undefined;
@@ -133,7 +153,7 @@ export function LoopCarousel<T>({ accessibilityLabel, autoplayOffsetMs = 0, dots
           ref={scroll}
           accessibilityLabel={accessibilityLabel}
           contentContainerStyle={[styles.row, { paddingHorizontal: gutter }]}
-          contentOffset={{ x: home * page, y: 0 }}
+          contentOffset={initialOffset}
           decelerationRate="fast"
           disableIntervalMomentum
           horizontal
@@ -144,24 +164,34 @@ export function LoopCarousel<T>({ accessibilityLabel, autoplayOffsetMs = 0, dots
           onScroll={onScroll}
           onScrollBeginDrag={hold}
           onTouchStart={hold}
+          removeClippedSubviews={Platform.OS === 'android'}
           scrollEnabled={looping}
           scrollEventThrottle={16}
           showsHorizontalScrollIndicator={false}
           snapToInterval={page}
         >
-          {copies.flatMap((copy) => items.map((item, at) => (
-            <Slot
-              hidden={copy !== 1}
-              key={`${copy}:${keyOf(item)}`}
-              last={copy === copies[copies.length - 1] && at === count - 1}
-              offset={offset}
-              page={page}
-              position={(looping ? copy : 0) * count + at}
-              width={card}
-            >
-              {renderItem(item, hold)}
-            </Slot>
-          )))}
+          {[before, items, after].flatMap((group, groupIndex) => {
+            const start = groupIndex === 0 ? 0 : groupIndex === 1 ? home : home + count;
+            return group.map((item, at) => {
+              const position = start + at;
+              const loadImage = !windowImages
+                || Math.abs(position - imagePage) <= 1
+                || Math.abs(position - centredImagePage) <= 1;
+              return (
+                <Slot
+                  hidden={groupIndex !== 1}
+                  key={`${groupIndex}:${keyOf(item)}`}
+                  last={position === count + 2 * home - 1}
+                  offset={offset}
+                  page={page}
+                  position={position}
+                  width={card}
+                >
+                  {renderItem(item, hold, loadImage)}
+                </Slot>
+              );
+            });
+          })}
         </Animated.ScrollView>
         {/* The gutters fade into the page on both sides, over the neighbours, never over the front card. */}
         <LinearGradient
@@ -182,6 +212,10 @@ export function LoopCarousel<T>({ accessibilityLabel, autoplayOffsetMs = 0, dots
       {looping && dots ? <PageDots count={count} offset={offset} page={page} /> : null}
     </View>
   );
+}
+
+function wrapIndex(index: number, count: number): number {
+  return ((index % count) + count) % count;
 }
 
 /** A card's place in the row: its width, the gap after it, and its scale by how far it is from front. */

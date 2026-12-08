@@ -10,7 +10,7 @@ preview_urls = false
 [env.mainnet]
 name = "perpal-gateway-mainnet"
 workers_dev = true
-compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat", "enable_request_signal"]
 
 [env.mainnet.vars]
 SOLANA_CLUSTER = "mainnet"

@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -26,14 +27,25 @@ import { motion } from '@/theme/tokens';
  * Folded, it is hidden from assistive tech and takes no touches. Under reduce motion it folds and unfolds at
  * once.
  */
+/**
+ * `fold` fades the content over the fold itself, the way iOS opens a disclosure group: in on an ease-out
+ * across the first part of the opening, and out across the whole closing on an ease-in, so the content is
+ * clipped away by the closing frame instead of vanishing first and leaving an empty frame to shrink.
+ */
+const FOLD_IN = { duration: Math.round(motion.cardResize.ms * 0.7), easing: Easing.out(Easing.cubic) } as const;
+const FOLD_OUT = { duration: motion.cardResize.ms, easing: Easing.in(Easing.quad) } as const;
+
 export function Collapsible({
   children,
   collapsed,
+  fade: fadeMode = 'quick',
   grow = false,
   spaceAfter = 0,
 }: {
   readonly children: ReactNode;
   readonly collapsed: boolean;
+  /** `quick` (default): a short fade either way. `fold`: the fade spans the fold (see above). */
+  readonly fade?: 'quick' | 'fold';
   /** Takes the column's spare height while open. */
   readonly grow?: boolean;
   readonly spaceAfter?: number;
@@ -43,8 +55,9 @@ export function Collapsible({
 
   useEffect(() => {
     const target = collapsed ? 0 : 1;
-    shown.set(reduceMotion ? target : withTiming(target, { duration: motion.rowSwap.fadeMs }));
-  }, [collapsed, reduceMotion, shown]);
+    const timing = fadeMode === 'fold' ? (collapsed ? FOLD_OUT : FOLD_IN) : { duration: motion.rowSwap.fadeMs };
+    shown.set(reduceMotion ? target : withTiming(target, timing));
+  }, [collapsed, fadeMode, reduceMotion, shown]);
 
   const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
 

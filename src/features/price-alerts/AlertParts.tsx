@@ -3,6 +3,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { SkeletonText } from '@/components/feedback/Skeleton';
+import { LineIcon, type LineIconName } from '@/assets/svg/line/LineIcon';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
@@ -20,11 +22,23 @@ import { dp } from '@/theme/density';
 import { FitText } from '@/components/ui/FitText';
 
 const LOGO = dp(36);
+const KEY = dp(36);
+const KEY_ICON = dp(20);
+
+/** An action on a row: what it does (read aloud and used as its name), its line icon, and its handler. */
+export type AlertRowAction = {
+  readonly label: string;
+  readonly icon: LineIconName;
+  readonly onPress: () => void;
+  readonly disabled?: boolean;
+  readonly tone?: 'danger' | undefined;
+};
 
 /**
  * The price-alert card's shared parts, in the swap card's look: rows are flat grey keys on the card's
  * near-white face (never white on white), each with its mark, its name, and what it does at the right;
- * actions are small white pills on those keys or round grey keys in the header.
+ * a row's actions are round white icon keys, a row that opens something is pressed as a whole, and the
+ * header's one action is a small grey pill.
  */
 
 /** The card's header: its title, and one action at the right as a small grey pill (`My alerts 2`). */
@@ -87,6 +101,51 @@ export function Notice({ text }: { readonly text: string }) {
   );
 }
 
+/**
+ * The asset an alert is for, at the top of the setup: a grey key with its logo, ticker over name, and its
+ * price now at the right (cents from $1 up). Pressing it changes the asset, as its chevron says; with no
+ * `onChange` (editing an alert) it is a plain key without one. `price` is null while it loads.
+ */
+export function AssetKey({ asset, disabled, logos, onChange, price }: {
+  readonly asset: AlertAsset;
+  readonly disabled: boolean;
+  readonly logos: ReadonlyMap<string, string>;
+  readonly onChange: (() => void) | undefined;
+  readonly price: string | 'unavailable' | null;
+}) {
+  const content = (
+    <>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><AssetMark asset={asset} logos={logos} /></View>
+      <View style={styles.copy}>
+        <Text numberOfLines={1} style={styles.rowTitle}>{alertAssetSymbol(asset)}</Text>
+        <Text numberOfLines={1} style={styles.rowDetail}>{alertAssetName(asset)}</Text>
+      </View>
+      {price === null ? (
+        <SkeletonText align="right" metrics={typography.rowFigure} width={dp(88)} />
+      ) : (
+        <Text numberOfLines={1} style={styles.price}>{price === 'unavailable' ? '—' : price}</Text>
+      )}
+      {onChange === undefined ? null : <Ionicons color={colors.textMuted} name="chevron-forward" size={dp(18)} />}
+    </>
+  );
+  const label = `${alertAssetName(asset)}, ${price === null ? 'checking price' : price === 'unavailable' ? 'price unavailable' : `now ${price}`}`;
+  if (onChange === undefined) return <View accessibilityLabel={label} accessible style={styles.row}>{content}</View>;
+  return (
+    <PressableScale
+      accessibilityHint="Choose another token"
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onChange}
+      pressedScale={0.985}
+      style={styles.row}
+    >
+      {content}
+    </PressableScale>
+  );
+}
+
 /** One asset to pick: a grey key with its mark, ticker over name, and a chevron. */
 export function AssetRow({ asset, detail, logos, onPress }: {
   readonly asset: AlertAsset;
@@ -112,19 +171,28 @@ export function AssetRow({ asset, detail, logos, onPress }: {
   );
 }
 
-/** A line in the manage list: its 3D mark, title, an optional line under it, and its actions as pills. */
-export function AlertRow({ actions, detail, icon, mark, title, tone }: {
-  readonly actions: readonly { readonly label: string; readonly onPress: () => void; readonly disabled?: boolean; readonly tone?: 'danger' | undefined }[];
+/**
+ * A line in the manage list: its mark, title, an optional line under it, and its actions as round icon
+ * keys. A row that opens something (a triggered alert opens its market) is pressed as a whole, so it has
+ * no Open button; its keys still take their own presses.
+ */
+export function AlertRow({ actions, detail, disabled = false, icon, mark, onPress, opens, title, tone }: {
+  readonly actions: readonly AlertRowAction[];
   readonly detail?: string | undefined;
+  /** The row's own press is off for now (a save in flight); its keys carry their own state. */
+  readonly disabled?: boolean;
   readonly icon: Icon3DName;
   /** Drawn in place of the 3D mark: a token's own logo. */
   readonly mark?: ReactNode;
+  /** Pressing the row opens this; `opens` says what, for the screen reader (`Opens SOL`). */
+  readonly onPress?: (() => void) | undefined;
+  readonly opens?: string | undefined;
   readonly title: string;
   /** `danger` says the detail line is a problem to act on (the loss red). */
   readonly tone?: 'danger' | undefined;
 }) {
-  return (
-    <View style={styles.row}>
+  const content = (
+    <>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{mark ?? <Icon3D name={icon} size={dp(28)} />}</View>
       <View style={styles.copy}>
         {/* One line each, always: the words are kept short, and on a narrow phone or at a large text
@@ -135,9 +203,45 @@ export function AlertRow({ actions, detail, icon, mark, title, tone }: {
         )}
       </View>
       <View style={styles.actions}>
-        {actions.map((action) => <Pill key={action.label} {...action} />)}
+        {actions.map((action) => <IconKey key={action.label} {...action} />)}
       </View>
-    </View>
+    </>
+  );
+  if (onPress === undefined) return <View style={styles.row}>{content}</View>;
+  return (
+    <PressableScale
+      accessibilityHint={opens === undefined ? undefined : `Opens ${opens}`}
+      accessibilityLabel={detail === undefined ? title : `${title}, ${detail}`}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      pressedScale={0.985}
+      style={styles.row}
+    >
+      {content}
+    </PressableScale>
+  );
+}
+
+/**
+ * A row's action as a round white key on the grey row with a line icon: the label is its name for the
+ * screen reader. 36 across, 48 to touch with its slop.
+ */
+function IconKey({ disabled = false, icon, label, onPress, tone }: AlertRowAction) {
+  return (
+    <PressableScale
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={6}
+      onPress={onPress}
+      pressedScale={0.9}
+      style={[styles.key, disabled && styles.disabled]}
+    >
+      <LineIcon color={tone === 'danger' ? colors.negative : colors.textPrimary} name={icon} size={KEY_ICON} />
+    </PressableScale>
   );
 }
 
@@ -235,8 +339,13 @@ const styles = StyleSheet.create({
   // Poppins SemiBold 16 (14.8:1 on the key); the line under it in the secondary ink (6.3:1).
   rowTitle: { ...typography.optionTitle, color: colors.textPrimary },
   rowDetail: { ...typography.newsMeta, color: colors.textSecondary },
-  // The pills never shrink or wrap; the words beside them give way instead.
-  actions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
+  // The price now, tabular, in the primary ink (14.8:1 on the key); it never gives way to the name.
+  price: { ...typography.rowFigure, flexShrink: 0, color: colors.textPrimary },
+  // The keys never shrink; the words beside them give way instead.
+  actions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  // A round white key on the grey row (the same white-on-grey as the pills), the icon in the primary ink
+  // (16.9:1 on white) or the loss red for removing (5.8:1).
+  key: { width: KEY, height: KEY, alignItems: 'center', justifyContent: 'center', borderRadius: KEY / 2, backgroundColor: light.sheet },
   // A white pill on the grey key, 30 tall (42 to touch with its slop).
   pill: { minHeight: dp(30), justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.sheet },
   pillText: { ...typography.chipLabel, color: colors.textPrimary },

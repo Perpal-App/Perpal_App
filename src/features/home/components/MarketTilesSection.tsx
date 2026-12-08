@@ -1,9 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
-  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -23,6 +22,7 @@ import { readMarketBookmarks, subscribeMarketBookmarks, toggleMarketBookmark } f
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import { dp } from '@/theme/density';
+import { FitText } from '@/components/ui/FitText';
 
 /** One market and the venue's current reading for it. */
 export type MoverEntry = {
@@ -32,9 +32,9 @@ export type MoverEntry = {
 
 type TileFilter = 'gainers' | 'losers' | 'volume' | 'bookmarks';
 const FILTERS: readonly PillOption<TileFilter>[] = [
+  { id: 'volume', label: 'Top volume' },
   { id: 'gainers', label: 'Gainers' },
   { id: 'losers', label: 'Losers' },
-  { id: 'volume', label: 'Top volume' },
   { id: 'bookmarks', label: 'Bookmarks' },
 ];
 /** Enough to swipe through, few enough to stay a glance. */
@@ -57,14 +57,10 @@ const MINUS = '\u2212';
  *
  * The row is a plain native scroll, swiped by hand only, snapping tile to tile, so it moves at the
  * display's rate under the finger. It runs to the screen's edges with the first tile on the gutter.
- * Switching a filter is one ordinary render, started on the tap: the old set is hidden at once on the UI
- * thread, the new set is drawn at the row's start, and it fades and drifts in (`tilesInMs`) from its first
- * frame. There is no exit to wait out and no deferred update for the feed's ticks to starve, so the tiles
- * land with the pill. Tiles are keyed by their place in the row and take only formatted values, so a
- * filter switch only re-renders the ten tiles already mounted (nothing mounts, no animated hooks are
- * rebuilt), and between ticks a tile redraws only when its figures do.
+ * After a filter changes, the new tiles fade in from the start of the row. Tiles are keyed by their
+ * place in the row so they can be reused, and between ticks a tile redraws only when its values change.
  */
-export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
+export const MarketTilesSection = memo(function MarketTilesSection({ entries, gutter, onSelect, pending }: {
   /** Sorted by 24h change, descending. */
   readonly entries: readonly MoverEntry[];
   readonly gutter: number;
@@ -74,21 +70,17 @@ export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
   const reduceMotion = useReducedMotion();
   const { mainWalletAddress } = useTradingSession();
   const spotBookmarks = useSpotBookmarks(mainWalletAddress);
-  const [filter, setFilter] = useState<TileFilter>('gainers');
+  // Opens on the most traded markets.
+  const [filter, setFilter] = useState<TileFilter>('volume');
   const row = useRef<ScrollView>(null);
   const fade = useSharedValue(1);
-  const mounted = useRef(false);
-  // A new set starts at its row's start, put there before it is painted.
+  const previousFilter = useRef(filter);
+  // Start the reveal only when a new filter commits. Tapping the active filter leaves the row visible.
   useLayoutEffect(() => {
-    if (mounted.current) row.current?.scrollTo({ x: 0, animated: false });
-  }, [filter]);
-  // ...and fades and drifts in from the frame it is first painted on. Not on mount: the section's own
-  // entrance covers that.
-  useEffect(() => {
-    if (!mounted.current) {
-      mounted.current = true;
-      return;
-    }
+    if (previousFilter.current === filter) return;
+    previousFilter.current = filter;
+    row.current?.scrollTo({ x: 0, animated: false });
+    if (!reduceMotion) fade.set(0);
     fade.set(reduceMotion ? 1 : withTiming(1, { duration: motion.tiles.tilesInMs, easing: Easing.out(Easing.cubic) }));
   }, [fade, filter, reduceMotion]);
   const rowStyle = useAnimatedStyle(() => ({
@@ -111,20 +103,12 @@ export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
       return entry === undefined ? [] : [entry];
     });
   }, [bookmarks, entries, filter]);
-  // One render, at normal priority: the old set is hidden on the tap (on the UI thread) and the new one
-  // fades in as soon as it is drawn. No wait on an exit animation, no deferred update for the feed's
-  // ticks to starve.
-  const choose = useCallback((next: TileFilter) => {
-    cancelAnimation(fade);
-    if (!reduceMotion) fade.set(0);
-    setFilter(next);
-  }, [fade, reduceMotion]);
   const placeholders = pending && (filter !== 'bookmarks' || bookmarks.length > 0);
 
   return (
     <View style={styles.section}>
       <Text accessibilityRole="header" style={[styles.title, { paddingHorizontal: gutter }]}>Perps</Text>
-      <PillFilters inset={gutter} onSelect={choose} options={FILTERS} selected={filter} />
+      <PillFilters inset={gutter} onSelect={setFilter} options={FILTERS} selected={filter} />
       <Animated.View style={rowStyle}>
       {/* Nothing to show: the full content width, at a tile's height, so the section does not jump. */}
       {!placeholders && visible.length === 0 ? (
@@ -172,9 +156,10 @@ export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
       {filter === 'bookmarks' ? <SpotBookmarks assets={spotBookmarks} gutter={gutter} /> : null}
     </View>
   );
-}
+});
 
-const TILE_HEIGHT = dp(168);
+/** Its natural height: 16 + logo 36 + 8 + ticker 24 + 4 + caption 16 + 12 + price and foot 60 + 16. */
+const TILE_HEIGHT = dp(192);
 
 /**
  * One market as a micro tile. Every prop is a plain value already formatted, so the memo holds across the
@@ -217,24 +202,26 @@ const MarketTile = memo(function MarketTile({
       pressedScale={0.97}
       style={[styles.tile, { backgroundColor: face.face }]}
     >
-      {/* The logo with the ticker beside it, the star at the right. */}
-      <View style={styles.top}>
-        <View style={styles.identity}>
+      {/* The logo and the star on the top line; under them the ticker across the whole tile, so a five-
+          or eight-letter ticker reads in full (beside the logo and the star it had 56 points and was cut
+          to two letters), then the leverage and volume. */}
+      <View style={styles.head}>
+        <View style={styles.top}>
           <MarketLogo size={LOGO} symbol={market.baseAsset} url={market.iconUrl} />
-          <Text numberOfLines={1} style={styles.ticker}>{market.baseAsset}</Text>
+          <StarToggle
+            ink={face.ink}
+            label={bookmarked ? `Remove ${market.baseAsset} from bookmarks` : `Bookmark ${market.baseAsset}`}
+            on={bookmarked}
+            onToggle={() => toggleMarketBookmark(market.venueRef)}
+          />
         </View>
-        <StarToggle
-          ink={face.ink}
-          label={bookmarked ? `Remove ${market.baseAsset} from bookmarks` : `Bookmark ${market.baseAsset}`}
-          on={bookmarked}
-          onToggle={() => toggleMarketBookmark(market.venueRef)}
-        />
-      </View>
-      <View style={styles.name}>
-        <Text numberOfLines={1} style={styles.caption}>
-          <Text style={styles.leverage}>{`${market.maxLeverage}×`}</Text>
-          {` · Vol ${volume}`}
-        </Text>
+        <View style={styles.name}>
+          <FitText minScale={0.75} style={styles.ticker}>{market.baseAsset}</FitText>
+          <Text numberOfLines={1} style={styles.caption}>
+            <Text style={styles.leverage}>{`${market.maxLeverage}×`}</Text>
+            {` · Vol ${volume}`}
+          </Text>
+        </View>
       </View>
       {/* The price on its own line, across the tile, so a large one is never cut; under it the move at the
           left and the open key at the right. */}
@@ -286,13 +273,13 @@ const styles = StyleSheet.create({
     borderRadius: radii.panel,
     borderCurve: 'continuous',
   },
+  // The logo and the star, then the name block 8 under them.
+  head: { gap: spacing.xs },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-  // The logo and the ticker on one centre line, 8 apart; the ticker gives way before the star does.
-  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   name: { gap: spacing.xxs },
   // Neutral inks on every face: the ticker and price in the primary ink (11.4:1 or more), the volume in
   // the secondary (5.3:1 or more).
-  ticker: { ...typography.tileTicker, flexShrink: 1, color: colors.textPrimary },
+  ticker: { ...typography.tileTicker, color: colors.textPrimary },
   caption: { ...typography.tileCaption, color: colors.textSecondary },
   figures: { gap: dp(2) },
   foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },

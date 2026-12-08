@@ -23,20 +23,20 @@ import type { SwapCheckRow } from '@/features/portfolio/components/swapCheckRows
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import type { WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
-  formatSol, formatSwapAmount,
+  formatSol, formatSwapAmount, formatSwapAmountShort,
   parseSwapInput,
 } from '@/features/portfolio/components/walletSwapPresentation';
 import {
   createPrivyVersionedTransactionAuthority,
   isPrivyWalletAddress,
 } from '@/integrations/privy/privySolanaTransactionAuthority';
+import { isPositiveU64String } from '@/integrations/solana/swapExitQuoteProtocol';
 import { submitWalletStablecoinSwap, type WalletStablecoinSwapPlan } from '@/integrations/solana/walletStablecoinSwap';
 import { showAppToast, toastReason } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-const STANDARD_SWAP_FEE_LAMPORTS = 5_000n;
 
 export function WalletSwapPanel({
   balances,
@@ -106,6 +106,7 @@ export function WalletSwapPanel({
     : token.mint === solMint ? walletBalance.solLamports
       : token.mint === usdcMint ? walletBalance.usdcBaseUnits : holdings.get(token.mint)?.baseUnits ?? 0n;
   const sourceBalance = balanceOf(from);
+  const solBalance = walletBalance?.solLamports ?? null;
   const enteredBaseUnits = parseSwapInput(amount, from);
   const amountExceedsBalance = sourceBalance !== null && enteredBaseUnits !== null && enteredBaseUnits > sourceBalance;
   const controlsLocked = submitting || recovery.blocked;
@@ -116,31 +117,53 @@ export function WalletSwapPanel({
     if (!swapInProgress) setHeldPlan(null);
   }, [swapInProgress]);
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
+  const nativeMax = amountMode === 'max' && from.mint === solMint;
+  // A typed amount only needs a Jupiter market quote. SOL Max has no exact amount until fees and rent are reserved.
+  const estimate = useWalletSwapQuote(
+    origin, from.mint, to.mint, controlsLocked || nativeMax ? null : enteredBaseUnits, session.signer,
+  );
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
-    enabled: !controlsLocked && !insufficientSource,
+    enabled: !controlsLocked && !insufficientSource && solBalance !== 0n && (nativeMax || typeof estimate === 'bigint'),
     from,
     mode: amountMode,
     owner,
     rpcUrl,
     signer: session.signer,
-    solBalance: walletBalance?.solLamports ?? null,
+    solBalance,
     sourceBalance,
     swapBuildUrl: config.ok ? config.value.api.swapBuildUrl : null,
     to,
   });
   const { plan } = prepared;
-  const displayedPlan = heldPlan ?? prepared.displayedPlan;
-  // The receive amount can render before accounts, fees, and simulation finish. SOL Max first
-  // needs the fee and rent reserve, so its full wallet balance is not the amount to quote.
-  const previewAmount = displayedPlan === null && !controlsLocked &&
-    (amountMode === 'exact' || from.mint !== solMint || prepared.error !== null) ? enteredBaseUnits : null;
-  const estimate = useWalletSwapQuote(
-    origin, from.mint, to.mint, previewAmount, session.signer,
-  );
+  const fundingCode = prepared.error instanceof Error && 'code' in prepared.error ? prepared.error.code : null;
+  const lacksSource = insufficientSource || fundingCode === 'insufficient_balance';
+  const lacksSol = solBalance === 0n || fundingCode === 'insufficient_sol';
+  const fundingBlocked = lacksSource || lacksSol;
+  const quoteUnavailable = estimate === 'unavailable' && origin !== null && session.signer !== null &&
+    from.mint !== to.mint && isPositiveU64String(enteredBaseUnits?.toString());
+  const quoteToasts = useRef({ draft: '', messages: new Set<string>() });
+  const quoteDraft = [owner, from.mint, to.mint, amountMode, enteredBaseUnits].join(':');
+  const preparationError = fundingBlocked || prepared.error === null ? null
+    : userMessage(prepared.error, 'Couldn’t prepare swap.');
+  const quoteError = controlsLocked || pickerOpen ? null
+    : quoteUnavailable ? 'Jupiter quote unavailable.' : preparationError;
+  useEffect(() => {
+    const seen = quoteToasts.current;
+    if (plan !== null || seen.draft !== quoteDraft) {
+      seen.draft = quoteDraft;
+      seen.messages.clear();
+    }
+    if (quoteError === null || seen.messages.has(quoteError)) return;
+    seen.messages.add(quoteError);
+    showAppToast({ outcome: 'error', message: quoteError });
+  }, [plan, quoteDraft, quoteError]);
+
+  const displayedPlan = heldPlan ?? plan ?? (nativeMax ? prepared.displayedPlan : null);
   const swapDeadline = plan?.expiresAtMs ?? null;
-  const canSwap = swapDeadline !== null && swapDeadline > Date.now();
-  const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
+  const canSwap = !controlsLocked && !fundingBlocked && swapDeadline !== null && swapDeadline > Date.now();
+  const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ??
+    (typeof estimate === 'bigint' ? estimate : null);
   const fromMarket = useSwapTokenContext(origin, from.mint);
   const toMarket = useSwapTokenContext(origin, to.mint);
   const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
@@ -157,27 +180,22 @@ export function WalletSwapPanel({
   const warning = liquidity !== null && liquidity < 100_000 ? `${historyToken.symbol} has low tracked liquidity.` : null;
   // The quote on screen (held through a refresh and through signing), for its lines in the details.
   const cost = displayedPlan?.swap;
-  const quoteExpected = !(insufficientSource && estimate === 'unavailable');
+  const quoteExpected = displayedPlan !== null || prepared.pending;
   const tokenChecks = useSwapTokenChecks({ liquidity, mint: historyToken.mint, origin, rpcUrl, signer: session.signer });
   const quoteRows: SwapCheckRow[] = enteredBaseUnits === null || enteredBaseUnits === 0n || !quoteExpected ? [] : [
     {
       id: 'minimum', icon: 'bullseye', label: 'Minimum received',
-      value: cost === undefined ? null : `${formatSwapAmount(cost.minimumOutputBaseUnits, to)} ${to.symbol}`,
+      value: cost === undefined ? null : `${formatSwapAmountShort(cost.minimumOutputBaseUnits, to)} ${to.symbol}`,
     },
-    ...(cost !== undefined && cost.feeLamports > STANDARD_SWAP_FEE_LAMPORTS ? [
-      { id: 'fee', icon: 'coins' as const, label: 'Network fee', value: formatSol(cost.feeLamports) },
-    ] : []),
     ...(cost !== undefined && cost.persistentRentLamports > 0n ? [
       { id: 'rent', icon: 'wallet' as const, label: 'Account rent', value: formatSol(cost.persistentRentLamports) },
     ] : []),
   ];
-  const quoteError = prepared.error === null || controlsLocked ? null : userMessage(prepared.error, 'Quote unavailable. Refreshing…');
   const advisory = (
     <BuyExitCheck
       amount={displayedPlan?.amountBaseUnits ?? enteredBaseUnits}
       quoteRows={quoteRows}
       tokenChecks={tokenChecks}
-      error={quoteError}
       exit={typeof exitRead === 'bigint' ? exitRead : null}
       from={from}
       history={historyRead.value}
@@ -187,7 +205,7 @@ export function WalletSwapPanel({
       refreshAtMs={swapDeadline}
       refreshing={prepared.pending}
       quoteExpected={quoteExpected}
-      exitUnavailable={exitRead === 'unavailable'}
+      exitUnavailable={exitRead === 'unavailable' || !quoteExpected || fundingBlocked}
       toMint={to.mint}
       warning={warning}
     />
@@ -209,12 +227,15 @@ export function WalletSwapPanel({
     setAmount(carried);
   };
   const selectToken = (side: 'from' | 'to', token: SwapToken) => {
-    if (submitInFlight.current || token.mint === (side === 'from' ? from : to).mint) return;
-    invalidate();
-    setPair(side === 'from'
+    if (submitInFlight.current || controlsLocked || token.mint === (side === 'from' ? from : to).mint) return;
+    const next = side === 'from'
       ? { from: token, to: token.mint === to.mint ? from : to }
-      : { from: token.mint === from.mint ? to : from, to: token });
-    setAmount('');
+      : { from: token.mint === from.mint ? to : from, to: token };
+    setPair(next);
+    if (next.from.mint !== from.mint) {
+      setAmount('');
+      setAmountMode('exact');
+    }
   };
 
   const fillMaximum = () => {
@@ -334,20 +355,16 @@ export function WalletSwapPanel({
         )}
       />
       {advisory}
-      {/* The action is the card's last row. The card is anchored to the bottom of the screen, so this
-          row stays put while the quote, fees and Trade check land above it: they grow the card upward.
-          It glides on the card's own resize curve, so as the card's top edge moves it holds still
-          instead of snapping to its new place and riding back. Its height never changes with its
-          label, and a short balance turns it red and names the shortfall in place of a status line. */}
+      {/* The action stays anchored while quote and execution details update above it. */}
       <Animated.View {...(reduceMotion ? {} : { layout: SWAP_CHECK_LAYOUT })} style={styles.action}>
         <ChunkyButton
           // Greyed out from the tap until the swap is settled, then live again for the next one.
           disabled={swapInProgress || !canSwap}
           disabledAtMs={swapDeadline}
           interactionLocked={swapInProgress}
-          label={insufficientSource && !controlsLocked && !swapInProgress ? `Not enough ${from.symbol}` : 'Swap'}
+          label={fundingBlocked && !controlsLocked && !swapInProgress ? `Not enough ${lacksSource ? from.symbol : 'SOL'}` : 'Swap'}
           onPress={() => void submit()}
-          variant={insufficientSource && !controlsLocked && !swapInProgress ? 'red' : 'primary'}
+          variant={fundingBlocked && !controlsLocked ? 'grey' : 'primary'}
         />
       </Animated.View>
     </View>
@@ -382,8 +399,10 @@ async function publicTransactionAuthority(
 function userMessage(cause: unknown, fallback = 'Swap failed. Try again.'): string {
   if (cause instanceof Error && 'code' in cause) {
     if (cause.code === 'quote_stale') return 'Quote changed. Try again.';
-    if (cause.code === 'swap_route_unavailable') return 'No swap route';
+    if (cause.code === 'swap_route_unavailable') return 'No route. Change amount.';
     if (cause.code === 'swap_build_failed') return 'Jupiter quote unavailable.';
+    if (cause.code === 'rate_limited') return 'Quotes busy. Retrying.';
+    if (cause.code === 'request_timeout' || cause.code === 'swap_build_timeout') return 'Quote timed out. Retrying.';
     if (cause.code === 'simulation_failed') return 'Swap preview failed.';
   }
   return toastReason(cause, fallback);

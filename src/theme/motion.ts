@@ -375,7 +375,7 @@ export const motion = {
    * the iOS sheet curve (0.32, 0.72, 0, 1) over `ms`. One curve for the card and its contents, so the
    * card's edge and the rows inside it travel together and nothing below the change appears to move.
    */
-  cardResize: { ms: 320, curve: [0.32, 0.72, 0, 1] as const },
+  cardResize: { ms: 440, curve: [0.32, 0.72, 0, 1] as const },
   swapCheck: { enterMs: 240, travel: 6, exitMs: 140, layoutMs: 320 },
   /**
    * The quote countdown: a pop when a fresh quote lands (up to `popScale` quickly, then a soft settle),
@@ -460,7 +460,7 @@ export const motion = {
    * morphs on `open`, a duration-based spring with a breath of settle, the contents fading in once it
    * is mostly open; it runs back into the bell over `closeMs` on an ease-in, quicker than it opened.
    */
-  notifications: { open: { duration: 380, dampingRatio: 0.86 }, closeMs: 220 },
+  notifications: { open: { duration: 380, dampingRatio: 0.86 }, closeMs: 220, contentOutMs: 90 },
   /** A token card arriving in the picker (a new list, a search result): a short fade, no movement. */
   tokenCard: { fadeMs: 180 },
   /**
@@ -525,6 +525,9 @@ export const motion = {
     press: { duration: 160, dampingRatio: 0.9 },
   },
   launch: {
+    /** The sign-in scene's burst: each object pops out from the mascot on a back ease, one after another. */
+    burst: { itemMs: 560, staggerMs: 55, overshoot: 1.7, sparkleDelayMs: 260, sparkleMs: 420 },
+    recoverMs: 250,
     squash: { ms: 90, scaleX: 0.08, scaleY: 0.1 },
     exitMs: 250,
     blobDelayMs: 40,

@@ -227,7 +227,7 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
         }
         for (const [key, quote] of quotes) this.recordSample(key, quote);
       } finally {
-        await this.deliver(now);
+        await this.deliver(Date.now());
         this.sql.exec('DELETE FROM alert_requests WHERE created_ms < ?', now - DAY);
         this.sql.exec(`DELETE FROM samples WHERE NOT EXISTS (
           SELECT 1 FROM alerts WHERE alerts.asset_key = samples.asset_key AND trigger IS NULL
@@ -276,10 +276,11 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
         }
         this.sql.exec('UPDATE alerts SET trigger = ?, last_sample_ms = ? WHERE owner = ? AND id = ?',
           JSON.stringify(quote), quote.observedAtMs, row.owner, row.id);
-        this.sql.exec(`
+        const queued = this.sql.exec(`
           INSERT OR IGNORE INTO push_jobs (owner, alert_id, token, due_ms, created_ms)
           SELECT owner, ?, token, ?, ? FROM devices WHERE owner = ?
         `, row.id, now, now, row.owner);
+        if (queued.rowsWritten === 0) console.info('[Price alerts]', { event: 'push_device_missing' });
         this.sql.exec(`DELETE FROM alerts WHERE owner = ? AND id IN (
           SELECT id FROM alerts WHERE owner = ? AND trigger IS NOT NULL
           ORDER BY last_sample_ms DESC, id LIMIT -1 OFFSET ?

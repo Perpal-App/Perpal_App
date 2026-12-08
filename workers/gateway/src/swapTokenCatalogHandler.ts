@@ -1,5 +1,5 @@
 import {
-  SWAP_TOKEN_CONTEXT_PATH, SWAP_TRENDING_PATH, TRENDING_SWAP_SOURCES,
+  isCoinGeckoCoinId, SWAP_TOKEN_CONTEXT_PATH, SWAP_TOKEN_NEWS_PATH, SWAP_TRENDING_PATH, TRENDING_SWAP_SOURCES,
   type SwapTokenMarketCheck, type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
 } from '../../../src/integrations/solana/swapTokenCatalogProtocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
@@ -8,13 +8,15 @@ import type { SwapToken } from '../../../src/integrations/solana/stablecoinSwapT
 import { resolveCoinGeckoConfig, resolveConfig, type GatewayConfig, type WorkerEnv } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { isOriginAllowed, readJsonBody } from './http';
-import type { WorkerWaitUntilContext } from './marketBriefingHandler';
+import { selectTokenNews } from './marketBriefing';
+import { fetchCoinGeckoNews, type WorkerWaitUntilContext } from './marketBriefingHandler';
 import type { PublicDataResult } from './publicDataRouter';
 import { screenJupiterToken } from './jupiterTokenScreen';
 import { object, parseJupiterSwapTokens, parseSwapToken } from './swapTokenMetadata';
+import { enrichSwapTokenProfile, parseSwapTokenProfile } from './swapTokenProfile';
 
 const CACHE_NAME = 'perpal-swap-token-catalog-v5';
-const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v3';
+const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v6';
 /** Jupiter's maximum per category request; the screen then drops most of them. */
 const JUPITER_CATEGORY_LIMIT = 100;
 /** The most rows a list shows. */
@@ -24,7 +26,8 @@ const MEME_PAGES = [1, 2] as const;
 const MAX_UPSTREAM_BYTES = 384 * 1024;
 
 type CatalogRequest =
-  | { readonly kind: 'context'; readonly mint: string; readonly view: 'check' | 'details' | null }
+  | { readonly kind: 'context'; readonly mint: string; readonly view: 'check' | 'details' | 'snapshot' | null }
+  | { readonly kind: 'news'; readonly coinId: string }
   | { readonly kind: 'list'; readonly source: TrendingSwapSource | 'jupiter' }
   | { readonly kind: 'solana'; readonly page: number };
 
@@ -38,7 +41,8 @@ export async function handleSwapTokenCatalogRequest(
   request: Request, env: WorkerEnv, context: WorkerWaitUntilContext, traceId: string,
 ): Promise<PublicDataResult> {
   const parsedUrl = new URL(request.url);
-  const operation = parsedUrl.pathname === SWAP_TOKEN_CONTEXT_PATH ? 'swap.token_context' : 'swap.trending';
+  const operation = parsedUrl.pathname === SWAP_TOKEN_NEWS_PATH ? 'swap.token_news'
+    : parsedUrl.pathname === SWAP_TOKEN_CONTEXT_PATH ? 'swap.token_context' : 'swap.trending';
   const reject = (status: number, code: string): PublicDataResult => ({
     response: errorResponse(status, code, 'Token market data is unavailable.', traceId),
     operation, outcome: status < 500 ? 'rejected' : 'error',
@@ -53,23 +57,26 @@ export async function handleSwapTokenCatalogRequest(
     if (input.kind === 'context') {
       canonical.searchParams.set('mint', input.mint);
       if (input.view !== null) canonical.searchParams.set('view', input.view);
+    } else if (input.kind === 'news') {
+      canonical.searchParams.set('coinId', input.coinId);
     } else {
       canonical.searchParams.set('source', input.kind === 'list' ? input.source : 'solana');
       if (input.kind === 'solana') canonical.searchParams.set('page', String(input.page));
     }
     const cacheKey = new Request(canonical);
-    const cache = await caches.open(input.kind === 'context' ? CONTEXT_CACHE_NAME : CACHE_NAME);
+    const cache = await caches.open(input.kind === 'context' || input.kind === 'news' ? CONTEXT_CACHE_NAME : CACHE_NAME);
     const cached = await cache.match(cacheKey);
     if (cached !== undefined) return { response: new Response(cached.body, cached), operation, outcome: 'ok' };
 
-    const rateScope = input.kind === 'context' && input.view === 'details'
-      ? 'details' : input.kind === 'list' ? input.source : input.kind;
+    const rateScope = input.kind === 'context' && (input.view === 'details' || input.view === 'snapshot')
+      ? input.view : input.kind === 'list' ? input.source : input.kind;
     const rate = await env.GLOBAL_RATE_LIMITER.limit({ key: `mainnet:${operation}:${rateScope}` });
     if (!rate.success) return reject(429, 'rate_limited');
     const started = performance.now();
-    const result = input.kind === 'list' ? await loadJupiterList(env, input.source) : await loadCoinGecko(env, input);
+    const result = input.kind === 'list' ? await loadJupiterList(env, input.source) : await loadCoinGecko(env, input, context);
+    const cacheControl = input.kind === 'news' ? 'public, max-age=120, s-maxage=300' : 'public, max-age=60, s-maxage=90';
     const response = new Response(JSON.stringify(result), {
-      headers: { ...JSON_HEADERS, 'cache-control': 'public, max-age=60, s-maxage=90' },
+      headers: { ...JSON_HEADERS, 'cache-control': cacheControl },
     });
     context.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
     return { response, operation, outcome: 'ok', upstreamMs: performance.now() - started };
@@ -80,10 +87,14 @@ export async function handleSwapTokenCatalogRequest(
 }
 
 function parseRequest(url: URL): CatalogRequest | null {
+  if (url.pathname === SWAP_TOKEN_NEWS_PATH) {
+    const coinId = url.searchParams.get('coinId');
+    return url.searchParams.size === 1 && isCoinGeckoCoinId(coinId) ? { kind: 'news', coinId } : null;
+  }
   if (url.pathname === SWAP_TOKEN_CONTEXT_PATH) {
     const mint = url.searchParams.get('mint');
     const view = url.searchParams.get('view');
-    return (view === null || view === 'check' || view === 'details') &&
+    return (view === null || view === 'check' || view === 'details' || view === 'snapshot') &&
       url.searchParams.size === (view === null ? 1 : 2) && isSwapMint(mint) ? { kind: 'context', mint, view } : null;
   }
   if (url.pathname !== SWAP_TRENDING_PATH) return null;
@@ -214,12 +225,18 @@ function screenJupiterList(entries: readonly unknown[], fixedSupply: boolean) {
 }
 
 async function loadCoinGecko(
-  env: WorkerEnv, input: Exclude<CatalogRequest, { readonly kind: 'list' }>,
-): Promise<SwapTokenMarketCheck | SwapTokenMarketContext | LegacySwapPage> {
+  env: WorkerEnv, input: Exclude<CatalogRequest, { readonly kind: 'list' }>, context: WorkerWaitUntilContext,
+) {
+  if (input.kind === 'news') {
+    const now = Date.now();
+    const articles = await fetchCoinGeckoNews(env, now, AbortSignal.timeout(4_000), input.coinId);
+    const news = selectTokenNews(articles, input.coinId, now).map(({ relatedCoinIds: _ids, ...article }) => article);
+    return { coinId: input.coinId, news };
+  }
   const config = resolveCoinGeckoConfig(env);
   const headers = config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey };
-  if (input.kind === 'context' && input.view !== null) {
-    return readTokenMarketCheck(config.origin, headers, input.mint, input.view === 'details');
+  if (input.kind === 'context' && (input.view === 'check' || input.view === 'details')) {
+    return readTokenMarketCheck(config.origin, headers, input.mint, input.view === 'details', context);
   }
   const path = input.kind === 'context' ? `tokens/${input.mint}` : 'trending_pools';
   const url = new URL(`/api/v3/onchain/networks/solana/${path}`, config.origin);
@@ -238,33 +255,49 @@ async function loadCoinGecko(
     priceUsd: unsignedDecimal(attributes?.price_usd),
     volume24hUsd: unsignedDecimal(object(attributes?.volume_usd)?.h24),
     liquidityUsd: unsignedDecimal(attributes?.total_reserve_in_usd),
+    ...(input.view === 'snapshot' ? {
+      coinGeckoId: isCoinGeckoCoinId(attributes?.coingecko_coin_id) ? attributes.coingecko_coin_id : null,
+      marketCapUsd: unsignedDecimal(attributes?.market_cap_usd),
+      fullyDilutedValueUsd: unsignedDecimal(attributes?.fdv_usd),
+      totalSupply: unsignedDecimal(attributes?.normalized_total_supply),
+    } : {}),
     asOfMs: Date.now(),
-  };
+  } satisfies SwapTokenMarketContext;
 }
 
 async function readTokenMarketCheck(
-  origin: string, headers: Record<string, string>, mint: string, includeRecentTrades: boolean,
+  origin: string, headers: Record<string, string>, mint: string, includeRecentTrades: boolean, context: WorkerWaitUntilContext,
 ): Promise<SwapTokenMarketCheck> {
   const token = `/api/v3/onchain/networks/solana/tokens/${mint}`;
   const signal = AbortSignal.timeout(5_000);
   const [pools, info] = await Promise.allSettled([
-    fetchJson(new URL(`${token}/pools`, origin), headers, signal).then(async (value) => {
+    fetchJson(poolsUrl(origin, token, includeRecentTrades), headers, signal).then(async (value) => {
       const top = deepestTrackedPool(object(value)?.data, mint);
+      const list = includeRecentTrades ? poolList(object(value), mint) : null;
       const address = top?.pool.address;
       const recentTradeVolume = includeRecentTrades && isSwapMint(address)
         ? await readRecentTradeVolume(origin, headers, address, mint, signal).catch(() => null)
         : null;
-      return { top, recentTradeVolume };
+      return { top, recentTradeVolume, list };
     }),
-    fetchJson(new URL(`${token}/info`, origin), headers, signal),
+    fetchJson(new URL(`${token}/info`, origin), headers, signal).then(async (value) => {
+      const details = object(object(object(value)?.data)?.attributes);
+      const verified = details?.address === mint ? details : null;
+      const holders = object(verified?.holders);
+      const profile = includeRecentTrades && verified !== null ? parseSwapTokenProfile(verified, holders) : null;
+      return {
+        verified,
+        holders,
+        profile: profile === null ? null : await enrichSwapTokenProfile({ context, headers, mint, origin, profile, signal }).catch(() => profile),
+      };
+    }),
   ]);
   if (pools.status === 'rejected' && info.status === 'rejected') throw new Error('Token check is unavailable.');
   const top = pools.status === 'fulfilled' ? pools.value.top : null;
   const pool = top?.pool ?? null;
   const hour = object(object(pool?.transactions)?.h1);
-  const details = info.status === 'fulfilled' ? object(object(object(info.value)?.data)?.attributes) : null;
-  const verified = details?.address === mint ? details : null;
-  const holders = object(verified?.holders);
+  const verified = info.status === 'fulfilled' ? info.value.verified : null;
+  const holders = info.status === 'fulfilled' ? info.value.holders : null;
   const share = object(holders?.distribution_percentage)?.top_10;
   const top10 = typeof share === 'number' ? share : Number(unsignedDecimal(share) ?? NaN);
   const now = Date.now();
@@ -283,8 +316,52 @@ async function readTokenMarketCheck(
     },
     top10Pct: Number.isFinite(top10) && top10 >= 0 && top10 <= 100 ? top10 : null,
     holdersAsOfMs: pastTimestamp(holders?.last_updated, now),
-    ...(includeRecentTrades ? { recentTradeVolume: pools.status === 'fulfilled' ? pools.value.recentTradeVolume : null } : {}),
+    ...(includeRecentTrades ? {
+      recentTradeVolume: pools.status === 'fulfilled' ? pools.value.recentTradeVolume : null,
+      pools: pools.status === 'fulfilled' ? pools.value.list : null,
+      profile: info.status === 'fulfilled' ? info.value.profile : null,
+    } : {}),
   };
+}
+
+/** The token's pools; the details view also asks for each pool's DEX, for its display name. */
+function poolsUrl(origin: string, token: string, withDex: boolean): URL {
+  const url = new URL(`${token}/pools`, origin);
+  if (withDex) url.searchParams.set('include', 'dex');
+  return url;
+}
+
+/** The deepest five pools that trade this token, each with its DEX's name, deepest first. */
+function poolList(payload: Record<string, unknown> | null, mint: string) {
+  const tokenId = `solana_${mint}`;
+  const dexNames = new Map<string, string>();
+  for (const entry of Array.isArray(payload?.included) ? payload.included : []) {
+    const item = object(entry);
+    const name = object(item?.attributes)?.name;
+    if (item?.type === 'dex' && typeof item.id === 'string' && typeof name === 'string') dexNames.set(item.id, name.trim().slice(0, 40));
+  }
+  const pools = new Map<string, {
+    address: string; dex: string; name: string | null; liquidityUsd: string | null; volume24hUsd: string | null; reserve: number;
+  }>();
+  for (const entry of Array.isArray(payload?.data) ? payload.data : []) {
+    const candidate = object(entry);
+    const pairs = object(candidate?.relationships);
+    const trades = object(object(pairs?.base_token)?.data)?.id === tokenId || object(object(pairs?.quote_token)?.data)?.id === tokenId;
+    const attributes = object(candidate?.attributes);
+    const dexId = object(object(pairs?.dex)?.data)?.id;
+    if (!trades || attributes === null || typeof dexId !== 'string' || !isSwapMint(attributes.address) || pools.has(attributes.address)) continue;
+    const liquidityUsd = unsignedDecimal(attributes.reserve_in_usd);
+    pools.set(attributes.address, {
+      address: attributes.address,
+      dex: dexNames.get(dexId) ?? dexId.slice(0, 40),
+      name: typeof attributes.name === 'string' ? attributes.name.trim().slice(0, 60) || null : null,
+      liquidityUsd,
+      volume24hUsd: unsignedDecimal(object(attributes.volume_usd)?.h24),
+      reserve: Number(liquidityUsd ?? 0),
+    });
+  }
+  return [...pools.values()].sort((a, b) => b.reserve - a.reserve).slice(0, 5)
+    .map(({ reserve: _reserve, ...pool }) => pool);
 }
 
 function deepestTrackedPool(entries: unknown, mint: string) {

@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { QuickAction } from '@/navigation/tabs/QuickActions';
 import { NotificationsHost } from '@/features/home/public';
-import { ActionCardHost } from '@/features/portfolio/public';
+import { ActionCardHost } from '@/features/portfolio/actionCards';
 import { PriceAlertsProvider } from '@/features/price-alerts/public';
 import { TabBar, type TabItem } from '@/navigation/tabs/TabBar';
 import { openActionCard } from '@/storage/actionCard';

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -13,7 +14,11 @@ import { colors, light, radii, spacing, typography } from '@/theme/tokens';
  * names in one row at the foot (`NewsTokenRow`, shared with the news list), so every card in the row lines
  * them up.
  */
-export function NewsSlide({ article, onOpen }: { readonly article: MarketNewsArticle; readonly onOpen: () => void }) {
+export const NewsSlide = memo(function NewsSlide({ article, loadImage, onOpen }: {
+  readonly article: MarketNewsArticle;
+  readonly loadImage: boolean;
+  readonly onOpen: () => void;
+}) {
   const tokens = presentNewsTokens(article.relatedTokens);
   return (
     <PressableScale
@@ -27,7 +32,7 @@ export function NewsSlide({ article, onOpen }: { readonly article: MarketNewsArt
       pressedScale={0.98}
       style={styles.card}
     >
-      <NewsArticleImage imageUrl={article.imageUrl} style={styles.image} />
+      <NewsArticleImage imageUrl={article.imageUrl} loadImage={loadImage} style={styles.image} />
       <View style={styles.body}>
         <View style={styles.copy}>
           <Text numberOfLines={3} style={styles.title}>{article.headline}</Text>
@@ -37,7 +42,7 @@ export function NewsSlide({ article, onOpen }: { readonly article: MarketNewsArt
       </View>
     </PressableScale>
   );
-}
+});
 
 const styles = StyleSheet.create({
   // Flat: one white face on the page, no edge, no lip, no shadow, the 32 corner, 8 in around the picture.

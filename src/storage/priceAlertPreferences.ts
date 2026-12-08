@@ -12,8 +12,8 @@ function pushKey(owner: string) {
   return 'push.' + privateIdentifier('watchlist-push', owner);
 }
 
-export function priceAlertPushWanted(owner: string): boolean {
-  return preferences().getBoolean(pushKey(owner)) === true;
+export function priceAlertPushWanted(owner: string): boolean | undefined {
+  return preferences().getBoolean(pushKey(owner));
 }
 
 export function setPriceAlertPushWanted(owner: string, value: boolean) {

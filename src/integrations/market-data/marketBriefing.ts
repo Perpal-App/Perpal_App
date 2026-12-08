@@ -56,7 +56,7 @@ export function parseMarketBriefing(value: unknown): MarketBriefing {
   const root = record(value);
   const source = string(root.source, 80);
   const fetchedAtMs = number(root.fetchedAtMs);
-  const news = array(root.news).map(parseArticle);
+  const news = array(root.news).map(parseMarketNewsArticle);
   const events = array(root.events).map(parseEvent);
 
   if (source === null || fetchedAtMs === null || news.length === 0) {
@@ -66,7 +66,7 @@ export function parseMarketBriefing(value: unknown): MarketBriefing {
   return { events, fetchedAtMs, news, source };
 }
 
-function parseArticle(value: unknown): MarketNewsArticle {
+export function parseMarketNewsArticle(value: unknown): MarketNewsArticle {
   const item = record(value);
   const category = item.category;
   const headline = string(item.headline, 240);

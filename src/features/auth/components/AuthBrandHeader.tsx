@@ -1,36 +1,23 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { PerpalWordmark } from '@/components/brand/PerpalWordmark';
-import { light, spacing, typography } from '@/theme/tokens';
+import { StyleSheet, View } from 'react-native';
+import { PerpalRoundWordmark } from '@/components/brand/PerpalRoundWordmark';
 import { dp } from '@/theme/density';
 
-// One logical size on every phone, matching the character above it.
-const WORDMARK_WIDTH = dp(168);
+/** The logotype's width: wide enough to lead the stage, narrow enough to leave the icons their room. */
+const WIDTH = dp(196);
 
-// Kept short on purpose: at the default text size it fits on one line on a 320-point window with
-// the compact gutter. At larger text sizes it wraps rather than shrinking. Title case is brand
-// voice chosen by the product owner, with the conjunction left lowercase.
-const TAGLINE = 'Spend, Save, Invest and Trade.';
-
-/** The Perpal wordmark with a one-line tagline, under the sign-in character. */
+/**
+ * The sign-in title under the mascot: "Perpal" alone, as the rounded logotype (`PerpalRoundWordmark`, outlined
+ * Nunito ExtraBold) in the brand violet. No subtitle: the logo and the mascot say it. Read once as "Perpal".
+ */
 export function AuthBrandHeader() {
   return (
-    <View style={styles.container}>
-      <View accessibilityLabel="Perpal" accessibilityRole="header" accessible>
-        <PerpalWordmark width={WORDMARK_WIDTH} />
-      </View>
-      <Text style={styles.tagline}>{TAGLINE}</Text>
+    <View accessibilityLabel="Perpal" accessibilityRole="header" accessible style={styles.container}>
+      <PerpalRoundWordmark width={WIDTH} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  tagline: {
-    ...typography.bodyCompact,
-    color: light.textSecondary,
-    textAlign: 'center',
-  },
+  // The brand violet on the stage's pale foot, 4.4:1 to 5.0:1.
+  container: { alignItems: 'center' },
 });

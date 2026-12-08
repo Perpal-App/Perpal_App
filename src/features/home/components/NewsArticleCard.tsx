@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { openBrowserAsync } from 'expo-web-browser';
 import { memo, useState } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
 import { formatCompactTokenPrice, formatSignedBpsPercent, parseAmount } from '@/domain/money/amount';
@@ -41,8 +41,9 @@ export const NewsArticleCard = memo(function NewsArticleCard({ article }: { read
     </PressableScale>
   );
 });
-export function NewsArticleImage({ imageUrl, thumbnail = false, style }: {
+export function NewsArticleImage({ imageUrl, loadImage = true, thumbnail = false, style }: {
   readonly imageUrl: string | null;
+  readonly loadImage?: boolean;
   readonly thumbnail?: boolean;
   readonly style?: StyleProp<ViewStyle>;
 }) {
@@ -54,14 +55,16 @@ export function NewsArticleImage({ imageUrl, thumbnail = false, style }: {
       importantForAccessibility="no-hide-descendants"
       style={[styles.image, thumbnail ? styles.thumbnail : styles.cover, style]}
     >
-      <Image
-        cachePolicy="disk"
-        contentFit="cover"
-        onError={() => setFailedUrl(imageUrl)}
-        recyclingKey={imageUrl}
-        source={{ uri: imageUrl }}
-        style={StyleSheet.absoluteFill}
-      />
+      {loadImage ? (
+        <Image
+          cachePolicy={!thumbnail && Platform.OS === 'android' ? 'memory-disk' : 'disk'}
+          contentFit="cover"
+          onError={() => setFailedUrl(imageUrl)}
+          recyclingKey={imageUrl}
+          source={{ uri: imageUrl }}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
     </View>
   );
 }

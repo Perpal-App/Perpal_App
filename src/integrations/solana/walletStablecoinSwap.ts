@@ -6,16 +6,12 @@ import { PublicKey } from '@solana/web3.js';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import {
-  isJupiterSlippage,
-  jupiterRouteIndex,
-  SWAP_PRICE_MOVED,
-  SWAP_PRICE_MOVED_MESSAGE,
-} from '@/integrations/solana/jupiterSwapFailure';
-import {
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
 import {
+  assertStablecoinSwapSolFunding,
   assertStablecoinSwapTransactionUnchanged,
+  assertSwapSimulationSuccess,
   MAX_SWAP_NETWORK_FEE_LAMPORTS,
   prepareStablecoinSwap,
 } from '@/integrations/solana/stablecoinSwap';
@@ -33,7 +29,6 @@ import {
   type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
 import type { SubmittedTransactionResult } from '@/integrations/solana/signedLegacyTransaction';
-import { describeTransactionFailure } from '@/integrations/solana/transactionConfirmation';
 import {
   signAndSubmitVersionedTransaction,
   type VersionedTransactionAuthority,
@@ -216,6 +211,7 @@ async function verifySwapForSigning(input: {
         { commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: false, sigVerify: false },
       ],
       timeoutMs: 5_000,
+      logSimulationFailure: false,
     }),
   ]);
   const { from, to, solBalance } = accounts;
@@ -229,17 +225,15 @@ async function verifySwapForSigning(input: {
   ) {
     throw stalePlan('Wallet state changed. Review a fresh swap.');
   }
-  const currentSource = plan.from.mint === NATIVE_MINT.toBase58() ? solBalance : from.amountBaseUnits;
-  if (currentSource < plan.amountBaseUnits || solBalance < plan.swap.requiredSolLamports) {
-    throw insufficientSource(plan.from.symbol);
-  }
-  if (simulation.value.err !== null) {
-    const failure = describeTransactionFailure(simulation.value.err);
-    if (isJupiterSlippage(failure, jupiterRouteIndex(plan.swap.transaction))) {
-      throw new StablecoinSwapError(SWAP_PRICE_MOVED_MESSAGE, SWAP_PRICE_MOVED);
-    }
-    throw new StablecoinSwapError('Swap preview failed.', 'simulation_failed');
-  }
+  const nativeInput = plan.from.mint === NATIVE_MINT.toBase58();
+  if (!nativeInput && from.amountBaseUnits < plan.amountBaseUnits) throw insufficientSource(plan.from.symbol);
+  assertStablecoinSwapSolFunding(plan.swap.feeLamports, solBalance, plan.swap.rentLamports,
+    nativeInput ? plan.amountBaseUnits : 0n, {
+      minimumRentLamports: plan.swap.feePayerRentMinimumLamports,
+      creditedLamports: plan.swap.refundableRentLamports +
+        (plan.to.mint === NATIVE_MINT.toBase58() ? plan.swap.minimumOutputBaseUnits : 0n),
+    });
+  assertSwapSimulationSuccess(plan.swap.transaction, simulation.value.err);
 }
 
 async function beforeQuoteExpires<T>(expiresAtMs: number, operation: () => Promise<T>): Promise<T> {

@@ -30,6 +30,7 @@ type PerpalMascotMotionProps = {
   height: number;
   playing: boolean;
   onFinish?: () => void;
+  renderMode?: ComponentProps<typeof LottieView>['renderMode'];
 };
 
 export function PerpalMascotMotion({
@@ -38,6 +39,7 @@ export function PerpalMascotMotion({
   height,
   playing,
   onFinish,
+  renderMode,
 }: PerpalMascotMotionProps) {
   const clip = clips[variant];
   const reduceMotion = useReducedMotion();
@@ -73,6 +75,7 @@ export function PerpalMascotMotion({
             if (!cancelled) onFinish?.();
           }}
           onAnimationLoaded={() => setStatus('ready')}
+          {...(renderMode === undefined ? {} : { renderMode })}
           resizeMode="contain"
           source={clip.animation}
           style={StyleSheet.absoluteFill}

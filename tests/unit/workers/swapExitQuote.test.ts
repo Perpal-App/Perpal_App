@@ -41,6 +41,7 @@ it('quotes both wallet swap directions without a taker and preserves the exit re
     const requestUrl = new URL(String(url));
     expect(requestUrl.searchParams.has('taker')).toBe(false);
     expect(requestUrl.searchParams.has('payer')).toBe(false);
+    expect(requestUrl.searchParams.get('excludeRouters')).toBe('jupiterz,dflow,okx');
     return new Response(JSON.stringify({
       ...route,
       inputMint: requestUrl.searchParams.get('inputMint'),
@@ -101,8 +102,11 @@ it('reuses only a very recent Jupiter quote for the exact pair and amount', asyn
     expect(await quote('SOL', '11')).toMatchObject({ inputBaseUnits: '11' });
     expect(await quote('USDC', '10')).toMatchObject({ from: 'USDC' });
     expect(fetchQuote).toHaveBeenCalledTimes(3);
-    now.mockReturnValue(requestTime + 1_000);
-    expect(await quote('SOL', '10')).toMatchObject({ expiresAtMs: requestTime + 16_000 });
+    now.mockReturnValue(requestTime + 2_999);
+    expect(await quote('SOL', '10')).toEqual(initial);
+    expect(fetchQuote).toHaveBeenCalledTimes(3);
+    now.mockReturnValue(requestTime + 3_000);
+    expect(await quote('SOL', '10')).toMatchObject({ expiresAtMs: requestTime + 18_000 });
     expect(fetchQuote).toHaveBeenCalledTimes(4);
   } finally {
     now.mockRestore();

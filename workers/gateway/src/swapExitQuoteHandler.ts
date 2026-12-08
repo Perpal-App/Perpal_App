@@ -8,10 +8,13 @@ import {
 import type { GatewayConfig } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { readJsonBody } from './http';
+import { jupiterRateLimitResponse, observeJupiterRateLimit } from './jupiterRateLimit';
 
 const UPSTREAM_TIMEOUT_MS = 4_000;
 const MAX_QUOTE_BYTES = 64 * 1024;
-const QUOTE_REUSE_MS = 1_000;
+const SELECTION_WINDOW_MS = 120;
+// Public indicative quotes only. A return to the same pair and amount can reuse them within Jupiter's expiry.
+const QUOTE_REUSE_MS = 3_000;
 const MAX_CACHED_QUOTES = 128;
 const recentQuotes = new Map<string, { readonly quote: WalletSwapQuote; readonly reuseUntilMs: number }>();
 
@@ -19,6 +22,8 @@ export async function handleSwapQuoteRequest(input: {
   readonly config: NonNullable<GatewayConfig['jupiter']>;
   readonly exitEstimate: boolean;
   readonly payload: unknown;
+  readonly requestStartedAt?: number;
+  readonly signal?: AbortSignal;
   readonly traceId: string;
 }): Promise<{
   readonly response: Response;
@@ -40,24 +45,56 @@ export async function handleSwapQuoteRequest(input: {
   const inputMint = pair?.inputMint ?? input.config.swapAssetMints[from];
   const outputMint = pair?.outputMint ?? input.config.swapAssetMints[from === 'SOL' ? 'USDC' : 'SOL'];
   const url = new URL('/swap/v2/order', input.config.origin);
-  url.search = new URLSearchParams({ amount: inputBaseUnits, inputMint, outputMint }).toString();
+  // The executable /build path uses Metis. A quote from another router could give an unachievable preview.
+  url.search = new URLSearchParams({ amount: inputBaseUnits, inputMint, outputMint,
+    excludeRouters: 'jupiterz,dflow,okx' }).toString();
   const cacheKey = url.toString();
-  const started = performance.now();
+  let upstreamStarted = performance.now();
   const requestedAtMs = Date.now();
   const cached = recentQuotes.get(cacheKey);
-  if (cached !== undefined && requestedAtMs < cached.reuseUntilMs) {
+  const limited = jupiterRateLimitResponse(url.origin, input.traceId);
+  const stillFresh = cached !== undefined && cached.quote.expiresAtMs > requestedAtMs + 500;
+  if (stillFresh && (requestedAtMs < cached.reuseUntilMs || limited !== null)) {
     return { response: quoteResponse(cached.quote), outcome: 'ok' };
   }
-  recentQuotes.delete(cacheKey);
+  if (limited !== null) return { response: limited, outcome: 'rejected' };
+  if (!stillFresh) recentQuotes.delete(cacheKey);
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+  const signal = input.signal === undefined ? deadline : AbortSignal.any([deadline, input.signal]);
   try {
+    signal.throwIfAborted();
+    if (pair !== null && input.requestStartedAt !== undefined) {
+      // Authorization consumes most of this window. Give superseded selections time to disconnect before spending a quote.
+      const remainingMs = input.requestStartedAt + SELECTION_WINDOW_MS - performance.now();
+      if (remainingMs > 0) await waitForSelection(remainingMs, signal);
+      const paused = jupiterRateLimitResponse(url.origin, input.traceId);
+      const latest = recentQuotes.get(cacheKey);
+      const now = Date.now();
+      if (latest !== undefined && latest.quote.expiresAtMs > now + 500 &&
+        (now < latest.reuseUntilMs || paused !== null)) {
+        return { response: quoteResponse(latest.quote), outcome: 'ok' };
+      }
+      if (paused !== null) return { response: paused, outcome: 'rejected' };
+    }
+    upstreamStarted = performance.now();
     const response = await fetch(url, {
       headers: { accept: 'application/json', 'x-api-key': input.config.apiKey },
       redirect: 'manual',
-      signal: controller.signal,
+      signal,
     });
+    observeJupiterRateLimit(url.origin, response);
+    if (response.status === 429) {
+      if (cached !== undefined && cached.quote.expiresAtMs > Date.now() + 500) {
+        return { response: quoteResponse(cached.quote), outcome: 'ok', upstreamMs: performance.now() - upstreamStarted };
+      }
+      return {
+        response: jupiterRateLimitResponse(url.origin, input.traceId) ??
+          errorResponse(429, 'rate_limited', 'Jupiter is busy. Retrying shortly.', input.traceId),
+        outcome: 'error',
+        upstreamMs: performance.now() - upstreamStarted,
+      };
+    }
     const body = response.ok ? await readJsonBody(response, MAX_QUOTE_BYTES) : null;
     const quote = body?.ok
       ? parseSwapOrderQuote(body.payload, { from, inputBaseUnits, inputMint, outputMint }, requestedAtMs)
@@ -75,20 +112,24 @@ export async function handleSwapQuoteRequest(input: {
       return {
         response: quoteResponse(quote),
         outcome: 'ok',
-        upstreamMs: performance.now() - started,
+        upstreamMs: performance.now() - upstreamStarted,
       };
     }
     console.warn('[Swap quote]', { traceId: input.traceId, status: response.status });
   } catch (cause) {
+    if (input.signal?.aborted) {
+      return {
+        response: errorResponse(499, 'request_cancelled', 'Quote request cancelled.', input.traceId),
+        outcome: 'rejected',
+      };
+    }
     console.warn('[Swap quote]', { traceId: input.traceId, code: cause instanceof Error ? cause.name : 'unknown' });
-  } finally {
-    clearTimeout(timeout);
   }
   return {
     response: errorResponse(502, input.exitEstimate ? 'swap_exit_quote_unavailable' : 'swap_quote_unavailable',
       input.exitEstimate ? 'Exit estimate is unavailable.' : 'Swap quote is unavailable.', input.traceId),
     outcome: 'error',
-    upstreamMs: performance.now() - started,
+    upstreamMs: performance.now() - upstreamStarted,
   };
 
   function quoteResponse(quote: WalletSwapQuote): Response {
@@ -98,6 +139,19 @@ export async function handleSwapQuoteRequest(input: {
       : pair === null ? { ...quote, from } : { ...pair, outputBaseUnits, expiresAtMs };
     return new Response(JSON.stringify(result), { headers: { ...JSON_HEADERS, 'cache-control': 'no-store' } });
   }
+}
+
+async function waitForSelection(remainingMs: number, signal: AbortSignal): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, remainingMs);
+    signal.addEventListener('abort', done, { once: true });
+  });
+  signal.throwIfAborted();
 }
 
 function parsePairRequest(value: unknown) {

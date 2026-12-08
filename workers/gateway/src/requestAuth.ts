@@ -17,6 +17,7 @@ type AuthenticationFailure = {
     | 'auth_expired'
     | 'auth_invalid'
     | 'auth_missing'
+    | 'request_cancelled'
     | 'rate_limited'
     | 'replay_detected'
     | 'state_unavailable';
@@ -50,18 +51,23 @@ export async function authenticateRequest({
   operation,
   request,
   security,
+  signal,
+  timings,
 }: {
   readonly body: string;
   readonly cluster: ResolvedCluster;
   readonly nowMs: number;
   readonly operation: string;
   readonly request: Request;
+  readonly signal?: AbortSignal;
+  readonly timings?: Record<string, number>;
   readonly security: {
     readonly state: NonNullable<WorkerEnv['REQUEST_STATE']>;
     readonly rateLimiter: NonNullable<WorkerEnv['RATE_LIMITER']>;
     readonly globalRateLimiter: NonNullable<WorkerEnv['GLOBAL_RATE_LIMITER']>;
   };
 }): Promise<AuthenticationResult> {
+  const signatureStarted = performance.now();
   const network = request.headers.get(gatewayHeaders.network);
   const nonce = request.headers.get(gatewayHeaders.nonce);
   const publicKeyHex = request.headers.get(gatewayHeaders.publicKey);
@@ -146,18 +152,25 @@ export async function authenticateRequest({
     return { ok: false, code: 'auth_invalid', status: 401 };
   }
 
+  if (timings !== undefined) timings['auth-signature'] = performance.now() - signatureStarted;
+  if (signal?.aborted) return { ok: false, code: 'request_cancelled', status: 499 };
   try {
     const route = new URL(request.url).pathname;
+    const limitsStarted = performance.now();
     const [actorLimit, globalLimit] = await Promise.all([
       security.rateLimiter.limit({ key: `${cluster}:${actorHash}:${route}` }),
       security.globalRateLimiter.limit({ key: `${cluster}:${route}` }),
     ]);
+    if (timings !== undefined) timings['auth-limits'] = performance.now() - limitsStarted;
+    if (signal?.aborted) return { ok: false, code: 'request_cancelled', status: 499 };
     if (!actorLimit.success || !globalLimit.success) {
       return { ok: false, code: 'rate_limited', status: 429 };
     }
 
+    const nonceStarted = performance.now();
     const state = security.state.getByName(`${cluster}:${actorHash}`);
     const fresh = await state.reserve(`nonce:${nonceHash}`, '1', NONCE_TTL_SECONDS);
+    if (timings !== undefined) timings['auth-nonce'] = performance.now() - nonceStarted;
 
     return fresh
       ? {

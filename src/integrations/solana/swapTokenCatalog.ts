@@ -1,11 +1,13 @@
 import { fetch } from 'expo/fetch';
 
 import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import { parseMarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import { isSwapTokenDecimals, type SwapToken } from './stablecoinSwapTypes';
 import { isSwapMint, SWAP_TOKEN_SEARCH_OPERATION, SWAP_TOKEN_SEARCH_PATH } from './swapExitQuoteProtocol';
 import {
-  SWAP_TOKEN_CONTEXT_PATH, SWAP_TRENDING_PATH,
-  type SwapTokenMarketCheck, type SwapTokenMarketContext, type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
+  isCoinGeckoCoinId, SWAP_TOKEN_CONTEXT_PATH, SWAP_TOKEN_NEWS_PATH, SWAP_TRENDING_PATH, TOKEN_NEWS_LIMIT, tokenProfileLink,
+  type SwapTokenMarketCheck, type SwapTokenMarketContext, type SwapTokenPool, type SwapTokenProfile,
+  type TrendingSwapPage, type TrendingSwapSource, type TrendingSwapToken,
 } from './swapTokenCatalogProtocol';
 
 const CACHE_AGE_MS = 60_000;
@@ -51,15 +53,36 @@ function marketFigure(value: unknown, minimum: number): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= minimum ? value : null;
 }
 
-export async function fetchSwapTokenContext(origin: string, mint: string, signal: AbortSignal): Promise<SwapTokenMarketContext> {
+export async function fetchSwapTokenContext(
+  origin: string, mint: string, signal: AbortSignal, view?: 'snapshot',
+): Promise<SwapTokenMarketContext> {
   const url = new URL(SWAP_TOKEN_CONTEXT_PATH, origin);
   url.searchParams.set('mint', mint);
+  if (view === 'snapshot') url.searchParams.set('view', view);
   const value = await read(url, signal) as SwapTokenMarketContext | null;
   if (!validSwapCatalogToken(value) || value.mint !== mint || !Number.isSafeInteger(value.asOfMs) ||
       Date.now() - value.asOfMs > 180_000 || value.asOfMs > Date.now() + 60_000) {
     throw new Error('Invalid swap market context.');
   }
-  return value;
+  if (view !== 'snapshot') return value;
+  return {
+    ...value,
+    coinGeckoId: isCoinGeckoCoinId(value.coinGeckoId) ? value.coinGeckoId : null,
+    priceUsd: unsignedDecimal(value.priceUsd),
+    volume24hUsd: unsignedDecimal(value.volume24hUsd),
+    liquidityUsd: unsignedDecimal(value.liquidityUsd),
+    marketCapUsd: unsignedDecimal(value.marketCapUsd),
+    fullyDilutedValueUsd: unsignedDecimal(value.fullyDilutedValueUsd),
+    totalSupply: unsignedDecimal(value.totalSupply),
+  };
+}
+
+export async function fetchSwapTokenNews(origin: string, coinId: string, signal: AbortSignal) {
+  const url = new URL(SWAP_TOKEN_NEWS_PATH, origin);
+  url.searchParams.set('coinId', coinId);
+  const value = await read(url, signal) as { coinId?: unknown; news?: unknown } | null;
+  if (value?.coinId !== coinId || !Array.isArray(value.news)) throw new Error('Invalid token news.');
+  return value.news.slice(0, TOKEN_NEWS_LIMIT).map(parseMarketNewsArticle);
 }
 
 export async function fetchSwapTokenMarketCheck(
@@ -76,8 +99,7 @@ export async function fetchSwapTokenMarketCheck(
   const checkedPool = typeof pool === 'object' && pool !== null ? {
     name: typeof pool.name === 'string' && pool.name.length <= 90 ? pool.name : null,
     createdAtMs: timestamp(pool.createdAtMs, value.asOfMs),
-    liquidityUsd: typeof pool.liquidityUsd === 'string' && /^\d{1,16}(?:\.\d{1,64})?$/u.test(pool.liquidityUsd)
-      ? pool.liquidityUsd : null,
+    liquidityUsd: unsignedDecimal(pool.liquidityUsd),
     buys1h: count(pool.buys1h),
     sells1h: count(pool.sells1h),
   } : null;
@@ -91,6 +113,52 @@ export async function fetchSwapTokenMarketCheck(
     top10Pct: typeof share === 'number' && Number.isFinite(share) && share >= 0 && share <= 100 ? share : null,
     holdersAsOfMs: timestamp(value.holdersAsOfMs, value.asOfMs),
     recentTradeVolume: usdMicros(volume?.buyUsdMicros) && usdMicros(volume?.sellUsdMicros) ? volume : null,
+    pools: Array.isArray(value.pools) ? value.pools.slice(0, 5).flatMap(poolEntry) : null,
+    profile: checkedProfile(value.profile),
+  };
+}
+const DECIMAL = /^\d{1,16}(?:\.\d{1,64})?$/u;
+const HANDLE = /^[A-Za-z0-9_]{1,32}$/u;
+function unsignedDecimal(value: unknown): string | null {
+  return typeof value === 'string' && DECIMAL.test(value) ? value : null;
+}
+function shortText(value: unknown, max: number): string | null {
+  return typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
+}
+function poolEntry(value: unknown): SwapTokenPool[] {
+  if (typeof value !== 'object' || value === null) return [];
+  const pool = value as Partial<SwapTokenPool>;
+  const dex = shortText(pool.dex, 40);
+  if (dex === null) return [];
+  return [{
+    address: isSwapMint(pool.address) ? pool.address : null,
+    dex,
+    name: shortText(pool.name, 60),
+    liquidityUsd: unsignedDecimal(pool.liquidityUsd),
+    volume24hUsd: unsignedDecimal(pool.volume24hUsd),
+  }];
+}
+function checkedProfile(value: unknown): SwapTokenProfile | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const profile = value as Partial<SwapTokenProfile>;
+  const share = (input: unknown) => typeof input === 'number' && Number.isFinite(input) && input >= 0 && input <= 100 ? input : null;
+  return {
+    description: shortText(profile.description, 280),
+    website: tokenProfileLink(profile.website),
+    twitter: typeof profile.twitter === 'string' && HANDLE.test(profile.twitter) ? profile.twitter : null,
+    telegram: typeof profile.telegram === 'string' && HANDLE.test(profile.telegram) ? profile.telegram : null,
+    coinGeckoId: isCoinGeckoCoinId(profile.coinGeckoId) ? profile.coinGeckoId : null,
+    discord: tokenProfileLink(profile.discord, 'discord'),
+    farcaster: tokenProfileLink(profile.farcaster, 'farcaster'),
+    zora: tokenProfileLink(profile.zora, 'zora'),
+    reddit: tokenProfileLink(profile.reddit, 'reddit'),
+    verified: typeof profile.verified === 'boolean' ? profile.verified : null,
+    trustScore: share(profile.trustScore),
+    holderCount: typeof profile.holderCount === 'number' && Number.isSafeInteger(profile.holderCount) && profile.holderCount >= 0
+      ? profile.holderCount : null,
+    developerPct: share(profile.developerPct),
+    categories: Array.isArray(profile.categories)
+      ? profile.categories.flatMap((item) => { const text = shortText(item, 24); return text === null ? [] : [text]; }).slice(0, 3) : [],
   };
 }
 

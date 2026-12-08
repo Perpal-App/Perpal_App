@@ -7,45 +7,47 @@ import { colors, layout, light, radii, spacing, typography } from '@/theme/token
  * A choice between a few options inside a card field: the chosen one is a white pill on the field's
  * grey (the iOS segmented control), the others are plain labels. One line, equal widths.
  */
-export function SegmentedField<T extends string>({
-  disabled = false,
-  label,
-  onSelect,
-  options,
-  selected,
-}: {
+export function SegmentedField<T extends string>({ label, ...track }: SegmentedTrackProps<T> & { readonly label: string }) {
+  return (
+    <CardField label={label}>
+      <SegmentedTrack {...track} />
+    </CardField>
+  );
+}
+
+type SegmentedTrackProps<T extends string> = {
   readonly disabled?: boolean;
-  readonly label: string;
   readonly onSelect: (id: T) => void;
   readonly options: readonly { readonly id: T; readonly label: string }[];
   readonly selected: T;
-}) {
+};
+
+/** The choice on its own, for a field that holds it together with its value (a direction and a price). */
+export function SegmentedTrack<T extends string>({ disabled = false, onSelect, options, selected }: SegmentedTrackProps<T>) {
   return (
-    <CardField label={label}>
-      <View accessibilityRole="radiogroup" style={styles.track}>
-        {options.map((option) => {
-          const on = option.id === selected;
-          return (
-            <Pressable
-              accessibilityLabel={option.label}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on, disabled }}
-              disabled={disabled}
-              key={option.id}
-              onPress={() => onSelect(option.id)}
-              style={({ pressed }) => [
-                styles.option,
-                on && styles.optionOn,
-                pressed && !on && styles.optionPressed,
-                disabled && styles.disabled,
-              ]}
-            >
-              <Text style={[styles.label, on && styles.labelOn]}>{option.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </CardField>
+    <View accessibilityRole="radiogroup" style={styles.track}>
+      {options.map((option) => {
+        const on = option.id === selected;
+        return (
+          <Pressable
+            accessibilityLabel={option.label}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on, disabled }}
+            disabled={disabled}
+            key={option.id}
+            onPress={() => onSelect(option.id)}
+            style={({ pressed }) => [
+              styles.option,
+              on && styles.optionOn,
+              pressed && !on && styles.optionPressed,
+              disabled && styles.disabled,
+            ]}
+          >
+            <Text style={[styles.label, on && styles.labelOn]}>{option.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 

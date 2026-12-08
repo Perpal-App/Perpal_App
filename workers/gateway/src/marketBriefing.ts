@@ -1,4 +1,5 @@
 import type { NewsToken } from '../../../src/integrations/market-data/newsTokenProtocol';
+import { TOKEN_NEWS_AGE_MS, TOKEN_NEWS_LIMIT } from '../../../src/integrations/solana/swapTokenCatalogProtocol';
 
 export type BriefingArticle = {
   readonly category: 'crypto' | 'perps' | 'us-crypto' | 'fed' | 'markets';
@@ -157,6 +158,17 @@ function articleKey(value: string): string {
   }
   url.pathname = url.pathname.replace(/\/+$/u, '') || '/';
   return url.toString();
+}
+
+export function selectTokenNews(articles: readonly BriefingArticle[], coinId: string, nowMs: number): readonly BriefingArticle[] {
+  const matches = new Map<string, BriefingArticle>();
+  for (const article of articles) {
+    if (!article.relatedCoinIds?.includes(coinId) || article.publishedAtMs < nowMs - TOKEN_NEWS_AGE_MS) continue;
+    const key = articleKey(article.url);
+    if (!matches.has(key)) matches.set(key, article);
+    if (matches.size === TOKEN_NEWS_LIMIT) break;
+  }
+  return [...matches.values()];
 }
 
 function parseRssFeed(

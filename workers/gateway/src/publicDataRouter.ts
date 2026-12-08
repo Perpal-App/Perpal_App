@@ -1,5 +1,5 @@
 import { GOAL_HISTORY_PATH } from '../../../src/integrations/market-data/goalHistoryProtocol';
-import { SWAP_TOKEN_CONTEXT_PATH, SWAP_TRENDING_PATH } from '../../../src/integrations/solana/swapTokenCatalogProtocol';
+import { SWAP_TOKEN_CONTEXT_PATH, SWAP_TOKEN_NEWS_PATH, SWAP_TRENDING_PATH } from '../../../src/integrations/solana/swapTokenCatalogProtocol';
 
 import type { WorkerEnv } from './env';
 import { FEAR_GREED_PATH, handleFearGreedRequest } from './fearGreedHandler';
@@ -34,7 +34,7 @@ export async function routePublicData(
   const path = new URL(request.url).pathname;
 
   if (path === GOAL_HISTORY_PATH) return handleGoalHistoryRequest(request, env, context, traceId);
-  if (path === SWAP_TRENDING_PATH || path === SWAP_TOKEN_CONTEXT_PATH) {
+  if (path === SWAP_TRENDING_PATH || path === SWAP_TOKEN_CONTEXT_PATH || path === SWAP_TOKEN_NEWS_PATH) {
     return handleSwapTokenCatalogRequest(request, env, context, traceId);
   }
 

@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { memo } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -18,7 +19,7 @@ const STORIES = 6;
  * never move together. Stories with a picture and named tokens lead. The data credit lives on the news
  * list and each story, where the data is shown in full, not on Home's glance.
  */
-export function MarketNewsSection({ data, gutter, status }: MarketBriefingState & { readonly gutter: number }) {
+export const MarketNewsSection = memo(function MarketNewsSection({ data, gutter, status }: MarketBriefingState & { readonly gutter: number }) {
   const router = useRouter();
   const crypto = data?.news.filter(({ category }) => category === 'crypto' || category === 'us-crypto' || category === 'perps') ?? [];
   const rank = (article: (typeof crypto)[number]) => (article.imageUrl === null ? 2 : 0) + (article.relatedTokens.length === 0 ? 1 : 0);
@@ -47,7 +48,8 @@ export function MarketNewsSection({ data, gutter, status }: MarketBriefingState 
           gutter={gutter}
           items={stories}
           keyOf={(article) => article.url}
-          renderItem={(article, hold) => <NewsSlide article={article} onOpen={hold} />}
+          renderItem={(article, hold, loadImage) => <NewsSlide article={article} loadImage={loadImage} onOpen={hold} />}
+          windowImages={Platform.OS === 'android'}
         />
       ) : status === 'error' || status === 'ready' ? (
         <Text style={[styles.note, { paddingHorizontal: gutter }]}>News is temporarily unavailable.</Text>
@@ -58,7 +60,7 @@ export function MarketNewsSection({ data, gutter, status }: MarketBriefingState 
       )}
     </View>
   );
-}
+});
 const styles = StyleSheet.create({
   section: { gap: spacing.sm },
   header: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.sm },

@@ -13,8 +13,8 @@ import {
   setNotificationsMarket,
   type MarketPulse,
 } from '@/storage/notificationsPanel';
-import { colors, layout, radii, typography } from '@/theme/tokens';
-import { dp, sp } from '@/theme/density';
+import { colors, layout, light, radii, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /** The bell itself, bare, as on the + menu's Price alerts: no disc; the slot is the bell's size. */
 const BELL = dp(36);
@@ -64,7 +64,7 @@ export function NotificationsPanel({
       </PressableScale>
       {unread > 0 ? (
         <View accessibilityElementsHidden pointerEvents="none" style={styles.badge}>
-          <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
+          <Text maxFontSizeMultiplier={textCap(1.2)} style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
         </View>
       ) : null}
     </View>
@@ -75,19 +75,21 @@ const styles = StyleSheet.create({
   triggerWrapper: { position: 'relative' },
   // The bell's own slot, centred; 44 to touch with its slop.
   trigger: { width: BELL, height: BELL, alignItems: 'center', justifyContent: 'center' },
+  // The unread count: a solid red pill on the bell's upper right, ringed in the page colour so it stands
+  // off the bell; the count in white Poppins Bold 11, 5.8:1 on the red.
   badge: {
     position: 'absolute',
-    top: dp(-2),
-    right: dp(-4),
-    minWidth: dp(18),
-    height: dp(18),
-    paddingHorizontal: dp(4),
+    top: dp(-4),
+    right: dp(-6),
+    minWidth: dp(20),
+    height: dp(20),
+    paddingHorizontal: dp(5),
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
     borderWidth: 2,
     borderColor: colors.background,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.negative,
   },
-  badgeText: { ...typography.eyebrow, fontSize: sp(9), color: colors.onAccent },
+  badgeText: { ...typography.timelineBadge, color: light.textOnSolid, includeFontPadding: false },
 });

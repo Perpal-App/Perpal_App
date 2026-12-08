@@ -34,17 +34,6 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
 export function AuthNavigationGate() {
   const { initializationError, isAuthenticated, isReady } = usePrivyAuth();
   const { attempt, retry } = usePrivyInitRetry();
-  // A failed start is retried a few times on a short backoff before anything is shown, so a launch
-  // without network for a moment never lands on an error screen. Bounded, and cancelled on unmount.
-  const retryDelay = PRIVY_INIT_RETRY_DELAYS_MS[attempt];
-  const autoRetrying = initializationError !== null && retryDelay !== undefined;
-  useEffect(() => {
-    if (initializationError === null) return undefined;
-    logPrivyInitFailure(initializationError, attempt);
-    if (retryDelay === undefined) return undefined;
-    const timer = setTimeout(retry, retryDelay);
-    return () => clearTimeout(timer);
-  }, [attempt, initializationError, retry, retryDelay]);
   const currentSession: ResolvedSession | null = isAuthenticated
     ? 'authenticated'
     : isReady && initializationError === null
@@ -70,6 +59,16 @@ export function AuthNavigationGate() {
 
   const confirmEntry = useCallback(() => setPendingEntry(false), []);
   const session = currentSession ?? lastResolvedSession;
+  // Retrying initialization remounts the provider. Only do so before a session is resolved.
+  const startupError = session === null ? initializationError : null;
+  const retryDelay = PRIVY_INIT_RETRY_DELAYS_MS[attempt];
+  useEffect(() => {
+    if (startupError === null) return undefined;
+    logPrivyInitFailure(startupError, attempt);
+    if (retryDelay === undefined) return undefined;
+    const timer = setTimeout(retry, retryDelay);
+    return () => clearTimeout(timer);
+  }, [attempt, retry, retryDelay, startupError]);
   // Include the transition render itself. Waiting for the effect would mount
   // the authenticated tree for one frame before returning to the handoff.
   const isEnteringAuthenticatedSession =
@@ -87,9 +86,9 @@ export function AuthNavigationGate() {
     isAuthenticated: session === 'authenticated',
     isAwaitingEntry,
   });
-  const destination = initializationError !== null && !autoRetrying
+  const destination = startupError !== null && retryDelay === undefined
     ? 'error'
-    : session === null || autoRetrying ? 'pending' : routeMode;
+    : session === null ? 'pending' : routeMode;
   const showApp = destination === 'app';
 
   return (

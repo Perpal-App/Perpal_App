@@ -4,8 +4,9 @@ import { AppState } from 'react-native';
 
 import { readPriceAlerts } from '@/integrations/price-alerts/client';
 import { priceAlertNotificationText } from '@/integrations/price-alerts/notificationText';
-import { clearPriceAlertPushResponse, listenForPriceAlertPush, syncAlertPush } from '@/integrations/price-alerts/push';
+import { clearPriceAlertPushResponse, listenForPriceAlertPush, PushSetupError, syncAlertPush } from '@/integrations/price-alerts/push';
 import { alertAssetSymbol, type AlertAsset, type PriceAlert } from '@/integrations/price-alerts/protocol';
+import { useLaunchMotion } from '@/navigation/LaunchTransition';
 import { closeActionCard, openTokenSwap, readActionCard, subscribeActionCard } from '@/storage/actionCard';
 import {
   captureInAppNotificationScope, importPriceAlertNotifications, markInAppNotificationRead, type InAppNotification,
@@ -57,6 +58,7 @@ function importTriggeredAlerts(alerts: readonly PriceAlert[], scope: ReturnType<
 
 export function PriceAlertsProvider({ children }: { readonly children: ReactNode }) {
   const { signer, mainWalletAddress } = useTradingSession();
+  const launchFinished = useLaunchMotion().phase === 'finished';
   const router = useRouter();
   const [loaded, setLoaded] = useState<{ signer: AlertSession; owner: string; alerts: readonly PriceAlert[] } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,6 +68,7 @@ export function PriceAlertsProvider({ children }: { readonly children: ReactNode
   const seenPush = useRef<string | null>(null);
   const inflight = useRef<{ abort: AbortController; promise: Promise<readonly PriceAlert[] | null> } | null>(null);
   const pushRefresh = useRef<Promise<unknown> | null>(null);
+  const retryPush = useRef(false);
   const session = useRef({ signer, owner: mainWalletAddress });
   session.current = { signer, owner: mainWalletAddress };
 
@@ -91,23 +94,6 @@ export function PriceAlertsProvider({ children }: { readonly children: ReactNode
     return promise;
   }, [mainWalletAddress, signer]);
 
-  useEffect(() => {
-    setFailed(false);
-    void refresh();
-    const state = AppState.addEventListener('change', (status) => {
-      if (status === 'active') void refresh();
-    });
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active') void refresh();
-    }, REFRESH_MS);
-    return () => {
-      state.remove();
-      clearInterval(timer);
-      inflight.current?.abort.abort();
-      inflight.current = null;
-    };
-  }, [refresh]);
-
   const current = loaded?.signer === signer && loaded.owner === mainWalletAddress ? loaded : null;
   const openAsset = useCallback((asset: AlertAsset) => {
     closeNotificationsPanel();
@@ -120,10 +106,9 @@ export function PriceAlertsProvider({ children }: { readonly children: ReactNode
     }
   }, [router]);
   const openTriggered = useCallback(async (id: string) => {
-    const alerts = current?.alerts.some((alert) => alert.id === id) === true ? current.alerts : await refresh();
-    if (alerts === null || session.current.signer !== signer) return false;
-    const alert = alerts.find((entry) => entry.id === id && entry.trigger !== null);
-    if (alert === undefined) return false;
+    const isTriggered = (alert: PriceAlert) => alert.id === id && alert.trigger !== null;
+    const alert = current?.alerts.find(isTriggered) ?? (await refresh())?.find(isTriggered);
+    if (alert === undefined || session.current.signer !== signer) return false;
     markInAppNotificationRead(`price-alert:${id}`);
     openAsset(alert.asset);
     return true;
@@ -132,28 +117,54 @@ export function PriceAlertsProvider({ children }: { readonly children: ReactNode
   const pushEnabled = push?.owner === mainWalletAddress && push.enabled;
   const refreshPush = useCallback((signal?: AbortSignal) => {
     if (signer === null || mainWalletAddress === null || pushRefresh.current !== null) return;
-    let enabled: boolean;
-    try { enabled = priceAlertPushWanted(mainWalletAddress); } catch { return; }
-    if (!enabled) return;
+    retryPush.current = false;
+    // Existing system permission can enable price alerts unless the wallet explicitly opted out.
+    try { if (priceAlertPushWanted(mainWalletAddress) === false) return; } catch { return; }
     const task = syncAlertPush(signer, 'refresh', signal).then((active) => {
       if (!signal?.aborted && session.current.signer === signer) setPush({ owner: mainWalletAddress, enabled: active });
-    }).catch(() => {
-      if (!signal?.aborted && session.current.signer === signer) setPush({ owner: mainWalletAddress, enabled: false });
+    }).catch((cause) => {
+      if (signal?.aborted || session.current.signer !== signer) return;
+      const problem = cause instanceof PushSetupError ? cause.problem : 'network';
+      retryPush.current = problem === 'network';
+      console.warn('[Perpal price alerts]', { event: 'push_registration_failed', problem });
+      setPush({ owner: mainWalletAddress, enabled: false });
     }).finally(() => { if (pushRefresh.current === task) pushRefresh.current = null; });
     pushRefresh.current = task;
   }, [mainWalletAddress, signer]);
 
   useEffect(() => {
+    if (!launchFinished) return;
+    setFailed(false);
     const abort = new AbortController();
-    refreshPush(abort.signal);
+    const refreshActive = () => {
+      if (AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
+      void refresh();
+      refreshPush(abort.signal);
+    };
+    const idle = requestIdleCallback(refreshActive, { timeout: 500 });
     const release = listenForPriceAlertPush((id) => {
       if (seenPush.current !== id) setOpenedPush(id);
     }, () => { void refresh(); }, () => refreshPush(abort.signal));
     const state = AppState.addEventListener('change', (status) => {
-      if (status === 'active') refreshPush(abort.signal);
+      if (status === 'active') refreshActive();
     });
-    return () => { abort.abort(); pushRefresh.current = null; release(); state.remove(); };
-  }, [refresh, refreshPush]);
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      void refresh();
+      if (retryPush.current) refreshPush(abort.signal);
+    }, REFRESH_MS);
+    return () => {
+      cancelIdleCallback(idle);
+      clearInterval(timer);
+      abort.abort();
+      inflight.current?.abort.abort();
+      inflight.current = null;
+      pushRefresh.current = null;
+      retryPush.current = false;
+      release();
+      state.remove();
+    };
+  }, [launchFinished, refresh, refreshPush]);
 
   const setPushEnabled = useCallback(async (enabled: boolean, signal?: AbortSignal) => {
     if (signer === null || mainWalletAddress === null) return false;

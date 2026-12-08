@@ -5,25 +5,27 @@ import { AppState, Keyboard, Linking, StyleSheet, Text, View } from 'react-nativ
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { CardField, RollingAmountInput, SegmentedField, cardFieldStyles } from '@/features/portfolio/fields';
+import { CardField, RollingAmountInput, SegmentedTrack, cardFieldStyles } from '@/features/portfolio/fields';
 import { TokenPickerSkeletonRow } from '@/features/portfolio/public';
 import { GatewayError } from '@/integrations/api/gatewayClient';
 import { readAlertQuote, writePriceAlert } from '@/integrations/price-alerts/client';
 import { PushSetupError, pushPermissionGranted, type PushSetupProblem } from '@/integrations/price-alerts/push';
 import {
-  ALERT_DECIMALS, REFERENCE_ASSETS, alertAssetKey, alertAssetName, alertAssetSymbol, meetsAlertTarget,
+  ALERT_DECIMALS, REFERENCE_ASSETS, alertAssetKey, alertAssetSymbol, meetsAlertTarget,
   normalizedAlertTarget, type AlertAsset, type AlertDirection, type AlertQuote, type PriceAlert,
 } from '@/integrations/price-alerts/protocol';
 import { closeActionCard } from '@/storage/actionCard';
 import { showAppToast, toastReason } from '@/storage/appToast';
 import { setSpotBookmark } from '@/storage/marketBookmarks';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { colors, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-import { usdAlertPrice } from './alertDisplay';
-import { AlertAssetPicker, AlertHeader, AlertRow, AssetMark, Notice, Pill, useMarketLogos } from './AlertParts';
+import { alertTargetDecimals, setupAlertPrice, targetDistance, usdAlertPrice } from './alertDisplay';
+import { AlertAssetPicker, AlertHeader, AlertRow, AssetKey, AssetMark, Notice, useMarketLogos } from './AlertParts';
+import { FitText } from '@/components/ui/FitText';
 import { usePriceAlerts } from './PriceAlertsProvider';
 import { dp } from '@/theme/density';
+import type { LineIconName } from '@/assets/svg/line/LineIcon';
 
 const SOL: AlertAsset = {
   kind: 'token', token: { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null },
@@ -185,23 +187,23 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
         <AlertHeader action={{ label: 'New alert', icon: 'add', onPress: () => reset(null), disabled: busy }} title="Price alerts" />
         <AlertRow
           actions={push.action === null ? [] : [push.action === 'settings'
-            ? { label: 'Settings', onPress: () => void Linking.openSettings() }
-            : { label: push.action, onPress: changePush, disabled: busy }]}
+            ? { label: 'Open Settings', icon: 'settings', onPress: () => void Linking.openSettings() }
+            : { label: PUSH_ACTION[push.action].label, icon: PUSH_ACTION[push.action].icon, onPress: changePush, disabled: busy }]}
           detail={push.detail}
           icon="bell"
           title="Phone alerts"
           tone={pushIssue === null ? undefined : 'danger'}
         />
         {status}
-        {unavailable ? <AlertRow actions={[{ label: 'Reload', onPress: () => void refresh(true) }]} icon="retry" title="Alerts didn’t load" /> : null}
+        {unavailable ? <AlertRow actions={[{ label: 'Reload alerts', icon: 'retry', onPress: () => void refresh(true) }]} icon="retry" title="Alerts didn’t load" /> : null}
         {!loaded && !unavailable ? [0, 1].map((at) => <TokenPickerSkeletonRow key={at} />) : null}
         {loaded && alerts.length === 0 ? <Text style={styles.empty}>No price alerts yet.</Text> : null}
         {active.length > 0 ? <Text accessibilityRole="header" style={styles.section}>Active</Text> : null}
         {active.map((alert) => (
           <AlertRow
             actions={[
-              { label: 'Edit', onPress: () => reset(alert.asset, alert), disabled: busy },
-              { label: 'Remove', onPress: () => remove(alert), disabled: busy, tone: 'danger' },
+              { label: `Edit ${shortTitle(alert)}`, icon: 'edit', onPress: () => reset(alert.asset, alert), disabled: busy },
+              { label: `Remove ${shortTitle(alert)}`, icon: 'delete', onPress: () => remove(alert), disabled: busy, tone: 'danger' },
             ]}
             icon={alert.direction === 'above' ? 'trend' : 'trendDown'}
             key={alert.id}
@@ -213,13 +215,16 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
         {triggered.map((alert) => (
           <AlertRow
             actions={[
-              { label: 'Open', onPress: () => openAsset(alert.asset), disabled: busy },
-              { label: 'Remove', onPress: () => remove(alert), disabled: busy, tone: 'danger' },
+              { label: `Remove ${shortTitle(alert)}`, icon: 'delete', onPress: () => remove(alert), disabled: busy, tone: 'danger' },
             ]}
-            detail={alert.trigger === null ? undefined : `Hit ${usdAlertPrice(alert.trigger.price)} · ${new Date(alert.trigger.observedAtMs).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`}
+            detail={alert.trigger === null ? undefined : `Hit ${setupAlertPrice(alert.trigger.price)} · ${new Date(alert.trigger.observedAtMs).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`}
             icon="bell"
             key={alert.id}
             mark={<AssetMark asset={alert.asset} logos={logos} size={dp(32)} />}
+            // The whole card opens the market: no Open button.
+            disabled={busy}
+            onPress={() => openAsset(alert.asset)}
+            opens={alertAssetSymbol(alert.asset)}
             title={shortTitle(alert)}
           />
         ))}
@@ -229,6 +234,11 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
   const currentTarget = normalizedAlertTarget(target);
   const alreadyReached = price !== null && currentTarget !== null && meetsAlertTarget(direction, price.price, currentTarget);
   const activeCount = alerts.filter((alert) => alert.trigger === null).length;
+  // Cents from $1 up (BTC, ETH, SOL), the token's own precision for anything under a dollar.
+  const targetDecimals = alertTargetDecimals(price?.price ?? null, asset?.kind === 'reference' ? 2 : ALERT_DECIMALS);
+  // One line under the target, always held: how far it is from the price now, or that it is already past.
+  const targetHint = price === null || currentTarget === null ? null
+    : alreadyReached ? `Already ${direction} this. Alerts when it next crosses.` : targetDistance(currentTarget, price.price);
   return (
     <View style={styles.stack}>
       <AlertHeader
@@ -242,24 +252,24 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
       />
       {asset === null ? <AlertAssetPicker logos={logos} onSelect={(next) => reset(next)} popular={POPULAR} /> : (
         <>
-          {/* The asset as a grey key: its mark, ticker, and its live price under it. */}
-          <View style={styles.assetCard}>
-            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><AssetMark asset={asset} logos={logos} /></View>
-            <View style={styles.assetCopy}>
-              <Text numberOfLines={1} style={styles.assetTicker}>{alertAssetSymbol(asset)}</Text>
-              <Text numberOfLines={1} style={styles.assetName}>
-                {price !== null ? `Now ${usdAlertPrice(price.price)}`
-                  : signer === null ? 'Wallet connecting…'
-                  : quote?.key === selectedKey ? alertAssetName(asset) : 'Checking price…'}
-              </Text>
+          {/* The asset as a grey key: its logo, ticker over its name, and its price now at the right. The
+              key itself changes the asset (the chevron says so); while editing an alert it stays put. */}
+          <AssetKey
+            asset={asset}
+            disabled={busy}
+            logos={logos}
+            onChange={editing === null ? () => reset(null) : undefined}
+            price={price === null ? (quote?.key === selectedKey && signer !== null ? 'unavailable' : null) : setupAlertPrice(price.price)}
+          />
+          {/* One field, read as a sentence: alert me when BTC is [Above | Below] $ [target]. */}
+          <CardField label={`Alert me when ${alertAssetSymbol(asset)} is`}>
+            <SegmentedTrack disabled={busy} onSelect={setDirection} options={DIRECTIONS} selected={direction} />
+            <View style={styles.targetLine}>
+              <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.currency}>$</Text>
+              <RollingAmountInput accessibilityLabel={`Target price for ${alertAssetSymbol(asset)} in US dollars`} decimals={targetDecimals}
+                editable={!busy} onChange={setTarget} value={target} />
             </View>
-            {editing === null ? <Pill disabled={busy} label="Change" onPress={() => reset(null)} /> : null}
-          </View>
-          <SegmentedField disabled={busy} label="Alert me when the price is" onSelect={setDirection} options={DIRECTIONS} selected={direction} />
-          <CardField label="Target price (USD)">
-            <RollingAmountInput accessibilityLabel="Target price in USD" decimals={ALERT_DECIMALS} editable={!busy}
-              onChange={setTarget} value={target} />
-            {alreadyReached ? <Text style={cardFieldStyles.hint}>Triggers after the price crosses this target again.</Text> : null}
+            <FitText accessibilityLiveRegion="polite" style={cardFieldStyles.hint}>{targetHint ?? ' '}</FitText>
           </CardField>
         </>
       )}
@@ -270,6 +280,13 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
 }
 
 type PushIssue = 'blocked' | PushSetupProblem;
+
+/** The phone-alerts row's key for each action: what it is called aloud, and its icon. */
+const PUSH_ACTION = {
+  'Turn on': { label: 'Turn on phone alerts', icon: 'bell' },
+  'Turn off': { label: 'Turn off phone alerts', icon: 'bellOff' },
+  Retry: { label: 'Try again', icon: 'retry' },
+} as const satisfies Record<'Turn on' | 'Turn off' | 'Retry', { readonly label: string; readonly icon: LineIconName }>;
 
 /**
  * What the phone-alerts row says and offers, by what stands in the way: notifications switched off for
@@ -296,21 +313,10 @@ const styles = StyleSheet.create({
   section: { ...typography.newsMeta, marginTop: spacing.sm, color: colors.textSecondary },
   caption: { ...typography.caption, color: colors.textSecondary },
   empty: { ...typography.bodyCompact, paddingVertical: spacing.md, textAlign: 'center', color: colors.textSecondary },
-  // The chosen asset: a grey key on the card, the inner 20 corner, its live price under the ticker.
-  assetCard: {
-    minHeight: dp(64),
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radii.lg - spacing.xxs,
-    borderCurve: 'continuous',
-    backgroundColor: colors.surfaceElevated,
-  },
-  assetCopy: { flex: 1, minWidth: 0, gap: dp(2) },
-  // Poppins SemiBold 16 (14.8:1 on the key); the price in the figures' face (6.3:1).
-  assetTicker: { ...typography.optionTitle, color: colors.textPrimary },
-  assetName: { ...typography.rowFigure, color: colors.textSecondary },
+  // The target: a `$` in the secondary ink (6.3:1 on the field) and the figure beside it, which shrinks to
+  // fit the field however long it is (`RollingAmountInput`).
+  targetLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  currency: { ...typography.amountEntry, color: colors.textSecondary, includeFontPadding: false },
   savedMark: { alignItems: 'center', paddingTop: spacing.sm },
   // Poppins Bold 20, centred under the bell.
   savedTitle: { ...typography.navTitle, textAlign: 'center', marginBottom: spacing.xs, color: colors.textPrimary },
