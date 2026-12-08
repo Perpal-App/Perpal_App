@@ -1,6 +1,6 @@
 import type { TrendingSwapSource } from '@/integrations/solana/swapTokenCatalogProtocol';
 
-/** What a whole-category query asks for: one of the token lists, all the news, the events, all perps. */
+/** Extra matches to include when a query names a category. */
 export type SearchCategory = {
   readonly tokens: TrendingSwapSource | null;
   readonly allNews: boolean;
@@ -11,15 +11,10 @@ export type SearchCategory = {
 
 const NONE: SearchCategory = { tokens: null, allNews: false, events: null, allPerps: false };
 
-/**
- * A query that names a category rather than a thing (`memecoins`, `trending coins`, `news`, `Fed`,
- * `perps`), so search shows that whole category, as the search bar's suggestions promise. Anything else
- * is `NONE` and is matched word by word.
- */
 export function searchCategory(query: string): SearchCategory {
   const q = query.toLowerCase().trim();
   if (q === '') return NONE;
-  if (/^(meme|memes|memecoin|memecoins|meme coins?)$/u.test(q)) return { ...NONE, tokens: 'memes' };
+  if (/^(?:solana )?(?:meme|memes|memecoins?|meme coins?)$/u.test(q)) return { ...NONE, tokens: 'memes' };
   if (/^(trending|trending coins?|trending tokens?|hot|hot coins?)$/u.test(q)) return { ...NONE, tokens: 'trending' };
   if (/^(top traded|most traded|traded|volume)$/u.test(q)) return { ...NONE, tokens: 'traded' };
   if (/^(news|market news|headlines|crypto news)$/u.test(q)) return { ...NONE, allNews: true };
@@ -34,17 +29,3 @@ export function isFedEvent(name: string): boolean {
   return /\b(fomc|federal funds|fed\b|federal reserve|interest rate)/iu.test(name);
 }
 
-/** Common names for the coins, so `bitcoin` finds BTC wherever only the ticker is listed. */
-const ALIASES: Readonly<Record<string, string>> = {
-  bitcoin: 'btc',
-  ethereum: 'eth',
-  ether: 'eth',
-  solana: 'sol',
-  dogecoin: 'doge',
-  ripple: 'xrp',
-};
-
-/** The query's words with each coin name swapped for its ticker. */
-export function aliasWords(words: readonly string[]): readonly string[] {
-  return words.map((word) => ALIASES[word] ?? word);
-}

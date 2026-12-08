@@ -1,6 +1,6 @@
 import { NATIVE_MINT } from '@solana/spl-token';
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useFocusEffect, useIsFocused, useRouter, type Href } from 'expo-router';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FlatList, Keyboard, StyleSheet, Text, View, useWindowDimensions, type ListRenderItem } from 'react-native';
 
@@ -13,14 +13,14 @@ import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
 import { cachedBalances } from '@/features/account/hooks/walletBalanceCache';
 import { EventsTimeline } from '@/features/home/components/EventsTimeline';
-import { splitEvents } from '@/features/home/components/eventsMath';
+import { marketEventKey, splitEvents } from '@/features/home/components/eventsMath';
 import { NewsArticleCard } from '@/features/home/components/NewsArticleCard';
 import { NewsScreenHeader } from '@/features/home/components/NewsScreenHeader';
 import { OpenKey } from '@/features/home/components/OpenKey';
 import { StarToggle } from '@/features/home/components/StarToggle';
-import { aliasWords, isFedEvent, searchCategory } from '@/features/home/components/searchCategories';
+import { isFedEvent } from '@/features/home/components/searchCategories';
 import { searchHints } from '@/features/home/components/searchHints';
-import { matchesSearch, searchWords, tokenMintFromSearch } from '@/features/home/components/searchMatching';
+import { globalSearchIntent, normalizeSearchText, rankSearchResults, tokenMintFromSearch } from '@/features/home/components/searchMatching';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { useSearchTokens } from '@/features/home/hooks/useSearchTokens';
 import { rememberTokenDetailsSelection } from '@/features/home/tokenDetailsSelection';
@@ -42,15 +42,18 @@ import { dp } from '@/theme/density';
 
 const SOL: SwapToken = { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null };
 
-type Place = { readonly key: string; readonly label: string; readonly icon: Icon3DName; readonly run: () => void };
+type Place = { readonly key: string; readonly label: string; readonly keywords: string; readonly icon: Icon3DName; readonly run: () => void };
+type SearchToken = SwapToken & { readonly market?: ReturnType<typeof trendingTokenMarket>['market'] };
 /** One line of the results, each drawn by the component that already draws it elsewhere in the app. */
 type Item =
   | { readonly type: 'heading'; readonly key: string; readonly title: string }
   | { readonly type: 'place'; readonly key: string; readonly place: Place }
   | { readonly type: 'perp'; readonly key: string; readonly entry: MarketTableEntry; readonly index: number }
-  | { readonly type: 'token'; readonly key: string; readonly token: SwapToken & { readonly market?: ReturnType<typeof trendingTokenMarket>['market'] } }
+  | { readonly type: 'token'; readonly key: string; readonly token: SearchToken }
   | { readonly type: 'news'; readonly key: string; readonly article: MarketNewsArticle }
-  | { readonly type: 'events'; readonly key: string; readonly events: readonly MajorFinanceEvent[] };
+  | { readonly type: 'events'; readonly key: string; readonly events: ReturnType<typeof splitEvents>; readonly markNext: boolean };
+
+const NO_ITEMS: readonly Item[] = [];
 
 /**
  * Search across Perpal, and every result shown the way the app already shows it: perps as the Trade list's
@@ -72,24 +75,21 @@ export function SearchScreen() {
   const phoenix = config.ok ? config.value.perps : null;
   const { mainWalletAddress, signer } = useTradingSession();
   const venue = usePhoenixMarkets(phoenix?.phoenixApiOrigin ?? '', '', '');
-  const { data } = useMarketBriefing(api?.marketBriefingUrl ?? '');
+  const briefing = useMarketBriefing(api?.marketBriefingUrl ?? '');
   const bookmarks = useSyncExternalStore(subscribeMarketBookmarks, readMarketBookmarks, readMarketBookmarks);
   const spotBookmarks = useSpotBookmarks(mainWalletAddress);
   const spotFavorites = useMemo(() => new Set(spotBookmarks.map(alertAssetKey)), [spotBookmarks]);
   const favorites = useMemo(() => new Set(bookmarks), [bookmarks]);
   const [query, setQuery] = useState('');
-  const deferred = useDeferredValue(query);
+  const input = query.trim();
+  const intent = useMemo(() => globalSearchIntent(input), [input]);
+  const deferred = useDeferredValue(intent);
   const [autoMint, setAutoMint] = useState<string | null>(null);
   const focused = useRef(false);
   const leaving = useRef(false);
-  const normalized = deferred.trim();
-  const mint = tokenMintFromSearch(normalized);
-  const publicTokenQuery = /^(?:https?:|solana:)|\b(?:news|history|failed|pending|address|receipt)\b/iu.test(normalized)
-    ? '' : normalized;
-  const category = useMemo(() => searchCategory(normalized), [normalized]);
-  const { tokens: remote, pending, failed } = useSearchTokens(api?.origin ?? null, category.tokens === null ? publicTokenQuery : '', mint, signer);
-  // A token category (`memecoins`, `trending coins`) loads that whole list, as the swap picker does.
-  const feed = useTrendingSwapFeed(api?.origin ?? null, category.tokens ?? 'trending', category.tokens !== null);
+  const { category, mint } = intent;
+  const screenFocused = useIsFocused();
+  const feed = useTrendingSwapFeed(api?.origin ?? null, category.tokens ?? 'trending', screenFocused && category.tokens !== null && mint === null);
   // The same turning suggestions as Home's bar, the coins with their own logos once the catalog has them.
   const btcLogo = venue.markets.find((market) => market.baseAsset === 'BTC')?.iconUrl ?? '';
   const ethLogo = venue.markets.find((market) => market.baseAsset === 'ETH')?.iconUrl ?? '';
@@ -111,12 +111,13 @@ export function SearchScreen() {
     openActionCard(kind);
   }, [router]);
   const go = useCallback((href: Href) => {
+    if (!focused.current || leaving.current) return;
+    leaving.current = true;
     Keyboard.dismiss();
     router.push(href);
   }, [router]);
   const openTokenDetails = useCallback((token: SwapToken) => {
     if (!focused.current || leaving.current) return;
-    leaving.current = true;
     rememberTokenDetailsSelection(token);
     go({ pathname: '/token/[mint]', params: { mint: token.mint } } as Href);
   }, [go]);
@@ -128,6 +129,9 @@ export function SearchScreen() {
     openPriceAlerts(asset === undefined ? 'manage' : 'setup', asset);
   }, [router]);
   const openMarket = useCallback((venueRef: string) => go({ pathname: '/market/[venueRef]', params: { venueRef } }), [go]);
+  const openEvent = useCallback((event: MajorFinanceEvent) => go({
+    pathname: '/news', params: { tab: 'events', event: marketEventKey(event) },
+  }), [go]);
   const toggleFavorite = useCallback((venueRef: string, symbol: string) => {
     const adding = !readMarketBookmarks().includes(venueRef);
     toggleMarketBookmark(venueRef);
@@ -148,87 +152,105 @@ export function SearchScreen() {
         symbol: metadata?.symbol ?? holding.mint.slice(0, 6), imageUrl: metadata?.imageUrl ?? null,
       });
     }
+    for (const asset of spotBookmarks) {
+      if (asset.kind === 'token' && !byMint.has(asset.token.mint)) byMint.set(asset.token.mint, asset.token);
+    }
     return byMint;
-  }, [phoenix?.usdcMint, wallet?.mainWallet, wallet?.tokenMetadata]);
-  const exact = mint === null ? undefined : seedTokens.get(mint) ?? remote.find((entry) => entry.mint === mint);
+  }, [phoenix?.usdcMint, spotBookmarks, wallet?.mainWallet, wallet?.tokenMetadata]);
+  const localMint = mint === null ? undefined : seedTokens.get(mint);
+  const { tokens: remote, pending, failed } = useSearchTokens(
+    localMint === undefined ? api?.origin ?? null : null, intent.tokenQuery, mint, signer,
+  );
+  const exact = mint === null ? undefined : localMint ?? remote.find((entry) => entry.mint === mint);
   const autoToken = exact?.mint === autoMint ? exact : undefined;
   useEffect(() => {
-    if (autoToken !== undefined && tokenMintFromSearch(query.trim()) === autoToken.mint) {
+    if (autoToken !== undefined && mint === autoToken.mint) {
       openTokenDetails(autoToken);
     }
-  }, [autoToken, openTokenDetails, query]);
+  }, [autoToken, mint, openTokenDetails]);
 
   const places = useMemo<readonly Place[]>(() => [
-    { key: 'swap', label: 'Swap', icon: 'swap', run: () => leaveForCard('swap') },
-    { key: 'receive', label: 'Receive', icon: 'receive', run: () => leaveForCard('receive') },
-    { key: 'price-alerts', label: 'Price alerts', icon: 'bell', run: () => showAlerts() },
-    { key: 'withdraw', label: 'Send', icon: 'withdraw', run: () => leaveForCard('withdraw') },
-    { key: 'market-mood', label: 'Fear & Greed', icon: 'gauge', run: () => leaveForCard('market-mood') },
-    { key: 'history', label: 'History', icon: 'clock', run: () => go('/history') },
-    { key: 'markets', label: 'Perps markets', icon: 'grid', run: () => go('/trade') },
-    { key: 'portfolio', label: 'Portfolio', icon: 'pie', run: () => go('/portfolio') },
-    { key: 'profile', label: 'Profile', icon: 'person', run: () => go('/account') },
-    { key: 'news', label: 'Market news', icon: 'news', run: () => go('/news') },
-    { key: 'events', label: 'Events', icon: 'calendar', run: () => go({ pathname: '/news', params: { tab: 'events' } }) },
+    { key: 'swap', label: 'Swap', keywords: 'exchange convert spot', icon: 'swap', run: () => leaveForCard('swap') },
+    { key: 'receive', label: 'Receive', keywords: 'deposit wallet address', icon: 'receive', run: () => leaveForCard('receive') },
+    { key: 'price-alerts', label: 'Price alerts', keywords: 'notifications watchlist bookmarks', icon: 'bell', run: () => showAlerts() },
+    { key: 'withdraw', label: 'Send', keywords: 'withdrawals transfers', icon: 'withdraw', run: () => leaveForCard('withdraw') },
+    { key: 'market-mood', label: 'Fear & Greed', keywords: 'fear and greed market sentiment', icon: 'gauge', run: () => leaveForCard('market-mood') },
+    { key: 'history', label: 'History', keywords: 'activity transactions receipts', icon: 'clock', run: () => go('/history') },
+    { key: 'markets', label: 'Perps markets', keywords: 'trade futures perpetuals', icon: 'grid', run: () => go('/trade') },
+    { key: 'portfolio', label: 'Portfolio', keywords: 'wallet holdings assets positions balance', icon: 'pie', run: () => go('/portfolio') },
+    { key: 'profile', label: 'Profile', keywords: 'account settings', icon: 'person', run: () => go('/account') },
+    { key: 'news', label: 'Market news', keywords: 'headlines stories', icon: 'news', run: () => go('/news') },
+    { key: 'events', label: 'Events', keywords: 'macro calendar economic releases fed', icon: 'calendar', run: () => go({ pathname: '/news', params: { tab: 'events' } }) },
   ], [go, leaveForCard, showAlerts]);
 
   const items = useMemo<readonly Item[]>(() => {
-    if (normalized === '') return [];
-    const words = searchWords(normalized);
-    // A coin's name also finds it by ticker (`bitcoin` finds BTC).
-    const aliased = aliasWords(words);
-    const either = (...fields: readonly string[]) => matchesSearch(words, ...fields) || matchesSearch(aliased, ...fields);
+    if (intent !== deferred || (intent.mint === null && intent.text === '')) return NO_ITEMS;
+    const { mint, category, match, matchTopic } = deferred;
+    if (mint !== null) return exact === undefined ? NO_ITEMS : [
+      { type: 'heading', key: 'heading:Tokens', title: 'Tokens' }, tokenItem(exact),
+    ];
     const out: Item[] = [];
     const section = (title: string, rows: readonly Item[]) => {
       if (rows.length === 0) return;
       out.push({ type: 'heading', key: `heading:${title}`, title }, ...rows);
     };
-    const tokensOnly = category.tokens !== null;
-    if (mint === null && !tokensOnly) {
-      section('In Perpal', places.filter((place) => either(place.label, place.key))
-        .map((place) => ({ type: 'place', key: `place:${place.key}`, place })));
-      const byRef = new Map(venue.snapshots.map((snapshot) => [snapshot.venueRef, snapshot]));
-      const markets = category.allPerps
-        ? [...venue.markets].sort((a, b) => compareVolume(byRef.get(b.venueRef)?.volume24h.baseUnits, byRef.get(a.venueRef)?.volume24h.baseUnits)).slice(0, 20)
-        : venue.markets.filter((market) => either(market.baseAsset, market.displayName, 'perps')).slice(0, 8);
-      section('Perps', markets.map((market, index) => {
-        const snapshot = byRef.get(market.venueRef) ?? null;
-        const entry: MarketTableEntry = {
-          market,
-          venue: snapshot,
-          detailText: snapshot === null ? '' : `Funding ${formatPhoenixRatePercent(snapshot.fundingRate)}`,
-        };
-        return { type: 'perp', key: `perp:${market.venueRef}`, entry, index };
-      }));
-    }
-    if (tokensOnly) {
-      const title = category.tokens === 'memes' ? 'Memecoins' : category.tokens === 'traded' ? 'Top traded' : 'Trending coins';
-      section(title, feed.tokens.map((token) => ({ type: 'token', key: `token:${token.mint}`, token: trendingTokenMarket(token) })));
-    } else if (!category.allNews && category.events === null && !category.allPerps) {
-      const tokenRows = new Map(Array.from(seedTokens.values())
-        .filter((token) => either(token.symbol, token.name ?? ''))
-        .map((token) => [token.mint, token]));
-      for (const token of remote) tokenRows.set(token.mint, token);
-      const spot = (mint === null ? Array.from(tokenRows.values()) : exact === undefined ? [] : [exact])
-        .sort((a, b) => Number(b.symbol.toLowerCase() === normalized.toLowerCase()) - Number(a.symbol.toLowerCase() === normalized.toLowerCase()))
-        .slice(0, 10);
-      section('Tokens', spot.map((token) => ({ type: 'token', key: `token:${token.mint}`, token })));
-    }
-    if (mint === null && !tokensOnly && data !== null) {
-      const events = category.events === 'all' ? data.events
-        : category.events === 'fed' ? data.events.filter((event) => isFedEvent(event.event))
-          : category.allNews || category.allPerps ? []
-            : data.events.filter((event) => either(event.event, /inflation/i.test(event.event) ? 'CPI' : ''));
-      if (events.length > 0) out.push({ type: 'events', key: 'events', events });
-      const news = category.allNews ? data.news.slice(0, 20)
-        : category.events !== null || category.allPerps ? []
-          : data.news.filter((article) => matchesSearch(words.filter((word) => word !== 'news'),
-            article.headline, article.source, ...article.relatedTokens.flatMap((token) => [token.name, token.symbol]))
-            || matchesSearch(aliased, ...article.relatedTokens.map((token) => token.symbol))).slice(0, 6);
+    section('In Perpal', rankSearchResults(places, (place) => match(place.label, place.key, place.keywords))
+      .map((place) => ({ type: 'place', key: `place:${place.key}`, place })));
+
+    const discovery = new Map(category.tokens === null ? [] : feed.tokens.map((token) => [token.mint, token] as const));
+    const matchingTokens = new Map(seedTokens);
+    for (const token of remote) matchingTokens.set(token.mint, token);
+    for (const [key, token] of discovery) matchingTokens.set(key, token);
+    const spot = rankSearchResults([...matchingTokens.values()], (token) => matchTopic(token.symbol, token.name ?? ''), 12);
+    const remoteMarkets = new Map(remote.flatMap((token) => 'change24hPct' in token ? [[token.mint, token] as const] : []));
+    section('Tokens', spot.map((token) => {
+      const withMarket = discovery.get(token.mint) ?? remoteMarkets.get(token.mint);
+      return tokenItem(withMarket === undefined ? token : trendingTokenMarket(withMarket));
+    }));
+
+    const categoryAssets = new Set([...discovery.values()].filter((token) => token.name)
+      .map((token) => assetSearchKey(token.symbol, token.name ?? '')));
+    const byRef = new Map(venue.snapshots.map((snapshot) => [snapshot.venueRef, snapshot]));
+    const markets = category.allPerps
+      ? [...venue.markets].sort((a, b) => compareVolume(byRef.get(b.venueRef)?.volume24h.baseUnits, byRef.get(a.venueRef)?.volume24h.baseUnits)).slice(0, 20)
+      : rankSearchResults(venue.markets, (market) => Math.max(
+        matchTopic(market.baseAsset, market.displayName, market.symbol, `${market.baseAsset} USD`, ...(market.searchTerms ?? [])),
+        categoryAssets.has(assetSearchKey(market.baseAsset, market.displayName)) ? 1 : 0,
+      ), 8);
+    section('Perps', markets.map((market, index) => {
+      const snapshot = byRef.get(market.venueRef) ?? null;
+      return {
+        type: 'perp', key: `perp:${market.venueRef}`, index,
+        entry: { market, venue: snapshot, detailText: snapshot === null ? '' : `Funding ${formatPhoenixRatePercent(snapshot.fundingRate)}` },
+      };
+    }));
+
+    const shownMints = new Set(spot.map((token) => token.mint));
+    const title = category.tokens === 'memes' ? 'Memecoins' : category.tokens === 'traded' ? 'Top traded' : 'Trending coins';
+    section(title, [...discovery.values()].filter((token) => !shownMints.has(token.mint)).map((token) => tokenItem(trendingTokenMarket(token))));
+
+    const data = briefing.data;
+    if (data !== null) {
+      const now = Date.now();
+      const uniqueEvents = [...new Map(data.events.map((event) => [marketEventKey(event), event])).values()];
+      const events = splitEvents(rankSearchResults(uniqueEvents, (event) => eventRank(event, deferred)), [], now);
+      if (events.ahead.length > 0 || events.past.length > 0) {
+        const first = events.ahead[0]?.scheduledAtMs;
+        const markNext = first !== undefined && !uniqueEvents.some(({ scheduledAtMs }) => scheduledAtMs >= now && scheduledAtMs < first);
+        out.push({ type: 'events', key: 'events', events, markNext });
+      }
+
+      const articles = [...new Map(data.news.map((article) => [article.url, article])).values()];
+      const news = rankSearchResults(articles, (article) => {
+        const related = article.relatedTokens.flatMap((token) => [token.name, token.symbol]);
+        const rank = matchTopic(article.headline, article.summary ?? '', article.source, article.category, ...related);
+        const inCategory = category.allNews || article.relatedTokens.some((token) => categoryAssets.has(assetSearchKey(token.symbol, token.name)));
+        return Math.max(rank, matchTopic(article.headline) * 2, inCategory ? 1 : 0);
+      }, category.allNews ? 20 : 6);
       section('News', news.map((article) => ({ type: 'news', key: `news:${article.url}`, article })));
     }
     return out;
-  }, [category, data, exact, feed.tokens, mint, normalized, places, remote, seedTokens, venue.markets, venue.snapshots]);
+  }, [briefing.data, deferred, exact, feed.tokens, intent, places, remote, seedTokens, venue.markets, venue.snapshots]);
 
   const renderItem = useCallback<ListRenderItem<Item>>(({ item }) => {
     switch (item.type) {
@@ -276,25 +298,32 @@ export function SearchScreen() {
       }
       case 'news':
         return <View style={[styles.cell, { paddingHorizontal: gutter }]}><NewsArticleCard article={item.article} /></View>;
-      case 'events': {
-        const split = splitEvents(item.events, [], Date.now());
+      case 'events':
         return (
           <View style={[styles.events, { paddingHorizontal: gutter }]}>
-            <EventsTimeline ahead={split.ahead} past={split.past} />
+            <EventsTimeline ahead={item.events.ahead} markNext={item.markNext} onEventPress={openEvent} past={item.events.past} />
           </View>
         );
-      }
       case 'place':
         return <View style={[styles.cell, { paddingHorizontal: gutter }]}><PlaceRow place={item.place} /></View>;
     }
-  }, [compact, favorites, gutter, mainWalletAddress, openMarket, openTokenDetails, showAlerts, spotFavorites, toggleFavorite]);
+  }, [compact, favorites, gutter, mainWalletAddress, openEvent, openMarket, openTokenDetails, showAlerts, spotFavorites, toggleFavorite]);
 
   const change = (value: string) => {
     setQuery(value);
     setAutoMint(value.length - query.length > 8 ? tokenMintFromSearch(value) : null);
   };
-  const typed = query.trim() !== '';
-  const loading = pending || (category.tokens !== null && feed.loading) || normalized !== query.trim();
+  const typed = input !== '';
+  const browse = intent.text !== '' && mint === null;
+  const sourcesLoading = browse && (
+    (api !== null && (briefing.status === 'loading' || briefing.status === 'idle')) ||
+    (phoenix !== null && (venue.status === 'loading' || venue.status === 'idle'))
+  );
+  const loading = pending || (category.tokens !== null && feed.loading) || intent !== deferred;
+  const tokenUnavailable = failed || (category.tokens !== null && feed.unavailable);
+  const browseUnavailable = browse && (briefing.status === 'error' || (venue.status === 'error' && venue.markets.length === 0));
+  const emptyTitle = tokenUnavailable ? 'Token search is unavailable'
+    : browseUnavailable ? 'Search data is unavailable' : mint === null ? 'No results' : 'No matching token';
   return (
     <AppScreen scroll={false}>
       <View style={[styles.top, { paddingHorizontal: gutter }]}>
@@ -318,8 +347,12 @@ export function SearchScreen() {
         keyboardShouldPersistTaps="handled"
         keyExtractor={keyOf}
         // Looking: the token cards' own shapes, held until they land. Nothing to say while it looks.
-        ListEmptyComponent={!typed ? <IdleMark /> : loading ? <LoadingRows gutter={gutter} /> : (
-          <EmptyResult icon="search" style={styles.empty} title={mint !== null || failed ? 'Couldn’t find that token' : 'No results'} />
+        ListEmptyComponent={!typed ? <IdleMark /> : loading || sourcesLoading ? <LoadingRows gutter={gutter} /> : (
+          <EmptyResult
+            icon="search"
+            style={styles.empty}
+            title={emptyTitle}
+          />
         )}
         ListFooterComponent={typed && items.length > 0 && loading ? <LoadingRows count={2} gutter={gutter} /> : null}
         renderItem={renderItem}
@@ -329,6 +362,22 @@ export function SearchScreen() {
       />
     </AppScreen>
   );
+}
+
+function tokenItem(token: SearchToken): Item {
+  return { type: 'token', key: `token:${token.mint}`, token };
+}
+
+function assetSearchKey(symbol: string, name: string): string {
+  return `${symbol.toLowerCase()}|${normalizeSearchText(name)}`;
+}
+
+function eventRank(event: MajorFinanceEvent, intent: ReturnType<typeof globalSearchIntent>): number {
+  const name = normalizeSearchText(event.event);
+  const inflation = /\b(?:inflation|consumer price index)\b/u.test(name);
+  const rank = intent.matchTopic(event.event, inflation ? 'CPI inflation' : '');
+  return intent.category.events === 'all' || (intent.category.events === 'fed' && isFedEvent(event.event))
+    ? Math.max(rank, 1) : rank;
 }
 
 /** Before anything is typed: the search mark alone, the bar's turning hints say what can be found. */

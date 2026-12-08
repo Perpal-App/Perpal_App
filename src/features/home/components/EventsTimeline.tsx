@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -13,7 +13,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { countdownText, eventTimeText, type PastEvent } from '@/features/home/components/eventsMath';
+import { countdownText, eventTimeText, marketEventKey, type PastEvent } from '@/features/home/components/eventsMath';
 import type { MajorFinanceEvent } from '@/integrations/market-data/marketBriefing';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
@@ -35,9 +35,10 @@ const RAIL = dp(2);
  * the screen fades the whole tab in as one, so nothing moves twice. Only the next node's ring breathes. Rows are memoised, so a minute's tick redraws
  * only the countdown keys.
  */
-export function EventsTimeline({ ahead, markNext = true, past }: {
+export function EventsTimeline({ ahead, markNext = true, onEventPress, past }: {
   readonly ahead: readonly MajorFinanceEvent[];
   readonly markNext?: boolean;
+  readonly onEventPress?: ((event: MajorFinanceEvent) => void) | undefined;
   readonly past: readonly PastEvent[];
 }) {
   const now = useMinute();
@@ -51,9 +52,10 @@ export function EventsTimeline({ ahead, markNext = true, past }: {
               countdown={countdownText(event.scheduledAtMs, now)}
               event={event}
               first={index === 0}
-              key={`${event.scheduledAtMs}:${event.event}`}
+              key={marketEventKey(event)}
               last={index === Math.min(ahead.length, 8) - 1}
               next={markNext && index === 0}
+              onEventPress={onEventPress}
             />
           ))}
         </View>
@@ -66,8 +68,9 @@ export function EventsTimeline({ ahead, markNext = true, past }: {
               done={event}
               event={event}
               first={index === 0}
-              key={`${event.scheduledAtMs}:${event.event}`}
+              key={marketEventKey(event)}
               last={index === past.length - 1}
+              onEventPress={onEventPress}
             />
           ))}
         </View>
@@ -86,13 +89,14 @@ function useMinute(): number {
   return Math.floor(now / 60_000) * 60_000;
 }
 
-const Row = memo(function Row({ countdown, done, event, first, last, next = false }: {
+const Row = memo(function Row({ countdown, done, event, first, last, next = false, onEventPress }: {
   readonly countdown?: string;
   readonly done?: PastEvent;
   readonly event: MajorFinanceEvent;
   readonly first: boolean;
   readonly last: boolean;
   readonly next?: boolean;
+  readonly onEventPress?: ((event: MajorFinanceEvent) => void) | undefined;
 }) {
   const move = done?.move ?? null;
   const spoken = [
@@ -102,8 +106,8 @@ const Row = memo(function Row({ countdown, done, event, first, last, next = fals
     done === undefined ? undefined : 'done',
     move === null ? undefined : `Bitcoin ${move.bps < 0 ? 'down' : 'up'} ${move.text.replace(/[+\u2212]/u, '')} ${move.span === '24h' ? 'over the next day' : 'since'}`,
   ].filter(Boolean).join(', ');
-  return (
-    <View accessibilityLabel={spoken} accessible style={styles.row}>
+  const content = (
+    <>
       {/* The rail: the line in from the row above (none on the first), this row's node, and the line on
           through the gap to the next row (none after the last). */}
       <View style={styles.rail}>
@@ -138,8 +142,11 @@ const Row = memo(function Row({ countdown, done, event, first, last, next = fals
         )}
       </View>
       </View>
-    </View>
+    </>
   );
+  return onEventPress === undefined
+    ? <View accessibilityLabel={spoken} accessible style={styles.row}>{content}</View>
+    : <Pressable accessibilityLabel={spoken} accessibilityRole="button" onPress={() => onEventPress(event)} style={styles.row}>{content}</Pressable>;
 });
 
 /**

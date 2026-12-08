@@ -5,7 +5,7 @@ import { SkeletonText } from '@/components/feedback/Skeleton';
 import { readAppConfig } from '@/config/appConfig';
 import { EventsChart } from '@/features/home/components/EventsChart';
 import { EventsTimeline } from '@/features/home/components/EventsTimeline';
-import { splitEvents } from '@/features/home/components/eventsMath';
+import { marketEventKey, splitEvents } from '@/features/home/components/eventsMath';
 import type { MarketBriefingState } from '@/features/home/hooks/useMarketBriefing';
 import { fetchNewsCoinHistory } from '@/integrations/market-data/goalHistory';
 import type { GoalHistoryPoint } from '@/integrations/market-data/goalHistoryProtocol';
@@ -41,8 +41,7 @@ export function EventsPanel({ data, focusedEvent }: Pick<MarketBriefingState, 'd
     );
   }
   const charted = series !== null && series.length >= 2;
-  const matchesFocus = (event: { scheduledAtMs: number; event: string }) =>
-    `${event.scheduledAtMs}:${event.event}` === focusedEvent;
+  const matchesFocus = (event: Parameters<typeof marketEventKey>[0]) => marketEventKey(event) === focusedEvent;
   const ahead = focusedEvent ? split.ahead.filter(matchesFocus) : split.ahead;
   const past = focusedEvent ? split.past.filter(matchesFocus) : split.past;
   const pins = focusedEvent ? chartEvents.filter(matchesFocus) : chartEvents;

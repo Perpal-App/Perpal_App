@@ -17,6 +17,7 @@ export type PhoenixMarket = {
   readonly symbol: `${string}-PERP`;
   readonly baseAsset: string;
   readonly displayName: string;
+  readonly searchTerms?: readonly string[];
   readonly maxLeverage: number;
   readonly venueRef: string;
   readonly iconUrl: string;
@@ -151,6 +152,11 @@ function toPhoenixMarket(market: ExchangeMarketConfig): PhoenixMarket | null {
     symbol: `${market.symbol}-PERP`,
     baseAsset: market.symbol,
     displayName: market.metadata?.name ?? market.displayName ?? market.symbol,
+    searchTerms: [
+      market.metadata?.assetClass, market.metadata?.coinGeckoId,
+      ...(market.metadata?.searchAliases?.slice(0, 12) ?? []),
+      ...(market.metadata?.classifications?.slice(0, 12) ?? []),
+    ].filter((term): term is string => typeof term === 'string' && term.length > 0 && term.length <= 80),
     maxLeverage: tier.maxLeverage,
     venueRef: market.symbol,
     iconUrl: icon?.startsWith('https:') ? icon : '',

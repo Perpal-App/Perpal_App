@@ -37,6 +37,10 @@ export type PastEvent = MajorFinanceEvent & { readonly number: number; readonly 
 /** What Bitcoin did across a release: from the last price before it to a day after (or now, if sooner). */
 export type EventMove = { readonly bps: number; readonly text: string; readonly span: '24h' | 'since' };
 
+export function marketEventKey(event: Pick<MajorFinanceEvent, 'scheduledAtMs' | 'event'>): string {
+  return `${event.scheduledAtMs}:${event.event}`;
+}
+
 /**
  * Upcoming releases are soonest first. The last 30 days of releases are newest first, with numbers
  * starting at 1 for the oldest. Add a price move only where the series covers it.
