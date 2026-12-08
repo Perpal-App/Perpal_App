@@ -23,6 +23,7 @@ import { searchHints } from '@/features/home/components/searchHints';
 import { matchesSearch, searchWords, tokenMintFromSearch } from '@/features/home/components/searchMatching';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { useSearchTokens } from '@/features/home/hooks/useSearchTokens';
+import { rememberTokenDetailsSelection } from '@/features/home/tokenDetailsSelection';
 import {
   TokenPickerRow, TokenPickerSkeletonRow, trendingTokenMarket, useTrendingSwapFeed,
 } from '@/features/portfolio/public';
@@ -32,7 +33,7 @@ import { alertAssetKey, type AlertAsset } from '@/integrations/price-alerts/prot
 import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { MajorFinanceEvent, MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
-import { openActionCard, openPriceAlerts, openTokenSwap, type ActionCardKind } from '@/storage/actionCard';
+import { openActionCard, openPriceAlerts, type ActionCardKind } from '@/storage/actionCard';
 import { showAppToast } from '@/storage/appToast';
 import { readMarketBookmarks, setSpotBookmark, subscribeMarketBookmarks, toggleMarketBookmark } from '@/storage/marketBookmarks';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
@@ -53,12 +54,12 @@ type Item =
 
 /**
  * Search across Perpal, and every result shown the way the app already shows it: perps as the Trade list's
- * market cards (tap to open, long-press to favourite), tokens as the swap picker's token cards (tap to swap
- * into), stories as the news cards, releases on the events timeline, and screens as flat rows with their
+ * market cards (tap to open, long-press to favourite), tokens as the swap picker's token cards (tap for
+ * details), stories as the news cards, releases on the events timeline, and screens as flat rows with their
  * 3D mark and an open key. One flat list, so it scrolls as one and draws only what is on screen.
  *
  * Nothing until the reader types: the screen opens with the keyboard up and one line on what can be
- * found. A pasted mint (or Solscan link) goes straight to the swap card for it. The query is filtered on
+ * found. A pasted mint (or Solscan link) goes straight to its details. The query is filtered on
  * a deferred copy, so typing stays instant while the list catches up.
  */
 export function SearchScreen() {
@@ -102,18 +103,23 @@ export function SearchScreen() {
       setAutoMint(null);
     };
   }, []));
-  const leaveForCard = useCallback((kind: ActionCardKind, token?: SwapToken) => {
+  const leaveForCard = useCallback((kind: ActionCardKind) => {
     if (!focused.current || leaving.current) return;
     leaving.current = true;
     Keyboard.dismiss();
     router.dismissTo('/home');
-    if (token === undefined) openActionCard(kind);
-    else openTokenSwap(token);
+    openActionCard(kind);
   }, [router]);
   const go = useCallback((href: Href) => {
     Keyboard.dismiss();
     router.push(href);
   }, [router]);
+  const openTokenDetails = useCallback((token: SwapToken) => {
+    if (!focused.current || leaving.current) return;
+    leaving.current = true;
+    rememberTokenDetailsSelection(token);
+    go({ pathname: '/token/[mint]', params: { mint: token.mint } } as Href);
+  }, [go]);
   const showAlerts = useCallback((asset?: AlertAsset) => {
     if (!focused.current || leaving.current) return;
     leaving.current = true;
@@ -147,8 +153,10 @@ export function SearchScreen() {
   const exact = mint === null ? undefined : seedTokens.get(mint) ?? remote.find((entry) => entry.mint === mint);
   const autoToken = exact?.mint === autoMint ? exact : undefined;
   useEffect(() => {
-    if (autoToken !== undefined) leaveForCard('swap', autoToken);
-  }, [autoToken, leaveForCard]);
+    if (autoToken !== undefined && tokenMintFromSearch(query.trim()) === autoToken.mint) {
+      openTokenDetails(autoToken);
+    }
+  }, [autoToken, openTokenDetails, query]);
 
   const places = useMemo<readonly Place[]>(() => [
     { key: 'swap', label: 'Swap', icon: 'swap', run: () => leaveForCard('swap') },
@@ -248,7 +256,7 @@ export function SearchScreen() {
                 balance={null}
                 logoUrl={item.token.imageUrl}
                 market={item.token.market ?? null}
-                onPress={() => leaveForCard('swap', item.token)}
+                onPress={() => openTokenDetails(item.token)}
                 selected={false}
                 source={item.token.name ?? `${item.token.mint.slice(0, 4)}…${item.token.mint.slice(-4)}`}
                 symbol={item.token.symbol}
@@ -279,7 +287,7 @@ export function SearchScreen() {
       case 'place':
         return <View style={[styles.cell, { paddingHorizontal: gutter }]}><PlaceRow place={item.place} /></View>;
     }
-  }, [compact, favorites, gutter, leaveForCard, mainWalletAddress, openMarket, showAlerts, spotFavorites, toggleFavorite]);
+  }, [compact, favorites, gutter, mainWalletAddress, openMarket, openTokenDetails, showAlerts, spotFavorites, toggleFavorite]);
 
   const change = (value: string) => {
     setQuery(value);

@@ -62,26 +62,44 @@ export async function fetchSwapTokenContext(origin: string, mint: string, signal
   return value;
 }
 
-export async function fetchSwapTokenMarketCheck(origin: string, mint: string, signal: AbortSignal): Promise<SwapTokenMarketCheck> {
+export async function fetchSwapTokenMarketCheck(
+  origin: string, mint: string, signal: AbortSignal, view: 'check' | 'details' = 'check',
+): Promise<SwapTokenMarketCheck> {
   const url = new URL(SWAP_TOKEN_CONTEXT_PATH, origin);
   url.searchParams.set('mint', mint);
-  url.searchParams.set('view', 'check');
+  url.searchParams.set('view', view);
   const value = await read(url, signal) as Partial<SwapTokenMarketCheck> | null;
   if (value?.mint !== mint || !Number.isSafeInteger(value.asOfMs) ||
       typeof value.asOfMs !== 'number' || Math.abs(Date.now() - value.asOfMs) > 180_000 ||
       value.topPool === undefined || value.top10Pct === undefined) throw new Error('Invalid token check.');
   const pool = value.topPool;
   const checkedPool = typeof pool === 'object' && pool !== null ? {
-    createdAtMs: typeof pool.createdAtMs === 'number' && Number.isSafeInteger(pool.createdAtMs) &&
-      pool.createdAtMs > 0 && pool.createdAtMs <= value.asOfMs ? pool.createdAtMs : null,
+    name: typeof pool.name === 'string' && pool.name.length <= 90 ? pool.name : null,
+    createdAtMs: timestamp(pool.createdAtMs, value.asOfMs),
     liquidityUsd: typeof pool.liquidityUsd === 'string' && /^\d{1,16}(?:\.\d{1,64})?$/u.test(pool.liquidityUsd)
       ? pool.liquidityUsd : null,
     buys1h: count(pool.buys1h),
     sells1h: count(pool.sells1h),
   } : null;
   const share = value.top10Pct;
-  return { mint, asOfMs: value.asOfMs, topPool: checkedPool,
-    top10Pct: typeof share === 'number' && Number.isFinite(share) && share >= 0 && share <= 100 ? share : null };
+  const volume = value.recentTradeVolume;
+  return {
+    mint, asOfMs: value.asOfMs, topPool: checkedPool,
+    token: validSwapCatalogToken(value.token) && value.token.mint === mint ? value.token : null,
+    mintAuthority: typeof value.mintAuthority === 'boolean' ? value.mintAuthority : null,
+    freezeAuthority: typeof value.freezeAuthority === 'boolean' ? value.freezeAuthority : null,
+    top10Pct: typeof share === 'number' && Number.isFinite(share) && share >= 0 && share <= 100 ? share : null,
+    holdersAsOfMs: timestamp(value.holdersAsOfMs, value.asOfMs),
+    recentTradeVolume: usdMicros(volume?.buyUsdMicros) && usdMicros(volume?.sellUsdMicros) ? volume : null,
+  };
+}
+
+function timestamp(value: unknown, asOfMs: number): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= asOfMs ? value : null;
+}
+
+function usdMicros(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{1,25}$/u.test(value);
 }
 
 function count(value: unknown): number | null {
