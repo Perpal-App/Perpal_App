@@ -26,6 +26,17 @@ it('ranks exact tickers over related names and avoids unrelated short substrings
   expect(globalSearchIntent('BTC/USD').match('BTC-USD')).toBeGreaterThan(0);
 });
 
+it('puts verified matches first before applying the result limit', () => {
+  const { matchTopic } = globalSearchIntent('pepe');
+  const rows = [
+    { symbol: 'PEPE', name: 'Pepe', verified: false },
+    { symbol: 'PF', name: 'Pepe the Frog', verified: true },
+    { symbol: 'SOL', name: 'Solana', verified: true },
+  ];
+  expect(rankSearchResults(rows, (row) => matchTopic(row.symbol, row.name), 1, (row) => row.verified))
+    .toEqual([rows[1]]);
+});
+
 it('accepts copied Solscan token links and keeps embedded addresses off the name endpoint', () => {
   const link = `https://solscan.io/token/${MINT}?utm_source=wallet#holders`;
   expect(globalSearchIntent(link).mint).toBe(MINT);

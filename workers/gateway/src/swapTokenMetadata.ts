@@ -27,6 +27,7 @@ export function parseJupiterSwapToken(token: Record<string, unknown>): TrendingS
   const change = stats?.priceChange;
   return {
     ...parsed,
+    jupiterVerified: typeof token.isVerified === 'boolean' ? token.isVerified : null,
     priceUsd: price === 0 ? null : price,
     change24hPct: typeof change === 'number' && Number.isFinite(change) ? change : null,
     mcapUsd: marketCap === 0 ? null : marketCap,

@@ -61,10 +61,12 @@ export function searchMatcher(query: string): (...fields: readonly string[]) => 
   };
 }
 
-export function rankSearchResults<T>(items: readonly T[], rank: (item: T) => number, limit = items.length): T[] {
-  return items.map((item) => ({ item, score: rank(item) }))
+export function rankSearchResults<T>(
+  items: readonly T[], rank: (item: T) => number, limit = items.length, prioritize?: (item: T) => boolean,
+): T[] {
+  return items.map((item) => ({ item, score: rank(item), priority: prioritize?.(item) === true ? 1 : 0 }))
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.priority - a.priority || b.score - a.score)
     .slice(0, limit)
     .map(({ item }) => item);
 }

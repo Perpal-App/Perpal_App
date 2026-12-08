@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { TokenLogo, type TokenRowMarket } from '@/features/portfolio/public';
@@ -16,7 +17,7 @@ const PADDING = spacing.sm;
  * 24h move where the feed has them, and its keys (bookmark, price alert) inside the card at the right, a
  * hair apart. The card opens the token; each key takes its own press.
  */
-export function SpotSearchRow({ actions, gutter, logoUrl, market, name, onPress, symbol }: {
+export function SpotSearchRow({ actions, gutter, logoUrl, market, name, onPress, symbol, verified }: {
   /** The card's keys (the star and the bell), drawn at its right edge. */
   readonly actions: ReactNode;
   /** The screen's content gutter, the same edge as the Perps cards, the headings, and the search. */
@@ -26,12 +27,14 @@ export function SpotSearchRow({ actions, gutter, logoUrl, market, name, onPress,
   readonly name: string;
   readonly onPress: () => void;
   readonly symbol: string;
+  readonly verified: boolean;
 }) {
   const price = market?.price ?? null;
   const change = market?.change ?? null;
+  const ticker = <Text numberOfLines={1} style={styles.symbol}>{symbol}</Text>;
   return (
     <PressableScale
-      accessibilityLabel={[symbol, name, price, change].filter(Boolean).join(', ')}
+      accessibilityLabel={[symbol, name, verified ? 'Jupiter verified' : null, price, change].filter(Boolean).join(', ')}
       accessibilityRole="button"
       onPress={onPress}
       pressedScale={0.98}
@@ -40,7 +43,14 @@ export function SpotSearchRow({ actions, gutter, logoUrl, market, name, onPress,
       <TokenLogo size={LOGO} url={logoUrl} />
       <View style={styles.body}>
         <View style={styles.line}>
-          <Text numberOfLines={1} style={styles.symbol}>{symbol}</Text>
+          {verified ? (
+            <View style={styles.symbolLine}>
+              {ticker}
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Icon3D name="shield" size={dp(18)} />
+              </View>
+            </View>
+          ) : ticker}
           {price === null ? null : <Text numberOfLines={1} style={styles.price}>{price}</Text>}
         </View>
         <View style={styles.line}>
@@ -84,6 +94,7 @@ const styles = StyleSheet.create({
   },
   body: { flex: 1, minWidth: 0, gap: 1 },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  symbolLine: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
   // The ticker and price, 16.9:1 on white; the name in the secondary ink, 7.6:1.
   symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
   price: { ...typography.rowFigure, flexShrink: 0, color: colors.textPrimary },

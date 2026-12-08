@@ -38,9 +38,10 @@ export async function fetchTrendingSwapPage(origin: string, source: TrendingSwap
 
 export function parseSwapCatalogRows(rows: readonly unknown[]): TrendingSwapToken[] {
   return rows.filter(validSwapCatalogToken).map((token) => {
-    const { priceUsd, change24hPct, mcapUsd, volume24hUsd } = token as Partial<TrendingSwapToken>;
+    const { jupiterVerified, priceUsd, change24hPct, mcapUsd, volume24hUsd } = token as Partial<TrendingSwapToken>;
     return {
       ...token,
+      jupiterVerified: typeof jupiterVerified === 'boolean' ? jupiterVerified : null,
       priceUsd: marketFigure(priceUsd, Number.MIN_VALUE),
       change24hPct: marketFigure(change24hPct, -Infinity),
       mcapUsd: marketFigure(mcapUsd, Number.MIN_VALUE),

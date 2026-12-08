@@ -50,7 +50,7 @@ type Item =
   | { readonly type: 'heading'; readonly key: string; readonly title: string }
   | { readonly type: 'place'; readonly key: string; readonly place: Place }
   | { readonly type: 'perp'; readonly key: string; readonly entry: MarketTableEntry; readonly index: number }
-  | { readonly type: 'token'; readonly key: string; readonly token: SearchToken }
+  | { readonly type: 'token'; readonly key: string; readonly token: SearchToken; readonly verified: boolean }
   | { readonly type: 'news'; readonly key: string; readonly article: MarketNewsArticle }
   | { readonly type: 'events'; readonly key: string; readonly events: ReturnType<typeof splitEvents>; readonly markNext: boolean };
 
@@ -163,6 +163,8 @@ export function SearchScreen() {
     localMint === undefined ? api?.origin ?? null : null, intent.tokenQuery, mint, signer,
   );
   const exact = mint === null ? undefined : localMint ?? remote.find((entry) => entry.mint === mint);
+  const exactVerified = mint !== null &&
+    remote.some((token) => token.mint === mint && 'jupiterVerified' in token && token.jupiterVerified === true);
   const autoToken = exact?.mint === autoMint ? exact : undefined;
   useEffect(() => {
     if (autoToken !== undefined && mint === autoToken.mint) {
@@ -188,7 +190,7 @@ export function SearchScreen() {
     if (intent !== deferred || (intent.mint === null && intent.text === '')) return NO_ITEMS;
     const { mint, category, match, matchTopic } = deferred;
     if (mint !== null) return exact === undefined ? NO_ITEMS : [
-      { type: 'heading', key: 'heading:Tokens', title: 'Tokens' }, tokenItem(exact),
+      { type: 'heading', key: 'heading:Tokens', title: 'Tokens' }, tokenItem(exact, exactVerified),
     ];
     const out: Item[] = [];
     const section = (title: string, rows: readonly Item[]) => {
@@ -202,11 +204,13 @@ export function SearchScreen() {
     const matchingTokens = new Map(seedTokens);
     for (const token of remote) matchingTokens.set(token.mint, token);
     for (const [key, token] of discovery) matchingTokens.set(key, token);
-    const spot = rankSearchResults([...matchingTokens.values()], (token) => matchTopic(token.symbol, token.name ?? ''), 12);
     const remoteMarkets = new Map(remote.flatMap((token) => 'change24hPct' in token ? [[token.mint, token] as const] : []));
+    const isVerified = (mint: string) => (remoteMarkets.get(mint)?.jupiterVerified ?? discovery.get(mint)?.jupiterVerified) === true;
+    const spot = rankSearchResults([...matchingTokens.values()], (token) => matchTopic(token.symbol, token.name ?? ''), 12,
+      (token) => isVerified(token.mint));
     section('Tokens', spot.map((token) => {
       const withMarket = discovery.get(token.mint) ?? remoteMarkets.get(token.mint);
-      return tokenItem(withMarket === undefined ? token : trendingTokenMarket(withMarket));
+      return tokenItem(withMarket === undefined ? token : trendingTokenMarket(withMarket), isVerified(token.mint));
     }));
 
     const categoryAssets = new Set([...discovery.values()].filter((token) => token.name)
@@ -228,7 +232,8 @@ export function SearchScreen() {
 
     const shownMints = new Set(spot.map((token) => token.mint));
     const title = category.tokens === 'memes' ? 'Memecoins' : category.tokens === 'traded' ? 'Top traded' : 'Trending coins';
-    section(title, [...discovery.values()].filter((token) => !shownMints.has(token.mint)).map((token) => tokenItem(trendingTokenMarket(token))));
+    section(title, [...discovery.values()].filter((token) => !shownMints.has(token.mint)).map((token) =>
+      tokenItem(trendingTokenMarket(token), isVerified(token.mint))));
 
     const data = briefing.data;
     if (data !== null) {
@@ -251,7 +256,7 @@ export function SearchScreen() {
       section('News', news.map((article) => ({ type: 'news', key: `news:${article.url}`, article })));
     }
     return out;
-  }, [briefing.data, deferred, exact, feed.tokens, intent, places, remote, seedTokens, venue.markets, venue.snapshots]);
+  }, [briefing.data, deferred, exact, exactVerified, feed.tokens, intent, places, remote, seedTokens, venue.markets, venue.snapshots]);
 
   const renderItem = useCallback<ListRenderItem<Item>>(({ item }) => {
     switch (item.type) {
@@ -295,6 +300,7 @@ export function SearchScreen() {
             name={item.token.name ?? `${item.token.mint.slice(0, 4)}…${item.token.mint.slice(-4)}`}
             onPress={() => openTokenDetails(item.token)}
             symbol={item.token.symbol}
+            verified={item.verified}
           />
         );
       }
@@ -366,8 +372,8 @@ export function SearchScreen() {
   );
 }
 
-function tokenItem(token: SearchToken): Item {
-  return { type: 'token', key: `token:${token.mint}`, token };
+function tokenItem(token: SearchToken, verified: boolean): Item {
+  return { type: 'token', key: `token:${token.mint}`, token, verified };
 }
 
 function assetSearchKey(symbol: string, name: string): string {

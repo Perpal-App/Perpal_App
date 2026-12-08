@@ -15,6 +15,7 @@ export type TrendingSwapSource = 'trending' | 'memes' | 'traded';
 export const TRENDING_SWAP_SOURCES: readonly TrendingSwapSource[] = ['trending', 'memes', 'traded'];
 /** A listed token with the market figures its row shows. Display only. */
 export type TrendingSwapToken = SwapToken & {
+  readonly jupiterVerified?: boolean | null;
   readonly priceUsd: number | null;
   /** The 24h price change in percent (`12.5` is +12.5%). */
   readonly change24hPct: number | null;
