@@ -101,7 +101,7 @@ export function mergeActivity(
   };
   // The trading account's plumbing (USDC into it for a trade, the automatic return, balance and funding
   // updates) is left out everywhere: the trade it serves is the event. Its chain keys still dedupe below.
-  const portfolioLocal = local.filter((item) => isPortfolioActivity(item) && !isPerpsPlumbing(item));
+  const portfolioLocal = local.filter((item) => item.kind !== 'price-alert' && isPortfolioActivity(item) && !isPerpsPlumbing(item));
   // Only the wallet rows that are shown stand in for a local event. A trade's transaction that also moved
   // collateral into the trading account is a hidden wallet row, so it must not hide the trade's own note.
   // A perps transaction on the main wallet is a trade, never a send: it shows as one only when nothing

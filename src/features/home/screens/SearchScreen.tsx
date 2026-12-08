@@ -1,46 +1,97 @@
 import { NATIVE_MINT } from '@solana/spl-token';
-import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { FlatList, Keyboard, StyleSheet, Text, View, useWindowDimensions, type ListRenderItem } from 'react-native';
 
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
 import { cachedBalances } from '@/features/account/hooks/walletBalanceCache';
+import { EventsTimeline } from '@/features/home/components/EventsTimeline';
+import { splitEvents } from '@/features/home/components/eventsMath';
+import { NewsArticleCard } from '@/features/home/components/NewsArticleCard';
 import { NewsScreenHeader } from '@/features/home/components/NewsScreenHeader';
+import { OpenKey } from '@/features/home/components/OpenKey';
+import { StarToggle } from '@/features/home/components/StarToggle';
+import { aliasWords, isFedEvent, searchCategory } from '@/features/home/components/searchCategories';
+import { searchHints } from '@/features/home/components/searchHints';
 import { matchesSearch, searchWords, tokenMintFromSearch } from '@/features/home/components/searchMatching';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { useSearchTokens } from '@/features/home/hooks/useSearchTokens';
-import { usePhoenixMarkets } from '@/features/trade/public';
+import {
+  TokenPickerRow, TokenPickerSkeletonRow, trendingTokenMarket, useTrendingSwapFeed,
+} from '@/features/portfolio/public';
+import { MarketTableRow, usePhoenixMarkets, type MarketTableEntry } from '@/features/trade/public';
+import { PriceAlertBell, useSpotBookmarks } from '@/features/price-alerts/public';
+import { alertAssetKey, type AlertAsset } from '@/integrations/price-alerts/protocol';
+import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
+import type { MajorFinanceEvent, MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
-import { openActionCard, openTokenSwap, type ActionCardKind } from '@/storage/actionCard';
-import { layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { openActionCard, openPriceAlerts, openTokenSwap, type ActionCardKind } from '@/storage/actionCard';
+import { showAppToast } from '@/storage/appToast';
+import { readMarketBookmarks, setSpotBookmark, subscribeMarketBookmarks, toggleMarketBookmark } from '@/storage/marketBookmarks';
+import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-type Result = { readonly key: string; readonly label: string; readonly detail?: string; readonly run: () => void };
 const SOL: SwapToken = { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null };
 
+type Place = { readonly key: string; readonly label: string; readonly icon: Icon3DName; readonly run: () => void };
+/** One line of the results, each drawn by the component that already draws it elsewhere in the app. */
+type Item =
+  | { readonly type: 'heading'; readonly key: string; readonly title: string }
+  | { readonly type: 'place'; readonly key: string; readonly place: Place }
+  | { readonly type: 'perp'; readonly key: string; readonly entry: MarketTableEntry; readonly index: number }
+  | { readonly type: 'token'; readonly key: string; readonly token: SwapToken & { readonly market?: ReturnType<typeof trendingTokenMarket>['market'] } }
+  | { readonly type: 'news'; readonly key: string; readonly article: MarketNewsArticle }
+  | { readonly type: 'events'; readonly key: string; readonly events: readonly MajorFinanceEvent[] };
+
+/**
+ * Search across Perpal, and every result shown the way the app already shows it: perps as the Trade list's
+ * market cards (tap to open, long-press to favourite), tokens as the swap picker's token cards (tap to swap
+ * into), stories as the news cards, releases on the events timeline, and screens as flat rows with their
+ * 3D mark and an open key. One flat list, so it scrolls as one and draws only what is on screen.
+ *
+ * Nothing until the reader types: the screen opens with the keyboard up and one line on what can be
+ * found. A pasted mint (or Solscan link) goes straight to the swap card for it. The query is filtered on
+ * a deferred copy, so typing stays instant while the list catches up.
+ */
 export function SearchScreen() {
   const router = useRouter();
   const gutter = useContentGutter();
+  const { width } = useWindowDimensions();
+  const compact = width < layout.compactWidth;
   const config = readAppConfig();
   const api = config.ok ? config.value.api : null;
   const phoenix = config.ok ? config.value.perps : null;
   const { mainWalletAddress, signer } = useTradingSession();
-  const { markets } = usePhoenixMarkets(phoenix?.phoenixApiOrigin ?? '', '', '');
+  const venue = usePhoenixMarkets(phoenix?.phoenixApiOrigin ?? '', '', '');
   const { data } = useMarketBriefing(api?.marketBriefingUrl ?? '');
+  const bookmarks = useSyncExternalStore(subscribeMarketBookmarks, readMarketBookmarks, readMarketBookmarks);
+  const spotBookmarks = useSpotBookmarks(mainWalletAddress);
+  const spotFavorites = useMemo(() => new Set(spotBookmarks.map(alertAssetKey)), [spotBookmarks]);
+  const favorites = useMemo(() => new Set(bookmarks), [bookmarks]);
   const [query, setQuery] = useState('');
+  const deferred = useDeferredValue(query);
   const [autoMint, setAutoMint] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const focused = useRef(false);
   const leaving = useRef(false);
-  const normalized = query.trim();
+  const normalized = deferred.trim();
   const mint = tokenMintFromSearch(normalized);
   const publicTokenQuery = /^(?:https?:|solana:)|\b(?:news|history|failed|pending|address|receipt)\b/iu.test(normalized)
     ? '' : normalized;
-  const { tokens: remote, pending, failed } = useSearchTokens(api?.origin ?? null, publicTokenQuery, mint, signer);
+  const category = useMemo(() => searchCategory(normalized), [normalized]);
+  const { tokens: remote, pending, failed } = useSearchTokens(api?.origin ?? null, category.tokens === null ? publicTokenQuery : '', mint, signer);
+  // A token category (`memecoins`, `trending coins`) loads that whole list, as the swap picker does.
+  const feed = useTrendingSwapFeed(api?.origin ?? null, category.tokens ?? 'trending', category.tokens !== null);
+  // The same turning suggestions as Home's bar, the coins with their own logos once the catalog has them.
+  const btcLogo = venue.markets.find((market) => market.baseAsset === 'BTC')?.iconUrl ?? '';
+  const ethLogo = venue.markets.find((market) => market.baseAsset === 'ETH')?.iconUrl ?? '';
+  const hints = useMemo(() => searchHints(new Map([['BTC', btcLogo], ['ETH', ethLogo]])), [btcLogo, ethLogo]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -50,7 +101,6 @@ export function SearchScreen() {
       setAutoMint(null);
     };
   }, []));
-
   const leaveForCard = useCallback((kind: ActionCardKind, token?: SwapToken) => {
     if (!focused.current || leaving.current) return;
     leaving.current = true;
@@ -59,10 +109,24 @@ export function SearchScreen() {
     if (token === undefined) openActionCard(kind);
     else openTokenSwap(token);
   }, [router]);
-  const go = (href: Href) => {
+  const go = useCallback((href: Href) => {
     Keyboard.dismiss();
     router.push(href);
-  };
+  }, [router]);
+  const showAlerts = useCallback((asset?: AlertAsset) => {
+    if (!focused.current || leaving.current) return;
+    leaving.current = true;
+    Keyboard.dismiss();
+    router.dismissTo('/home');
+    openPriceAlerts(asset === undefined ? 'manage' : 'setup', asset);
+  }, [router]);
+  const openMarket = useCallback((venueRef: string) => go({ pathname: '/market/[venueRef]', params: { venueRef } }), [go]);
+  const toggleFavorite = useCallback((venueRef: string, symbol: string) => {
+    const adding = !readMarketBookmarks().includes(venueRef);
+    toggleMarketBookmark(venueRef);
+    void Haptics.selectionAsync();
+    showAppToast({ outcome: 'success', message: adding ? `${symbol} added to favorites` : `${symbol} removed` });
+  }, []);
 
   const wallet = cachedBalances(null, mainWalletAddress)?.balances;
   const seedTokens = useMemo(() => {
@@ -85,119 +149,248 @@ export function SearchScreen() {
     if (autoToken !== undefined) leaveForCard('swap', autoToken);
   }, [autoToken, leaveForCard]);
 
-  const words = searchWords(normalized);
-  const action = (key: ActionCardKind, label: string): Result => ({ key, label, run: () => leaveForCard(key) });
-  const destination = (key: string, label: string, href: Href): Result => ({ key, label, run: () => go(href) });
-  const shortcuts = [action('swap', 'Swap'), action('receive', 'Receive'), destination('history', 'History', '/history')];
-  const destinations = [...shortcuts, action('withdraw', 'Send'), action('market-mood', 'Fear & Greed'),
-    destination('markets', 'Markets', '/trade'), destination('portfolio', 'Portfolio', '/portfolio'),
-    destination('profile', 'Profile', '/account'), destination('news', 'Market news', '/news'),
-    destination('events', 'Events', { pathname: '/news', params: { tab: 'events' } })];
-  const tokenRows = new Map(Array.from(seedTokens.values())
-    .filter((token) => matchesSearch(words, token.symbol, token.name ?? ''))
-    .map((token) => [token.mint, token]));
-  for (const token of remote) tokenRows.set(token.mint, token);
-  const spot: Result[] = (mint === null ? Array.from(tokenRows.values()) : exact === undefined ? [] : [exact])
-    .sort((a, b) => Number(b.symbol.toLowerCase() === normalized.toLowerCase()) -
-      Number(a.symbol.toLowerCase() === normalized.toLowerCase()))
-    .slice(0, 12).map((token) => ({
-      key: token.mint, label: token.symbol,
-      detail: [token.name === token.symbol ? undefined : token.name, `${token.mint.slice(0, 4)}…${token.mint.slice(-4)}`].filter(Boolean).join(' · '),
-      run: () => leaveForCard('swap', token),
-    }));
-  const perps = markets.filter((market) => matchesSearch(words, market.baseAsset, market.displayName, 'perps'))
-    .slice(0, 8).map((market): Result => ({
-      key: market.venueRef, label: market.baseAsset, detail: market.displayName,
-      run: () => go({ pathname: '/market/[venueRef]', params: { venueRef: market.venueRef } }),
-    }));
-  const news = data?.news.filter((item) => matchesSearch(words.filter((word) => word !== 'news'),
-    item.headline, item.source, ...item.relatedTokens.flatMap((token) => [token.name, token.symbol])))
-    .slice(0, 6).map((item): Result => ({
-      key: item.url, label: item.headline, detail: item.source,
-      run: () => go({ pathname: '/news', params: { tab: item.category, article: item.url } }),
-    })) ?? [];
-  const events = data?.events.filter((item) => matchesSearch(words, item.event,
-    /inflation/i.test(item.event) ? 'CPI' : '')).slice(0, 6).map((item): Result => ({
-      key: `${item.scheduledAtMs}:${item.event}`, label: item.event,
-      detail: new Date(item.scheduledAtMs).toLocaleDateString(),
-      run: () => go({ pathname: '/news', params: { tab: 'events', event: `${item.scheduledAtMs}:${item.event}` } }),
-    })) ?? [];
-  const sections = (normalized === '' ? [{ title: 'Shortcuts', data: shortcuts }] : [
-    { title: 'In Perpal', data: destinations.filter((item) => mint === null && matchesSearch(words, item.label, item.key)) },
-    { title: 'Spot', data: spot },
-    { title: 'Perps', data: mint === null ? perps : [] },
-    { title: 'Events', data: mint === null ? events : [] },
-    { title: 'News', data: mint === null ? news : [] },
-  ]).filter((section) => section.data.length > 0);
+  const places = useMemo<readonly Place[]>(() => [
+    { key: 'swap', label: 'Swap', icon: 'swap', run: () => leaveForCard('swap') },
+    { key: 'receive', label: 'Receive', icon: 'receive', run: () => leaveForCard('receive') },
+    { key: 'price-alerts', label: 'Price alerts', icon: 'bell', run: () => showAlerts() },
+    { key: 'withdraw', label: 'Send', icon: 'withdraw', run: () => leaveForCard('withdraw') },
+    { key: 'market-mood', label: 'Fear & Greed', icon: 'gauge', run: () => leaveForCard('market-mood') },
+    { key: 'history', label: 'History', icon: 'clock', run: () => go('/history') },
+    { key: 'markets', label: 'Perps markets', icon: 'grid', run: () => go('/trade') },
+    { key: 'portfolio', label: 'Portfolio', icon: 'pie', run: () => go('/portfolio') },
+    { key: 'profile', label: 'Profile', icon: 'person', run: () => go('/account') },
+    { key: 'news', label: 'Market news', icon: 'news', run: () => go('/news') },
+    { key: 'events', label: 'Events', icon: 'calendar', run: () => go({ pathname: '/news', params: { tab: 'events' } }) },
+  ], [go, leaveForCard, showAlerts]);
+
+  const items = useMemo<readonly Item[]>(() => {
+    if (normalized === '') return [];
+    const words = searchWords(normalized);
+    // A coin's name also finds it by ticker (`bitcoin` finds BTC).
+    const aliased = aliasWords(words);
+    const either = (...fields: readonly string[]) => matchesSearch(words, ...fields) || matchesSearch(aliased, ...fields);
+    const out: Item[] = [];
+    const section = (title: string, rows: readonly Item[]) => {
+      if (rows.length === 0) return;
+      out.push({ type: 'heading', key: `heading:${title}`, title }, ...rows);
+    };
+    const tokensOnly = category.tokens !== null;
+    if (mint === null && !tokensOnly) {
+      section('In Perpal', places.filter((place) => either(place.label, place.key))
+        .map((place) => ({ type: 'place', key: `place:${place.key}`, place })));
+      const byRef = new Map(venue.snapshots.map((snapshot) => [snapshot.venueRef, snapshot]));
+      const markets = category.allPerps
+        ? [...venue.markets].sort((a, b) => compareVolume(byRef.get(b.venueRef)?.volume24h.baseUnits, byRef.get(a.venueRef)?.volume24h.baseUnits)).slice(0, 20)
+        : venue.markets.filter((market) => either(market.baseAsset, market.displayName, 'perps')).slice(0, 8);
+      section('Perps', markets.map((market, index) => {
+        const snapshot = byRef.get(market.venueRef) ?? null;
+        const entry: MarketTableEntry = {
+          market,
+          venue: snapshot,
+          detailText: snapshot === null ? '' : `Funding ${formatPhoenixRatePercent(snapshot.fundingRate)}`,
+        };
+        return { type: 'perp', key: `perp:${market.venueRef}`, entry, index };
+      }));
+    }
+    if (tokensOnly) {
+      const title = category.tokens === 'memes' ? 'Memecoins' : category.tokens === 'traded' ? 'Top traded' : 'Trending coins';
+      section(title, feed.tokens.map((token) => ({ type: 'token', key: `token:${token.mint}`, token: trendingTokenMarket(token) })));
+    } else if (!category.allNews && category.events === null && !category.allPerps) {
+      const tokenRows = new Map(Array.from(seedTokens.values())
+        .filter((token) => either(token.symbol, token.name ?? ''))
+        .map((token) => [token.mint, token]));
+      for (const token of remote) tokenRows.set(token.mint, token);
+      const spot = (mint === null ? Array.from(tokenRows.values()) : exact === undefined ? [] : [exact])
+        .sort((a, b) => Number(b.symbol.toLowerCase() === normalized.toLowerCase()) - Number(a.symbol.toLowerCase() === normalized.toLowerCase()))
+        .slice(0, 10);
+      section('Tokens', spot.map((token) => ({ type: 'token', key: `token:${token.mint}`, token })));
+    }
+    if (mint === null && !tokensOnly && data !== null) {
+      const events = category.events === 'all' ? data.events
+        : category.events === 'fed' ? data.events.filter((event) => isFedEvent(event.event))
+          : category.allNews || category.allPerps ? []
+            : data.events.filter((event) => either(event.event, /inflation/i.test(event.event) ? 'CPI' : ''));
+      if (events.length > 0) out.push({ type: 'events', key: 'events', events });
+      const news = category.allNews ? data.news.slice(0, 20)
+        : category.events !== null || category.allPerps ? []
+          : data.news.filter((article) => matchesSearch(words.filter((word) => word !== 'news'),
+            article.headline, article.source, ...article.relatedTokens.flatMap((token) => [token.name, token.symbol]))
+            || matchesSearch(aliased, ...article.relatedTokens.map((token) => token.symbol))).slice(0, 6);
+      section('News', news.map((article) => ({ type: 'news', key: `news:${article.url}`, article })));
+    }
+    return out;
+  }, [category, data, exact, feed.tokens, mint, normalized, places, remote, seedTokens, venue.markets, venue.snapshots]);
+
+  const renderItem = useCallback<ListRenderItem<Item>>(({ item }) => {
+    switch (item.type) {
+      case 'heading':
+        return <Text accessibilityRole="header" style={[styles.heading, { paddingHorizontal: gutter }]}>{item.title}</Text>;
+      case 'perp':
+        // The Trade list's own card, which carries its own inset onto the gutter.
+        return (
+          <MarketTableRow
+            compact={compact}
+            entry={item.entry}
+            favorite={favorites.has(item.entry.market.venueRef)}
+            index={item.index}
+            onFavorite={toggleFavorite}
+            onSelect={openMarket}
+          />
+        );
+      case 'token': {
+        const asset = { kind: 'token', token: item.token } as const;
+        const bookmarked = spotFavorites.has(item.token.mint);
+        return (
+          <View style={[styles.cell, styles.spotRow, { paddingHorizontal: gutter }]}>
+            <View style={styles.spotResult}>
+              <TokenPickerRow
+                balance={null}
+                logoUrl={item.token.imageUrl}
+                market={item.token.market ?? null}
+                onPress={() => leaveForCard('swap', item.token)}
+                selected={false}
+                source={item.token.name ?? `${item.token.mint.slice(0, 4)}…${item.token.mint.slice(-4)}`}
+                symbol={item.token.symbol}
+              />
+            </View>
+            {mainWalletAddress === null ? null : (
+              <StarToggle
+                ink={colors.textSecondary}
+                label={bookmarked ? `Remove ${item.token.symbol} bookmark` : `Bookmark ${item.token.symbol}`}
+                on={bookmarked}
+                onToggle={() => setSpotBookmark(mainWalletAddress, asset, !bookmarked)}
+              />
+            )}
+            <PriceAlertBell asset={asset} onPress={() => showAlerts(asset)} />
+          </View>
+        );
+      }
+      case 'news':
+        return <View style={[styles.cell, { paddingHorizontal: gutter }]}><NewsArticleCard article={item.article} /></View>;
+      case 'events': {
+        const split = splitEvents(item.events, [], Date.now());
+        return (
+          <View style={[styles.events, { paddingHorizontal: gutter }]}>
+            <EventsTimeline ahead={split.ahead} past={split.past} />
+          </View>
+        );
+      }
+      case 'place':
+        return <View style={[styles.cell, { paddingHorizontal: gutter }]}><PlaceRow place={item.place} /></View>;
+    }
+  }, [compact, favorites, gutter, leaveForCard, mainWalletAddress, openMarket, showAlerts, spotFavorites, toggleFavorite]);
 
   const change = (value: string) => {
-    setNotice(null);
     setQuery(value);
     setAutoMint(value.length - query.length > 8 ? tokenMintFromSearch(value) : null);
   };
-  const pasteMint = async () => {
-    try {
-      const value = await Clipboard.getStringAsync();
-      if (!focused.current) return;
-      const resolved = tokenMintFromSearch(value);
-      if (resolved === null) {
-        setNotice('Use a Solana token mint.');
-        return;
-      }
-      setNotice(null);
-      setQuery(resolved);
-      setAutoMint(resolved);
-    } catch {
-      if (focused.current) setNotice('Couldn’t read the clipboard.');
-    }
-  };
-
+  const typed = query.trim() !== '';
+  const loading = pending || (category.tokens !== null && feed.loading) || normalized !== query.trim();
   return (
     <AppScreen scroll={false}>
-      <View style={[styles.column, { paddingHorizontal: gutter }]}>
+      <View style={[styles.top, { paddingHorizontal: gutter }]}>
         <NewsScreenHeader fallback="/home" title="Search" />
-        <SearchField autoCapitalize="none" autoFocus flush onChangeText={change} placeholder="Search Perpal" value={query} />
-        <Pressable accessibilityRole="button" onPress={() => void pasteMint()} style={styles.pasteButton}>
-          <Text style={styles.link}>Paste mint</Text>
-        </Pressable>
-        {notice === null ? null : <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
-        <SectionList
-          keyboardShouldPersistTaps="handled"
-          keyExtractor={(item) => item.key}
-          ListEmptyComponent={normalized === '' ? null : (
-            <Text accessibilityLiveRegion="polite" style={styles.note}>
-              {pending ? 'Looking up tokens…' : mint !== null ? 'Couldn’t look up this token mint.'
-                : failed ? 'Token search unavailable.' : 'No results found.'}
-            </Text>
-          )}
-          ListFooterComponent={normalized !== '' && sections.length > 0 && (pending || failed) ? (
-            <Text accessibilityLiveRegion="polite" style={styles.note}>
-              {pending ? 'Looking up tokens…' : 'More token results are unavailable.'}
-            </Text>
-          ) : null}
-          renderItem={({ item }) => (
-            <Pressable accessibilityRole="button" onPress={item.run} style={styles.row}>
-              <Text style={styles.label}>{item.label}</Text>
-              {item.detail === undefined ? null : <Text style={styles.note}>{item.detail}</Text>}
-            </Pressable>
-          )}
-          renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={styles.heading}>{section.title}</Text>}
-          sections={sections}
-          stickySectionHeadersEnabled={false}
-          style={styles.results}
+        <SearchField
+          autoCapitalize="none"
+          autoFocus
+          flush
+          hints={hints}
+          onChangeText={change}
+          placeholder="Perps, tokens, news, events"
+          prominent
+          value={query}
         />
       </View>
+      <FlatList
+        contentContainerStyle={[styles.content, items.length === 0 && styles.contentEmpty]}
+        data={items}
+        initialNumToRender={10}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={keyOf}
+        // Looking: the token cards' own shapes, held until they land. Nothing to say while it looks.
+        ListEmptyComponent={!typed ? <IdleMark /> : loading ? <LoadingRows gutter={gutter} /> : (
+          <EmptyResult icon="search" style={styles.empty} title={mint !== null || failed ? 'Couldn’t find that token' : 'No results'} />
+        )}
+        ListFooterComponent={typed && items.length > 0 && loading ? <LoadingRows count={2} gutter={gutter} /> : null}
+        renderItem={renderItem}
+        showsVerticalScrollIndicator={false}
+        style={styles.results}
+        windowSize={7}
+      />
     </AppScreen>
   );
 }
 
+/** Before anything is typed: the search mark alone, the bar's turning hints say what can be found. */
+function IdleMark() {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.idle}>
+      <Icon3D name="search" size={72} />
+    </View>
+  );
+}
+
+/** Token cards' shapes while a lookup runs, so the results land where they were held. */
+function LoadingRows({ count = 4, gutter }: { readonly count?: number; readonly gutter: number }) {
+  return (
+    <View accessibilityLabel="Searching" accessibilityRole="progressbar" style={[styles.loading, { paddingHorizontal: gutter }]}>
+      {Array.from({ length: count }, (_, at) => <TokenPickerSkeletonRow key={at} />)}
+    </View>
+  );
+}
+
+function compareVolume(a: bigint | undefined, b: bigint | undefined): number {
+  const x = a ?? -1n;
+  const y = b ?? -1n;
+  return x === y ? 0 : x > y ? 1 : -1;
+}
+
+function keyOf(item: Item): string {
+  return item.key;
+}
+
+/** A screen or action in the app, as Home's rows are drawn: its 3D mark, its name, and an open key. */
+function PlaceRow({ place }: { readonly place: Place }) {
+  return (
+    <PressableScale accessibilityLabel={place.label} accessibilityRole="button" onPress={place.run} pressedScale={0.985} style={styles.place}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={place.icon} size={28} />
+      </View>
+      <Text style={styles.placeLabel}>{place.label}</Text>
+      <OpenKey />
+    </PressableScale>
+  );
+}
+
 const styles = StyleSheet.create({
-  column: { flex: 1, alignSelf: 'center', width: '100%', maxWidth: layout.maxContentWidth, gap: spacing.xs },
+  // The header and the field, held above the results: 12 between them, 8 under the field.
+  top: { width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center', gap: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.xs },
   results: { flex: 1 },
-  pasteButton: { alignSelf: 'flex-start', minHeight: layout.minTouchTarget, minWidth: layout.minTouchTarget, justifyContent: 'center' },
-  link: { ...typography.bodyCompact, color: light.link },
-  heading: { ...typography.rowLabel, color: light.text, paddingVertical: spacing.xs },
-  row: { minHeight: layout.minTouchTarget, padding: spacing.sm, marginBottom: spacing.xs, borderRadius: radii.lg, backgroundColor: light.sheet },
-  label: { ...typography.bodyCompact, color: light.text },
-  note: { ...typography.caption, color: light.textSecondary },
+  content: { width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center', paddingBottom: spacing.xl },
+  // Poppins SemiBold 15, 16.9:1 on the page; 16 above a section, 8 to its first result.
+  heading: { ...typography.moodLabel, paddingTop: spacing.md, paddingBottom: spacing.xs, color: colors.textPrimary },
+  cell: { marginBottom: spacing.xs },
+  spotRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  spotResult: { flex: 1, minWidth: 0 },
+  events: { paddingTop: spacing.md },
+  // With nothing listed, the list takes the room under the field and the empty state sits in its middle.
+  contentEmpty: { flexGrow: 1 },
+  empty: { flexGrow: 1, justifyContent: 'center', paddingTop: 0, paddingBottom: spacing.xxl },
+  idle: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: spacing.xxl },
+  loading: { gap: spacing.xs, paddingTop: spacing.md },
+  // Flat white, as Home's rows: the 24 corner, 56 tall, 12 between its parts.
+  place: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.lg,
+    borderCurve: 'continuous',
+    backgroundColor: light.sheet,
+  },
+  // Poppins SemiBold 16, 16.9:1 on white.
+  placeLabel: { ...typography.optionTitle, flex: 1, minWidth: 0, color: colors.textPrimary },
 });

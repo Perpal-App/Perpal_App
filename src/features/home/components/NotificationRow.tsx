@@ -48,6 +48,7 @@ const MARKS: Readonly<Record<InAppNotificationKind, Icon3DName>> = {
   funding: 'deposit',
   withdrawal: 'withdraw',
   wallet: 'swap',
+  'price-alert': 'bell',
 };
 
 /**

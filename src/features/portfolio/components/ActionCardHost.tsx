@@ -5,6 +5,7 @@ import { readAppConfig } from '@/config/appConfig';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { MarketMoodPanel } from '@/features/home/public';
+import { PriceAlertsPanel } from '@/features/price-alerts/public';
 import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
 import { PortfolioAnalysisPanel } from '@/features/portfolio/components/PortfolioAnalysisPanel';
 import { ReceivePanel } from '@/features/portfolio/components/ReceivePanel';
@@ -20,6 +21,7 @@ import {
 } from '@/storage/actionCard';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
+import { alertAssetKey } from '@/integrations/price-alerts/protocol';
 
 const TITLES: Record<ActionCardKind, string> = {
   receive: 'Receive',
@@ -28,6 +30,7 @@ const TITLES: Record<ActionCardKind, string> = {
   'return-legacy': 'Return previous funds',
   analysis: 'Portfolio analysis',
   'market-mood': 'Fear & Greed',
+  'price-alerts': 'Price alerts',
 };
 
 /**
@@ -59,6 +62,13 @@ export function ActionCardHost() {
       visible={request !== null}
     >
       {shown === null ? null : shown.kind === 'market-mood' ? <MarketMoodPanel />
+        : shown.kind === 'price-alerts' ? (
+          <PriceAlertsPanel
+            initialAsset={shown.asset}
+            initialMode={shown.mode ?? 'setup'}
+            key={shown.asset === undefined ? shown.mode ?? 'setup' : alertAssetKey(shown.asset)}
+          />
+        )
         : <ActionCardBody
             closing={request === null}
             kind={shown.kind}

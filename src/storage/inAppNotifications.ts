@@ -5,7 +5,7 @@ import { recordClientTelemetry } from '@/integrations/observability/clientTeleme
 import { showAppToast, TOAST_MESSAGE_LIMIT } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
 
-export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet';
+export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet' | 'price-alert';
 export type InAppNotificationStatus =
   | 'accepted'
   | 'cancelled'
@@ -208,6 +208,13 @@ export function subscribeInAppNotifications(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+export function importPriceAlertNotifications(scope: InAppNotificationScopeToken | null, items: readonly InAppNotification[]): void {
+  if (scope === null || scope !== activeKey || items.length === 0) return;
+  const existing = new Set(snapshot.map((item) => item.id));
+  commit([...items.filter((item) => !existing.has(item.id)), ...snapshot]
+    .sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, MAX_ITEMS));
+}
+
 export function publishInAppNotification(input: InAppNotificationInput): void {
   // Capturing the active scope after an await is unsafe: the wallet may have changed. Requiring
   // the caller's pre-operation lease prevents an old request from writing or toasting in the new
@@ -381,7 +388,7 @@ function parse(value: unknown): readonly InAppNotification[] {
       typeof item.createdAtMs !== 'number' ||
       !Number.isFinite(item.createdAtMs) ||
       item.version !== 2 ||
-      !['trade', 'funding', 'withdrawal', 'wallet'].includes(String(item.kind)) ||
+      !['trade', 'funding', 'withdrawal', 'wallet', 'price-alert'].includes(String(item.kind)) ||
       !['success', 'error', 'info'].includes(String(item.outcome)) ||
       !validStatus(item.status) ||
       !validCorrelationKeys(item.correlationKeys)

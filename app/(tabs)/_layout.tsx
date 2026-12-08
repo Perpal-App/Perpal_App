@@ -6,6 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import type { QuickAction } from '@/navigation/tabs/QuickActions';
 import { NotificationsHost } from '@/features/home/public';
 import { ActionCardHost } from '@/features/portfolio/public';
+import { PriceAlertsProvider } from '@/features/price-alerts/public';
 import { TabBar, type TabItem } from '@/navigation/tabs/TabBar';
 import { openActionCard } from '@/storage/actionCard';
 import { TabBarButton } from '@/navigation/tabs/TabBarButton';
@@ -69,27 +70,28 @@ export default function TabsLayout() {
   const barHeld = useTabBarHeld();
 
   return (
-    <PageScrollProvider>
-      <Tabs>
-        <View style={styles.shell}>
-          {/* Tabs are siblings, not a stack: `renderTabScreen` gives them a fade-through
-              synced with the selected chip, not the forward zoom pushed screens use. */}
-          <TabSlot renderFn={renderTabScreen} />
-        </View>
+    <PriceAlertsProvider>
+      <PageScrollProvider>
+        <Tabs>
+          <View style={styles.shell}>
+            {/* Sibling tabs fade through with the selected chip. */}
+            <TabSlot renderFn={renderTabScreen} />
+          </View>
 
-        <TabList asChild>
-          <TabBar dismissed={isPushedScreen || barHeld} onQuickAction={openQuickAction}>
-            {TABS.map((tab) => (
-              <TabTrigger asChild href={tab.href as never} key={tab.name} name={tab.name}>
-                <TabBarButton item={tab} />
-              </TabTrigger>
-            ))}
-          </TabBar>
-        </TabList>
-      </Tabs>
-      <ActionCardHost />
-      <NotificationsHost />
-    </PageScrollProvider>
+          <TabList asChild>
+            <TabBar dismissed={isPushedScreen || barHeld} onQuickAction={openQuickAction}>
+              {TABS.map((tab) => (
+                <TabTrigger asChild href={tab.href as never} key={tab.name} name={tab.name}>
+                  <TabBarButton item={tab} />
+                </TabTrigger>
+              ))}
+            </TabBar>
+          </TabList>
+        </Tabs>
+        <ActionCardHost />
+        <NotificationsHost />
+      </PageScrollProvider>
+    </PriceAlertsProvider>
   );
 }
 

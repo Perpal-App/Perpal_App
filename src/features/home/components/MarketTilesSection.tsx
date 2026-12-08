@@ -16,10 +16,12 @@ import { PillFilters, type PillOption } from '@/components/ui/PillFilters';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { formatCompactUsd, formatPerpPrice, formatSignedBpsPercent } from '@/domain/money/amount';
 import { StarToggle } from '@/features/home/components/StarToggle';
+import { SpotBookmarks, useSpotBookmarks } from '@/features/price-alerts/public';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { readMarketBookmarks, subscribeMarketBookmarks, toggleMarketBookmark } from '@/storage/marketBookmarks';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /** One market and the venue's current reading for it. */
 export type MoverEntry = {
@@ -69,6 +71,8 @@ export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
   readonly pending: boolean;
 }) {
   const reduceMotion = useReducedMotion();
+  const { mainWalletAddress } = useTradingSession();
+  const spotBookmarks = useSpotBookmarks(mainWalletAddress);
   const [filter, setFilter] = useState<TileFilter>('gainers');
   const row = useRef<ScrollView>(null);
   const fade = useSharedValue(1);
@@ -123,9 +127,11 @@ export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
       <Animated.View style={rowStyle}>
       {/* Nothing to show: the full content width, at a tile's height, so the section does not jump. */}
       {!placeholders && visible.length === 0 ? (
+        filter === 'bookmarks' && spotBookmarks.length > 0 ? null : (
         <View style={{ paddingHorizontal: gutter }}>
           <EmptyTile filter={filter} />
         </View>
+        )
       ) : (
       <ScrollView
         ref={row}
@@ -162,6 +168,7 @@ export function MarketTilesSection({ entries, gutter, onSelect, pending }: {
       </ScrollView>
       )}
       </Animated.View>
+      {filter === 'bookmarks' ? <SpotBookmarks assets={spotBookmarks} gutter={gutter} /> : null}
     </View>
   );
 }

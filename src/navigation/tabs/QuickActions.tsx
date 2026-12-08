@@ -6,7 +6,7 @@ import {
   useImperativeHandle,
   useState,
 } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   Extrapolation,
@@ -17,9 +17,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { ACTION_LIP, ACTION_SIZE } from '@/navigation/tabs/tabBarGeometry';
-import { light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 const { tabBar } = motion;
 const { menu } = tabBar;
@@ -41,7 +42,7 @@ const ICON = 40;
 const PLUS_BAR = 4;
 const PLUS_LENGTH = 24;
 
-export type QuickAction = 'receive' | 'swap' | 'withdraw';
+export type QuickAction = 'receive' | 'swap' | 'withdraw' | 'price-alerts';
 export type QuickActionsHandle = { close: () => void };
 
 // 3D objects with no container (perpal-icons): the slot is the icon's own size.
@@ -49,6 +50,7 @@ const ACTIONS: readonly { id: QuickAction; label: string; icon: Icon3DName }[] =
   { id: 'receive', label: 'Receive', icon: 'receive' },
   { id: 'swap', label: 'Swap', icon: 'swap' },
   { id: 'withdraw', label: 'Withdraw', icon: 'withdraw' },
+  { id: 'price-alerts', label: 'Price alerts', icon: 'bell' },
 ];
 
 /**
@@ -79,6 +81,10 @@ export const QuickActions = memo(
     readonly onAction: (action: QuickAction) => void;
   }>(function QuickActions({ bottom, right, onAction }, ref) {
     const reduceMotion = useReducedMotion();
+    const { width, height } = useWindowDimensions();
+    const { top } = useSafeAreaInsets();
+    const maxWidth = Math.max(layout.minTouchTarget, width - right - spacing.md);
+    const maxHeight = Math.max(layout.minTouchTarget, height - top - bottom - ACTION_SIZE - ACTION_LIP - CARD_GAP - spacing.xs);
     const [open, setOpen] = useState(false);
     const progress = useSharedValue(0);
     const dim = useSharedValue(0);
@@ -184,7 +190,7 @@ export const QuickActions = memo(
             importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
             onLayout={measureCard}
             pointerEvents={open ? 'auto' : 'none'}
-            style={styles.card}
+            style={[styles.card, { minWidth: Math.min(220, maxWidth), maxWidth }]}
           >
             <Animated.View pointerEvents="none" style={[styles.shape, shapeStyle]} />
             <Animated.View
@@ -192,15 +198,17 @@ export const QuickActions = memo(
               shouldRasterizeIOS
               style={[styles.rows, rowsStyle]}
             >
-            {ACTIONS.map((action) => (
-              <ActionRow
-                key={action.id}
-                action={action.id}
-                icon={action.icon}
-                label={action.label}
-                onChoose={choose}
-              />
-            ))}
+              <ScrollView bounces={false} contentContainerStyle={styles.rowContent} style={{ maxHeight }}>
+                {ACTIONS.map((action) => (
+                  <ActionRow
+                    key={action.id}
+                    action={action.id}
+                    icon={action.icon}
+                    label={action.label}
+                    onChoose={choose}
+                  />
+                ))}
+              </ScrollView>
             </Animated.View>
           </View>
           <Pressable
@@ -262,7 +270,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 0,
     bottom: ACTION_SIZE + ACTION_LIP + CARD_GAP,
-    minWidth: 220,
   },
   shape: {
     ...StyleSheet.absoluteFill,
@@ -275,11 +282,13 @@ const styles = StyleSheet.create({
     transformOrigin: 'bottom right',
   },
   rows: {
+    opacity: 0,
+    transformOrigin: 'bottom right',
+  },
+  rowContent: {
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.xs,
     gap: spacing.xxs,
-    opacity: 0,
-    transformOrigin: 'bottom right',
   },
   row: {
     minHeight: 60,
@@ -292,7 +301,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
   },
   rowPressed: { backgroundColor: light.tabPressedFill },
-  rowLabel: { ...typography.menuAction, color: light.text },
+  rowLabel: { ...typography.menuAction, color: light.text, flexShrink: 1 },
   action: { width: ACTION_SIZE, height: ACTION_SIZE + ACTION_LIP },
   actionLip: {
     position: 'absolute',

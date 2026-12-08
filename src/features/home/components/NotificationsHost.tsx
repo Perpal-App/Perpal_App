@@ -15,6 +15,7 @@ import Animated, {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { NotificationsSheet } from '@/features/home/components/NotificationsSheet';
+import { usePriceAlerts } from '@/features/price-alerts/public';
 import {
   countUnreadInAppNotifications,
   readVisibleNotifications,
@@ -48,6 +49,8 @@ const PREMOUNT_TIMEOUT_MS = 2_500;
  */
 export function NotificationsHost() {
   const panel = useSyncExternalStore(subscribeNotificationsPanel, readNotificationsPanel, readNotificationsPanel);
+  const { refresh } = usePriceAlerts();
+  useEffect(() => { if (panel.open) void refresh(); }, [panel.open, refresh]);
   const activity = useSyncExternalStore(subscribeInAppNotifications, readVisibleNotifications, readVisibleNotifications);
   const reduceMotion = useReducedMotion();
   // Mounted once the app is idle and kept mounted, hidden, from then on: opening is then only an

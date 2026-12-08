@@ -26,6 +26,7 @@ FED_MONETARY_NEWS_FEED_URL = "https://www.federalreserve.gov/feeds/press_monetar
 USD_ECONOMIC_CALENDAR_URL = "https://api.fxmacrodata.com/v1/calendar/usd"
 JUPITER_API_ORIGIN = "https://api.jup.ag"
 COINGECKO_API_ORIGIN = "https://pro-api.coingecko.com"
+EXPO_PUSH_ORIGIN = "https://exp.host"
 SWAP_ASSET_MINTS = "USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,SOL:So11111111111111111111111111111111111111112"
 STABLECOIN_MINTS = "USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,USDT:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
 
@@ -33,9 +34,20 @@ STABLECOIN_MINTS = "USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,USDT:Es9vM
 name = "REQUEST_STATE"
 class_name = "GatewayRequestState"
 
+[[env.mainnet.durable_objects.bindings]]
+name = "PRICE_ALERTS"
+class_name = "PriceAlertsState"
+
 [[env.mainnet.migrations]]
 tag = "request-state-v1"
 new_sqlite_classes = ["GatewayRequestState"]
+
+[[env.mainnet.migrations]]
+tag = "price-alerts-v1"
+new_sqlite_classes = ["PriceAlertsState"]
+
+[env.mainnet.triggers]
+crons = ["* * * * *"]
 
 [[env.mainnet.ratelimits]]
 name = "RATE_LIMITER"
@@ -63,3 +75,4 @@ dataset = "perpal_gateway_mainnet"
 #   npx wrangler secret put PYTH_API_KEY --env mainnet
 #   npx wrangler secret put JUPITER_API_KEY --env mainnet
 #   npx wrangler secret put COINGECKO_API_KEY --env mainnet (CoinGecko Analyst or other Pro plan)
+#   npx wrangler secret put EXPO_PUSH_ACCESS_TOKEN --env mainnet (if Expo Push Security is enabled)

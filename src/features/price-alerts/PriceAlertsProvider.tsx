@@ -1,0 +1,185 @@
+import { useRouter } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+
+import { readPriceAlerts } from '@/integrations/price-alerts/client';
+import { clearPriceAlertPushResponse, listenForPriceAlertPush, syncAlertPush } from '@/integrations/price-alerts/push';
+import { alertAssetSymbol, type AlertAsset, type PriceAlert } from '@/integrations/price-alerts/protocol';
+import { closeActionCard, openTokenSwap, readActionCard, subscribeActionCard } from '@/storage/actionCard';
+import {
+  captureInAppNotificationScope, importPriceAlertNotifications, markInAppNotificationRead, type InAppNotification,
+} from '@/storage/inAppNotifications';
+import { closeNotificationsPanel } from '@/storage/notificationsPanel';
+import {
+  importedPriceAlertIds, priceAlertPushWanted, saveImportedPriceAlertIds, setPriceAlertPushWanted,
+} from '@/storage/priceAlertPreferences';
+import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+
+import { priceAlertTitle, usdAlertPrice } from './alertDisplay';
+
+const REFRESH_MS = 60_000;
+const EMPTY: readonly PriceAlert[] = [];
+type AlertSession = ReturnType<typeof useTradingSession>['signer'];
+type AlertContext = {
+  readonly alerts: readonly PriceAlert[];
+  readonly loaded: boolean;
+  readonly unavailable: boolean;
+  readonly refresh: (force?: boolean) => Promise<readonly PriceAlert[] | null>;
+  readonly openAsset: (asset: AlertAsset) => void;
+  readonly openTriggered: (id: string) => Promise<boolean>;
+  readonly pushEnabled: boolean;
+  readonly setPushEnabled: (enabled: boolean, signal?: AbortSignal) => Promise<boolean>;
+};
+const Context = createContext<AlertContext | null>(null);
+
+export function usePriceAlerts(): AlertContext {
+  const value = useContext(Context);
+  if (value === null) throw new Error('Price alerts require their session provider.');
+  return value;
+}
+
+function importTriggeredAlerts(alerts: readonly PriceAlert[], scope: ReturnType<typeof captureInAppNotificationScope>) {
+  if (scope === null || scope !== captureInAppNotificationScope()) return;
+  const seen = importedPriceAlertIds(scope);
+  const events = alerts.flatMap((alert): InAppNotification[] => {
+    if (alert.trigger === null || seen.has(alert.id)) return [];
+    const symbol = alertAssetSymbol(alert.asset);
+    return [{
+      id: `price-alert:${alert.id}`, createdAtMs: alert.trigger.observedAtMs, kind: 'price-alert', outcome: 'info',
+      status: 'info', title: `${symbol} price target reached`, message: `${priceAlertTitle(alert)} · Observed ${usdAlertPrice(alert.trigger.price)}`,
+      correlationKeys: [], readAtMs: null, version: 2,
+    }];
+  });
+  if (events.length === 0) return;
+  importPriceAlertNotifications(scope, events);
+  saveImportedPriceAlertIds(scope, [...events.map((event) => event.id.slice('price-alert:'.length)), ...seen]);
+}
+
+export function PriceAlertsProvider({ children }: { readonly children: ReactNode }) {
+  const { signer, mainWalletAddress } = useTradingSession();
+  const router = useRouter();
+  const [loaded, setLoaded] = useState<{ signer: AlertSession; owner: string; alerts: readonly PriceAlert[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [push, setPush] = useState<{ owner: string; enabled: boolean } | null>(null);
+  const [openedPush, setOpenedPush] = useState<string | null>(null);
+  const openCard = useSyncExternalStore(subscribeActionCard, readActionCard, readActionCard);
+  const seenPush = useRef<string | null>(null);
+  const inflight = useRef<{ abort: AbortController; promise: Promise<readonly PriceAlert[] | null> } | null>(null);
+  const pushRefresh = useRef<Promise<unknown> | null>(null);
+  const session = useRef({ signer, owner: mainWalletAddress });
+  session.current = { signer, owner: mainWalletAddress };
+
+  const refresh = useCallback((force = false): Promise<readonly PriceAlert[] | null> => {
+    if (signer === null || mainWalletAddress === null) return Promise.resolve(null);
+    if (inflight.current !== null && !force) return inflight.current.promise;
+    inflight.current?.abort.abort();
+    const abort = new AbortController();
+    const scope = captureInAppNotificationScope();
+    const promise = readPriceAlerts(signer, abort.signal).then((alerts) => {
+      if (abort.signal.aborted || session.current.signer !== signer || session.current.owner !== mainWalletAddress) return null;
+      setLoaded({ signer, owner: mainWalletAddress, alerts });
+      setFailed(false);
+      try { importTriggeredAlerts(alerts, scope); } catch { /* The server still retains the alert. */ }
+      return alerts;
+    }).catch(() => {
+      if (!abort.signal.aborted && session.current.signer === signer) setFailed(true);
+      return null;
+    }).finally(() => {
+      if (inflight.current?.abort === abort) inflight.current = null;
+    });
+    inflight.current = { abort, promise };
+    return promise;
+  }, [mainWalletAddress, signer]);
+
+  useEffect(() => {
+    setFailed(false);
+    void refresh();
+    const state = AppState.addEventListener('change', (status) => {
+      if (status === 'active') void refresh();
+    });
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void refresh();
+    }, REFRESH_MS);
+    return () => {
+      state.remove();
+      clearInterval(timer);
+      inflight.current?.abort.abort();
+      inflight.current = null;
+    };
+  }, [refresh]);
+
+  const current = loaded?.signer === signer && loaded.owner === mainWalletAddress ? loaded : null;
+  const openAsset = useCallback((asset: AlertAsset) => {
+    closeNotificationsPanel();
+    if (asset.kind === 'token') {
+      router.dismissTo('/home');
+      openTokenSwap(asset.token);
+    } else {
+      closeActionCard();
+      router.push({ pathname: '/market/[venueRef]', params: { venueRef: asset.symbol } });
+    }
+  }, [router]);
+  const openTriggered = useCallback(async (id: string) => {
+    const alerts = current?.alerts.some((alert) => alert.id === id) === true ? current.alerts : await refresh();
+    if (alerts === null || session.current.signer !== signer) return false;
+    const alert = alerts.find((entry) => entry.id === id && entry.trigger !== null);
+    if (alert === undefined) return false;
+    markInAppNotificationRead(`price-alert:${id}`);
+    openAsset(alert.asset);
+    return true;
+  }, [current, openAsset, refresh, signer]);
+
+  const pushEnabled = push?.owner === mainWalletAddress && push.enabled;
+  const refreshPush = useCallback((signal?: AbortSignal) => {
+    if (signer === null || mainWalletAddress === null || pushRefresh.current !== null) return;
+    let enabled: boolean;
+    try { enabled = priceAlertPushWanted(mainWalletAddress); } catch { return; }
+    if (!enabled) return;
+    const task = syncAlertPush(signer, 'refresh', signal).then((active) => {
+      if (!signal?.aborted && session.current.signer === signer) setPush({ owner: mainWalletAddress, enabled: active });
+    }).catch(() => {
+      if (!signal?.aborted && session.current.signer === signer) setPush({ owner: mainWalletAddress, enabled: false });
+    }).finally(() => { if (pushRefresh.current === task) pushRefresh.current = null; });
+    pushRefresh.current = task;
+  }, [mainWalletAddress, signer]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    refreshPush(abort.signal);
+    const release = listenForPriceAlertPush((id) => {
+      if (seenPush.current !== id) setOpenedPush(id);
+    }, () => { void refresh(); }, () => refreshPush(abort.signal));
+    const state = AppState.addEventListener('change', (status) => {
+      if (status === 'active') refreshPush(abort.signal);
+    });
+    return () => { abort.abort(); pushRefresh.current = null; release(); state.remove(); };
+  }, [refresh, refreshPush]);
+
+  const setPushEnabled = useCallback(async (enabled: boolean, signal?: AbortSignal) => {
+    if (signer === null || mainWalletAddress === null) return false;
+    // Serialise a settings change behind any automatic token refresh.
+    if (pushRefresh.current !== null) await pushRefresh.current;
+    if (signal?.aborted || session.current.signer !== signer) return false;
+    const active = await syncAlertPush(signer, enabled ? 'enable' : 'disable', signal);
+    if (signal?.aborted || session.current.signer !== signer) return false;
+    setPriceAlertPushWanted(mainWalletAddress, active);
+    setPush({ owner: mainWalletAddress, enabled: active });
+    return active;
+  }, [mainWalletAddress, signer]);
+
+  useEffect(() => {
+    if (openedPush === null || signer === null || current === null) return;
+    if (openCard !== null) return;
+    seenPush.current = openedPush;
+    setOpenedPush(null);
+    clearPriceAlertPushResponse();
+    void openTriggered(openedPush).catch(() => undefined);
+  }, [current, openCard, openTriggered, openedPush, signer]);
+
+  const value = useMemo<AlertContext>(() => ({
+    alerts: current?.alerts ?? EMPTY, loaded: current !== null, unavailable: failed,
+    refresh, openAsset, openTriggered, pushEnabled, setPushEnabled,
+  }), [current, failed, openAsset, openTriggered, pushEnabled, refresh, setPushEnabled]);
+
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}

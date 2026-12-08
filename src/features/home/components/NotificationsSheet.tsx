@@ -10,13 +10,15 @@ import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { NotificationRow } from '@/features/home/components/NotificationRow';
+import { usePriceAlerts } from '@/features/price-alerts/public';
+import { openPriceAlerts } from '@/storage/actionCard';
 import {
   markAllInAppNotificationsRead,
   markInAppNotificationRead,
   type InAppNotification,
 } from '@/storage/inAppNotifications';
 import { closeNotificationsPanel, type MarketPulse, type NotificationsMarket } from '@/storage/notificationsPanel';
-import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 type ReadFilter = 'all' | 'unread';
 type Entry =
@@ -54,6 +56,7 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   readonly unread: number;
 }) {
   const reduceMotion = useReducedMotion();
+  const { openTriggered } = usePriceAlerts();
   const [filter, setFilter] = useState<ReadFilter>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const hasMarket = market.topGainer !== null || market.topLoser !== null || market.latestNews !== null;
@@ -73,8 +76,14 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   }, [activity, filter, hasMarket]);
   const toggle = useCallback((item: InAppNotification) => {
     if (item.readAtMs === null) markInAppNotificationRead(item.id);
+    if (item.kind === 'price-alert') {
+      void openTriggered(item.id.slice('price-alert:'.length)).then((opened) => {
+        if (!opened) setOpenId((current) => current === item.id ? null : item.id);
+      }).catch(() => undefined);
+      return;
+    }
     setOpenId((current) => (current === item.id ? null : item.id));
-  }, []);
+  }, [openTriggered]);
   const chips = useMemo<readonly FilterChip<ReadFilter>[]>(() => [
     { id: 'all', label: 'All', icon: 'bell', tone: 'gold' },
     { id: 'unread', label: 'Unread', icon: 'info', tone: 'violet', count: unread === 0 ? undefined : unread },
@@ -106,6 +115,13 @@ export const NotificationsSheet = memo(function NotificationsSheet({
           </Svg>
         </PressableScale>
       </View>
+      <PressableScale
+        accessibilityRole="button"
+        onPress={() => { closeNotificationsPanel(); openPriceAlerts('manage'); }}
+        style={styles.manageAlerts}
+      >
+        <Text style={styles.readAllText}>Manage alerts</Text>
+      </PressableScale>
       {/* The chips on the left and Read all at the right of the same row: it acts on what the chips
           filter, so it sits with them rather than beside the close. */}
       <View style={styles.filters}>
@@ -252,6 +268,7 @@ function dayLabel(timeMs: number): string {
 }
 
 const styles = StyleSheet.create({
+  manageAlerts: { minHeight: layout.minTouchTarget, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.md },
   // The panel's contents; its grey card and its frame belong to the host.
   panel: { flexShrink: 1, paddingTop: spacing.md, gap: spacing.sm },
   header: {

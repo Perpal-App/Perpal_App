@@ -3,6 +3,7 @@ import { base58 } from '@scure/base';
 import type { ProviderEndpoint } from './providerRouter';
 import type { MarketAsset, MarketDataConfig } from './marketData';
 import type { GatewayRequestState } from './requestState';
+import type { PriceAlertsState } from './priceAlertsState';
 
 /**
  * Worker configuration.
@@ -21,6 +22,7 @@ export type WorkerEnv = {
   readonly PYTH_API_KEY?: string;
   readonly JUPITER_API_KEY?: string;
   readonly COINGECKO_API_KEY?: string;
+  readonly EXPO_PUSH_ACCESS_TOKEN?: string;
 
   // Vars
   readonly PERPS_PROVIDERS?: string;
@@ -36,11 +38,13 @@ export type WorkerEnv = {
   readonly USD_ECONOMIC_CALENDAR_URL?: string;
   readonly JUPITER_API_ORIGIN?: string;
   readonly COINGECKO_API_ORIGIN?: string;
+  readonly EXPO_PUSH_ORIGIN?: string;
   readonly SWAP_ASSET_MINTS?: string;
   readonly STABLECOIN_MINTS?: string;
 
   // Bindings
   readonly REQUEST_STATE?: DurableObjectNamespace<GatewayRequestState>;
+  readonly PRICE_ALERTS?: DurableObjectNamespace<PriceAlertsState>;
   readonly RATE_LIMITER?: {
     limit(input: { readonly key: string }): Promise<{ readonly success: boolean }>;
   };

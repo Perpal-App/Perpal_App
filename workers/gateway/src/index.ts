@@ -1,4 +1,5 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
+import { PRICE_ALERTS_OPERATION, PRICE_ALERTS_PATH } from '../../../src/integrations/price-alerts/protocol';
 import {
   ConfigurationError,
   resolveConfig,
@@ -38,14 +39,21 @@ import {
   logGatewayRequest,
 } from './gatewayResponses';
 import { handleSignedAction, signedActionOperation } from './signedActionRouter';
+import { handlePriceAlerts } from './priceAlertsHandler';
+import { PRICE_ALERTS_OBJECT } from './priceAlertsState';
 
 const MAX_RPC_BODY_BYTES = 256 * 1024;
 const MAX_TELEMETRY_BODY_BYTES = 16 * 1024;
 const MAX_ACTION_BODY_BYTES = 4 * 1024;
+const MAX_ALERT_BODY_BYTES = 24 * 1024;
 
 export { GatewayRequestState } from './requestState';
+export { PriceAlertsState } from './priceAlertsState';
 
 export default {
+  async scheduled(_controller: ScheduledController, env: WorkerEnv): Promise<void> {
+    await env.PRICE_ALERTS?.getByName(PRICE_ALERTS_OBJECT).tick();
+  },
   async fetch(
     request: Request,
     env: WorkerEnv,
@@ -163,7 +171,7 @@ export default {
       );
     }
 
-    const actionOperation = signedActionOperation(url.pathname);
+    const actionOperation = url.pathname === PRICE_ALERTS_PATH ? PRICE_ALERTS_OPERATION : signedActionOperation(url.pathname);
     if (actionOperation === undefined && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
       return complete(
         errorResponse(404, 'not_found', 'Unknown route.', traceId),
@@ -202,7 +210,9 @@ export default {
       request,
       url.pathname === '/v1/rpc'
         ? MAX_RPC_BODY_BYTES
-        : actionOperation !== undefined
+        : actionOperation === PRICE_ALERTS_OPERATION
+          ? MAX_ALERT_BODY_BYTES
+          : actionOperation !== undefined
           ? MAX_ACTION_BODY_BYTES
           : MAX_TELEMETRY_BODY_BYTES,
     );
@@ -293,9 +303,12 @@ export default {
     }
 
     if (actionOperation !== undefined) {
-      const result = await handleSignedAction({
-        operation: actionOperation, config, payload: bodyResult.payload, traceId,
-      });
+      const result = actionOperation === PRICE_ALERTS_OPERATION
+        ? { ...await handlePriceAlerts({
+            env, payload: bodyResult.payload, traceId, owner: auth.actorHash, bodyHash: auth.bodyHash,
+            key: request.headers.get(gatewayHeaders.idempotencyKey),
+          }), upstreamMs: undefined }
+        : await handleSignedAction({ operation: actionOperation, config, payload: bodyResult.payload, traceId });
       return complete(result.response, result.outcome, operation, {
         auth: authDuration,
         ...(result.upstreamMs === undefined ? {} : { upstream: result.upstreamMs }),

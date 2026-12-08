@@ -235,6 +235,14 @@ npx eas-cli@latest build -p android --profile production
 
 Each profile reads the EAS environment of the same name, except `production-apk`, which reads `production`. Android builds target arm64-v8a with R8 and resource shrinking. The runtime version comes from the native fingerprint, so a native change needs a new build, not an OTA update.
 
+### Price alerts
+
+Open **+ → Price alerts** to set a CoinGecko spot target. The mainnet gateway runs checks every minute, records fresh crossings, and queues phone notifications independently of the app. Perpal also shows triggered alerts in the notification bell. The alert screen links to the asset and any swap uses a fresh Jupiter quote.
+
+- Deploy the mainnet Worker to enable the `PriceAlertsState` migration and cron trigger. Its existing CoinGecko secret supplies the spot prices.
+- For Android push, register `com.perpal.app` with Firebase, set the build-only `GOOGLE_SERVICES_JSON` file variable to the Android config, and add the FCM v1 service account credential to the Perpal EAS project. Rebuild Android after configuring it. iOS push uses the project's APNs credential.
+- If Expo Push Security is enabled, set `EXPO_PUSH_ACCESS_TOKEN` as a Worker secret. Phone push is opt-in per installation.
+
 ## Project layout
 
 ```text

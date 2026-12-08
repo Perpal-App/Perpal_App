@@ -47,6 +47,7 @@ yarn-error.*
 .env.local
 .env.*.local
 .env.mainnet
+/google-services.json
 
 # internal docs (not shipped)
 /docs/

@@ -27,6 +27,7 @@ export type AuthenticationResult =
   | {
       readonly ok: true;
       readonly bodyHash: string;
+      readonly actorHash: string;
       readonly state: RequestState;
     }
   | AuthenticationFailure;
@@ -162,6 +163,7 @@ export async function authenticateRequest({
       ? {
           ok: true,
           bodyHash,
+          actorHash,
           state,
         }
       : { ok: false, code: 'replay_detected', status: 409 };
