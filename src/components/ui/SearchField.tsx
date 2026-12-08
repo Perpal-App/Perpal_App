@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
+import { RollingHint, type Hint } from '@/components/ui/RollingHint';
 
 import {
   colors,
@@ -24,7 +25,9 @@ export function SearchField({
   compact = false,
   face = 'brand',
   flush = false,
+  hints,
   onChangeText,
+  prominent = false,
   placeholder,
   value,
 }: {
@@ -46,14 +49,26 @@ export function SearchField({
    * everything around it.
    */
   readonly flush?: boolean;
+  /** Turning suggestions shown in place of the placeholder while the field is empty (`RollingHint`). */
+  readonly hints?: readonly Hint[];
   readonly onChangeText: (value: string) => void;
   readonly placeholder: string;
+  /**
+   * The app-wide search (Home's launcher and the Search screen): 48 tall, no hairline (the white pill holds
+   * on the grey page by itself), a larger mark and the query in Poppins Medium 15.
+   */
+  readonly prominent?: boolean;
   readonly value: string;
 }) {
   const [focused, setFocused] = useState(false);
-  return (
-    <View style={[styles.band, focused && styles.focused, compact && styles.compactGutter, flush && styles.flush]}>
-      <SearchGlyph />
+  return (    <View style={[styles.band, prominent && styles.prominent, focused && styles.focused, compact && styles.compactGutter, flush && styles.flush]}>
+      <SearchGlyph size={prominent ? 18 : 16} />
+      <View style={styles.inputSlot}>
+      {value.length === 0 && hints !== undefined && hints.length > 0 ? (
+        <View pointerEvents="none" style={styles.hintLayer}>
+          <RollingHint hints={hints} style={[styles.inputProminent, styles.hintText]} />
+        </View>
+      ) : null}
       <TextInput
         accessibilityLabel={placeholder}
         autoCapitalize={autoCapitalize}
@@ -62,16 +77,17 @@ export function SearchField({
         onBlur={() => setFocused(false)}
         onChangeText={onChangeText}
         onFocus={() => setFocused(true)}
-        placeholder={placeholder}
+        placeholder={hints === undefined || hints.length === 0 ? placeholder : undefined}
         placeholderTextColor={colors.textSecondary}
         returnKeyType="search"
         cursorColor={light.caret}
         selectionColor={light.selection}
         // No lineHeight on an input: Android derives the caret box from the
         // font's own metrics and a forced line clips the typed text.
-        style={[styles.input, face === 'interface' && styles.inputInterface]}
+        style={[styles.input, face === 'interface' && styles.inputInterface, prominent && styles.inputProminent]}
         value={value}
       />
+      </View>
       {value.length === 0 ? null : (
         <Pressable
           accessibilityLabel="Clear search"
@@ -87,18 +103,31 @@ export function SearchField({
   );
 }
 
-export function SearchLauncher({ onPress }: { readonly onPress: () => void }) {
+/**
+ * Home's way into search: the prominent field's look, as a button. With `hints`, its placeholder turns
+ * through them on their own (`RollingHint`); without, it reads `Search perps, tokens, news`.
+ */
+export function SearchLauncher({ hints, onPress }: { readonly hints?: readonly Hint[]; readonly onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.band, styles.flush]}>
-      <SearchGlyph />
-      <Text style={[interfaceType.body, styles.launchLabel]}>Search Perpal</Text>
+    <Pressable
+      accessibilityHint="Find perps, tokens, news and events"
+      accessibilityLabel="Search"
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.band, styles.prominent, styles.flush, pressed && styles.pressed]}
+    >
+      <SearchGlyph size={18} />
+      {hints === undefined || hints.length === 0 ? (
+        <Text style={[styles.inputProminent, styles.launchLabel]}>Search perps, tokens, news</Text>
+      ) : (
+        <RollingHint hints={hints} style={[styles.inputProminent, styles.hintText]} />
+      )}
     </Pressable>
   );
 }
-
-function SearchGlyph() {
+function SearchGlyph({ size = 16 }: { readonly size?: number }) {
   return (
-    <Svg height={16} viewBox="0 0 24 24" width={16}>
+    <Svg height={size} viewBox="0 0 24 24" width={size}>
       <Circle
         cx="10.5"
         cy="10.5"
@@ -147,6 +176,11 @@ function ClearGlyph() {
 
 const styles = StyleSheet.create({
   launchLabel: { color: colors.textSecondary, flexShrink: 1 },
+  // A turning hint's words: the placeholder's ink, never shrunk (the hint row clips them instead).
+  hintText: { color: colors.textSecondary },
+  // The input and, while it is empty, the turning hints laid over it on its own line.
+  inputSlot: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  hintLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, flexDirection: 'row', alignItems: 'center' },
   // A box with rounded corners, inset to the same line as the column header card
   // below it and separated from it, so the two read as two controls rather than as
   // one shape cut in half.
@@ -164,6 +198,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: light.sheet,
   },
+  // 48 tall, 12 between the mark and the words, no hairline: white on the grey page reads by itself.
+  prominent: { minHeight: 48, gap: spacing.sm, borderColor: light.sheet },
   // The focus ring (perpal-color-design): the brand violet, 4.99:1 against the page.
   focused: { borderColor: light.focus },
   compactGutter: { marginHorizontal: layout.screenPaddingCompact },
@@ -179,6 +215,9 @@ const styles = StyleSheet.create({
     minHeight: layout.minTouchTarget - spacing.xs,
     color: colors.textPrimary,
   },
+  // Poppins Medium 15, without a forced line for the same reason as above.
+  // No Android font padding and the line centred, so the words sit on the mark's centre line.
+  inputProminent: { fontFamily: fonts.medium, fontSize: 15, lineHeight: undefined, includeFontPadding: false, textAlignVertical: 'center' },
   // The interface face's body role, without its leading for the same reason as above.
   inputInterface: { ...interfaceType.body, lineHeight: undefined },
   clear: { alignItems: 'center', justifyContent: 'center' },

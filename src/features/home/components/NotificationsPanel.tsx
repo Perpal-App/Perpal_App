@@ -13,15 +13,13 @@ import {
   setNotificationsMarket,
   type MarketPulse,
 } from '@/storage/notificationsPanel';
-import { colors, layout, light, radii, typography } from '@/theme/tokens';
+import { colors, layout, radii, typography } from '@/theme/tokens';
 
-const BELL = 22;
-/** The disc's own size; `hitSlop` keeps the touch target at 44. */
-const DISC = 36;
-const TRIGGER_LIP = 2;
+/** The bell itself, bare, as on the + menu's Price alerts: no disc; the slot is the bell's size. */
+const BELL = 36;
 
 /**
- * The bell on Home: a white disc with the 3D bell and the unread count. Pressing it measures its own
+ * The bell on Home: the 3D bell on its own, no container, as the + menu draws it, with the unread count. Pressing it measures its own
  * frame (so the panel grows out of it) and opens the panel, which the tab shell draws over everything
  * (`NotificationsHost`): no native modal to present and nothing heavy here, so it opens on the next
  * frame. It also keeps the panel's live market readings current while Home is mounted.
@@ -55,7 +53,7 @@ export function NotificationsPanel({
         accessibilityHint="Opens your notifications"
         accessibilityLabel={unread === 0 ? 'Notifications' : `Notifications, ${unread} unread`}
         accessibilityRole="button"
-        hitSlop={(layout.minTouchTarget - DISC) / 2 + 4}
+        hitSlop={(layout.minTouchTarget - BELL) / 2 + 4}
         onPress={open}
         style={styles.trigger}
       >
@@ -74,23 +72,12 @@ export function NotificationsPanel({
 
 const styles = StyleSheet.create({
   triggerWrapper: { position: 'relative' },
-  trigger: {
-    width: DISC,
-    height: DISC,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    // A small raised white key on a warm lip: white stands off the grey page (a pale tint of the same
-    // lightness did not), the lip gives it the bell's warmth, and the deep amber bell reads on white.
-    borderBottomWidth: TRIGGER_LIP,
-    borderBottomColor: light.filterKey.gold.lip,
-    backgroundColor: light.sheet,
-  },
+  // The bell's own slot, centred; 44 to touch with its slop.
+  trigger: { width: BELL, height: BELL, alignItems: 'center', justifyContent: 'center' },
   badge: {
     position: 'absolute',
-    top: -4,
-    right: -6,
+    top: -2,
+    right: -4,
     minWidth: 18,
     height: 18,
     paddingHorizontal: 4,

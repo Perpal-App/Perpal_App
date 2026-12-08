@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { bandTone, sentence } from '@/features/home/components/moodBands';
 import type { FearGreedIndex, FearGreedPoint } from '@/integrations/market-data/fearGreed';
 import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
@@ -51,9 +52,9 @@ export function MoodHistory({ data }: { readonly data: FearGreedIndex }) {
 }
 
 /**
- * When the provider publishes next, counted down: `Next update in 10 h 17 min 25 s`, then `Updating soon`
- * once it is due (the screen's own refresh brings the new reading in). Nothing when the provider gave no
- * time. The countdown is text on a one-second timer, not an animation.
+ * When the provider publishes next, as a small grey key in the card's header: the 3D hourglass and the
+ * time left, ticking (`17:09:19`, tabular so the digits never jump), or `Soon` once it is due (the screen's
+ * own refresh brings the new reading in). Nothing when the provider gave no time.
  */
 export function MoodNextUpdate({ atMs }: { readonly atMs: number | null }) {
   const [now, setNow] = useState(() => Date.now());
@@ -64,8 +65,22 @@ export function MoodNextUpdate({ atMs }: { readonly atMs: number | null }) {
   }, [atMs]);
   if (atMs === null) return null;
   const left = Math.max(0, Math.round((atMs - now) / 1_000));
-  const text = left === 0 ? 'Updating soon' : `Next update in ${countdown(left)}`;
-  return <Text accessibilityLiveRegion="none" style={styles.next}>{text}</Text>;
+  const h = Math.floor(left / 3_600);
+  const m = Math.floor((left % 3_600) / 60);
+  const s = left % 60;
+  const clock = left === 0 ? 'Soon' : [h, m, s].map((part, at) => (at === 0 ? String(part) : String(part).padStart(2, '0'))).join(':');
+  return (
+    <View
+      accessibilityLabel={left === 0 ? 'Next update soon' : `Next update in ${h} hours ${m} minutes`}
+      accessible
+      style={styles.nextKey}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name="hourglass" size={20} />
+      </View>
+      <Text style={styles.next}>{clock}</Text>
+    </View>
+  );
 }
 
 function readingOn(history: readonly FearGreedPoint[], targetMs: number): FearGreedPoint | null {
@@ -77,12 +92,6 @@ function readingOn(history: readonly FearGreedPoint[], targetMs: number): FearGr
   return best;
 }
 
-function countdown(seconds: number): string {
-  const h = Math.floor(seconds / 3_600);
-  const m = Math.floor((seconds % 3_600) / 60);
-  const s = seconds % 60;
-  return [h > 0 ? `${h} h` : null, h > 0 || m > 0 ? `${m} min` : null, `${s} s`].filter(Boolean).join(' ');
-}
 
 const styles = StyleSheet.create({
   list: { alignSelf: 'stretch' },
@@ -105,5 +114,17 @@ const styles = StyleSheet.create({
   },
   figure: { ...typography.moodFigure, color: light.textOnSolid },
   // 12 in the secondary ink, 7.6:1 on the card; tabular, so the seconds do not jitter.
-  next: { ...typography.moodCaption, fontVariant: ['tabular-nums'], color: colors.textSecondary },
+  // A grey key on the card's near-white face, 28 tall, the hourglass and the time in the primary ink
+  // (14.8:1), tabular.
+  nextKey: {
+    minHeight: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+    paddingLeft: spacing.xxs + 2,
+    paddingRight: spacing.sm,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceElevated,
+  },
+  next: { ...typography.newsToken, color: colors.textPrimary },
 });

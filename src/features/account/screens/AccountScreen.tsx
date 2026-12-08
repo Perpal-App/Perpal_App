@@ -39,7 +39,8 @@ export function AccountScreen() {
   const config = readAppConfig();
   const trades = usePhoenixPositionCount(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
-    session.status === 'ready' ? session.mainWalletAddress : null,
+    // The main wallet as soon as it is known, not once the whole session is ready: the count is public.
+    session.mainWalletAddress,
   );
   const signOutInFlight = useRef(false);
   const [signingOut, setSigningOut] = useState(false);

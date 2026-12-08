@@ -60,7 +60,7 @@ export function AssetList({
 }) {
   const reduceMotion = useReducedMotion();
   const assets = useMemo(
-    () => buildAssets(balances, snapshot, legacySnapshot, transferPending),
+    () => stickyOrder(buildAssets(balances, snapshot, legacySnapshot, transferPending)),
     [balances, legacySnapshot, snapshot, transferPending],
   );
 
@@ -137,6 +137,52 @@ function AssetSkeleton() {
   );
 }
 
+/**
+ * The rows' order, remembered for the session: the first time every row has its dollar value, the list is
+ * set largest first and that order is kept, so the rows never trade places when the screen is opened
+ * again or a figure refreshes (prices and the Trading Account arrive at different moments, and a fresh
+ * sort on each was what swapped them). A row that appears later goes after the known ones by value; one
+ * that leaves simply goes. Until the first full set of values, rows hold a fixed order (USDC, SOL, then by
+ * name), so they never jump between partial values either.
+ */
+let rememberedOrder: readonly string[] = [];
+function stickyOrder(assets: readonly Asset[]): readonly Asset[] {
+  if (assets.length === 0) return assets;
+  const priced = assets.every((asset) => asset.usdBaseUnits !== null);
+  if (rememberedOrder.length === 0) {
+    if (!priced) return [...assets].sort(byFixedRank);
+    rememberedOrder = [...assets].sort(byValue).map((asset) => asset.id);
+  }
+  const rank = new Map(rememberedOrder.map((id, at) => [id, at]));
+  const known = assets.filter((asset) => rank.has(asset.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  const added = assets.filter((asset) => !rank.has(asset.id)).sort(byValue);
+  if (added.length > 0 && priced) rememberedOrder = [...known, ...added].map((asset) => asset.id);
+  return [...known, ...added];
+}
+function byValue(left: Asset, right: Asset): number {
+  if (left.usdBaseUnits === null) return right.usdBaseUnits === null ? byFixedRank(left, right) : 1;
+  if (right.usdBaseUnits === null) return -1;
+  return left.usdBaseUnits === right.usdBaseUnits ? byFixedRank(left, right) : left.usdBaseUnits > right.usdBaseUnits ? -1 : 1;
+}
+function byFixedRank(left: Asset, right: Asset): number {
+  const rank = (asset: Asset) => (asset.symbol === 'USDC' ? 0 : asset.symbol === 'SOL' ? 1 : 2);
+  return rank(left) - rank(right) || left.symbol.localeCompare(right.symbol) || left.id.localeCompare(right.id);
+}
+
+/**
+ * A token amount short enough for the row: two places from 1 up, four significant figures under 1
+ * (`0.8361`, `0.001981`), never the token's full precision.
+ */
+function rowAmount(baseUnits: bigint, decimals: number, symbol: string): string {
+  const scale = 10n ** BigInt(decimals);
+  if (baseUnits >= scale) return `${toastAmount(baseUnits, decimals)} ${symbol}`;
+  const digits = baseUnits.toString().padStart(decimals, '0');
+  const first = digits.search(/[1-9]/u);
+  if (first < 0) return `0 ${symbol}`;
+  const kept = digits.slice(0, Math.min(decimals, first + 4)).replace(/0+$/u, '');
+  return `0.${kept} ${symbol}`;
+}
+
 /** Everything held, unmerged and where it is held: the wallet's tokens, the Trading Account, the previous wallet. */
 export type Holdings = {
   readonly wallet: readonly Asset[];
@@ -157,11 +203,7 @@ function buildAssets(
     ...withTradingUsdc(held.wallet, held.trading, snapshot, transferPending),
     ...held.previous,
     ...held.previousTrading,
-  ].sort((left, right) => {
-    if (left.usdBaseUnits === null) return right.usdBaseUnits === null ? 0 : 1;
-    if (right.usdBaseUnits === null) return -1;
-    return left.usdBaseUnits === right.usdBaseUnits ? 0 : left.usdBaseUnits > right.usdBaseUnits ? -1 : 1;
-  });
+  ];
 }
 
 /**
@@ -197,7 +239,7 @@ export function listHoldings(
         source,
         mint,
         baseUnits: token.baseUnits,
-        amount: `${toastAmount(token.baseUnits, token.asset.decimals)} ${known?.symbol ?? token.asset.symbol}`,
+        amount: rowAmount(token.baseUnits, token.asset.decimals, known?.symbol ?? token.asset.symbol),
         usd: usdBaseUnits === null ? null : formatDetailedUsd(amountFromBaseUnits(usdBaseUnits, USD_DECIMALS)),
         usdBaseUnits,
         logoUrl: known?.imageUrl ?? null,
@@ -219,7 +261,7 @@ export function listHoldings(
       source,
       mint: usdcMint,
       baseUnits: equity,
-      amount: `${toastAmount(equity, USD_DECIMALS)} USDC`,
+      amount: rowAmount(equity, USD_DECIMALS, 'USDC'),
       usd: formatDetailedUsd(amountFromBaseUnits(equity, USD_DECIMALS)),
       usdBaseUnits: equity,
       logoUrl: usdcMint === null ? null : metadata.get(usdcMint)?.imageUrl ?? null,
@@ -228,9 +270,9 @@ export function listHoldings(
 
   return {
     wallet: fromWallet(balances.mainWallet, 'Wallet', 'main'),
-    trading: fromPhoenix(snapshot, 'Trading Account', 'trading')[0],
-    previous: fromWallet(balances.tradingWallet, 'Previous wallet', 'previous'),
-    previousTrading: fromPhoenix(legacySnapshot, 'Previous trading', 'phoenix-previous'),
+    trading: fromPhoenix(snapshot, 'Trading', 'trading')[0],
+    previous: fromWallet(balances.tradingWallet, 'Old wallet', 'previous'),
+    previousTrading: fromPhoenix(legacySnapshot, 'Old trading', 'phoenix-previous'),
   };
 }
 
@@ -249,11 +291,12 @@ function withTradingUsdc(
   const spendable = snapshot === null ? 0n : parseAmount(snapshot.availableToSpend, USD_DECIMALS).baseUnits;
   const reserved = trading.baseUnits > spendable ? trading.baseUnits - spendable : 0n;
   const shareAmount = (value: bigint) => formatDetailedUsd(amountFromBaseUnits(value, USD_DECIMALS));
-  const share = transferPending ? 'Transfer confirming'
-    : !flat && reserved > 0n ? `${shareAmount(reserved)} in trade`
-      : `${shareAmount(trading.baseUnits)} in Trading Account`;
   const index = wallet.findIndex((asset) => asset.mint !== null && asset.mint === trading.mint);
   const held = index < 0 ? null : wallet[index] ?? null;
+  // Where it is, in a word or two: in a trade (how much), moving, or in the wallet, the Trading Account or both.
+  const share = transferPending ? 'Moving'
+    : !flat && reserved > 0n ? `${shareAmount(reserved)} in trade`
+      : held === null ? 'Trading' : 'Wallet + Trading';
   const total = trading.baseUnits + (held?.baseUnits ?? 0n);
   const usdBaseUnits = held === null ? trading.usdBaseUnits
     : held.usdBaseUnits === null || trading.usdBaseUnits === null ? null : held.usdBaseUnits + trading.usdBaseUnits;
@@ -262,7 +305,7 @@ function withTradingUsdc(
     id: held?.id ?? 'trading:usdc',
     source: share,
     baseUnits: total,
-    amount: `${toastAmount(total, USD_DECIMALS)} ${held?.symbol ?? trading.symbol}`,
+    amount: rowAmount(total, USD_DECIMALS, held?.symbol ?? trading.symbol),
     usd: usdBaseUnits === null ? null : formatDetailedUsd(amountFromBaseUnits(usdBaseUnits, USD_DECIMALS)),
     usdBaseUnits,
   };

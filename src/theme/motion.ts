@@ -600,4 +600,9 @@ export const motion = {
    * fades in over `inMs` on iOS's emphasised ease-out, rising `rise` points.
    */
   news: { outMs: 120, inMs: 300, rise: 10 },
+  /**
+   * Home's search hints: each holds for `holdMs`, lifts `travel` points and fades over `outMs`, and the next
+   * rises in from below over `inMs` (exit quicker than entrance).
+   */
+  hint: { holdMs: 2600, outMs: 160, inMs: 260, travel: 10 },
 } as const;

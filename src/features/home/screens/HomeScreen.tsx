@@ -14,6 +14,7 @@ import { EventsRow, nextEvent } from '@/features/home/components/EventsRow';
 import { MarketMoodRow, hasMarketMood } from '@/features/home/components/MarketMoodRow';
 import { usePublishMarketMood } from '@/features/home/hooks/marketMoodStore';
 import { HomeBanners } from '@/features/home/components/HomeBanners';
+import { searchHints } from '@/features/home/components/searchHints';
 import { MarketTilesSection, type MoverEntry } from '@/features/home/components/MarketTilesSection';
 import { MarketNewsSection } from '@/features/home/components/MarketNewsSection';
 import { NotificationsPanel } from '@/features/home/components/NotificationsPanel';
@@ -71,6 +72,10 @@ export function HomeScreen() {
   // The two ends of the ranking, for the notification summaries only — the movers section
   // slices its own lists. Guarded on length, because with a single market in the catalog the
   // best and worst performer are the same row and reporting it twice would be a lie.
+  // The search bar's turning suggestions, rebuilt only when a coin's logo first arrives.
+  const btcLogo = venue.markets.find((market) => market.baseAsset === 'BTC')?.iconUrl ?? '';
+  const ethLogo = venue.markets.find((market) => market.baseAsset === 'ETH')?.iconUrl ?? '';
+  const hints = useMemo(() => searchHints(new Map([['BTC', btcLogo], ['ETH', ethLogo]])), [btcLogo, ethLogo]);
   const best = ranked[0];
   const worst = ranked.length > 1 ? ranked[ranked.length - 1] : undefined;
   const pending = ranked.length === 0;
@@ -129,7 +134,7 @@ export function HomeScreen() {
       </RiseInView>
 
       <View style={inset}>
-        <SearchLauncher onPress={() => router.push('/search' as Href)} />
+        <SearchLauncher hints={hints} onPress={() => router.push('/search' as Href)} />
       </View>
 
       {/* The banners first under the header: the upcoming lessons, then what the app can do. */}

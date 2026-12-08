@@ -1,48 +1,48 @@
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useState, type ReactNode } from 'react';
-import Animated, { Easing, FadeIn, FadeOut, useReducedMotion, withTiming } from 'react-native-reanimated';
-import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { SkeletonText } from '@/components/feedback/Skeleton';
+import { useState } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Collapsible } from '@/components/motion/Collapsible';
+import { MorphView } from '@/components/motion/MorphView';
+import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { ACTION_CARD_INNER_RADIUS, CARD_RESIZE } from '@/components/ui/ActionCard';
 import { QuoteTimer } from '@/features/portfolio/components/QuoteTimer';
+import { CheckGrid, CheckRow, CheckSection } from '@/features/portfolio/components/SwapCheckRowView';
 import { buildSwapCheck, type SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
+import { useSteadyCheckRows } from '@/features/portfolio/hooks/useSteadyCheckRows';
 import { showAppToast } from '@/storage/appToast';
 import { COINGECKO_ATTRIBUTION_URL } from '@/integrations/market-data/goalHistory';
 import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
-import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
 import { WALLET_SWAP_PLAN_TTL_MS } from '@/integrations/solana/walletStablecoinSwap';
-import { colors, interfaceType, layout, light, motion, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
-const ICON = 24;
-const FOOTER_HEIGHT = 28;
-const VALUE_PLACEHOLDER = 96;
-const DETAIL_PLACEHOLDER = 150;
-const FADE_VALUE = FadeIn.duration(motion.valueFadeMs);
-const { swapCheck } = motion;
-const EASE = Easing.out(Easing.cubic);
-
-/** A row arriving: a fade while it rises a few points. On the UI thread, transform and opacity only. */
-function rowEnter() {
-  'worklet';
-  return {
-    initialValues: { opacity: 0, transform: [{ translateY: swapCheck.travel }] },
-    animations: {
-      opacity: withTiming(1, { duration: swapCheck.enterMs, easing: EASE }),
-      transform: [{ translateY: withTiming(0, { duration: swapCheck.enterMs, easing: EASE }) }],
-    },
-  };
-}
-/** The panel and its neighbours easing to a new place when a row comes or goes. */
-// The card's own resize curve: the panel, its rows, and the button under it glide with the card's edge.
+const FOOTER_HEIGHT = 32;
+const TURN = { duration: motion.cardResize.ms, easing: Easing.bezier(...motion.cardResize.curve) };
+const QUOTE_ROW_IDS = new Set(['minimum', 'fee', 'rent', 'back']);
+/** The panel's frame glides on the card's own resize curve, so the panel and the card's edge move together. */
 export const SWAP_CHECK_LAYOUT = CARD_RESIZE;
-const ROW_EXIT = FadeOut.duration(swapCheck.exitMs);
-const DETAIL_EXIT = FadeOut.duration(swapCheck.exitMs);
 
+/**
+ * The swap card's check: a Details key and the quote's countdown, and under it, folded until asked for,
+ * two titled groups. `Quote` shows the minimum received, extra costs, and the swap-back estimate.
+ * `About <token>` shows market history, liquidity, holder concentration, and token risks.
+ *
+ * Built to hold still. Every section stays mounted and folds open or shut on the card's curve
+ * (`Collapsible`), so nothing pops in while its neighbours move; rows keep their last figure through a
+ * quote refresh (`useSteadyCheckRows`), so a refresh changes figures in place and never the panel's
+ * height; and no row carries its own entering, exiting, or layout animation to fight the fold.
+ */
 export function BuyExitCheck({
-  amount, exit, from, fromMarket, history, historyPending, historySymbol, marketPending, exitUnavailable, quoteExpected, receive, refreshAtMs, refreshing, sourceFee, to, toMarket, usdcMint, usdtMint, details, warning,
+  amount, quoteRows, tokenChecks, error, exit, from, history, historyPending, historySymbol,
+  exitUnavailable, quoteExpected, receive, refreshAtMs, refreshing, toMint, warning,
 }: {
   readonly amount: bigint | null;
+  /** The minimum received and any extra costs from the prepared quote. */
+  readonly quoteRows: readonly SwapCheckRow[];
+  readonly tokenChecks: readonly SwapCheckRow[];
+  /** Why there is no quote right now, in a few words; null while there is one or one is coming. */
+  readonly error: string | null;
   /** When the swap quote next refreshes, for the countdown; null while there is no quote. */
   readonly refreshAtMs: number | null;
   /** A new quote is being fetched. */
@@ -52,84 +52,102 @@ export function BuyExitCheck({
   readonly exitUnavailable: boolean;
   readonly exit: bigint | null;
   readonly from: SwapToken;
-  readonly fromMarket: SwapTokenMarketContext | null;
   readonly history: GoalHistory | null;
-  /** History and market prices are on their first read: their rows hold their place meanwhile. */
   readonly historyPending: boolean;
-  readonly marketPending: boolean;
   readonly historySymbol: string;
   readonly receive: bigint | null;
-  /** Round-trip network fees in the source token, only when it is SOL (see `buildSwapCheck`). */
-  readonly sourceFee: bigint | null;
-  readonly to: SwapToken;
-  readonly toMarket: SwapTokenMarketContext | null;
-  readonly usdcMint: string;
-  readonly usdtMint: string;
-  readonly details: ReactNode;
+  readonly toMint: string;
   readonly warning: string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const reduceMotion = useReducedMotion();
-  const { rows, hasSpotReference } = buildSwapCheck({
+  const rows = buildSwapCheck({
     amount,
     exit,
     exitUnavailable,
     quoteExpected,
     from,
-    fromMarket,
-    history: history === null ? null : { data: history, symbol: historySymbol },
-    historyPending: historyPending ? { symbol: historySymbol } : null,
-    marketPending,
-    nowMs: Date.now(),
+    history,
+    historyPending,
     receive,
-    sourceFee,
-    to,
-    toMarket,
-    usdcMint,
-    usdtMint,
   });
-  const motionProps = reduceMotion ? {} : { entering: rowEnter, exiting: ROW_EXIT, layout: SWAP_CHECK_LAYOUT };
-  const exitRow = rows.find((row) => row.id === 'back' && row.value !== null);
-  const otherRows = rows.filter((row) => row.id !== 'back');
+  const steady = useSteadyCheckRows([...quoteRows, ...rows, ...tokenChecks], `${from.mint}>${toMint}:${amount ?? ''}`, refreshing);
+  const quote = steady.filter((row) => QUOTE_ROW_IDS.has(row.id));
+  const about = steady.filter((row) => !QUOTE_ROW_IDS.has(row.id));
+  const shownWarning = useRetainedValue(warning);
+  const shownError = useRetainedValue(error);
+  const credited = history !== null || warning !== null || tokenChecks.length > 0;
 
   return (
-    <Animated.View {...(reduceMotion ? {} : { entering: rowEnter, layout: SWAP_CHECK_LAYOUT })} style={styles.panel}>
-      {warning === null ? null : <Text style={styles.label}>{warning}</Text>}
-      {exitRow === undefined ? null : (
-        <CheckRow motionProps={motionProps} reduceMotion={reduceMotion}
-          row={{ id: exitRow.id, label: exitRow.label, icon: exitRow.icon, value: exitRow.value, detail: 'Before network fees' }} />
-      )}
-      <View style={styles.footer}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded((current) => !current)}
-          style={styles.toggle}
-        >
-          <Text style={styles.toggleLabel}>{expanded ? 'Hide details' : 'Details'}</Text>
-        </Pressable>
+    <Animated.View {...(reduceMotion ? {} : { layout: SWAP_CHECK_LAYOUT })} style={styles.panel}>
+      <Collapsible collapsed={error === null} spaceAfter={spacing.xs}>
+        <Text {...FIT} accessibilityLiveRegion="polite" style={styles.error}>{shownError}</Text>
+      </Collapsible>
+      <Collapsible collapsed={warning === null} spaceAfter={spacing.xs}>
+        <Text {...FIT} style={styles.label}>{shownWarning}</Text>
+      </Collapsible>
+      <MorphView style={styles.footer}>
+        <DetailsToggle expanded={expanded} onPress={() => setExpanded((current) => !current)} />
         {refreshAtMs === null && !refreshing ? null : (
           <QuoteTimer refreshAtMs={refreshAtMs} refreshing={refreshing} totalMs={WALLET_SWAP_PLAN_TTL_MS} />
         )}
-      </View>
-      {expanded ? (
-        <View style={styles.rows}>
-          {details}
-          {otherRows.map((row) => <CheckRow key={row.id} motionProps={motionProps} row={row} reduceMotion={reduceMotion} />)}
-          {hasSpotReference || history !== null || warning !== null || details != null ? <PoweredByCoinGecko /> : null}
+      </MorphView>
+      <Collapsible collapsed={!expanded}>
+        <View style={styles.details}>
+          {quote.length === 0 ? null : (
+            <CheckSection title="Quote">
+              {quote.map((row) => <CheckRow key={row.id} reduceMotion={reduceMotion} row={row} />)}
+            </CheckSection>
+          )}
+          {about.length === 0 ? null : (
+            <CheckSection title={`About ${historySymbol}`}>
+              <CheckGrid reduceMotion={reduceMotion} rows={about} />
+            </CheckSection>
+          )}
+          {credited ? <PoweredByCoinGecko /> : null}
         </View>
-      ) : null}
+      </Collapsible>
     </Animated.View>
   );
 }
 
+const FIT = { adjustsFontSizeToFit: true, minimumFontScale: 0.8, numberOfLines: 1 } as const;
+
+/**
+ * The panel's details key: a flat white pill on the grey panel, `Details` and a chevron that turns as the
+ * details open, on the UI thread and on the same curve as the fold, so the two finish together.
+ */
+function DetailsToggle({ expanded, onPress }: { readonly expanded: boolean; readonly onPress: () => void }) {
+  const reduceMotion = useReducedMotion();
+  const turn = useSharedValue(expanded ? 1 : 0);
+  const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get() * 180}deg` }] }));
+  return (
+    <Pressable
+      accessibilityLabel="Details"
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      hitSlop={6}
+      onPress={() => {
+        const next = expanded ? 0 : 1;
+        turn.set(reduceMotion ? next : withTiming(next, TURN));
+        onPress();
+      }}
+      style={({ pressed }) => [styles.toggle, pressed && styles.togglePressed]}
+    >
+      <Text style={styles.toggleLabel}>Details</Text>
+      <Animated.View style={chevron}>
+        <Ionicons color={colors.textPrimary} name="chevron-down" size={14} />
+      </Animated.View>
+    </Pressable>
+  );
+}
 function PoweredByCoinGecko() {
   return (
     <Pressable
       accessibilityHint="Opens CoinGecko"
       accessibilityLabel="Powered by CoinGecko"
       accessibilityRole="link"
-      hitSlop={spacing.sm}
+      hitSlop={spacing.xs}
       onPress={() => {
         void Linking.openURL(COINGECKO_ATTRIBUTION_URL).catch(() => showAppToast({ outcome: 'error', message: 'Couldn’t open CoinGecko.' }));
       }}
@@ -142,87 +160,38 @@ function PoweredByCoinGecko() {
   );
 }
 
-function CheckRow({ motionProps, row, reduceMotion }: {
-  readonly motionProps: object;
-  readonly row: SwapCheckRow;
-  readonly reduceMotion: boolean;
-}) {
-  return (
-    <Animated.View
-      {...motionProps}
-      accessibilityLabel={[row.label, row.value, row.detail].filter(Boolean).join(', ')}
-      accessible
-      style={styles.row}
-    >
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon3D name={row.icon} size={ICON} />
-      </View>
-      <View style={styles.rowText}>
-        <View style={styles.rowLine}>
-          <Text numberOfLines={1} style={styles.label}>{row.label}</Text>
-          {row.value === null ? (
-            <View key="pending" style={styles.valueSlot}>
-              <SkeletonText align="right" role="label" width={VALUE_PLACEHOLDER} />
-            </View>
-          ) : (
-            <Animated.Text {...(reduceMotion ? {} : { entering: FADE_VALUE })} key="value" numberOfLines={1} style={[styles.value, row.tone === 'down' && styles.down]}>
-              {row.value}
-            </Animated.Text>
-          )}
-        </View>
-        {/* A detail line that goes (the swap settled, the amount cleared) fades out while its row
-            shrinks round it on the card's curve, instead of vanishing a frame before the row moves. */}
-        {row.detail === undefined ? null : row.detail === null ? (
-          <Animated.View {...(reduceMotion ? {} : { exiting: DETAIL_EXIT })} key="detail-pending">
-            <SkeletonText role="caption" width={DETAIL_PLACEHOLDER} />
-          </Animated.View>
-        ) : (
-          <Animated.Text
-            {...(reduceMotion ? {} : { entering: FADE_VALUE, exiting: DETAIL_EXIT })}
-            key="detail"
-            style={[styles.detail, row.detailTone === 'up' && styles.detailUp, row.detailTone === 'down' && styles.down]}
-          >
-            {row.detail}
-          </Animated.Text>
-        )}
-      </View>
-    </Animated.View>
-  );
-}
-
 const styles = StyleSheet.create({
-  // A pale grey panel in the card, 16 in, the inner 24 corner (concentric with the card).
+  // A pale grey panel in the card, 12 in all round, the inner 24 corner (concentric with the card). No
+  // column gap: each fold carries its own space, so a shut fold takes none.
   panel: {
-    gap: spacing.sm + 2,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
+    padding: spacing.sm,
     borderRadius: ACTION_CARD_INNER_RADIUS,
     borderCurve: 'continuous',
     backgroundColor: colors.surfaceElevated,
     overflow: 'hidden',
   },
-  // Tall enough for the timer pill, so the line does not grow when the countdown appears.
+  // As tall as the Details pill, so the line does not grow when the countdown appears.
   footer: { minHeight: FOOTER_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-  toggle: { minHeight: layout.minTouchTarget, minWidth: layout.minTouchTarget, justifyContent: 'center' },
-  toggleLabel: { ...typography.bodyCompact, color: light.link },
-  // The panel's own rhythm, so wrapping the rows changes no spacing.
-  rows: { gap: spacing.sm + 2 },
-  // The icon centres on the row's first line; a detail line runs under the label, not under the icon.
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  rowText: { flex: 1, minWidth: 0, gap: 1 },
-  // One line, always: a refreshed figure a digit longer must never wrap the value under its label and
-  // change the row's height. The label gives way (it ends in an ellipsis), the figure never does.
-  rowLine: { minHeight: ICON, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-  valueSlot: { flexShrink: 1 },
+  // A flat white pill on the grey panel, 32 tall (44 to touch with its slop), the label and chevron in
+  // the primary ink (16.9:1 on white).
+  toggle: {
+    minHeight: FOOTER_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.pill,
+    backgroundColor: light.sheet,
+  },
+  togglePressed: { opacity: 0.8 },
+  toggleLabel: { ...typography.chipLabel, color: colors.textPrimary },
+  // 16 under the Details line and between the groups and the credit; 8 inside a group.
+  details: { paddingTop: spacing.md, gap: spacing.md },
   // 6.27:1 on the panel.
-  label: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
-  value: { ...typography.label, flexShrink: 0, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  // 4.63:1 on the panel.
-  down: { color: colors.negative },
-  detail: { ...interfaceType.footnote, color: colors.textSecondary },
-  // A gain in the green chip ink on the panel (4.57:1); a loss takes `down`, the loss ink (4.63:1).
-  detailUp: { color: light.filterTone.green.ink },
-  credit: { flexShrink: 1 },
+  label: { ...typography.bodyCompact, color: colors.textSecondary },
+  // The loss ink, 4.63:1 on the panel; the words carry it too.
+  error: { ...typography.bodyCompact, color: colors.negative },
+  credit: { alignSelf: 'flex-start' },
   creditText: { ...typography.caption, color: colors.textSecondary },
   // CoinGecko's parrot green, semibold, as the user asked (1.86:1 on the panel: the grey "Powered by"
   // carries the meaning alongside it).

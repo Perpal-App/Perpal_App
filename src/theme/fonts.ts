@@ -352,6 +352,11 @@ export const typography = {
   /** A figure on a label-and-figure row (a confirmation's Size, Mark price, fees): Inter SemiBold 15. */
   rowFigure: { fontFamily: figureFonts.semiBold, fontSize: 15, lineHeight: 20, fontVariant: FIGURE_DIGITS },
   positionStatLabel: { fontFamily: figureFonts.medium, fontSize: 12, lineHeight: 16 },
+  /** The swap check: a section's name over its rows (`Quote`, `About SOL`), the interface face semibold 13. */
+  checkSection: { ...interfaceType.overline, fontWeight: '600', includeFontPadding: false },
+  /** A swap check row's name: the interface face, regular 15 on a 20 line, to sit beside a `rowFigure`. */
+  checkLabel: { ...interfaceType.body, includeFontPadding: false },
+  /** The line under a swap check figure (`0.65% better than market`): 13 on 18, tabular. */
   positionStatValue: { fontFamily: figureFonts.semiBold, fontSize: 15, lineHeight: 20, letterSpacing: -0.1, fontVariant: FIGURE_DIGITS },
   /**
    * A one-line note on a coloured card beside a 3D mark (the ticket's warnings): the system face, bold 14 on

@@ -18,7 +18,7 @@ import {
   type InAppNotification,
 } from '@/storage/inAppNotifications';
 import { closeNotificationsPanel, type MarketPulse, type NotificationsMarket } from '@/storage/notificationsPanel';
-import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 type ReadFilter = 'all' | 'unread';
 type Entry =
@@ -115,15 +115,8 @@ export const NotificationsSheet = memo(function NotificationsSheet({
           </Svg>
         </PressableScale>
       </View>
-      <PressableScale
-        accessibilityRole="button"
-        onPress={() => { closeNotificationsPanel(); openPriceAlerts('manage'); }}
-        style={styles.manageAlerts}
-      >
-        <Text style={styles.readAllText}>Manage alerts</Text>
-      </PressableScale>
-      {/* The chips on the left and Read all at the right of the same row: it acts on what the chips
-          filter, so it sits with them rather than beside the close. */}
+      {/* The chips on the left; Read all and Manage alerts at the right of the same row, as pills
+          at the chips' height, so the header keeps only the title and the close. */}
       <View style={styles.filters}>
         <View style={styles.chips}>
           <FilterChips chips={chips} inset={spacing.md} onSelect={setFilter} selected={filter} />
@@ -142,6 +135,15 @@ export const NotificationsSheet = memo(function NotificationsSheet({
             </PressableScale>
           </Animated.View>
         ) : null}
+        <PressableScale
+          accessibilityLabel="Manage alerts"
+          accessibilityRole="button"
+          hitSlop={4}
+          onPress={() => { closeNotificationsPanel(); openPriceAlerts('manage'); }}
+          style={styles.readAll}
+        >
+          <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} numberOfLines={1} style={styles.readAllText}>Manage alerts</Text>
+        </PressableScale>
       </View>
       {empty ? (
         // A fixed resting size, so an emptied panel glides down to one height rather than collapsing.
@@ -268,7 +270,6 @@ function dayLabel(timeMs: number): string {
 }
 
 const styles = StyleSheet.create({
-  manageAlerts: { minHeight: layout.minTouchTarget, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.md },
   // The panel's contents; its grey card and its frame belong to the host.
   panel: { flexShrink: 1, paddingTop: spacing.md, gap: spacing.sm },
   header: {
@@ -290,7 +291,7 @@ const styles = StyleSheet.create({
     backgroundColor: light.sheet,
   },
   // The chips' row: they scroll in the room left of Read all, which ends on the header's 16 edge.
-  filters: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.md },
+  filters: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingRight: spacing.md },
   chips: { flex: 1, minWidth: 0 },
   // A solid white pill on the grey card at the chips' 36 height, the label in violet ink (6.6:1).
   readAll: {

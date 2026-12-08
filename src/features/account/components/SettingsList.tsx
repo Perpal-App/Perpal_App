@@ -3,8 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from '@/components/ui/PressableScale';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { raisedCardSurface } from '@/components/ui/RaisedCard';
-import { colors, neutral, spacing, typography } from '@/theme/tokens';
+import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
 
 /**
  * Width reserved for the glyph.
@@ -187,8 +186,8 @@ const styles = StyleSheet.create({
   // One surface for the whole group, clipped so the first and last rows take its corners. The rows
   // themselves carry no fill, which is what lets the separators between them read as rules on one
   // panel rather than as gaps between several.
-  // The app's raised card: a white face, a grey edge, a deeper lip along its foot.
-  group: { ...raisedCardSurface, overflow: 'hidden' },
+  // Flat: one white face on the page, no edge, no lip, no shadow, the 24 corner.
+  group: { overflow: 'hidden', borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
   // 56 high on the 8pt grid: 16 in, the 32 object, 16 to the label.
   row: {
     minHeight: 56,

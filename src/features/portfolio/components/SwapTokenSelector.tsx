@@ -76,8 +76,8 @@ export function SwapTokenPicker({
   }, [origin, search, signer, visible]);
 
   const sections = useMemo<readonly TokenSection[]>(() => {
-    const listed = feed.tokens.map(withMarket);
-    const found = (current?.tokens ?? []).map(withMarket);
+    const listed = feed.tokens.map(trendingTokenMarket);
+    const found = (current?.tokens ?? []).map(trendingTokenMarket);
     const byMint = new Map([...found, ...listed].map((token) => [token.mint, token]));
     const wallet = options.flatMap((token): PickerToken[] => {
       const balance = balanceOf(token);
@@ -119,7 +119,7 @@ export function SwapTokenPicker({
   const footer = search === '' ? (
     listEmpty && feed.loading ? (
       <View accessibilityLabel="Loading tokens" accessibilityRole="progressbar">
-        {Array.from({ length: SKELETON_ROWS }, (_, index) => <SkeletonRow key={index} />)}
+        {Array.from({ length: SKELETON_ROWS }, (_, index) => <TokenPickerSkeletonRow key={index} />)}
       </View>
     ) : feed.unavailable && listEmpty ? (
       // No button: it keeps retrying on its own and fills in when the list comes back.
@@ -182,7 +182,8 @@ const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD',
 const SMALL_USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumSignificantDigits: 4 });
 const PERCENT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function withMarket(token: TrendingSwapToken): PickerToken {
+/** A listed token with the figures its picker card shows (price, 24h move, cap, volume). */
+export function trendingTokenMarket(token: TrendingSwapToken): PickerToken {
   const price = token.priceUsd;
   const change = token.change24hPct;
   return {
@@ -228,7 +229,7 @@ function CardGap() {
 }
 
 /** A row's own shape while its list loads, so the rows that land are the rows that were held. */
-function SkeletonRow() {
+export function TokenPickerSkeletonRow() {
   return (
     <View style={styles.skeletonRow}>
       <Skeleton height={TOKEN_CARD_LOGO} radius={TOKEN_CARD_LOGO / 2} width={TOKEN_CARD_LOGO} />

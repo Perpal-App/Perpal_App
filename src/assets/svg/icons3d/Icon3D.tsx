@@ -2,6 +2,7 @@ import { Circle, G, Path, Rect } from 'react-native-svg';
 import { Object3D, type Object3DProps } from '@/assets/svg/icons3d/Object3D';
 import { XTile3D } from '@/assets/svg/icons3d/XTile3D';
 import { ACCOUNT_ICONS } from '@/assets/svg/icons3d/accountIcons3d';
+import { CHECK_ICONS } from '@/assets/svg/icons3d/checkIcons3d';
 import { light } from '@/theme/tokens';
 
 type Spec = Omit<Object3DProps, 'size'>;
@@ -410,7 +411,7 @@ const ICONS = {
   },
 } satisfies Record<string, Spec>;
 /** The whole set: these, and the app's accounts (`accountIcons3d`), kept in their own file. */
-const ALL = { ...ICONS, ...ACCOUNT_ICONS };
+const ALL = { ...ICONS, ...ACCOUNT_ICONS, ...CHECK_ICONS };
 export type Icon3DName = keyof typeof ALL | 'x';
 
 /**

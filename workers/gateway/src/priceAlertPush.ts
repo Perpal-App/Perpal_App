@@ -32,7 +32,10 @@ async function pushRequest(env: WorkerEnv, path: string, body: unknown) {
     signal: AbortSignal.timeout(8_000),
   });
   if (response.status === 429 || response.status >= 500) throw new Error('Push delivery temporarily unavailable.');
-  if (!response.ok) return null;
+  if (!response.ok) {
+    console.warn('[Price alerts]', { event: 'push_request_rejected', status: response.status });
+    return null;
+  }
   const parsed = await readJsonBody(response, 64 * 1024);
   if (!parsed.ok) throw new Error('Invalid push response.');
   return alertObject(parsed.payload)?.data;
@@ -47,8 +50,11 @@ function readStatus(value: unknown, ticket: boolean): PushStatus {
   }
   if (entry?.status !== 'error') return { kind: 'retry' };
   const error = alertObject(entry.details)?.error;
-  if (error === 'DeviceNotRegistered') return { kind: 'invalid' };
-  return { kind: error === 'MessageRateExceeded' || error === 'ProviderError' ? 'retry' : 'failed' };
+  if (error === 'MessageRateExceeded' || error === 'ProviderError') return { kind: 'retry' };
+  const code = error === 'InvalidCredentials' || error === 'MismatchSenderId' || error === 'DeviceNotRegistered'
+    ? error : 'unknown';
+  console.warn('[Price alerts]', { event: 'push_rejected', phase: ticket ? 'ticket' : 'receipt', code });
+  return { kind: error === 'DeviceNotRegistered' ? 'invalid' : 'failed' };
 }
 
 export async function sendPriceAlertPush(env: WorkerEnv, jobs: readonly PushJob[]): Promise<PushStatus[]> {
@@ -57,6 +63,8 @@ export async function sendPriceAlertPush(env: WorkerEnv, jobs: readonly PushJob[
     title: 'Price target reached',
     body: 'Open Perpal to see your price alert.',
     channelId: PRICE_ALERT_CHANNEL,
+    priority: 'high',
+    sound: 'default',
     ttl: 3600,
     data: { type: PRICE_ALERT_PUSH_TYPE, alertId },
   })));

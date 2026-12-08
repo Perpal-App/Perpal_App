@@ -158,13 +158,21 @@ export function PriceAlertsProvider({ children }: { readonly children: ReactNode
   const setPushEnabled = useCallback(async (enabled: boolean, signal?: AbortSignal) => {
     if (signer === null || mainWalletAddress === null) return false;
     // Serialise a settings change behind any automatic token refresh.
-    if (pushRefresh.current !== null) await pushRefresh.current;
+    await pushRefresh.current?.catch(() => undefined);
     if (signal?.aborted || session.current.signer !== signer) return false;
-    const active = await syncAlertPush(signer, enabled ? 'enable' : 'disable', signal);
-    if (signal?.aborted || session.current.signer !== signer) return false;
-    setPriceAlertPushWanted(mainWalletAddress, active);
-    setPush({ owner: mainWalletAddress, enabled: active });
-    return active;
+    // Keep the opt-in through a registration failure so the next foreground can retry it.
+    if (enabled) setPriceAlertPushWanted(mainWalletAddress, true);
+    const task = syncAlertPush(signer, enabled ? 'enable' : 'disable', signal);
+    pushRefresh.current = task;
+    try {
+      const active = await task;
+      if (signal?.aborted || session.current.signer !== signer) return false;
+      if (!enabled) setPriceAlertPushWanted(mainWalletAddress, false);
+      setPush({ owner: mainWalletAddress, enabled: active });
+      return active;
+    } finally {
+      if (pushRefresh.current === task) pushRefresh.current = null;
+    }
   }, [mainWalletAddress, signer]);
 
   useEffect(() => {

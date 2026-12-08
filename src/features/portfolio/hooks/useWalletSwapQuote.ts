@@ -87,8 +87,15 @@ export function useWalletSwapQuote(
           if (typeof requestIdleCallback === 'function') requestIdleCallback(report);
         }
         if (!selfRefresh) {
-          const validUntil = typeof follow === 'number' ? Math.min(result.expiresAtMs, follow) : result.expiresAtMs;
-          timer = setTimeout(() => setQuote({ key, state: 'unavailable' }), Math.max(0, validUntil - Date.now()));
+          // This quote lives 15 s and the swap's quote it follows 30 s. It used to go unavailable when
+          // its own 15 s ran out, so the swap-back estimate vanished halfway through every countdown.
+          // Fetched again before it expires while the followed quote stands; unavailable only once
+          // that quote is over too (a new one brings a new key and a fresh fetch).
+          const followUntil = typeof follow === 'number' ? follow : Number.POSITIVE_INFINITY;
+          const refreshAtMs = result.expiresAtMs - EXPIRY_MARGIN_MS;
+          timer = refreshAtMs < followUntil
+            ? setTimeout(() => void load(activeSigner), Math.max(0, refreshAtMs - Date.now()))
+            : setTimeout(() => setQuote({ key, state: 'unavailable' }), Math.max(0, followUntil - Date.now()));
           return;
         }
         timer = setTimeout(
@@ -124,8 +131,7 @@ export function useWalletSwapQuote(
   }
   if (quote?.key !== key) return 'loading';
   if (typeof quote.state === 'string') return quote.state;
-  if (!selfRefresh && (quote.state.expiresAtMs <= Date.now() ||
-      (typeof follow === 'number' && follow <= Date.now()))) return 'unavailable';
-  if (selfRefresh && quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';
+  if (!selfRefresh && typeof follow === 'number' && follow <= Date.now()) return 'unavailable';
+  if (quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';
   return BigInt(quote.state.outputBaseUnits);
 }

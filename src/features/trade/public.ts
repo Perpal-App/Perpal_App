@@ -8,3 +8,4 @@ export { PhoenixProtectionHost } from '@/features/trade/components/PhoenixProtec
 export { useLivePositions } from '@/features/trade/hooks/useLivePositions';
 export { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 export { positionKey, usePhoenixPositionClose } from '@/features/trade/hooks/usePhoenixPositionClose';
+export { MarketTableRow, type MarketTableEntry } from '@/features/trade/components/MarketTable';

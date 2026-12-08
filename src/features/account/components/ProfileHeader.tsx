@@ -147,8 +147,8 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     textAlign: 'center',
   },
-  // The stat card: the brand violet as one solid slab on its deeper violet lip, like the raised buttons,
-  // equal columns on the 8pt grid. Each column is one centred stack (icon, figure, name), every part
+  // The stat card: one flat pastel violet face (no lip, no shadow), the Home banners' colour, equal columns
+  // on the 8pt grid. Each column is one centred stack (icon, figure, name), every part
   // in a fixed slot, so the three icons, figures and names each share one line across the card. 16 above
   // and below the stacks, the same as the 16 between them and the rules.
   stats: {
@@ -156,11 +156,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     paddingVertical: spacing.md,
-    borderBottomWidth: 4,
-    borderBottomColor: light.solidLip,
     borderRadius: radii.lg,
     borderCurve: 'continuous',
-    backgroundColor: light.statCard,
+    backgroundColor: light.statSoft.face,
   },
   // A rule between columns, the stacks' full height less 8 at each end, so it frames each column evenly
   // rather than cutting across one part of it.
@@ -168,7 +166,7 @@ const styles = StyleSheet.create({
     width: StyleSheet.hairlineWidth * 2,
     marginVertical: spacing.xs,
     borderRadius: 1,
-    backgroundColor: light.statDivider,
+    backgroundColor: light.statSoft.rule,
   },
   cell: {
     flex: 1,
@@ -180,16 +178,16 @@ const styles = StyleSheet.create({
   },
   // The icon's slot, its own size, centred; 8 under it before the figure (6 here, on the stack's 2).
   cellIcon: { width: STAT_ICON, height: STAT_ICON, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
-  // White on the violet slab.
+  // The figure in the face's deep ink (9.8:1), the name in its body ink (6.1:1).
   cellValue: {
     ...typography.statValue,
     alignSelf: 'stretch',
-    color: light.textOnSolid,
+    color: light.statSoft.ink,
     textAlign: 'center',
   },
   cellLabel: {
     ...typography.statLabel,
-    color: light.statLabel,
+    color: light.statSoft.body,
     textAlign: 'center',
   },
 });

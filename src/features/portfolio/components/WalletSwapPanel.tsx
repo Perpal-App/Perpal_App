@@ -1,6 +1,6 @@
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { useActionCardLock } from '@/components/ui/ActionCard';
@@ -14,11 +14,12 @@ import { AmountField } from '@/features/portfolio/components/cardForm/AmountFiel
 import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
 import { CardField } from '@/features/portfolio/components/cardForm/CardField';
 import { SwapSides, SwapSideSlot } from '@/features/portfolio/components/SwapSides';
-import { SwapTokenCheckDetails } from '@/features/portfolio/components/SwapTokenCheckDetails';
 import { SwapTokenPicker, SwapTokenSelector } from '@/features/portfolio/components/SwapTokenSelector';
 import { rememberSwapNotice } from '@/features/portfolio/hooks/swapNoticeSummary';
 import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWalletSwap';
+import { useSwapTokenChecks } from '@/features/portfolio/hooks/useSwapTokenChecks';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
+import type { SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
 import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import type { WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
@@ -34,6 +35,8 @@ import { showAppToast, toastReason } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+
+const STANDARD_SWAP_FEE_LAMPORTS = 5_000n;
 
 export function WalletSwapPanel({
   balances,
@@ -138,10 +141,8 @@ export function WalletSwapPanel({
   const swapDeadline = plan?.expiresAtMs ?? null;
   const canSwap = swapDeadline !== null && swapDeadline > Date.now();
   const receiveAmount = displayedPlan?.swap.expectedOutputBaseUnits ?? (typeof estimate === 'bigint' ? estimate : null);
-  const fromRead = useSwapTokenContext(origin, from.mint);
-  const toRead = useSwapTokenContext(origin, to.mint);
-  const fromMarket = fromRead.value;
-  const toMarket = toRead.value;
+  const fromMarket = useSwapTokenContext(origin, from.mint);
+  const toMarket = useSwapTokenContext(origin, to.mint);
   const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
   const historyRead = useSwapTokenHistory(origin, historyToken.mint, solMint);
   const exitRead = useWalletSwapQuote(
@@ -154,39 +155,40 @@ export function WalletSwapPanel({
   const reservesFresh = checkMarket !== null && Date.now() - checkMarket.asOfMs <= 180_000;
   const liquidity = reservesFresh && typeof reserve === 'string' && /^\d{1,16}(?:\.\d{1,64})?$/u.test(reserve) ? Number(reserve) : null;
   const warning = liquidity !== null && liquidity < 100_000 ? `${historyToken.symbol} has low tracked liquidity.` : null;
-  const cost = plan?.swap ?? heldPlan?.swap;
-  // This plan verifies all signer accounts. Solana charges 5,000 lamports per required signature.
-  const baseFee = cost === undefined ? 0n : BigInt(cost.transaction.message.header.numRequiredSignatures) * 5_000n;
-  const additionalFee = cost === undefined ? 0n : cost.feeLamports - baseFee;
+  // The quote on screen (held through a refresh and through signing), for its lines in the details.
+  const cost = displayedPlan?.swap;
   const quoteExpected = !(insufficientSource && estimate === 'unavailable');
+  const tokenChecks = useSwapTokenChecks({ liquidity, mint: historyToken.mint, origin, rpcUrl, signer: session.signer });
+  const quoteRows: SwapCheckRow[] = enteredBaseUnits === null || enteredBaseUnits === 0n || !quoteExpected ? [] : [
+    {
+      id: 'minimum', icon: 'bullseye', label: 'Minimum received',
+      value: cost === undefined ? null : `${formatSwapAmount(cost.minimumOutputBaseUnits, to)} ${to.symbol}`,
+    },
+    ...(cost !== undefined && cost.feeLamports > STANDARD_SWAP_FEE_LAMPORTS ? [
+      { id: 'fee', icon: 'coins' as const, label: 'Network fee', value: formatSol(cost.feeLamports) },
+    ] : []),
+    ...(cost !== undefined && cost.persistentRentLamports > 0n ? [
+      { id: 'rent', icon: 'wallet' as const, label: 'Account rent', value: formatSol(cost.persistentRentLamports) },
+    ] : []),
+  ];
+  const quoteError = prepared.error === null || controlsLocked ? null : userMessage(prepared.error, 'Quote unavailable. Refreshing…');
   const advisory = (
     <BuyExitCheck
       amount={displayedPlan?.amountBaseUnits ?? enteredBaseUnits}
+      quoteRows={quoteRows}
+      tokenChecks={tokenChecks}
+      error={quoteError}
       exit={typeof exitRead === 'bigint' ? exitRead : null}
       from={from}
-      fromMarket={fromMarket}
       history={historyRead.value}
       historyPending={historyRead.pending}
-      marketPending={fromRead.pending || toRead.pending}
       historySymbol={historyToken.symbol}
       receive={receiveAmount}
       refreshAtMs={swapDeadline}
       refreshing={prepared.pending}
       quoteExpected={quoteExpected}
       exitUnavailable={exitRead === 'unavailable'}
-      sourceFee={null}
-      to={to}
-      toMarket={toMarket}
-      usdcMint={usdcMint}
-      usdtMint={usdtMint}
-      details={<SwapTokenCheckDetails
-        key={historyToken.mint}
-        liquidity={liquidity}
-        mint={historyToken.mint}
-        origin={origin}
-        rpcUrl={rpcUrl}
-        signer={session.signer}
-      />}
+      toMint={to.mint}
       warning={warning}
     />
   );
@@ -332,16 +334,6 @@ export function WalletSwapPanel({
         )}
       />
       {advisory}
-      {additionalFee > 0n ? <Text style={styles.cost}>Extra network fee · {formatSol(additionalFee)}</Text> : null}
-      {cost === undefined || cost.persistentRentLamports <= 0n ? null : (
-        <Text style={styles.cost}>Token account rent · {formatSol(cost.persistentRentLamports)}</Text>
-      )}
-      {cost === undefined || cost.temporaryRentLamports <= 0n ? null : (
-        <Text style={styles.cost}>Temporary reserve · {formatSol(cost.temporaryRentLamports)} returned in the swap</Text>
-      )}
-      {prepared.error === null || controlsLocked ? null : (
-        <Text accessibilityLiveRegion="polite" style={styles.cost}>{userMessage(prepared.error, 'Quote unavailable. Refreshing…')}</Text>
-      )}
       {/* The action is the card's last row. The card is anchored to the bottom of the screen, so this
           row stays put while the quote, fees and Trade check land above it: they grow the card upward.
           It glides on the card's own resize curve, so as the card's top edge moves it holds still
@@ -410,11 +402,10 @@ function logSwapFailure(cause: unknown): void {
 
 const styles = StyleSheet.create({
   container: { gap: spacing.xs },
-  // 8 from the gap plus 8 here: 16 between the Trade check and the action.
+  // 8 from the gap plus 8 here: 16 between the check panel and the action.
   action: { marginTop: spacing.xs },
   receiveAmount: { flexShrink: 1, maxWidth: '100%' },
   receive: { ...typography.amountEntry, color: colors.textPrimary, includeFontPadding: false, flexShrink: 1 },
   receivePending: { color: colors.textMuted },
-  cost: { ...typography.caption, color: colors.textSecondary, paddingHorizontal: spacing.xs },
   receiveRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
 });

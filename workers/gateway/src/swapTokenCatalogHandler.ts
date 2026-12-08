@@ -14,7 +14,7 @@ import { screenJupiterToken } from './jupiterTokenScreen';
 import { object, parseJupiterSwapTokens, parseSwapToken } from './swapTokenMetadata';
 
 const CACHE_NAME = 'perpal-swap-token-catalog-v5';
-const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v1';
+const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v2';
 /** Jupiter's maximum per category request; the screen then drops most of them. */
 const JUPITER_CATEGORY_LIMIT = 100;
 /** The most rows a list shows. */
@@ -248,12 +248,22 @@ async function readTokenMarketCheck(origin: string, headers: Record<string, stri
   ]);
   if (pools.status === 'rejected' && info.status === 'rejected') throw new Error('Token check is unavailable.');
   const entries = pools.status === 'fulfilled' ? object(pools.value)?.data : null;
-  const first = Array.isArray(entries) ? object(entries[0]) : null;
-  const pairs = object(first?.relationships);
   const tokenId = `solana_${mint}`;
-  const isBase = object(object(pairs?.base_token)?.data)?.id === tokenId;
-  const isQuote = object(object(pairs?.quote_token)?.data)?.id === tokenId;
-  const pool = isBase || isQuote ? object(first?.attributes) : null;
+  // The deepest pool that trades this token, not the first one listed: the list's own order favours
+  // recent volume, which put a pool opened that day, with a trade or two, in front of SOL's main pools.
+  let top: { readonly pool: Record<string, unknown>; readonly isBase: boolean; readonly reserve: number } | null = null;
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const candidate = object(entry);
+    const pairs = object(candidate?.relationships);
+    const isBase = object(object(pairs?.base_token)?.data)?.id === tokenId;
+    const isQuote = object(object(pairs?.quote_token)?.data)?.id === tokenId;
+    const attributes = object(candidate?.attributes);
+    const reserve = Number(unsignedDecimal(attributes?.reserve_in_usd) ?? NaN);
+    if ((!isBase && !isQuote) || attributes === null || !Number.isFinite(reserve)) continue;
+    if (top === null || reserve > top.reserve) top = { pool: attributes, isBase, reserve };
+  }
+  const pool = top?.pool ?? null;
+  const isBase = top?.isBase ?? false;
   const hour = object(object(pool?.transactions)?.h1);
   const createdAtMs = typeof pool?.pool_created_at === 'string' ? Date.parse(pool.pool_created_at) : NaN;
   const details = info.status === 'fulfilled' ? object(object(object(info.value)?.data)?.attributes) : null;

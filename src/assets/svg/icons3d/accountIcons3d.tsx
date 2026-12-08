@@ -1,4 +1,4 @@
-import { Circle, G, Path, Rect } from 'react-native-svg';
+import { Circle, Defs, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import type { Object3DProps } from '@/assets/svg/icons3d/Object3D';
 import { light } from '@/theme/tokens';
@@ -9,7 +9,7 @@ const round = { strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
 /**
  * The app's own accounts as 3D objects, for anything that moves money between them (a transfer's route),
- * the edit pencil, the warning sign and the perp loop: built and lit like the rest of the set in `Icon3D`, and merged into it there.
+ * the edit pencil, the warning sign, the perp loop and the search magnifier: built and lit like the rest of the set in `Icon3D`, and merged into it there.
  */
 export const ACCOUNT_ICONS = {
   // The Trading Account: a chunky rounded board in violet with three white candlesticks on it, the
@@ -75,5 +75,31 @@ export const ACCOUNT_ICONS = {
     shape: 'M12 12C10 9.4 8.6 7.8 6.8 7.8a4.2 4.2 0 0 0 0 8.4c1.8 0 3.2-1.6 5.2-4.2s3.4-4.2 5.2-4.2a4.2 4.2 0 0 1 0 8.4c-1.8 0-3.2-1.6-5.2-4.2Z',
     strokeWidth: 3.4,
     tone: light.object3dGold,
+  },
+  // Search: a chunky magnifier in blue, matched to its sky glass, line-built like the other line objects: a round lens ring (3.4)
+  // and a thicker handle down to the right (4.4), extruded with it. The lens is glass: a pale sky disc lit
+  // from the upper left (white there, the book page's blue at its foot), a broad white arc of reflection
+  // across its top left and a small sparkle low on the right, so it reads as glass, not a hole.
+  search: {
+    shape: 'M10.4 3.8a6.6 6.6 0 1 1 0 13.2 6.6 6.6 0 0 1 0-13.2Z',
+    strokeWidth: 3.4,
+    tone: light.object3dBlue,
+    extruded: (paint: string) => (
+      <Path d="M15.6 15.6 20.2 20.2" fill="none" stroke={paint} strokeWidth={4.4} {...round} />
+    ),
+    details: () => (
+      <G>
+        <Defs>
+          <RadialGradient cx="0.32" cy="0.28" id="searchGlass" r="0.85">
+            <Stop offset={0} stopColor={WHITE} stopOpacity={0.95} />
+            <Stop offset={0.55} stopColor={light.object3dBookPage} stopOpacity={0.85} />
+            <Stop offset={1} stopColor={light.object3dSky.light} stopOpacity={0.9} />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={10.4} cy={10.4} fill="url(#searchGlass)" r={4.95} />
+        <Path d="M7.1 10.6a3.4 3.4 0 0 1 3.5-3.5" fill="none" opacity={0.95} stroke={WHITE} strokeWidth={1.5} {...round} />
+        <Circle cx={12.7} cy={12.5} fill={WHITE} opacity={0.85} r={0.75} />
+      </G>
+    ),
   },
 } satisfies Record<string, Spec>;

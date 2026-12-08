@@ -25,8 +25,8 @@ const SPOKES = [0, 60, 120].map((degrees) => {
 /**
  * The total, and its mask when the eye is closed: a row of big asterisks the size of the digits.
  *
- * The figure is set in a rounded, filled face in solid white (`typography.balanceRounded`) over a soft,
- * wide graphite glow, no outline, so it holds on any note of the card behind it and rolls as it changes.
+ * The figure is set in a rounded, filled face in flat white (`typography.balanceRounded`) on the card's
+ * plain face, and rolls as it changes.
  *
  * Both layers are always mounted. The figure stays in flow and sets the frame's size; the
  * stars sit over it, centred, and the two cross-fade on the eye toggle's shared clock
@@ -71,16 +71,6 @@ export function BalanceFigure({ hidden, text }: { readonly hidden: boolean; read
 function Star() {
   return (
     <Svg height={STAR_SIZE} viewBox="0 0 24 24" width={STAR_SIZE}>
-      {/* A soft graphite halo under the white spokes, like the figure's glow, so they hold on the notes. */}
-      {SPOKES.map((spoke, index) => (
-        <Line
-          key={`glow-${index}`}
-          stroke={light.balanceOnNotes.drop}
-          strokeLinecap="round"
-          strokeWidth={STAR_STROKE + 5}
-          {...spoke}
-        />
-      ))}
       {SPOKES.map((spoke, index) => (
         <Line
           key={index}
@@ -97,15 +87,12 @@ function Star() {
 const styles = StyleSheet.create({
   // Holds the figure's line height, so the card never changes size between figure and stars.
   frame: { minHeight: typography.balanceRounded.lineHeight, justifyContent: 'center', alignItems: 'center' },
-  // Solid white on a soft graphite glow (no outline): the glow darkens the notes round each letter.
+  // Flat white on the card's plain face: no glow, no outline, nothing behind it to hold against.
   total: {
     ...typography.balanceRounded,
     textAlign: 'center',
-    color: light.balanceOnNotes.ink,
+    color: light.wallet.ink,
     includeFontPadding: false,
-    textShadowColor: light.balanceOnNotes.glow,
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 7,
   },
   // Centred over the figure and free to run past it: a short balance ($0.00) is narrower than the row.
   mask: {

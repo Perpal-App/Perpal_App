@@ -294,8 +294,8 @@ export const light = {
   /** A text filter pill: white with the primary ink when off, solid neutral 12 with white (16.9:1) when on. */
   pillOff: '#FFFFFF',
   pillOn: neutral[12],
-  /** The page grey (`colors.background`, #EEEEF1) at zero alpha: the clear end of an edge fade into the page. */
-  pageClear: 'rgba(238, 238, 241, 0)',
+  /** The page (`colors.background`, #F3F2F8) at zero alpha: the clear end of an edge fade into the page. */
+  pageClear: 'rgba(243, 242, 248, 0)',
   /** The 30-day chart's quarter lines: neutral 5, a quiet guide on white. */
   chartGrid: neutral[5],
   /** The banners' page dots: resting neutral 7 on the page, the current one the brand violet. */
@@ -337,6 +337,17 @@ export const light = {
    * each letter, so the white never blends into a bright note.
    */
   balanceOnNotes: { ink: '#FFFFFF', glow: 'rgba(16, 15, 18, 0.9)', drop: 'rgba(24, 23, 26, 0.55)' },
+  /**
+   * The Portfolio balance card, flat and quiet: one near-black face (neutral 12, the app's ink) with no
+   * pattern, lip, sheen or shadow; round keys one step lighter (1.36:1 on the face, enough to read as
+   * keys without a frame). Measured: white on the face 16.9 · on a key 12.5 · the muted label 10.2.
+   */
+  /**
+   * Profile's stat card, flat: the lesson banners' pastel violet face, figures in its deep ink (9.8:1),
+   * names in its body ink (6.1:1), and a rule between columns in a deeper step of the hue.
+   */
+  statSoft: { face: '#DAC9FB', ink: '#2E1466', body: '#503884', rule: '#C5ABF9' },
+  wallet: { face: '#1D1C21', key: '#34333A', ink: '#FFFFFF', muted: '#C9C8CF', skeleton: '#3A3940' },
   /**
    * The balance card's wallpaper of dollar notes (`DollarBrickBand`), laid like a brick wall across the
    * whole card at 80% opacity: a bright money green face on a deeper green side, with pale mint engraving
