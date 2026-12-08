@@ -12,9 +12,8 @@ import { alertObject, isAlertId, PRICE_ALERT_CHANNEL, PRICE_ALERT_PUSH_TYPE } fr
 const DEVICE_KEY = 'price-alert-device.v1';
 /**
  * Why phone alerts could not be turned on, for the screen to say in a few words and offer the right next
- * step: `build` this install has no notifications module (an app update fixes it), `service` the phone's
- * push service gave no token (on Android, the build's push service is not set up), `network` the token
- * could not be registered. Never shown as the raw error text.
+ * step: `build` this install is missing native push support or configuration, `service` a push
+ * service rejected registration, `network` registration can be retried automatically.
  */
 export type PushSetupProblem = 'build' | 'service' | 'network';
 export class PushSetupError extends Error {
@@ -52,6 +51,22 @@ async function deviceId(): Promise<string> {
   return id;
 }
 
+function registrationProblem(cause: unknown, stage: 'device' | 'expo'): PushSetupProblem {
+  const error = alertObject(cause);
+  const code = error?.code;
+  const message = typeof error?.message === 'string' ? error.message : '';
+  if (code === 'ERR_UNAVAILABLE' || code === 'ERR_NOTIFICATIONS_NO_APPLICATION_ID' ||
+      code === 'ERR_NOTIFICATIONS_NO_EXPERIENCE_ID') return 'build';
+  if (stage === 'device') {
+    if (/unable to get firebase messaging instance|default firebaseapp is not initialized/iu.test(message)) return 'build';
+    return /service_not_available|network_error|internal_server_error|too_many_requests|timed?\s*out|timeout/iu.test(message)
+      ? 'network' : 'service';
+  }
+  if (code === 'ERR_NOTIFICATIONS_NETWORK_ERROR') return 'network';
+  const retryableStatus = /received:\s*(?:429|5\d\d|too many requests|internal server error|bad gateway|service unavailable|gateway timeout)\b/iu;
+  return code === 'ERR_NOTIFICATIONS_SERVER_ERROR' && retryableStatus.test(message) ? 'network' : 'service';
+}
+
 export async function syncAlertPush(signer: GatewayRequestSigner, mode: 'enable' | 'refresh' | 'disable', signal?: AbortSignal) {
   if (mode === 'disable') {
     const id = await SecureStore.getItemAsync(DEVICE_KEY);
@@ -73,12 +88,21 @@ export async function syncAlertPush(signer: GatewayRequestSigner, mode: 'enable'
     return false;
   }
   const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
-  if (typeof projectId !== 'string') throw new PushSetupError('build');
+  if (typeof projectId !== 'string' || projectId.length === 0) throw new PushSetupError('build');
+  let devicePushToken: import('expo-notifications').DevicePushToken;
+  try {
+    devicePushToken = await native.getDevicePushTokenAsync();
+  } catch (cause) {
+    if (signal?.aborted) return false;
+    throw new PushSetupError(registrationProblem(cause, 'device'), cause);
+  }
+  if (signal?.aborted) return false;
   let token: string;
   try {
-    ({ data: token } = await native.getExpoPushTokenAsync({ projectId }));
+    ({ data: token } = await native.getExpoPushTokenAsync({ projectId, devicePushToken }));
   } catch (cause) {
-    throw new PushSetupError('service', cause);
+    if (signal?.aborted) return false;
+    throw new PushSetupError(registrationProblem(cause, 'expo'), cause);
   }
   if (signal?.aborted) return false;
   try {
