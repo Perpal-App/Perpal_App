@@ -48,6 +48,7 @@ yarn-error.*
 .env.*.local
 .env.mainnet
 /google-services.json
+/*-firebase-adminsdk-*.json
 
 # internal docs (not shipped)
 /docs/

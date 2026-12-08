@@ -18,6 +18,8 @@ expo-env.d.ts
 
 # Credentials and local build configuration never belong in the upload.
 .env*
+/google-services.json
+/*-firebase-adminsdk-*.json
 *.jks
 *.p8
 *.p12
