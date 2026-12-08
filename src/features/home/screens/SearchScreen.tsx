@@ -1,9 +1,8 @@
 import { NATIVE_MINT } from '@solana/spl-token';
-import { requireOptionalNativeModule } from 'expo';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Platform, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
@@ -22,11 +21,6 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 type Result = { readonly key: string; readonly label: string; readonly detail?: string; readonly run: () => void };
 const SOL: SwapToken = { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null };
-// Older dev clients can still search and paste until the camera module is installed in a new build.
-const camera = Platform.OS === 'web' || requireOptionalNativeModule('ExpoCamera') !== null
-  ? require('expo-camera') as typeof import('expo-camera')
-  : null;
-const CameraView = camera?.CameraView;
 
 export function SearchScreen() {
   const router = useRouter();
@@ -39,11 +33,8 @@ export function SearchScreen() {
   const { data } = useMarketBriefing(api?.marketBriefingUrl ?? '');
   const [query, setQuery] = useState('');
   const [autoMint, setAutoMint] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const scanHandled = useRef(false);
   const focused = useRef(false);
-  const scanRequested = useRef(false);
   const leaving = useRef(false);
   const normalized = query.trim();
   const mint = tokenMintFromSearch(normalized);
@@ -56,19 +47,9 @@ export function SearchScreen() {
     leaving.current = false;
     return () => {
       focused.current = false;
-      scanRequested.current = false;
-      setScanning(false);
       setAutoMint(null);
     };
   }, []));
-  useEffect(() => {
-    if (!scanning) return;
-    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      setScanning(false);
-      return true;
-    });
-    return () => listener.remove();
-  }, [scanning]);
 
   const leaveForCard = useCallback((kind: ActionCardKind, token?: SwapToken) => {
     if (!focused.current || leaving.current) return;
@@ -154,41 +135,20 @@ export function SearchScreen() {
     setQuery(value);
     setAutoMint(value.length - query.length > 8 ? tokenMintFromSearch(value) : null);
   };
-  const useMint = (value: string) => {
-    const resolved = tokenMintFromSearch(value);
-    setScanning(false);
-    if (resolved === null) {
-      setNotice('Use a Solana token mint.');
-      return;
-    }
-    setNotice(null);
-    setQuery(resolved);
-    setAutoMint(resolved);
-  };
-  const scan = async () => {
-    if (scanRequested.current) return;
-    if (camera === null) {
-      setNotice('Camera unavailable. Paste a token mint instead.');
-      return;
-    }
-    scanRequested.current = true;
+  const pasteMint = async () => {
     try {
-      const current = await camera.Camera.getCameraPermissionsAsync();
+      const value = await Clipboard.getStringAsync();
       if (!focused.current) return;
-      const permission = current.granted ? current : await camera.Camera.requestCameraPermissionsAsync();
-      if (!focused.current) return;
-      if (!permission.granted) {
-        setNotice('Camera access is off. Paste a token mint instead.');
+      const resolved = tokenMintFromSearch(value);
+      if (resolved === null) {
+        setNotice('Use a Solana token mint.');
         return;
       }
-      scanHandled.current = false;
-      Keyboard.dismiss();
       setNotice(null);
-      setScanning(true);
+      setQuery(resolved);
+      setAutoMint(resolved);
     } catch {
-      if (focused.current) setNotice('Camera unavailable. Paste a token mint instead.');
-    } finally {
-      scanRequested.current = false;
+      if (focused.current) setNotice('Couldn’t read the clipboard.');
     }
   };
 
@@ -196,81 +156,45 @@ export function SearchScreen() {
     <AppScreen scroll={false}>
       <View style={[styles.column, { paddingHorizontal: gutter }]}>
         <NewsScreenHeader fallback="/home" title="Search" />
-        {scanning && CameraView !== undefined ? (
-          <>
-            <Text style={styles.note}>Scan a Solana token QR code.</Text>
-            <CameraView
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              facing="back"
-              onBarcodeScanned={({ data: scanned }) => {
-                if (scanHandled.current) return;
-                scanHandled.current = true;
-                useMint(scanned);
-              }}
-              onMountError={() => {
-                setScanning(false);
-                setNotice('Camera unavailable. Paste a token mint instead.');
-              }}
-              style={styles.camera}
-            />
-            <TextButton label="Close scanner" onPress={() => setScanning(false)} />
-          </>
-        ) : (
-          <>
-            <SearchField autoCapitalize="none" autoFocus flush onChangeText={change} placeholder="Search Perpal" value={query} />
-            <View style={styles.tools}>
-              <TextButton label="Scan token" onPress={() => void scan()} />
-              <TextButton label="Paste mint" onPress={() => void Clipboard.getStringAsync().then((value) => {
-                if (focused.current) useMint(value);
-              }).catch(() => { if (focused.current) setNotice('Couldn’t read the clipboard.'); })} />
-            </View>
-            {notice === null ? null : <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
-            <SectionList
-              keyboardShouldPersistTaps="handled"
-              keyExtractor={(item) => item.key}
-              ListEmptyComponent={normalized === '' ? null : (
-                <Text accessibilityLiveRegion="polite" style={styles.note}>
-                  {pending ? 'Looking up tokens…' : mint !== null ? 'Couldn’t look up this token mint.'
-                    : failed ? 'Token search unavailable.' : 'No results found.'}
-                </Text>
-              )}
-              ListFooterComponent={normalized !== '' && sections.length > 0 && (pending || failed) ? (
-                <Text accessibilityLiveRegion="polite" style={styles.note}>
-                  {pending ? 'Looking up tokens…' : 'More token results are unavailable.'}
-                </Text>
-              ) : null}
-              renderItem={({ item }) => (
-                <Pressable accessibilityRole="button" onPress={item.run} style={styles.row}>
-                  <Text style={styles.label}>{item.label}</Text>
-                  {item.detail === undefined ? null : <Text style={styles.note}>{item.detail}</Text>}
-                </Pressable>
-              )}
-              renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={styles.heading}>{section.title}</Text>}
-              sections={sections}
-              stickySectionHeadersEnabled={false}
-              style={styles.results}
-            />
-          </>
-        )}
+        <SearchField autoCapitalize="none" autoFocus flush onChangeText={change} placeholder="Search Perpal" value={query} />
+        <Pressable accessibilityRole="button" onPress={() => void pasteMint()} style={styles.pasteButton}>
+          <Text style={styles.link}>Paste mint</Text>
+        </Pressable>
+        {notice === null ? null : <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
+        <SectionList
+          keyboardShouldPersistTaps="handled"
+          keyExtractor={(item) => item.key}
+          ListEmptyComponent={normalized === '' ? null : (
+            <Text accessibilityLiveRegion="polite" style={styles.note}>
+              {pending ? 'Looking up tokens…' : mint !== null ? 'Couldn’t look up this token mint.'
+                : failed ? 'Token search unavailable.' : 'No results found.'}
+            </Text>
+          )}
+          ListFooterComponent={normalized !== '' && sections.length > 0 && (pending || failed) ? (
+            <Text accessibilityLiveRegion="polite" style={styles.note}>
+              {pending ? 'Looking up tokens…' : 'More token results are unavailable.'}
+            </Text>
+          ) : null}
+          renderItem={({ item }) => (
+            <Pressable accessibilityRole="button" onPress={item.run} style={styles.row}>
+              <Text style={styles.label}>{item.label}</Text>
+              {item.detail === undefined ? null : <Text style={styles.note}>{item.detail}</Text>}
+            </Pressable>
+          )}
+          renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={styles.heading}>{section.title}</Text>}
+          sections={sections}
+          stickySectionHeadersEnabled={false}
+          style={styles.results}
+        />
       </View>
     </AppScreen>
-  );
-}
-
-function TextButton({ label, onPress }: { readonly label: string; readonly onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.textButton}>
-      <Text style={styles.link}>{label}</Text>
-    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   column: { flex: 1, alignSelf: 'center', width: '100%', maxWidth: layout.maxContentWidth, gap: spacing.xs },
   results: { flex: 1 },
-  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  textButton: { minHeight: layout.minTouchTarget, minWidth: layout.minTouchTarget, justifyContent: 'center' },
-  camera: { minHeight: 120, flex: 1, borderRadius: radii.lg, overflow: 'hidden' },
+  pasteButton: { alignSelf: 'flex-start', minHeight: layout.minTouchTarget, minWidth: layout.minTouchTarget, justifyContent: 'center' },
   link: { ...typography.bodyCompact, color: light.link },
   heading: { ...typography.rowLabel, color: light.text, paddingVertical: spacing.xs },
   row: { minHeight: layout.minTouchTarget, padding: spacing.sm, marginBottom: spacing.xs, borderRadius: radii.lg, backgroundColor: light.sheet },
