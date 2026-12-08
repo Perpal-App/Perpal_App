@@ -60,16 +60,14 @@ export function publishPhoenixActivitySnapshot(input: {
 export function markPhoenixActivityUnavailable(input: {
   readonly account: string;
   readonly apiOrigin: string;
-  readonly rateLimited: boolean;
 }): void {
   const key = snapshotKey(input.apiOrigin, input.account);
   const previous = snapshots.get(key) ?? EMPTY_SNAPSHOT;
+  if (previous.status === 'error' || (previous.status === 'stale' && previous.data?.tradesComplete === false)) return;
   write(key, {
     ...previous,
     data: previous.data === null ? null : { ...previous.data, tradesComplete: false },
-    status: previous.data !== null
-      ? 'stale'
-      : input.rateLimited ? 'loading' : 'error',
+    status: previous.data !== null ? 'stale' : 'error',
   });
 }
 

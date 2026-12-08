@@ -1,3 +1,4 @@
+import { PhoenixHttpError } from '@ellipsis-labs/rise';
 import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
@@ -49,6 +50,7 @@ import {
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 const REFRESH_INTERVAL_MS = 5_000;
+const ACTIVITY_RETRY_MS = 2_000;
 const MAX_RETRY_INTERVAL_MS = 30_000;
 const BACKFILL_AFTER_MS = 60_000;
 
@@ -132,7 +134,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
             },
             (cause: unknown) => {
               if (!disposed && !request.signal.aborted && controller === request) {
-                markPhoenixActivityUnavailable({ account, apiOrigin, rateLimited: isPhoenixRateLimited(cause) });
+                markPhoenixActivityUnavailable({ account, apiOrigin });
               }
               throw cause;
             },
@@ -148,6 +150,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
           signal: request.signal,
           signer,
         }).catch(() => null);
+        if (disposed || request.signal.aborted || controller !== request) return;
         if (deposit?.status === 'credited' && deposit.fast && deposit.signature !== null) {
           publishInAppNotification({
             correlations: [{ namespace: 'solana-transaction', value: deposit.signature }],
@@ -212,14 +215,9 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
         previousPortfolio = portfolioResult.value;
         if (!activity.incomplete) lastLoggedFailure = null;
         failures = activity.incomplete ? failures + 1 : 0;
-        schedule(activity.incomplete
-          ? phoenixRetryDelay(
-              null,
-              failures,
-              REFRESH_INTERVAL_MS,
-              MAX_RETRY_INTERVAL_MS,
-            )
-          : legacy && !portfolioResult.value.initialized ? MAX_RETRY_INTERVAL_MS : REFRESH_INTERVAL_MS);
+        schedule(activity.retryAfterMs ?? (activity.incomplete
+          ? phoenixRetryDelay(null, failures, ACTIVITY_RETRY_MS, MAX_RETRY_INTERVAL_MS)
+          : legacy && !portfolioResult.value.initialized ? MAX_RETRY_INTERVAL_MS : REFRESH_INTERVAL_MS));
       } catch (cause) {
         if (disposed || request.signal.aborted || controller !== request) return;
         failures += 1;
@@ -227,18 +225,20 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
         // its last authoritative snapshot while the bounded retry loop recovers.
         const errorName = cause instanceof Error ? cause.name : typeof cause;
         const failedStage = cause instanceof PhoenixPortfolioDecodeError ? cause.stage : stage;
-        const failureKey = `${failedStage}:${errorName}`;
+        const status = cause instanceof PhoenixHttpError ? cause.status : undefined;
+        const failureKey = `${failedStage}:${errorName}:${status ?? ''}`;
         if (__DEV__ && !isPhoenixRateLimited(cause) && failureKey !== lastLoggedFailure) {
           lastLoggedFailure = failureKey;
           console.warn('[Perpal Phoenix lifecycle refresh failed]', {
             errorName,
             stage: failedStage,
+            status,
           });
         }
         schedule(phoenixRetryDelay(
           cause,
           failures,
-          REFRESH_INTERVAL_MS,
+          failedStage === 'activity' ? ACTIVITY_RETRY_MS : REFRESH_INTERVAL_MS,
           MAX_RETRY_INTERVAL_MS,
         ));
       } finally {
@@ -247,7 +247,9 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
     };
 
     const onAppState = (state: AppStateStatus) => {
-      active = state === 'active';
+      const nextActive = state === 'active';
+      if (nextActive === active) return;
+      active = nextActive;
       if (!active) {
         stopPending();
         return;

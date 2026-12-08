@@ -1,8 +1,16 @@
-import { get, PhoenixHttpError, Side, TradeHistoryV2ResponseSchema } from '@ellipsis-labs/rise';
+import {
+  CollateralHistoryResponseSchema,
+  FillsResponseSchema,
+  get,
+  OrderHistoryResponseSchema,
+  PhoenixHttpError,
+  Side,
+  TradeHistoryV2ResponseSchema,
+} from '@ellipsis-labs/rise';
 
 import { privateIdentifier } from '@/storage/privateIdentifier';
 
-import { isPhoenixRateLimited } from './phoenixApi';
+import { isPhoenixRateLimited, phoenixRetryDelay } from './phoenixApi';
 import { phoenixClient } from './phoenixClient';
 import { fetchPhoenixMarketCatalog, phoenixFormatLots } from './phoenixMarketData';
 import { phoenixOrderKey } from './phoenixOrderReconciliation';
@@ -50,6 +58,7 @@ export type PhoenixActivity = {
   readonly balances: readonly PhoenixBalanceActivity[];
   readonly incomplete: boolean;
   readonly orders: readonly PhoenixOrderActivity[];
+  readonly retryAfterMs?: number;
   readonly trades: readonly PhoenixTradeActivity[];
   readonly tradesComplete?: boolean;
   readonly truncated: boolean;
@@ -64,16 +73,26 @@ export async function fetchPhoenixActivity(
 ): Promise<PhoenixActivity> {
   const api = phoenixClient(apiOrigin).api;
   const limit = mode === 'backfill' ? 100 : 25;
+  const authority = `/v1/trader/${encodeURIComponent(account)}`;
+  const request = signal === undefined ? {} : { signal };
   const settled = await Promise.allSettled([
     get(api, `/v1/users/${encodeURIComponent(account)}/trades_v2`, TradeHistoryV2ResponseSchema, {
       params: { trader_pda_index: 0, limit },
-      ...(signal === undefined ? {} : { signal }),
+      ...request,
     }).catch((cause: unknown) => {
-      if (signal?.aborted || isPhoenixRateLimited(cause)) throw cause;
-      return api.trades().getTraderTradesHistory(account, { pdaIndex: 0, limit });
+      if (signal?.aborted || (cause instanceof PhoenixHttpError && cause.status !== 404 && cause.status !== 405)) {
+        throw cause;
+      }
+      return get(api, `${authority}/trades-history`, FillsResponseSchema, {
+        params: { pdaIndex: 0, limit }, ...request,
+      });
     }),
-    api.orders().getTraderOrderHistory(account, { traderPdaIndex: 0, limit }),
-    api.collateral().getTraderCollateralHistory(account, { pdaIndex: 0, limit }),
+    get(api, `${authority}/order-history`, OrderHistoryResponseSchema, {
+      params: { traderPdaIndex: 0, limit }, ...request,
+    }),
+    get(api, `${authority}/collateral-history`, CollateralHistoryResponseSchema, {
+      params: { pdaIndex: 0, limit }, ...request,
+    }),
     fetchPhoenixMarketCatalog(apiOrigin),
   ]);
   if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
@@ -82,8 +101,10 @@ export async function fetchPhoenixActivity(
   const histories = [trades, orders, balances];
   const missing = (result: (typeof histories)[number]): boolean =>
     result.status === 'rejected' && result.reason instanceof PhoenixHttpError && result.reason.status === 404;
+  const throttled = histories.flatMap((result) => result.status === 'rejected' && isPhoenixRateLimited(result.reason)
+    ? [result.reason] : []);
   if (histories.every((item) => item.status === 'rejected') && !histories.every(missing)) {
-    throw histories.find((item) => item.status === 'rejected' && !missing(item))?.reason;
+    throw throttled[0] ?? histories.find((item) => item.status === 'rejected' && !missing(item))?.reason;
   }
 
   let tradesComplete = trades.status === 'fulfilled' || missing(trades);
@@ -117,6 +138,9 @@ export async function fetchPhoenixActivity(
   });
   return {
     incomplete: !tradesComplete || histories.some((item) => item.status === 'rejected' && !missing(item)),
+    ...(throttled.length === 0 ? {} : {
+      retryAfterMs: Math.max(...throttled.map((cause) => phoenixRetryDelay(cause, 1, 2_000, 30_000))),
+    }),
     truncated: mode === 'backfill' && histories.some((item) => item.status === 'fulfilled' && item.value.hasMore),
     trades: decodedTrades,
     tradesComplete,

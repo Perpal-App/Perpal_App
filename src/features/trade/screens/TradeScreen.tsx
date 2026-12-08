@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
@@ -19,14 +19,14 @@ import { MarketFilters, type MarketFilter } from '@/features/trade/components/Ma
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
-import { showAppToast } from '@/storage/appToast';
+import { showAppProgressToast, showAppToast } from '@/storage/appToast';
 import {
   readMarketBookmarks,
   subscribeMarketBookmarks,
   toggleMarketBookmark,
 } from '@/storage/marketBookmarks';
 import { usePageScrollHandler } from '@/navigation/tabs/pageScrollState';
-import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
+import { colors, layout, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
 export function TradeScreen() {
@@ -91,6 +91,9 @@ export function TradeScreen() {
     showAppToast({ outcome: 'success', message: adding ? `${symbol} added to favorites` : `${symbol} removed` });
   }, []);
   const venueStatus = phoenix.status;
+  useFocusEffect(useCallback(() => (
+    venueStatus === 'error' ? showAppProgressToast('Refreshing market prices…', 'refresh') : undefined
+  ), [venueStatus]));
 
   // Both stable, which is what lets `MarketTableRow`'s memo hold: a `renderItem` or an
   // `onPress` rebuilt inline would hand every row a new prop on every price message and
@@ -142,11 +145,6 @@ export function TradeScreen() {
             <View style={styles.filters}>
               <MarketFilters counts={counts} filter={filter} inset={gutter} onFilter={setFilter} />
             </View>
-            {venueStatus === 'error' ? (
-              <Text accessibilityRole="alert" style={styles.notice}>
-                Prices reconnecting. Trading paused until they are current.
-              </Text>
-            ) : null}
           </View>
         )}
         ListEmptyComponent={(
@@ -319,16 +317,4 @@ const styles = StyleSheet.create({
   search: { marginBottom: spacing.sm },
   title: { ...typography.cardHeading, color: colors.textPrimary, includeFontPadding: false },
   filters: { marginBottom: spacing.sm },
-  // Not an error colour: the data is reconnecting, not failing. 7.36:1 on the surface.
-  notice: {
-    ...typography.caption,
-    marginHorizontal: layout.screenPadding,
-    marginBottom: spacing.sm,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    backgroundColor: colors.surface,
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
 });

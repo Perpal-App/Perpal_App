@@ -2,10 +2,12 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { useSettledFocusEffect } from '@/navigation/useSettledFocusEffect';
 import { AppState } from 'react-native';
 
+import { isPhoenixRateLimited, phoenixRetryDelay } from '@/integrations/perps/phoenix/phoenixApi';
 import {
   fetchPhoenixMarketCatalog,
   fetchPhoenixMarketSnapshots,
   isPhoenixPriceCurrent,
+  PHOENIX_PRICE_MAX_AGE_MS,
   type PhoenixMarket,
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
@@ -18,6 +20,8 @@ export type PhoenixVenueSnapshotState = {
 };
 
 const REFRESH_MS = 10_000;
+const RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
 const EMPTY: PhoenixVenueSnapshotState = { markets: [], snapshots: [], status: 'idle' };
 const listeners = new Set<() => void>();
 let state = EMPTY;
@@ -49,7 +53,7 @@ function share<T>(previous: readonly T[], next: readonly T[], key: (item: T) => 
   let same = previous.length === next.length;
   const merged = next.map((item, index) => {
     const prior = before.get(key(item));
-    const kept = prior !== undefined && equal(prior, item) ? prior : item;
+    const kept = prior !== undefined && (prior === item || equal(prior, item)) ? prior : item;
     if (kept !== previous[index]) same = false;
     return kept;
   });
@@ -62,10 +66,6 @@ function equal(a: unknown, b: unknown): boolean {
 
 function bigints(_key: string, value: unknown): unknown {
   return typeof value === 'bigint' ? `${value}n` : value;
-}
-
-function getSnapshot(): PhoenixVenueSnapshotState {
-  return state;
 }
 
 export function readPhoenixVenueSnapshot(apiOrigin: string): PhoenixVenueSnapshotState {
@@ -95,53 +95,107 @@ function retain(apiOrigin: string): () => void {
 
 function poll(apiOrigin: string): () => void {
   const abort = new AbortController();
+  let active = AppState.currentState === 'active' || AppState.currentState === null;
+  let loading = false;
   let failures = 0;
+  let retryNotBefore = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (state.markets.length === 0) publish({ ...EMPTY, status: 'loading' });
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  if (state.status === 'idle') publish({ ...EMPTY, status: 'loading' });
+
+  const expirePrices = () => {
+    clearTimeout(expiry);
+    if (!active || abort.signal.aborted) return;
+    const now = Date.now();
+    let nextExpiry = Infinity;
+    const snapshots = state.snapshots.map((snapshot) => {
+      if (snapshot.priceStale) return snapshot;
+      if (!isPhoenixPriceCurrent(snapshot, now)) return { ...snapshot, priceStale: true };
+      nextExpiry = Math.min(nextExpiry, snapshot.pricePublishedAtMs + PHOENIX_PRICE_MAX_AGE_MS);
+      return snapshot;
+    });
+    const status = state.status === 'ready' && state.markets.length > 0 && nextExpiry === Infinity
+      ? 'error' : state.status;
+    if (status !== state.status || snapshots.some((snapshot, index) => snapshot !== state.snapshots[index])) {
+      publish({ ...state, snapshots, status });
+    }
+    if (nextExpiry !== Infinity) expiry = setTimeout(expirePrices, nextExpiry - now);
+  };
+
+  const schedule = (delayMs: number) => {
+    if (active && !abort.signal.aborted) timer = setTimeout(() => void load(), delayMs);
+  };
 
   const load = async () => {
+    if (!active || abort.signal.aborted || loading) return;
+    const cooldown = retryNotBefore - Date.now();
+    if (cooldown > 0) {
+      schedule(cooldown);
+      return;
+    }
+    loading = true;
+    let delay = REFRESH_MS;
     try {
-      if (AppState.currentState === 'background') return;
       const [catalog, stats] = await Promise.allSettled([
         fetchPhoenixMarketCatalog(apiOrigin),
         fetchPhoenixMarketSnapshots(apiOrigin),
       ]);
-      if (abort.signal.aborted) return;
+      if (!active || abort.signal.aborted) return;
       const markets = catalog.status === 'fulfilled' ? catalog.value.markets : state.markets;
       const next = new Map(stats.status === 'fulfilled' ? stats.value.map((row) => [row.venueRef, row]) : []);
       const previous = new Map(state.snapshots.map((row) => [row.venueRef, row]));
+      const now = Date.now();
       const snapshots = markets.flatMap(({ venueRef }) => {
         const current = next.get(venueRef);
         const prior = previous.get(venueRef);
-        if (current !== undefined && (prior === undefined || current.pricePublishedAtMs >= prior.pricePublishedAtMs)) {
-          return [current];
-        }
-        if (prior === undefined) return [];
-        return [{ ...prior, priceStale: stats.status === 'rejected' || !isPhoenixPriceCurrent(prior) }];
+        const snapshot = current !== undefined &&
+          (prior === undefined || current.pricePublishedAtMs >= prior.pricePublishedAtMs) ? current : prior;
+        if (snapshot === undefined) return [];
+        return snapshot.priceStale || isPhoenixPriceCurrent(snapshot, now)
+          ? [snapshot] : [{ ...snapshot, priceStale: true }];
       });
-      const failed = catalog.status === 'rejected' || stats.status === 'rejected';
-      failures = failed ? failures + 1 : 0;
+      const failed = catalog.status === 'rejected' || stats.status === 'rejected' ||
+        (markets.length > 0 && !snapshots.some((snapshot) => !snapshot.priceStale));
       publish({ markets, snapshots, status: failed ? 'error' : 'ready' });
-    } catch {
-      if (abort.signal.aborted) return;
-      failures += 1;
-      publish({
-        ...state,
-        snapshots: state.snapshots.map((snapshot) => ({ ...snapshot, priceStale: true })),
-        status: 'error',
-      });
-    } finally {
-      if (!abort.signal.aborted) {
-        const delay = Math.min(30_000, REFRESH_MS * 2 ** Math.min(3, failures));
-        timer = setTimeout(() => void load(), delay);
+      if (failed) {
+        const catalogError: unknown = catalog.status === 'rejected' ? catalog.reason : undefined;
+        const statsError: unknown = stats.status === 'rejected' ? stats.reason : undefined;
+        delay = retry(isPhoenixRateLimited(statsError) ? statsError : catalogError ?? statsError);
+      } else {
+        failures = 0;
       }
+    } catch (cause) {
+      if (!active || abort.signal.aborted) return;
+      publish({ ...state, status: 'error' });
+      delay = retry(cause);
+    } finally {
+      loading = false;
+      expirePrices();
+      schedule(delay);
     }
   };
 
+  const retry = (cause: unknown) => {
+    const delay = phoenixRetryDelay(cause, ++failures, RETRY_MS, MAX_RETRY_MS);
+    retryNotBefore = isPhoenixRateLimited(cause) ? Date.now() + delay : 0;
+    return delay;
+  };
+
+  const foreground = AppState.addEventListener('change', (next) => {
+    const wasActive = active;
+    active = next === 'active';
+    if (wasActive === active) return;
+    clearTimeout(timer);
+    expirePrices();
+    if (active) void load();
+  });
+  expirePrices();
   void load();
   return () => {
     abort.abort();
+    foreground.remove();
     clearTimeout(timer);
+    clearTimeout(expiry);
   };
 }
 
@@ -151,6 +205,7 @@ export function usePhoenixMarkets(
   _wsOrigin: string,
   enabled = true,
 ): PhoenixVenueSnapshotState {
+  const getSnapshot = useCallback(() => readPhoenixVenueSnapshot(apiOrigin), [apiOrigin]);
   useSettledFocusEffect(useCallback(
     () => enabled && apiOrigin.length > 0 ? retain(apiOrigin) : undefined,
     [apiOrigin, enabled],

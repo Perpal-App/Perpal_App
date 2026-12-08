@@ -21,10 +21,11 @@ export type AppToast = {
 let nextId = 0;
 let snapshot: AppToast | null = null;
 let progress: AppToast | null = null;
+let refresh: AppToast | null = null;
 const listeners = new Set<() => void>();
 
 export function readAppToast(): AppToast | null {
-  return progress ?? snapshot;
+  return progress ?? snapshot ?? refresh;
 }
 
 export function subscribeAppToast(listener: () => void): () => void {
@@ -73,10 +74,15 @@ export function showAppToast(input: Omit<AppToast, 'id' | 'pending'>): void {
   emit();
 }
 
-export function showAppProgressToast(message: string): () => void {
+export function showAppProgressToast(message: string, priority: 'action' | 'refresh' = 'action'): () => void {
   const id = nextId++;
-  snapshot = null;
-  progress = { id, message, outcome: 'info', pending: true };
+  const toast: AppToast = { id, message, outcome: 'info', pending: true };
+  if (priority === 'refresh') {
+    refresh = toast;
+  } else {
+    snapshot = null;
+    progress = toast;
+  }
   emit();
   return () => dismissAppToast(id);
 }
@@ -84,6 +90,7 @@ export function showAppProgressToast(message: string): () => void {
 export function dismissAppToast(id?: number): void {
   if (snapshot !== null && (id === undefined || snapshot.id === id)) snapshot = null;
   if (progress !== null && (id === undefined || progress.id === id)) progress = null;
+  if (refresh !== null && (id === undefined || refresh.id === id)) refresh = null;
   emit();
 }
 

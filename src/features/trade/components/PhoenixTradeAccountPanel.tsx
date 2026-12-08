@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -40,6 +41,7 @@ import { PositionCard } from '@/features/trade/components/PositionCard';
 import { useLivePositions } from '@/features/trade/hooks/useLivePositions';
 import { usePhoenixAccountSnapshot } from '@/features/trade/hooks/usePhoenixAccountSnapshot';
 import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePhoenixPositionClose';
+import { showAppProgressToast } from '@/storage/appToast';
 import { readInAppNotifications, subscribeInAppNotifications } from '@/storage/inAppNotifications';
 import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
@@ -96,6 +98,12 @@ export function PhoenixTradeAccountPanel({
   }, [currentActivity.data, previousActivity.data]);
   const historyUnavailable = currentActivity.data?.tradesComplete !== true ||
     (previousAccount !== null && previousActivity.data?.tradesComplete !== true);
+  const historyRecovering = tab === 'history' && (
+    tradeHistoryNeedsRefresh(currentActivity) || tradeHistoryNeedsRefresh(previousActivity)
+  );
+  useFocusEffect(useCallback(() => (
+    historyRecovering ? showAppProgressToast('Refreshing trade history…', 'refresh') : undefined
+  ), [historyRecovering]));
   const readWalletHistory = tab === 'history' && config.ok && (historyUnavailable || !activity?.trades.length);
   const walletActivity = useSolanaWalletActivity({
     mainAddress: readWalletHistory ? account : null,
@@ -291,7 +299,7 @@ function TradeHistory({ history, unavailable }: { readonly history: readonly His
     <View style={styles.panel}>
       <ActivityDetailsDialog item={opened?.item ?? null} onClose={() => setOpened(null)} origin={opened?.origin ?? null} />
       {history.length === 0 ? (
-        <EmptyResult icon="clock" style={styles.empty} title={unavailable ? 'Trade history unavailable' : 'No trades yet'} />
+        unavailable ? null : <EmptyResult icon="clock" style={styles.empty} title="No trades yet" />
       ) : (
         <View style={styles.rows}>
           {history.map((item) => {
@@ -303,6 +311,10 @@ function TradeHistory({ history, unavailable }: { readonly history: readonly His
       )}
     </View>
   );
+}
+
+function tradeHistoryNeedsRefresh(snapshot: PhoenixActivitySnapshot): boolean {
+  return snapshot.status === 'error' || (snapshot.status === 'stale' && snapshot.data?.tradesComplete !== true);
 }
 
 function useTradeActivity(apiOrigin: string, account: string | null) {
