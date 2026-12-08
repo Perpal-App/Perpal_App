@@ -76,7 +76,7 @@ function qrCentre(size: number) {
  */
 export function ReceivePanel() {
   const wallet = useWalletProvisioning();
-  const address = wallet.embeddedWalletAddress;
+  const address = wallet.address;
   const [lineWidth, setLineWidth] = useState(0);
   const measureLine = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
     setLineWidth(nativeEvent.layout.width);

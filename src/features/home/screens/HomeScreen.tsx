@@ -21,7 +21,7 @@ import { useFearGreed } from '@/features/home/hooks/useFearGreed';
 import { useHomeEvents } from '@/features/home/hooks/useHomeEvents';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
-import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
+import { useAppAuth } from '@/integrations/mwa/useAppAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
@@ -41,8 +41,8 @@ export function HomeScreen() {
   const inset = useMemo(() => ({ paddingHorizontal: gutter }), [gutter]);
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
-  const Avatar = avatarForAddress(mainWallet.embeddedWalletAddress);
-  const name = usePrivyAuth().profile.name?.trim() || null;
+  const Avatar = avatarForAddress(mainWallet.address);
+  const name = useAppAuth().profile.name?.trim() || null;
   const venue = usePhoenixMarkets(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
     config.ok ? config.value.perps.phoenixAssetOrigin : '',
@@ -114,7 +114,7 @@ export function HomeScreen() {
             {/* The reader's name under the greeting, as on Profile; left out while there is none. */}
             {name === null ? null : <Text numberOfLines={1} style={styles.name}>{name}</Text>}
             {/* Shown only when there is something to do: the address itself is not. */}
-            {mainWallet.embeddedWalletAddress === null && !mainWalletPending ? (
+            {mainWallet.address === null && !mainWalletPending ? (
               <PressableScale
                 accessibilityRole="button"
                 onPress={() => void mainWallet.retry()}

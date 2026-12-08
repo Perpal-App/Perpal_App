@@ -9,7 +9,7 @@ import {
   PRIVY_INIT_RETRY_DELAYS_MS,
   usePrivyInitRetry,
 } from '@/integrations/privy/privyInitRetry';
-import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
+import { useAppAuth } from '@/integrations/mwa/useAppAuth';
 import { AuthHandoffProvider } from '@/navigation/authHandoff';
 import { LaunchTransition } from '@/navigation/LaunchTransition';
 import { resolveRootRouteMode } from '@/navigation/rootRouteMode';
@@ -22,9 +22,8 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
 /**
  * Owns the route tree for both authenticated and unauthenticated sessions.
  *
- * A non-null Privy user is immediately authoritative. A null user becomes
- * authoritative only after Privy is ready, preventing startup from treating an
- * unresolved persisted session as logged out. The last resolved session is kept
+ * Restores the wallet grant and Privy session before treating the user as signed out.
+ * The last resolved session is kept
  * while readiness is transient (for example during an OAuth browser handoff).
  *
  * The Stack is keyed by the resolved session, so a restored `/access` history
@@ -32,7 +31,7 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
  * whose initial route is pinned to `home`.
  */
 export function AuthNavigationGate() {
-  const { initializationError, isAuthenticated, isReady } = usePrivyAuth();
+  const { initializationError, isAuthenticated, isReady } = useAppAuth();
   const { attempt, retry } = usePrivyInitRetry();
   const currentSession: ResolvedSession | null = isAuthenticated
     ? 'authenticated'

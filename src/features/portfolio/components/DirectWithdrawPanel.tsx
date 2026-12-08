@@ -1,4 +1,3 @@
-import { useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Text, View } from 'react-native';
 import { PublicKey } from '@solana/web3.js';
@@ -20,8 +19,6 @@ import {
   directWithdrawalOptions,
   emptyBalanceMessage,
   preparePhoenixReleaseRequirement,
-  publicFeePayerAuthority,
-  publicTransactionAuthority,
   shortAddress,
   walletAssetBalance,
   type PhoenixReleaseRequirement,
@@ -71,7 +68,6 @@ export function DirectWithdrawPanel({
   readonly snapshot: PhoenixPortfolioSnapshot | null;
 }) {
   const config = readAppConfig();
-  const embeddedWallet = useEmbeddedSolanaWallet();
   const session = useTradingSession();
   const [choice, setChoice] = useState<Pick<WithdrawalOption, 'id' | 'source'> | null>(null);
   const [externalAddress, setExternalAddress] = useState('');
@@ -112,7 +108,8 @@ export function DirectWithdrawPanel({
   const running = draft !== null || phase !== 'idle' || checkingMaximum;
   const feesFromReceiveAccount = source === 'trading' && asset?.kind === 'spl';
   const feePayer = feesFromReceiveAccount ? session.mainWalletAddress : owner;
-  const balancesReady = balances?.mainWallet != null && balances.tradingWallet !== null && snapshot !== null;
+  const balancesReady = balances?.mainWallet != null &&
+    (session.address === null || (balances.tradingWallet !== null && snapshot !== null));
   // Still waiting on balances or the fee: show the form with a placeholder, not a waiting message.
   const loadingAssets = tokens.length === 0 && !fee.feeUnavailable && !(balancesReady && !fee.loadingFee);
   const emptyAction = !initialTrading && tokens.length === 0 && !running && !loadingAssets
@@ -376,11 +373,11 @@ export function DirectWithdrawPanel({
     setPhase('submitting');
     try {
       const transactionAuthority = source === 'main'
-        ? await publicTransactionAuthority(plan.owner, embeddedWallet)
+        ? await session.phoenixSigner()
         : undefined;
       const feePayerAuthority = plan.feePayer === plan.owner
         ? undefined
-        : await publicFeePayerAuthority(plan.feePayer, plan.owner, embeddedWallet);
+        : await session.phoenixSigner(plan.owner);
       const result = await submitDirectWithdrawal({
         plan,
         rpcUrl: config.value.api.rpcUrl,

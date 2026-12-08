@@ -4,7 +4,7 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "postinstall": "node patches/expo-router-57-initial-link.mjs",
+    "postinstall": "node patches/expo-router-57-initial-link.mjs && node patches/mobile-wallet-adapter-android.mjs",
     "start": "expo start --dev-client",
     "start:clear": "expo start --dev-client --clear",
     "android": "expo run:android",
@@ -48,6 +48,7 @@
     "@privy-io/expo": "0.70.6",
     "@privy-io/expo-native-extensions": "0.0.12",
     "@scure/base": "^2.2.0",
+    "@solana-mobile/mobile-wallet-adapter-protocol": "3.0.2",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "1.98.0",
     "buffer": "6.0.3",

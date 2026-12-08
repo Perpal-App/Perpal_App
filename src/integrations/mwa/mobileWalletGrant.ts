@@ -1,0 +1,35 @@
+import { PublicKey } from '@solana/web3.js';
+
+export type MobileWalletGrant = {
+  readonly address: string;
+  readonly token: string;
+  readonly walletUri?: string;
+};
+
+export class MobileWalletReconnectError extends Error {
+  constructor() {
+    super('Reconnect your wallet.');
+  }
+}
+
+export function parseWalletGrant(value: unknown): MobileWalletGrant {
+  if (typeof value !== 'object' || value === null ||
+      !('address' in value) || typeof value.address !== 'string' ||
+      !('token' in value) || typeof value.token !== 'string' || value.token.length === 0) {
+    throw new MobileWalletReconnectError();
+  }
+
+  const address = new PublicKey(value.address).toBase58();
+  if (address !== value.address) throw new MobileWalletReconnectError();
+
+  const uri = 'walletUri' in value && typeof value.walletUri === 'string'
+    ? new URL(value.walletUri)
+    : null;
+  return {
+    address,
+    token: value.token,
+    ...(uri?.protocol === 'https:' && !uri.username && !uri.password
+      ? { walletUri: uri.href }
+      : {}),
+  };
+}

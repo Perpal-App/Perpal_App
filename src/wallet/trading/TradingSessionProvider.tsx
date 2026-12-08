@@ -10,7 +10,12 @@ import {
   type ReactNode,
 } from 'react';
 
-import { createPrivyLegacyTransactionAuthority, createPrivyMultiAuthorityLegacySigner } from '@/integrations/privy/privySolanaTransactionAuthority';
+import { useMobileWalletSession } from '@/integrations/mwa/MobileWalletSessionProvider';
+import {
+  createWalletLegacyTransactionAuthority,
+  createWalletMultiAuthorityLegacySigner,
+  createWalletVersionedTransactionAuthority,
+} from '@/integrations/solana/walletTransactionAuthority';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   readActivatedTradingWallet,
@@ -38,6 +43,7 @@ import {
 } from '@/wallet/trading/TradingSessionContext';
 import { useTradingWalletRecovery } from '@/wallet/trading/useTradingWalletRecovery';
 import { logTradingWalletError } from '@/wallet/trading/tradingWalletLog';
+import { createMobileTradingSession } from '@/wallet/trading/mobileTradingSession';
 
 export { useTradingSession } from '@/wallet/trading/TradingSessionContext';
 export type { TradingSessionRecovery, TradingSessionStatus } from '@/wallet/trading/TradingSessionContext';
@@ -47,8 +53,22 @@ export function TradingSessionProvider({
 }: {
   readonly children: ReactNode;
 }) {
+  const mobile = useMobileWalletSession();
+  const embedded = useEmbeddedTradingSession(mobile.ready && mobile.session === null);
+  const external = useMemo(
+    () => mobile.session === null ? null : createMobileTradingSession(mobile.session),
+    [mobile.session],
+  );
+  return (
+    <TradingSessionContext.Provider value={external ?? embedded}>
+      {children}
+    </TradingSessionContext.Provider>
+  );
+}
+
+function useEmbeddedTradingSession(enabled: boolean) {
   const wallet = useEmbeddedSolanaWallet();
-  const primaryWallet = isConnected(wallet)
+  const primaryWallet = enabled && isConnected(wallet)
     ? wallet.wallets.find((candidate) => candidate.walletIndex === 0)
     : undefined;
   const mainWalletAddress = isConnected(wallet)
@@ -353,8 +373,8 @@ export function TradingSessionProvider({
       throw new Error('The active fee-paying wallet changed.');
     }
     const authority = coSignerAddress === undefined
-      ? createPrivyLegacyTransactionAuthority({ address: primaryWallet.address, provider })
-      : createPrivyMultiAuthorityLegacySigner({ address: primaryWallet.address, coSignerAddress, provider });
+      ? createWalletLegacyTransactionAuthority({ address: primaryWallet.address, provider })
+      : createWalletMultiAuthorityLegacySigner({ address: primaryWallet.address, coSignerAddress, provider });
     return {
       ...authority,
       signTransaction: (transaction: Parameters<typeof authority.signTransaction>[0]) => {
@@ -366,12 +386,25 @@ export function TradingSessionProvider({
     };
   }, [primaryWallet, status]);
 
+  const versionedSigner = useCallback(async (owner: string) => {
+    if (primaryWallet?.address !== owner) throw new Error('The active wallet changed.');
+    const provider = await primaryWallet.getProvider();
+    const authority = createWalletVersionedTransactionAuthority({ address: owner, provider });
+    return {
+      ...authority,
+      signTransaction: (transaction: Parameters<typeof authority.signTransaction>[0]) => {
+        if (walletAddressRef.current !== owner) throw new Error('The active wallet changed.');
+        return authority.signTransaction(transaction);
+      },
+    };
+  }, [primaryWallet]);
+
   const feePayerSigner = useCallback(() => {
     if (address === null) throw new Error('Your trading wallet is unavailable.');
     return phoenixSigner(address);
   }, [address, phoenixSigner]);
 
-  const value = useMemo(
+  return useMemo(
     () => ({
       activate,
       address,
@@ -385,16 +418,11 @@ export function TradingSessionProvider({
       retryRestore,
       signer,
       status,
+      versionedSigner,
     }),
     [
       activate, address, error, feePayerSigner, generation, mainWalletAddress, phoenixSigner,
-      recover, recovery, retryRestore, signer, status,
+      recover, recovery, retryRestore, signer, status, versionedSigner,
     ],
-  );
-
-  return (
-    <TradingSessionContext.Provider value={value}>
-      {children}
-    </TradingSessionContext.Provider>
   );
 }

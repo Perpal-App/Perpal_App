@@ -1,19 +1,18 @@
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { base58 } from '@scure/base';
 import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 
 import type { LegacyTransactionAuthority } from '@/integrations/solana/signedLegacyTransaction';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import type { VersionedTransactionAuthority } from '@/integrations/solana/signedVersionedTransaction';
 
-export type PrivySolanaTransactionProvider = {
+type VersionedWalletProvider = {
   request(input: {
     readonly method: 'signTransaction';
     readonly params: { readonly transaction: VersionedTransaction };
   }): Promise<{ readonly signedTransaction: VersionedTransaction }>;
 };
 
-export type PrivySolanaLegacyTransactionProvider = {
+type LegacyWalletProvider = {
   request(input: {
     readonly method: 'signTransaction';
     readonly params: { readonly transaction: Transaction };
@@ -21,13 +20,13 @@ export type PrivySolanaLegacyTransactionProvider = {
 };
 
 /**
- * Adapts Privy's embedded wallet without trusting the returned object.
+ * Adapts a wallet without trusting the returned object.
  * The exact message and the ed25519 signature are checked before it can reach
  * simulation or submission.
  */
-export function createPrivyVersionedTransactionAuthority(input: {
+export function createWalletVersionedTransactionAuthority(input: {
   readonly address: string;
-  readonly provider: PrivySolanaTransactionProvider;
+  readonly provider: VersionedWalletProvider;
 }): VersionedTransactionAuthority {
   const publicKey = new PublicKey(input.address);
   const publicKeyBytes = publicKey.toBytes();
@@ -59,7 +58,7 @@ export function createPrivyVersionedTransactionAuthority(input: {
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)
       ) {
-        throw new Error('Privy returned an invalid public-wallet transaction signature.');
+        throw new Error('The wallet returned an invalid transaction signature.');
       }
 
       return signedTransaction;
@@ -67,9 +66,9 @@ export function createPrivyVersionedTransactionAuthority(input: {
   };
 }
 
-export function createPrivyLegacyTransactionAuthority(input: {
+export function createWalletLegacyTransactionAuthority(input: {
   readonly address: string;
-  readonly provider: PrivySolanaLegacyTransactionProvider;
+  readonly provider: LegacyWalletProvider;
 }): LegacyTransactionAuthority {
   const publicKey = new PublicKey(input.address);
   const publicKeyBytes = publicKey.toBytes();
@@ -101,7 +100,7 @@ export function createPrivyLegacyTransactionAuthority(input: {
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)
       ) {
-        throw new Error('Privy returned an invalid public-wallet transaction signature.');
+        throw new Error('The wallet returned an invalid transaction signature.');
       }
 
       return signedTransaction;
@@ -110,15 +109,15 @@ export function createPrivyLegacyTransactionAuthority(input: {
 }
 
 /**
- * Privy wallet signer for a two-authority transaction.
+ * Wallet signer for a two-authority transaction.
  *
  * Unlike the ordinary legacy adapter, this intentionally accepts exactly two required signer slots:
- * the wallet first as fee payer and the designated co-signer second. Privy may fill only its own slot.
+ * the wallet first as fee payer and the designated co-signer second. The wallet can fill only its own slot.
  */
-export function createPrivyMultiAuthorityLegacySigner(input: {
+export function createWalletMultiAuthorityLegacySigner(input: {
   readonly address: string;
   readonly coSignerAddress: string;
-  readonly provider: PrivySolanaLegacyTransactionProvider;
+  readonly provider: LegacyWalletProvider;
 }): PublicMultiAuthorityLegacySigner {
   const publicKey = new PublicKey(input.address);
   const coSigner = new PublicKey(input.coSignerAddress);
@@ -163,19 +162,6 @@ export function createPrivyMultiAuthorityLegacySigner(input: {
       return signedTransaction;
     },
   };
-}
-
-export function isPrivyWalletAddress(
-  expected: string,
-  actual: string | null | undefined,
-): boolean {
-  if (actual === null || actual === undefined) return false;
-
-  try {
-    return equalBytes(base58.decode(expected), base58.decode(actual));
-  } catch {
-    return false;
-  }
 }
 
 function equalBytes(left: Uint8Array, right: Uint8Array): boolean {

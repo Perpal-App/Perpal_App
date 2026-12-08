@@ -1,4 +1,3 @@
-import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
@@ -26,10 +25,6 @@ import {
   formatSol, formatSwapAmount, formatSwapAmountShort,
   parseSwapInput,
 } from '@/features/portfolio/components/walletSwapPresentation';
-import {
-  createPrivyVersionedTransactionAuthority,
-  isPrivyWalletAddress,
-} from '@/integrations/privy/privySolanaTransactionAuthority';
 import { isPositiveU64String } from '@/integrations/solana/swapExitQuoteProtocol';
 import { submitWalletStablecoinSwap, type WalletStablecoinSwapPlan } from '@/integrations/solana/walletStablecoinSwap';
 import { showAppToast, toastReason } from '@/storage/appToast';
@@ -48,7 +43,6 @@ export function WalletSwapPanel({
   readonly recovery: WalletSwapRecovery;
 }) {
   const config = readAppConfig();
-  const embeddedWallet = useEmbeddedSolanaWallet();
   const session = useTradingSession();
   const reduceMotion = useReducedMotion();
   const [pickerSide, setPickerSide] = useState<'from' | 'to'>('from');
@@ -260,7 +254,7 @@ export function WalletSwapPanel({
         plan,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
-        transactionAuthority: () => publicTransactionAuthority(plan.owner, embeddedWallet),
+        transactionAuthority: () => session.versionedSigner(plan.owner),
         onCheckpoint: (signature) => {
           submittedSignature.current = signature;
           rememberSwapNotice(signature, {
@@ -369,31 +363,6 @@ export function WalletSwapPanel({
       </Animated.View>
     </View>
   );
-}
-
-async function publicTransactionAuthority(
-  owner: string,
-  wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
-) {
-  if (!isConnected(wallet)) {
-    throw new Error('The main wallet is not connected.');
-  }
-
-  const publicWallet = wallet.wallets.find(
-    (candidate) => candidate.walletIndex === 0,
-  );
-
-  if (
-    publicWallet === undefined ||
-    !isPrivyWalletAddress(owner, publicWallet.address)
-  ) {
-    throw new Error('The active wallet changed. Refresh the quote.');
-  }
-
-  return createPrivyVersionedTransactionAuthority({
-    address: owner,
-    provider: await publicWallet.getProvider(),
-  });
 }
 
 function userMessage(cause: unknown, fallback = 'Swap failed. Try again.'): string {

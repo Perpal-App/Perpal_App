@@ -1,5 +1,3 @@
-import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
-
 import { readAppConfig } from '@/config/appConfig';
 import { NATIVE_MINT } from '@solana/spl-token';
 import { amountFromBaseUnits, formatDetailedUsd, parseAmount } from '@/domain/money/amount';
@@ -21,11 +19,6 @@ import {
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { listTradingCollateralOptions } from '@/integrations/perps/providerCollateral';
-import {
-  createPrivyLegacyTransactionAuthority,
-  createPrivyMultiAuthorityLegacySigner,
-  isPrivyWalletAddress,
-} from '@/integrations/privy/privySolanaTransactionAuthority';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawal';
 import { TransactionSigningError } from '@/integrations/solana/signedLegacyTransaction';
 import { toastReason } from '@/storage/appToast';
@@ -163,42 +156,6 @@ export async function preparePhoenixReleaseRequirement(input: {
     shortfallBaseUnits: shortfall,
     targetWalletBalanceBaseUnits: input.targetWalletBalanceBaseUnits,
   };
-}
-
-export async function publicTransactionAuthority(
-  owner: string,
-  wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
-) {
-  return createPrivyLegacyTransactionAuthority({
-    address: owner,
-    provider: await withdrawalProvider(owner, wallet),
-  });
-}
-
-export async function publicFeePayerAuthority(
-  feePayer: string,
-  owner: string,
-  wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
-) {
-  return createPrivyMultiAuthorityLegacySigner({
-    address: feePayer,
-    coSignerAddress: owner,
-    provider: await withdrawalProvider(feePayer, wallet),
-  });
-}
-
-async function withdrawalProvider(
-  owner: string,
-  wallet: ReturnType<typeof useEmbeddedSolanaWallet>,
-) {
-  if (!isConnected(wallet)) {
-    throw new DirectWithdrawalError('Reconnect to send.', 'signer_unavailable');
-  }
-  const publicWallet = wallet.wallets.find((candidate) => candidate.walletIndex === 0);
-  if (publicWallet === undefined || !isPrivyWalletAddress(owner, publicWallet.address)) {
-    throw new DirectWithdrawalError('Account changed. Retry.', 'signer_mismatch');
-  }
-  return publicWallet.getProvider();
 }
 
 /**

@@ -18,7 +18,7 @@ import {
   SettingsGroup,
   SettingsRow,
 } from '@/features/account/components/SettingsList';
-import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
+import { useAppAuth } from '@/integrations/mwa/useAppAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { showAppToast, toastReason } from '@/storage/appToast';
@@ -32,7 +32,7 @@ const X_URL = 'https://x.com/PerpalApp';
 
 /** Profile identity, support, and account settings. */
 export function AccountScreen() {
-  const auth = usePrivyAuth();
+  const auth = useAppAuth();
   const wallet = useWalletProvisioning();
   const session = useTradingSession();
   const config = readAppConfig();
@@ -103,7 +103,7 @@ export function AccountScreen() {
   return (
     <AppScreen background={<ProfileBackdrop />} bleedBottom contentContainerStyle={styles.content}>
       <ProfileHeader
-        address={wallet.embeddedWalletAddress}
+        address={wallet.address}
         name={auth.profile.name ?? 'Perpal member'}
         stats={{
           progress: LESSON_PROGRESS_PLACEHOLDER,
@@ -151,9 +151,9 @@ export function AccountScreen() {
         <RiseInView animateLayout delay={motion.rise.stagger * 2} style={gutter}>
           <SettingsGroup title="Account">
             <SettingsRow
-              accessibilityHint="Ends the Privy session on this device"
+              accessibilityHint={auth.walletConnected ? 'Disconnects your wallet on this device' : 'Ends your session on this device'}
               icon="signOut"
-              label="Sign out"
+              label={auth.walletConnected ? 'Disconnect wallet' : 'Sign out'}
               loading={signingOut}
               onPress={handleSignOut}
               tone="destructive"

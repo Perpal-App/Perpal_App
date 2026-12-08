@@ -14,6 +14,7 @@ import { ConfirmQuestionHost } from '@/components/ui/ConfirmQuestion';
 import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScreen';
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
+import { MobileWalletSessionProvider } from '@/integrations/mwa/MobileWalletSessionProvider';
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
 import { warmHomeEvents } from '@/integrations/market-data/homeEvents';
 import { PhoenixAccountMonitors } from '@/integrations/perps/phoenix/PhoenixAccountMonitors';
@@ -39,17 +40,19 @@ export default function RootLayout() {
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <StatusBar style="dark" />
         {config.ok ? (
-          <PrivyBoundary>
-            <WalletProvisioningProvider>
-              <TradingSessionProvider>
-                <ClientTelemetryBridge />
-                <PhoenixAccountMonitors />
-                <AuthNavigationGate />
-                <ConfirmQuestionHost />
-                <AppToastHost />
-              </TradingSessionProvider>
-            </WalletProvisioningProvider>
-          </PrivyBoundary>
+          <MobileWalletSessionProvider>
+            <PrivyBoundary>
+              <WalletProvisioningProvider>
+                <TradingSessionProvider>
+                  <ClientTelemetryBridge />
+                  <PhoenixAccountMonitors />
+                  <AuthNavigationGate />
+                  <ConfirmQuestionHost />
+                  <AppToastHost />
+                </TradingSessionProvider>
+              </WalletProvisioningProvider>
+            </PrivyBoundary>
+          </MobileWalletSessionProvider>
         ) : (
           <ConfigErrorScreen issues={config.issues} />
         )}

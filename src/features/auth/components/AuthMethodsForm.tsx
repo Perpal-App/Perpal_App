@@ -4,6 +4,7 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { AuthMailIcon } from '@/features/auth/components/AuthMailIcon';
 import { AuthProviderButton } from '@/features/auth/components/AuthProviderButton';
 import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
+import { mobileWalletSupported } from '@/integrations/mwa/mobileWallet';
 import { light, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
@@ -11,7 +12,8 @@ type AuthMethodsFormProps = {
   email: string;
   emailError: boolean;
   isBusy: boolean;
-  pending: 'send-email' | 'verify-email' | SocialAuthProvider | null;
+  pending: 'send-email' | 'verify-email' | 'wallet' | SocialAuthProvider | null;
+  onConnectWallet: () => void;
   onChangeEmail: (value: string) => void;
   onSendCode: () => void;
   onSocialLogin: (provider: SocialAuthProvider) => void;
@@ -23,6 +25,7 @@ export function AuthMethodsForm({
   emailError,
   isBusy,
   pending,
+  onConnectWallet,
   onChangeEmail,
   onSendCode,
   onSocialLogin,
@@ -68,6 +71,15 @@ export function AuthMethodsForm({
         <Text style={styles.dividerLabel}>or</Text>
         <View style={styles.rule} />
       </View>
+      {mobileWalletSupported ? (
+        <ChunkyButton
+          disabled={isBusy}
+          label="Connect wallet"
+          loading={pending === 'wallet'}
+          onPress={onConnectWallet}
+          variant="neutral"
+        />
+      ) : null}
       <View style={styles.socialRow}>
         <AuthProviderButton
           disabled={isBusy}

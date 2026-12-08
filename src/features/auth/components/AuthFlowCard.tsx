@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { AuthTextAction, PrivyFooter } from '@/features/auth/components/AuthFormPrimitives';
@@ -10,10 +10,11 @@ import {
   type PrivyAuthErrorKind,
   type SocialAuthProvider,
 } from '@/integrations/privy/usePrivyAuth';
+import { useMobileWalletSession } from '@/integrations/mwa/MobileWalletSessionProvider';
 import { light, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 type AuthStep = 'methods' | 'otp';
-type PendingAction = 'send-email' | 'verify-email' | SocialAuthProvider;
+type PendingAction = 'send-email' | 'verify-email' | 'wallet' | SocialAuthProvider;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_LENGTH = 6;
@@ -54,6 +55,8 @@ type AuthFlowCardProps = {
 
 export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   const auth = usePrivyAuth();
+  const mobile = useMobileWalletSession();
+  const actionInFlight = useRef(false);
   const [step, setStep] = useState<AuthStep>('methods');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -87,6 +90,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   const keepAuthFlowMounted = hasPresentedAuthFlow || pending !== null;
   const isBusy =
     !auth.isReady ||
+    !mobile.ready ||
     auth.initializationError !== null ||
     pending !== null ||
     auth.emailState.status === 'sending-code' ||
@@ -160,6 +164,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   }
 
   const handleSendCode = async () => {
+    if (isBusy || actionInFlight.current) return;
     const normalizedEmail = email.trim();
 
     if (!EMAIL_PATTERN.test(normalizedEmail)) {
@@ -172,6 +177,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
       return;
     }
 
+    actionInFlight.current = true;
     setPending('send-email');
     setEmailError(false);
     setMessage(null);
@@ -196,18 +202,20 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
               : 'Couldn’t send a code. Retry.',
       );
     } finally {
+      actionInFlight.current = false;
       setPending(null);
     }
   };
 
   const handleVerifyCode = async (verificationCode = code) => {
-    if (verificationCode.length !== OTP_LENGTH || pending !== null) {
+    if (verificationCode.length !== OTP_LENGTH || isBusy || actionInFlight.current) {
       if (verificationCode.length !== OTP_LENGTH) {
         setMessage('Enter the 6-digit code.');
       }
       return;
     }
 
+    actionInFlight.current = true;
     setPending('verify-email');
     setMessage(null);
 
@@ -231,11 +239,14 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
             : 'Code expired. Get a new one.',
       );
     } finally {
+      actionInFlight.current = false;
       setPending(null);
     }
   };
 
   const handleSocialLogin = async (provider: SocialAuthProvider) => {
+    if (isBusy || actionInFlight.current) return;
+    actionInFlight.current = true;
     setPending(provider);
     setLastSocialProvider(provider);
     setEmailError(false);
@@ -259,6 +270,28 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
         setMessage(socialFailureMessage(kind, provider));
       }
     } finally {
+      actionInFlight.current = false;
+      setPending(null);
+    }
+  };
+
+  const handleConnectWallet = async () => {
+    if (isBusy || actionInFlight.current) return;
+    actionInFlight.current = true;
+    Keyboard.dismiss();
+    setPending('wallet');
+    setEmailError(false);
+    setMessage(null);
+    try {
+      await mobile.connect();
+    } catch (cause) {
+      const code = cause instanceof Error && 'code' in cause ? cause.code : null;
+      if (code === 'ERROR_WALLET_NOT_FOUND') setMessage('Install a Solana wallet.');
+      else if (code !== 'ERROR_ASSOCIATION_CANCELLED' && code !== -1) {
+        setMessage('Wallet didn’t connect. Retry.');
+      }
+    } finally {
+      actionInFlight.current = false;
       setPending(null);
     }
   };
@@ -327,6 +360,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
             setEmailError(false);
             setMessage(null);
           }}
+          onConnectWallet={() => void handleConnectWallet()}
           onSendCode={() => void handleSendCode()}
           onSocialLogin={(provider) => void handleSocialLogin(provider)}
           pending={pending}

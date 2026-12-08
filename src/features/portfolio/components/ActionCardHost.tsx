@@ -97,7 +97,7 @@ function ActionCardBody({ closing, kind, swapRecovery, token }: {
   );
   const wallet = useWalletBalances({
     tradingAddress: kind !== 'receive' && ready ? session.address : null,
-    mainAddress: kind !== 'receive' ? mainWallet.embeddedWalletAddress : null,
+    mainAddress: kind !== 'receive' ? mainWallet.address : null,
     signer: kind !== 'receive' && ready ? session.signer : null,
   });
 

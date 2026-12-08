@@ -28,7 +28,7 @@ export function PortfolioScreen() {
   );
   const walletBalances = useWalletBalances({
     tradingAddress: session.status === 'ready' ? session.address : null,
-    mainAddress: mainWallet.embeddedWalletAddress,
+    mainAddress: mainWallet.address,
     signer: session.status === 'ready' ? session.signer : null,
     watchMainWallet: true,
   });
@@ -82,7 +82,7 @@ export function PortfolioScreen() {
     );
   }
 
-  if (session.address === null || session.signer === null) {
+  if (session.mainWalletAddress === null || session.signer === null) {
     return <PortfolioPlaceholder />;
   }
 
