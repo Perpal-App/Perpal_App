@@ -58,6 +58,7 @@ export async function handleSwapTokenCatalogRequest(
     if (input.kind === 'context') {
       canonical.searchParams.set('mint', input.mint);
       if (input.view !== null) canonical.searchParams.set('view', input.view);
+      if (input.view === 'snapshot') canonical.searchParams.set('snapshotVersion', '1');
     } else if (input.kind === 'news') {
       canonical.searchParams.set('coinId', input.coinId);
     } else {
