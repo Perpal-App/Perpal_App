@@ -234,6 +234,14 @@ export function usePhoenixOrderFlow(input: {
         signer: session.signer,
       });
       stopPlacing();
+      publishInAppNotification({
+        correlations: [
+          { namespace: 'phoenix-order', value: confirmed.clientOrderId },
+          { namespace: 'solana-transaction', value: result.orderId },
+        ],
+        ...orderSubmissionNotification(confirmed, input.market.baseAsset, result.orderStatus),
+        scopeToken,
+      });
       if (abort.signal.aborted) return;
       if (result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') {
         submittedDraft.current = true;
@@ -254,38 +262,38 @@ export function usePhoenixOrderFlow(input: {
         setPlaced({ orderId: result.orderId, orderStatus: result.orderStatus, plan: confirmed });
       }
       if (result.orderStatus !== 'submitted') input.portfolioState.refresh();
-      publishInAppNotification({
-        correlations: [
-          { namespace: 'phoenix-order', value: confirmed.clientOrderId },
-          { namespace: 'solana-transaction', value: result.orderId },
-        ],
-        ...orderSubmissionNotification(confirmed, input.market.baseAsset, result.orderStatus),
-        scopeToken,
-      });
     } catch (cause) {
       stopPlacing();
-      if (abort.signal.aborted) return;
-      if (!(cause instanceof PhoenixCommandPendingError)) {
-        logTradeError('phoenix', 'submission', cause, performance.now() - startedAt);
-      }
       const pending = cause instanceof PhoenixCommandPendingError;
-      const rateLimited = isPhoenixRateLimited(cause);
+      if (pending) {
+        publishInAppNotification({
+          ...orderSubmissionNotification(confirmed, input.market.baseAsset, 'submitted'),
+          correlations: [{ namespace: 'phoenix-order', value: confirmed.clientOrderId }],
+          message: 'Checking the order on Solana.',
+          scopeToken,
+          title: 'Order status pending',
+          toast: 'Order confirming…',
+        });
+      }
+      if (abort.signal.aborted) return;
       if (pending) {
         submittedDraft.current = true;
         input.onOrderSubmitted();
         input.recovery.setPending(true);
         setPhase('indexing');
-      } else {
-        warm.refresh();
-        setPhase('idle');
+        return;
       }
+      logTradeError('phoenix', 'submission', cause, performance.now() - startedAt);
+      const rateLimited = isPhoenixRateLimited(cause);
+      warm.refresh();
+      setPhase('idle');
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: confirmed.clientOrderId }],
         kind: 'trade',
-        outcome: pending ? 'info' : 'error',
-        status: pending ? 'submitted' : 'failed',
-        title: pending ? 'Order status pending' : 'Order failed',
-        toast: pending ? 'Order confirming…' : rateLimited ? PHOENIX_BUSY : 'Order failed',
+        outcome: 'error',
+        status: 'failed',
+        title: 'Order failed',
+        toast: rateLimited ? PHOENIX_BUSY : 'Order failed',
         message: rateLimited ? PHOENIX_BUSY : cause instanceof Error
           ? cause.message
           : `${input.market.baseAsset} order failed.`,

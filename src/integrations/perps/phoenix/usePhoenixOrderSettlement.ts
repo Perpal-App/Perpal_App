@@ -42,19 +42,38 @@ export function usePhoenixOrderSettlement(input: {
           const result = await recoverPhoenixSubmission({ account, apiOrigin, rpcUrl, signer, signal });
           if (result === null || signal.aborted) return;
           const correlation = { namespace: 'phoenix-order', value: result.clientOrderId } as const;
+          const correlations = [correlation, { namespace: 'solana-transaction', value: result.signature }] as const;
+          const current = readInAppNotificationStatus(correlation);
+          if (result.status === 'pending') {
+            if (current === null && result.symbol !== undefined) {
+              publishInAppNotification({
+                correlations,
+                kind: 'trade',
+                message: 'Checking the order on Solana.',
+                outcome: 'info',
+                scopeToken,
+                status: 'submitted',
+                title: 'Order status pending',
+                toast: 'Order confirming…',
+                tokens: [result.symbol],
+                trade: { symbol: result.symbol },
+              });
+            }
+            return;
+          }
           const confirmed = result.status === 'confirmed';
           if (confirmed) {
             onConfirmed(account);
             void refreshPhoenixPortfolioSnapshot({ account, apiOrigin, signal, forceNetwork: true })
               .catch(() => undefined);
           }
-          const current = readInAppNotificationStatus(correlation);
           if (current === 'confirmed' || current === 'filled') return;
           publishInAppNotification({
-            correlations: [correlation, { namespace: 'solana-transaction', value: result.signature }],
+            correlations,
             kind: 'trade',
             message: confirmed ? 'Solana confirmed the transaction.'
-              : result.status === 'failed' ? 'The transaction failed on-chain.' : 'The transaction expired.',
+              : result.status === 'failed' ? 'The transaction failed on-chain.'
+                : result.status === 'rejected' ? 'Solana rejected the order.' : 'The transaction expired.',
             outcome: confirmed ? 'info' : 'error',
             scopeToken,
             status: confirmed ? 'confirmed' : 'failed',

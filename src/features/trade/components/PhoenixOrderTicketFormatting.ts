@@ -139,7 +139,7 @@ export function orderSubmissionNotification(
           : closing ? 'Close order confirmed'
             : change !== null ? 'Position update confirmed' : 'Open order confirmed',
     message: accepted
-      ? `Solana confirmed the ${baseAsset} transaction. Check History for fills.`
+      ? `Solana confirmed the ${baseAsset} order transaction.`
       : `${baseAsset} ${plan.side} order is ${status.replace('_', ' ')}.`,
   };
 }

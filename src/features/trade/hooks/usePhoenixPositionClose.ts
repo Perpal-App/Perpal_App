@@ -168,8 +168,6 @@ export function usePhoenixPositionClose(input: {
         signer,
       });
       stopClosing();
-      if (result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') trackSettlement(plan.clientOrderId);
-      if (abort.signal.aborted) return;
       publishInAppNotification({
         correlations: [
           { namespace: 'phoenix-order', value: plan.clientOrderId },
@@ -178,10 +176,24 @@ export function usePhoenixPositionClose(input: {
         ...orderSubmissionNotification(plan, baseAsset, result.orderStatus),
         scopeToken,
       });
+      if (!abort.signal.aborted && result.orderStatus !== 'rejected' && result.orderStatus !== 'cancelled') {
+        trackSettlement(plan.clientOrderId);
+      }
     } catch (cause) {
       stopClosing();
       const pending = cause instanceof PhoenixCommandPendingError;
-      if (pending && plan !== null && !trackingSettlement) trackSettlement(plan.clientOrderId);
+      if (pending && plan !== null) {
+        publishInAppNotification({
+          ...orderSubmissionNotification(plan, baseAsset, 'submitted'),
+          correlations: [{ namespace: 'phoenix-order', value: plan.clientOrderId }],
+          message: 'Checking the close on Solana.',
+          scopeToken,
+          title: 'Close status pending',
+          toast: 'Close confirming…',
+        });
+        if (!abort.signal.aborted && !trackingSettlement) trackSettlement(plan.clientOrderId);
+        return;
+      }
       if (abort.signal.aborted) return;
       if (plan === null) {
         // Nothing was sent: the close could not be priced.
@@ -192,16 +204,16 @@ export function usePhoenixPositionClose(input: {
         });
         return;
       }
-      if (!pending) logTradeError('phoenix', 'submission', cause, performance.now() - intentStartedAtMs);
+      logTradeError('phoenix', 'submission', cause, performance.now() - intentStartedAtMs);
       publishInAppNotification({
         correlations: [{ namespace: 'phoenix-order', value: plan.clientOrderId }],
         kind: 'trade',
         message: cause instanceof Error ? cause.message : `${baseAsset} position was not closed.`,
-        outcome: pending ? 'info' : 'error',
+        outcome: 'error',
         scopeToken,
-        status: pending ? 'submitted' : 'failed',
-        title: pending ? 'Close status pending' : 'Position not closed',
-        toast: pending ? 'Close confirming…' : `${baseAsset} not closed`,
+        status: 'failed',
+        title: 'Position not closed',
+        toast: `${baseAsset} not closed`,
       });
     } finally {
       // Whatever ended it (already closed, changed, a failed quote), the question does not outlive it.

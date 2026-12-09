@@ -1,3 +1,5 @@
+import type { PositionSummary } from '@ellipsis-labs/rise';
+
 import type {
   PhoenixActivity,
   PhoenixBalanceActivity,
@@ -202,7 +204,42 @@ function correlationKey(
   return `${namespace}:${privateIdentifier(namespace, value)}`;
 }
 
-/** A venue fill as a history row: also used by the market screen's own history. */
+/** A verified position lifecycle, represented once whether open or closed. */
+export function positionHistoryItem(position: PositionSummary): ActivityItem | null {
+  if (position.side === 'unknown' || position.status === 'unknown') return null;
+  const closed = position.status === 'closed';
+  const time = closed ? position.closedAt : position.openedAt;
+  const createdAtMs = time === null ? NaN : Date.parse(time);
+  if (!Number.isFinite(createdAtMs)) return null;
+
+  const symbol = position.marketSymbol.replace(/-PERP$/u, '');
+  const amount = closed ? position.exitSize : position.entrySize;
+  const price = closed ? position.avgExitPrice : position.avgEntryPrice;
+  const size = position.complete && /^\d+(?:\.\d+)?$/u.test(amount)
+    ? `${trimDecimal(amount)} ${symbol}` : null;
+  const priceText = position.complete && price !== null && /^\d+(?:\.\d+)?$/u.test(price) ? usd(price) : null;
+  const pnl = closed && position.complete && /^-?\d+(?:\.\d+)?$/u.test(position.netPnl)
+    ? signedUsd(position.netPnl) : null;
+  return {
+    createdAtMs,
+    detail: size !== null && priceText !== null ? `${size} at ${priceText}` : size,
+    facts: [
+      { label: 'Type', value: 'Perps position' },
+      { label: 'Market', value: symbol },
+      { label: 'Side', value: position.side === 'long' ? 'Long' : 'Short' },
+      ...(size === null ? [] : [{ label: 'Size', value: size }]),
+      ...(priceText === null ? [] : [{ label: closed ? 'Avg. exit price' : 'Avg. entry price', value: priceText }]),
+      ...(pnl === null ? [] : [{ label: 'Net PnL', value: pnl }]),
+    ],
+    id: `position:${position.positionId}`,
+    kind: 'trade',
+    outcome: 'success',
+    title: `${closed ? 'Closed' : 'Opened'} ${symbol} ${position.side}`,
+    value: closed ? pnl : size,
+  };
+}
+
+/** A venue fill as a wallet history row. */
 export function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
   const direction = trade.side.endsWith('long') ? 'long' : 'short';
   const opening = trade.side.startsWith('open');
@@ -235,7 +272,7 @@ export function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
   };
 }
 
-/** A venue order as a history row: also used by the market screen's own history. */
+/** A venue order as a wallet history row. */
 export function orderItem(order: PhoenixOrderActivity): ActivityItem {
   const side = order.side === 'bid' ? 'Buy' : 'Sell';
   const status = words(order.orderStatus).toLowerCase();
@@ -436,3 +473,4 @@ function trimDecimal(value: string): string {
   const body = visibleFraction.length === 0 ? grouped : `${grouped}.${visibleFraction}`;
   return negative ? `-${body}` : body;
 }
+

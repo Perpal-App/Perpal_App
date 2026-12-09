@@ -138,7 +138,8 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
 }): Promise<{
   readonly clientOrderId: string;
   readonly signature: string;
-  readonly status: 'confirmed' | 'failed' | 'expired';
+  readonly status: 'confirmed' | 'failed' | 'expired' | 'pending' | 'rejected';
+  readonly symbol?: string;
 } | null> {
   if (isPhoenixActionInProgress(input.account)) return null;
   const pending = await readPendingTradeAction(input.account, 'phoenix');
@@ -148,19 +149,28 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
     ...input, signature: pending.signature, clientOrderId: pending.idempotencyKey, symbol: pending.orderMarket,
   });
   return withPhoenixAction(input.account, async () => {
-    const result: { order?: { clientOrderId: string; signature: string } } = {};
+    const result: { order?: { clientOrderId: string; signature: string; symbol?: string } } = {};
     const status = await reconcilePendingTradeAction({
       ...input, owner: input.account, provider: 'phoenix',
       onRecord: (record) => {
         if (record.kind === 'phoenix-order') {
-          result.order = { clientOrderId: record.idempotencyKey, signature: record.signature };
+          result.order = {
+            clientOrderId: record.idempotencyKey,
+            signature: record.signature,
+            ...(record.orderMarket === undefined ? {} : { symbol: record.orderMarket }),
+          };
         }
       },
     }).catch((cause: unknown) => {
-      if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') return 'failed' as const;
+      if (cause instanceof TransactionSigningError) {
+        if (cause.code === 'transaction_failed') return 'failed' as const;
+        if (cause.code === 'submission_rejected') return 'rejected' as const;
+      }
       throw cause;
     });
-    return result.order !== undefined && (status === 'confirmed' || status === 'failed' || status === 'expired')
+    return result.order !== undefined &&
+      (status === 'confirmed' || status === 'failed' || status === 'expired' || status === 'rejected' ||
+        (status === 'pending' && result.order.symbol !== undefined))
       ? { ...result.order, status } : null;
   });
 }

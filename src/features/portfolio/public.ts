@@ -3,6 +3,7 @@ export { CardField } from '@/features/portfolio/components/cardForm/CardField';
 export {
   fallbackTradeHistory,
   orderItem as orderActivityItem,
+  positionHistoryItem,
   tradeItem as tradeActivityItem,
   type ActivityItem,
 } from '@/features/portfolio/components/activityItems';
