@@ -240,7 +240,7 @@ export const motion = {
    */
   screen: {
     tab: { fadeMs: 240, fromScale: 0.96 },
-    push: { fadeMs: 280, fromScale: 0.94, spring: { duration: 280, dampingRatio: 1 } },
+    push: { fadeMs: 320, fromScale: 0.96, spring: { duration: 420, dampingRatio: 1 }, exitMs: 220, toScale: 0.97 },
   },
   /**
    * Backdrop slide-up on entry. Ease-out reads as fast-then-smooth: the gradient
@@ -461,6 +461,8 @@ export const motion = {
    * is mostly open; it runs back into the bell over `closeMs` on an ease-in, quicker than it opened.
    */
   notifications: { open: { duration: 380, dampingRatio: 0.86 }, closeMs: 220, contentOutMs: 90 },
+  /** A copy key confirming: the tick pops in on `pop`, holds `holdMs`, and the copy mark fades back over `backMs`. */
+  copied: { pop: { duration: 360, dampingRatio: 0.5 }, holdMs: 1_200, backMs: 180 },
   /** A token card arriving in the picker (a new list, a search result): a short fade, no movement. */
   tokenCard: { fadeMs: 180 },
   /**
@@ -509,7 +511,7 @@ export const motion = {
     /** The selected tab's name: fades in just after the chip starts opening, out quicker. */
     label: { inMs: 180, inDelayMs: 60, outMs: 120 },
     /** The bar leaving while a screen is pushed over the shell: the same spring as `screen.push`. */
-    dismiss: { duration: 280, dampingRatio: 1 },
+    dismiss: { duration: 420, dampingRatio: 1 },
     /**
      * The quick-action menu, a container morph out of the action button (iOS menus grow from their
      * control). `open` stretches the button's circle into the card on a duration-based spring with a

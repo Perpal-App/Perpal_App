@@ -22,7 +22,13 @@ type ScreenEnterProps = PropsWithChildren<{
   /** Duration-based spring for the growth. */
   readonly spring: SpringConfig;
   /** Fade the screen in over this many ms. Leave out when the navigator already fades it. */
-  readonly fadeMs?: number;
+  readonly fadeMs?: number | undefined;
+  /**
+   * Listens for this screen being taken off (a pop), and gets the exit to play: the screen eases a touch
+   * smaller and fades over `exit.ms`, on the UI thread, so going back is the arrival in reverse.
+   */
+  readonly onLeave?: ((leave: () => void) => () => void) | undefined;
+  readonly exit?: { readonly ms: number; readonly toScale: number } | undefined;
 }>;
 
 const FADE_EASING = Easing.out(Easing.cubic);
@@ -40,11 +46,19 @@ const FADE_EASING = Easing.out(Easing.cubic);
  *
  * Reduced motion: no growth; a fading screen still fades, so the change stays visible.
  */
-export function ScreenEnter({ active, children, fadeMs, fromScale, spring }: ScreenEnterProps) {
+export function ScreenEnter({ active, children, exit, fadeMs, fromScale, onLeave, spring }: ScreenEnterProps) {
   const { onAppLayout, phase } = useLaunchMotion();
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(active && !reduceMotion ? 0 : 1);
   const fade = useSharedValue(active && fadeMs !== undefined ? 0 : 1);
+  // 0 while on screen; 1 once it has eased away on a pop.
+  const leaving = useSharedValue(0);
+  useEffect(() => {
+    if (onLeave === undefined || exit === undefined || reduceMotion) return undefined;
+    return onLeave(() => {
+      leaving.set(withTiming(1, { duration: exit.ms, easing: Easing.in(Easing.cubic) }));
+    });
+  }, [exit, leaving, onLeave, reduceMotion]);
   const [settling, setSettling] = useState(false);
   const fadeRun = useRef(0);
   const revealTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -90,8 +104,9 @@ export function ScreenEnter({ active, children, fadeMs, fromScale, spring }: Scr
   }, [active, fade, fadeMs, progress, reduceMotion, releaseTexture, spring]);
 
   const animatedStyle = useAnimatedStyle(() => {
-    const scale = fromScale + (1 - fromScale) * progress.get();
-    return { opacity: fade.get(), transform: [{ scale }] };
+    const out = leaving.get();
+    const scale = (fromScale + (1 - fromScale) * progress.get()) * (1 - (1 - (exit?.toScale ?? 1)) * out);
+    return { opacity: fade.get() * (1 - out), transform: [{ scale }] };
   });
 
   return (

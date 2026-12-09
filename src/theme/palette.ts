@@ -84,12 +84,12 @@ export const light = {
   /** Plain solid surface the sign-in character and brand stand on: a clear but light violet tint. */
   stage: violet[5],
   /**
-   * The sign-in stage, top to bottom, from the brand's own violet scale: a rich lavender at the top
-   * (the launch cover's family, so its fade lands on its own hue) melting through paler steps to near
-   * white where the sheet's cloud meets it, the way the reference's warm tone melts to white. The title,
-   * at the foot, sits on the palest steps.
+   * The sign-in stage, top to bottom, from the brand's own violet scale at very low chroma: almost white
+   * under the status bar, deepening gently to a soft lavender where the sheet's white cloud meets it, so
+   * the cloud reads against it (1.3–1.5:1) and the lavender mascot and logo sit on an airy, quiet field.
+   * Stops are placed by `STAGE_STOPS` in the screen, so the deepest step lands at the cloud.
    */
-  authStage: [violet[7], violet[6], violet[4], violet[2]] as const,
+  authStage: [violet[1], violet[2], violet[4], violet[6]] as const,
   /** The stage's sparkles: solid white, flat. */
   authSparkle: '#FFFFFF',
   sheet: '#FFFFFF',
@@ -156,6 +156,8 @@ export const light = {
    * name, as the user asked. For attribution only; never used for Perpal's own UI.
    */
   coingecko: { parrot: '#8DC63F' },
+  /** Social networks' own marks on white keys (marks, not text; 3:1 needed): X 18.5:1, Telegram 3.0:1, Discord 4.6:1, Farcaster 4.7:1, Reddit 3.4:1, Zora 5.3:1. */
+  social: { x: '#0F1419', telegram: '#229ED9', discord: '#5865F2', farcaster: '#855DCD', reddit: '#FF4500', zora: '#2B5DF0' },
   /**
    * The market chart (`MarketPriceChart`), drawn straight on the page: the line in the 3D objects'
    * green or red at a step that holds 3:1 on the page (green 3.60:1, red 3.66:1), the area under it
@@ -337,6 +339,8 @@ export const light = {
    * highlight only.
    */
   balloon: {
+    /** The Perpal logotype: the mascot's own lavender face and deep side, its shine plain white. */
+    brand: { light: '#FFFFFF', base: '#A78BFA', deep: '#7A5BE6' },
     up: { light: '#5ED58F', base: '#159150', deep: '#0F7A42' },
     down: { light: '#F07A7D', base: '#C9353A', deep: '#A3262A' },
   },

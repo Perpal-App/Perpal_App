@@ -288,7 +288,12 @@ export function ActionCard({
                 <View style={styles.grabber} />
               </View>
               <GestureDetector gesture={scroll}>
+                {/* The scroll view's own frame glides on the card's curve too. Without it, a card that
+                    shrank cut its viewport to the new height on the first frame while the rows inside
+                    were still gliding up from where they were, so the action at the foot vanished under
+                    the viewport's edge for a moment (closing the swap card's details hid Swap). */}
                 <Animated.ScrollView
+                  {...(reduceMotion ? {} : { layout: CARD_RESIZE })}
                   bounces={false}
                   contentContainerStyle={styles.body}
                   keyboardShouldPersistTaps="handled"

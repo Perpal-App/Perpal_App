@@ -20,6 +20,26 @@ export const CHECK_ICONS = {
       <Path d="M8.7 14.4a3.3 3.3 0 0 0 2.4 3.2" fill="none" opacity={0.9} stroke={WHITE} strokeWidth={1.7} {...round} />
     ),
   },
+  // Liquidity across pools: three chunky drops in sky, one large behind and two smaller in front, each
+  // with a white glint low on its left: money pooled in more than one place.
+  drops: {
+    shape: 'M12 2.87C9.98 5.63 7.4 8.49 7.4 11.2a4.6 4.6 0 0 0 9.2 0C16.6 8.49 14.02 5.63 12 2.87ZM6.6 10.25C5.1 12.29 3.2 14.39 3.2 16.4a3.4 3.4 0 0 0 6.8 0C10 14.39 8.1 12.29 6.6 10.25ZM17.6 11.01C16.19 12.93 14.4 14.91 14.4 16.8a3.2 3.2 0 0 0 6.4 0C20.8 14.91 19.01 12.93 17.6 11.01Z',
+    tone: light.object3dSky,
+    details: () => (
+      <G fill="none" {...round}>
+        {/* The two front drops' edges in the deep sky, so they read as in front of the large one. */}
+        <G opacity={0.55} stroke={light.object3dSky.deep} strokeWidth={0.9}>
+          <Path d="M6.6 10.25C5.1 12.29 3.2 14.39 3.2 16.4a3.4 3.4 0 0 0 6.8 0C10 14.39 8.1 12.29 6.6 10.25Z" />
+          <Path d="M17.6 11.01C16.19 12.93 14.4 14.91 14.4 16.8a3.2 3.2 0 0 0 6.4 0C20.8 14.91 19.01 12.93 17.6 11.01Z" />
+        </G>
+        <G opacity={0.9} stroke={WHITE} strokeWidth={1.4}>
+        <Path d="M9.61 11.2a2.39 2.39 0 0 0 1.75 2.3" />
+        <Path d="M4.83 16.4a1.77 1.77 0 0 0 1.29 1.7" />
+        <Path d="M15.94 16.8a1.66 1.66 0 0 0 1.22 1.6" />
+        </G>
+      </G>
+    ),
+  },
   // Recent trades: three rounded bars rising left to right in blue, white caps on their tops: activity.
   activity: {
     shape: 'M5.4 12H7.000000000000001A1.8 1.8 0 0 1 8.8 13.8V19.2A1.8 1.8 0 0 1 7.000000000000001 21H5.4A1.8 1.8 0 0 1 3.6 19.2V13.8A1.8 1.8 0 0 1 5.4 12ZM11.200000000000001 7H12.799999999999999A1.8 1.8 0 0 1 14.6 8.8V19.2A1.8 1.8 0 0 1 12.799999999999999 21H11.200000000000001A1.8 1.8 0 0 1 9.4 19.2V8.8A1.8 1.8 0 0 1 11.200000000000001 7ZM17.0 3.4H18.599999999999998A1.8 1.8 0 0 1 20.4 5.2V19.2A1.8 1.8 0 0 1 18.599999999999998 21H17.0A1.8 1.8 0 0 1 15.2 19.2V5.2A1.8 1.8 0 0 1 17.0 3.4Z',

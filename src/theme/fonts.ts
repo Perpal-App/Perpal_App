@@ -57,11 +57,15 @@ export const typography = scaleTextRoles({
     lineHeight: 38,
     letterSpacing: -0.5,
   },
-  /** A raised brand button's label: Poppins Bold in sentence case. Weight carries the emphasis. */
+  /**
+   * A raised brand button's label: Poppins Bold in sentence case. Weight carries the emphasis. 18 at the
+   * reference phone, a step over iOS's 17 for a full-width primary action, so it holds its weight on the
+   * 52 face and never drops below 15 on the narrowest phone.
+   */
   button: {
     fontFamily: fonts.bold,
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 18,
+    lineHeight: 26,
   },
   /** A compact pill's label (ChunkyButton `size="compact"`): a step down, SemiBold. */
   buttonCompact: {

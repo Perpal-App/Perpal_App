@@ -11,54 +11,54 @@
     read round without losing the flat look. The legs and the idle arm have no cel shade, only
     their gentle gradient. Every soft shadow is a gradient fading to transparent, not a blur
     filter, so it renders the same in a browser and in react-native-svg.
-      light #BCA6FD   base #A78BFA   shade #8C6DF1   deep #7A5BE6
-      inner ear #E9B9F4   lens #C9B8FD   ink #2B2442   tongue #F2A7CF
+      light #C9B8FD   base #B9A2FB   shade #A38AF4   deep #957CEB
+      inner ear #EDC7F6   lens #D4C6FD   ink #2B2442   tongue #F2A7CF
   -->
   <defs>
     <!-- Gentle gradients over the flat tones -->
     <radialGradient id="pc-g-head" gradientUnits="userSpaceOnUse" cx="110" cy="96" r="160">
-      <stop offset="0" stop-color="#BCA6FD"/>
-      <stop offset="0.55" stop-color="#A78BFA"/>
-      <stop offset="1" stop-color="#A083F8"/>
+      <stop offset="0" stop-color="#C9B8FD"/>
+      <stop offset="0.55" stop-color="#B9A2FB"/>
+      <stop offset="1" stop-color="#B39CF9"/>
     </radialGradient>
     <radialGradient id="pc-g-body" gradientUnits="userSpaceOnUse" cx="122" cy="236" r="110">
-      <stop offset="0" stop-color="#B39BFC"/>
-      <stop offset="0.6" stop-color="#A78BFA"/>
-      <stop offset="1" stop-color="#A083F8"/>
+      <stop offset="0" stop-color="#C2AFFD"/>
+      <stop offset="0.6" stop-color="#B9A2FB"/>
+      <stop offset="1" stop-color="#B39CF9"/>
     </radialGradient>
     <linearGradient id="pc-g-shade" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8E70F2"/>
-      <stop offset="1" stop-color="#7A5BE6"/>
+      <stop offset="0" stop-color="#A58DF5"/>
+      <stop offset="1" stop-color="#957CEB"/>
     </linearGradient>
     <linearGradient id="pc-g-arm" gradientUnits="userSpaceOnUse" x1="84" y1="232" x2="104" y2="280">
-      <stop offset="0" stop-color="#B19AFC"/>
-      <stop offset="1" stop-color="#A285F9"/>
+      <stop offset="0" stop-color="#C1AEFD"/>
+      <stop offset="1" stop-color="#B59DFA"/>
     </linearGradient>
     <linearGradient id="pc-g-leg" gradientUnits="userSpaceOnUse" x1="0" y1="294" x2="0" y2="330">
-      <stop offset="0" stop-color="#A385F9"/>
-      <stop offset="1" stop-color="#9373F3"/>
+      <stop offset="0" stop-color="#B59DFA"/>
+      <stop offset="1" stop-color="#A98FF5"/>
     </linearGradient>
     <linearGradient id="pc-g-ear" gradientUnits="userSpaceOnUse" x1="0" y1="32" x2="0" y2="96">
-      <stop offset="0" stop-color="#B9A2FD"/>
-      <stop offset="1" stop-color="#A78BFA"/>
+      <stop offset="0" stop-color="#C7B5FD"/>
+      <stop offset="1" stop-color="#B9A2FB"/>
     </linearGradient>
     <linearGradient id="pc-g-ear-inner" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="86">
-      <stop offset="0" stop-color="#ECBBF3"/>
-      <stop offset="1" stop-color="#D2AEF6"/>
+      <stop offset="0" stop-color="#F0C9F5"/>
+      <stop offset="1" stop-color="#DBBEF8"/>
     </linearGradient>
     <radialGradient id="pc-g-lens" cx="0.4" cy="0.35" r="0.7">
-      <stop offset="0" stop-color="#D6C9FE"/>
-      <stop offset="1" stop-color="#C2B0FD"/>
+      <stop offset="0" stop-color="#DED4FE"/>
+      <stop offset="1" stop-color="#CEC0FD"/>
     </radialGradient>
     <radialGradient id="pc-g-palm" cx="0.35" cy="0.3" r="0.8">
-      <stop offset="0" stop-color="#B7A0FC"/>
-      <stop offset="1" stop-color="#A78BFA"/>
+      <stop offset="0" stop-color="#C5B3FD"/>
+      <stop offset="1" stop-color="#B9A2FB"/>
     </radialGradient>
     <!-- Soft-edged shadows: solid in the middle, fading out at the rim -->
     <radialGradient id="pc-g-chest">
-      <stop offset="0" stop-color="#8C6DF1"/>
-      <stop offset="0.7" stop-color="#8C6DF1"/>
-      <stop offset="1" stop-color="#8C6DF1" stop-opacity="0"/>
+      <stop offset="0" stop-color="#A38AF4"/>
+      <stop offset="0.7" stop-color="#A38AF4"/>
+      <stop offset="1" stop-color="#A38AF4" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="pc-g-ground">
       <stop offset="0" stop-color="#2B2442" stop-opacity="0.2"/>
@@ -113,7 +113,7 @@
 
   <!-- The waving paw, tilted to wave toward the arcs: three small fingers and a thumb, then the
        round palm over their bases -->
-  <g fill="none" stroke="#AD92FB" stroke-width="5.5" stroke-linecap="round">
+  <g fill="none" stroke="#BDA8FC" stroke-width="5.5" stroke-linecap="round">
     <path d="M248.0 207.3 L250.4 199.7"/>
     <path d="M250.9 209.0 L256.6 203.4"/>
     <path d="M252.7 212.0 L260.3 209.6"/>
@@ -142,7 +142,7 @@
   </g>
 
   <!-- Brows, arched above the glasses -->
-  <path d="M76 90 Q98 76 120 85 M180 85 Q202 76 224 90" fill="none" stroke="#7656E3" stroke-width="6" stroke-linecap="round"/>
+  <path d="M76 90 Q98 76 120 85 M180 85 Q202 76 224 90" fill="none" stroke="#9178E9" stroke-width="6" stroke-linecap="round"/>
 
   <!-- Glasses with open, bright eyes: a white eye, a ringed iris, a big catchlight at the top left
        and a small one at the bottom right -->

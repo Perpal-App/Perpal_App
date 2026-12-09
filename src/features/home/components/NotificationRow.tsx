@@ -255,11 +255,12 @@ function FactRow({ fact }: { readonly fact: NotificationFact }) {
           : logo === null ? <Icon3D name={fact.icon} size={FACT_MARK} /> : <TokenLogo size={FACT_MARK} url={logo} />}
       </View>
       <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.factLabel}>{fact.label}</Text>
+      {/* Not selectable: on Android a selectable text ignores its line limit, wrapped and was cut by the
+          row. Two lines at most, for a value that is long at a large text size. */}
       <Text
         maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)}
         ellipsizeMode="tail"
-        numberOfLines={1}
-        selectable
+        numberOfLines={2}
         style={[
           styles.factValue,
           fact.tone === 'down' && styles.factDown,

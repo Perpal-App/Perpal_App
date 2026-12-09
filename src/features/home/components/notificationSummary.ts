@@ -80,7 +80,7 @@ export function summarizeNotification(item: InAppNotification): NotificationSumm
   const state = statusOf(item);
   const status: NotificationFact = { icon: 'info', label: 'Status', value: state.label, status: state.tone };
   const reason: NotificationFact | null = failed
-    ? { icon: 'info', label: 'Reason', value: stale ? 'Did not confirm on Solana' : friendlyNotificationMessage(item.message).replace(/\.$/u, ''), tone: 'down' }
+    ? { icon: 'info', label: 'Reason', value: stale ? 'Did not confirm on Solana' : shortReason(friendlyNotificationMessage(item.message)), tone: 'down' }
     : null;
 
   if (item.kind === 'wallet' && /^swap/iu.test(item.title)) {
@@ -174,4 +174,23 @@ function statusOf(item: InAppNotification): { readonly label: string; readonly t
   if (item.status === 'accepted') return { label: 'Sent', tone: 'done' };
   if (item.status === 'confirmed' || item.status === 'settled' || item.status === 'filled') return { label: 'Complete', tone: 'done' };
   return { label: 'Info', tone: 'info' };
+}
+
+/**
+ * A failure's reason in a few words, the way it reads at a glance: `Quote changed`, `You declined`, `Price
+ * moved too much`. Known causes get their plain phrase; anything else keeps its first clause only (no
+ * "while…", "because…", or the advice that follows), without its full stop.
+ */
+function shortReason(text: string): string {
+  const known: readonly (readonly [RegExp, string])[] = [
+    [/quote (?:changed|moved|stale|expired)/iu, 'Quote changed'],
+    [/slippage|price moved/iu, 'Price moved too much'],
+    [/user rejected|rejected by (?:the )?user|declined|cancell?ed by/iu, 'You declined'],
+    [/blockhash|expired|took too long|did not confirm/iu, 'Took too long'],
+    [/insufficient|not enough/iu, 'Not enough funds'],
+    [/simulat/iu, 'Check failed before sending'],
+  ];
+  for (const [pattern, phrase] of known) if (pattern.test(text)) return phrase;
+  const first = text.split(/[.;:]\s|\s(?:while|because|so|but|when|after|before)\s/iu)[0] ?? text;
+  return first.replace(/[.\s]+$/u, '').slice(0, 40);
 }

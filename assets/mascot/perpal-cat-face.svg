@@ -7,30 +7,30 @@
 
     Each part has its own id, so the splash animation can move it alone: pc-ears, pc-head, pc-brows,
     pc-eye-l, pc-eye-r, pc-glasses, pc-mouth.
-      light #BCA6FD   base #A78BFA   shade #8C6DF1   deep #7A5BE6
-      inner ear #E9B9F4   lens #C9B8FD   ink #2B2442
+      light #C9B8FD   base #B9A2FB   shade #A38AF4   deep #957CEB
+      inner ear #EDC7F6   lens #D4C6FD   ink #2B2442
   -->
   <defs>
     <radialGradient id="pcf-g-head" gradientUnits="userSpaceOnUse" cx="110" cy="96" r="160">
-      <stop offset="0" stop-color="#BCA6FD"/>
-      <stop offset="0.55" stop-color="#A78BFA"/>
-      <stop offset="1" stop-color="#A083F8"/>
+      <stop offset="0" stop-color="#C9B8FD"/>
+      <stop offset="0.55" stop-color="#B9A2FB"/>
+      <stop offset="1" stop-color="#B39CF9"/>
     </radialGradient>
     <linearGradient id="pcf-g-shade" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8E70F2"/>
-      <stop offset="1" stop-color="#7A5BE6"/>
+      <stop offset="0" stop-color="#A58DF5"/>
+      <stop offset="1" stop-color="#957CEB"/>
     </linearGradient>
     <linearGradient id="pcf-g-ear" gradientUnits="userSpaceOnUse" x1="0" y1="32" x2="0" y2="96">
-      <stop offset="0" stop-color="#B9A2FD"/>
-      <stop offset="1" stop-color="#A78BFA"/>
+      <stop offset="0" stop-color="#C7B5FD"/>
+      <stop offset="1" stop-color="#B9A2FB"/>
     </linearGradient>
     <linearGradient id="pcf-g-ear-inner" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="86">
-      <stop offset="0" stop-color="#ECBBF3"/>
-      <stop offset="1" stop-color="#D2AEF6"/>
+      <stop offset="0" stop-color="#F0C9F5"/>
+      <stop offset="1" stop-color="#DBBEF8"/>
     </linearGradient>
     <radialGradient id="pcf-g-lens" cx="0.4" cy="0.35" r="0.7">
-      <stop offset="0" stop-color="#D6C9FE"/>
-      <stop offset="1" stop-color="#C2B0FD"/>
+      <stop offset="0" stop-color="#DED4FE"/>
+      <stop offset="1" stop-color="#CEC0FD"/>
     </radialGradient>
     <linearGradient id="pcf-g-white" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0.6" stop-color="#FFFFFF"/>
@@ -63,7 +63,7 @@
   </g>
 
   <!-- Brows, arched above the glasses -->
-  <path id="pc-brows" d="M76 90 Q98 76 120 85 M180 85 Q202 76 224 90" fill="none" stroke="#7656E3" stroke-width="6" stroke-linecap="round"/>
+  <path id="pc-brows" d="M76 90 Q98 76 120 85 M180 85 Q202 76 224 90" fill="none" stroke="#9178E9" stroke-width="6" stroke-linecap="round"/>
 
   <!-- Eyes: a white eye, a ringed iris, a big catchlight at the top left and a small one at the
        bottom right, behind the tinted lens -->

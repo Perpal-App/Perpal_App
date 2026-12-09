@@ -31,6 +31,9 @@ import { dp } from '@/theme/density';
 const SUCCESS_SHEET_TRAVEL = 48;
 // Height of the cloud the sheet's top edge rises into.
 const HILL = dp(72);
+// Where `light.authStage`'s four steps sit, as a share of the screen: near white across the top third,
+// then a gentle deepening that reaches its softest lavender about where the cloud rises, and holds there.
+const STAGE_STOPS = [0, 0.3, 0.52, 0.68] as const;
 // The brand block rises this far as it fades in, a beat after the character lands.
 const BRAND_TRAVEL = dp(12);
 // Until the sheet reports its height, assume it is tall enough to start fully below the screen.
@@ -125,7 +128,7 @@ export function AuthAccessScreen() {
   const background = (
     <View style={styles.backdrop}>
       {/* The stage's colour, top to bottom, behind the status bar and the mascot. */}
-      <LinearGradient colors={light.authStage} end={{ x: 0.5, y: 1 }} start={{ x: 0.5, y: 0 }} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={light.authStage} end={{ x: 0.5, y: 1 }} locations={STAGE_STOPS} start={{ x: 0.5, y: 0 }} style={StyleSheet.absoluteFill} />
       <Animated.View onLayout={measureBase} style={[styles.backdropBase, baseStyle]} />
     </View>
   );

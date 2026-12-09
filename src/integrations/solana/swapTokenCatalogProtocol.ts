@@ -36,8 +36,9 @@ export type SwapTokenMarketContext = SwapToken & {
   readonly marketCapUsd?: string | null;
   readonly fullyDilutedValueUsd?: string | null;
   readonly totalSupply?: string | null;
+  /** Snapshot only: the 24h price move in percent (`-4.2` is −4.2%), from the deepest pool it is base in. */
+  readonly change24hPct?: number | null;
 };
-
 export type SwapTokenMarketCheck = {
   readonly mint: string;
   readonly asOfMs: number;

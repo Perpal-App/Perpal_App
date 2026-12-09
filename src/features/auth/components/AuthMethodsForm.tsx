@@ -1,13 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { AuthProviderButton } from '@/features/auth/components/AuthProviderButton';
 import { mobileWalletSupported } from '@/integrations/mwa/mobileWallet';
 import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
-import { colors, light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
-
-const WALLET_ICON = dp(30);
+import { light, spacing, typography } from '@/theme/tokens';
 
 type AuthMethodsFormProps = {
   isBusy: boolean;
@@ -26,10 +22,6 @@ export function AuthMethodsForm({
     <View accessibilityLabel="Login or sign up options" style={styles.form}>
       {mobileWalletSupported ? (
         <>
-          <View style={styles.walletTile}>
-            <Icon3D name="wallet" size={WALLET_ICON} />
-            <Text style={styles.walletText}>Opens your Solana wallet app</Text>
-          </View>
           <ChunkyButton
             disabled={isBusy}
             label="Connect wallet"
@@ -65,22 +57,6 @@ const styles = StyleSheet.create({
   form: {
     alignSelf: 'stretch',
     gap: spacing.sm,
-  },
-  walletTile: {
-    minHeight: dp(56),
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderRadius: radii.md,
-    borderCurve: 'continuous',
-    backgroundColor: colors.backgroundTinted,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-  },
-  walletText: {
-    ...typography.bodyCompact,
-    flexShrink: 1,
-    color: light.text,
   },
   divider: {
     flexDirection: 'row',

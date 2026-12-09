@@ -1,9 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import * as Clipboard from 'expo-clipboard';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { LineIcon } from '@/assets/svg/line/LineIcon';
+import { SocialMark, type SocialNetwork } from '@/assets/svg/SocialMark';
+import { CopyKey } from '@/components/ui/CopyKey';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { TokenLogo } from '@/features/portfolio/public';
 import type { SwapTokenProfile } from '@/integrations/solana/swapTokenCatalogProtocol';
@@ -15,6 +15,7 @@ const AVATAR = dp(84);
 const RING = dp(4);
 /** The avatar sits half over the banner's foot, as a profile photo sits over its cover. */
 const OVERLAP = AVATAR / 2;
+const SOCIAL_KEY = dp(40);
 
 export type TokenStat = { readonly value: string; readonly label: string };
 
@@ -32,21 +33,18 @@ export function TokenProfileHeader({ imageUrl, mint, name, profile, stats, symbo
   readonly stats: readonly TokenStat[];
   readonly symbol: string | null;
 }) {
-  const copy = () => {
-    void Clipboard.setStringAsync(mint)
-      .then(() => showAppToast({ outcome: 'success', message: 'Address copied.' }))
-      .catch(() => showAppToast({ outcome: 'error', message: 'Couldn’t copy.' }));
-  };
   const subtitle = [name !== null && name !== symbol ? name : null, ...(profile?.categories.slice(0, 2) ?? [])].filter(Boolean).join(' · ');
-  const links = [
-    profile?.website == null ? null : { key: 'web', icon: 'globe-outline' as const, label: hostOf(profile.website), url: profile.website },
-    profile?.twitter == null ? null : { key: 'x', icon: 'logo-x' as const, label: `@${profile.twitter}`, url: `https://x.com/${profile.twitter}` },
-    profile?.telegram == null ? null : { key: 'tg', icon: 'paper-plane-outline' as const, label: 'Telegram', url: `https://t.me/${profile.telegram}` },
-    profile?.discord == null ? null : { key: 'discord', icon: null, label: 'Discord', url: profile.discord },
-    profile?.farcaster == null ? null : { key: 'farcaster', icon: null, label: 'Farcaster', url: profile.farcaster },
-    profile?.zora == null ? null : { key: 'zora', icon: null, label: 'Zora', url: profile.zora },
-    profile?.reddit == null ? null : { key: 'reddit', icon: null, label: 'Reddit', url: profile.reddit },
+  // The networks as a row of round keys with their own marks, the way a profile lists them; the website
+  // as one line under the bio, as a profile shows its link.
+  const socials: { readonly network: SocialNetwork; readonly label: string; readonly url: string }[] = [
+    profile?.twitter == null ? null : { network: 'x' as const, label: `@${profile.twitter} on X`, url: `https://x.com/${profile.twitter}` },
+    profile?.telegram == null ? null : { network: 'telegram' as const, label: 'Telegram', url: `https://t.me/${profile.telegram}` },
+    profile?.discord == null ? null : { network: 'discord' as const, label: 'Discord', url: profile.discord },
+    profile?.farcaster == null ? null : { network: 'farcaster' as const, label: 'Farcaster', url: profile.farcaster },
+    profile?.reddit == null ? null : { network: 'reddit' as const, label: 'Reddit', url: profile.reddit },
+    profile?.zora == null ? null : { network: 'zora' as const, label: 'Zora', url: profile.zora },
   ].filter((link) => link !== null);
+  const open = (url: string) => void Linking.openURL(url).catch(() => showAppToast({ outcome: 'error', message: 'Couldn’t open the link.' }));
   return (
     <View style={styles.root}>
       <View style={styles.avatar}>
@@ -59,45 +57,49 @@ export function TokenProfileHeader({ imageUrl, mint, name, profile, stats, symbo
             <Icon3D name="shield" size={dp(22)} />
           </View>
         ) : null}
-        <PressableScale
-          accessibilityHint="Copies the token’s mint address"
-          accessibilityLabel="Copy token address"
-          accessibilityRole="button"
-          hitSlop={10}
-          onPress={copy}
-          pressedScale={0.88}
-          style={styles.copy}
-        >
-          <LineIcon color={colors.textSecondary} name="copy" size={dp(18)} />
-        </PressableScale>
+        <CopyKey hint="Copies the token’s mint address" label="Copy token address" value={mint} />
       </View>
       {subtitle === '' ? null : <Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>}
       {profile?.description == null ? null : <Text numberOfLines={4} style={styles.bio}>{profile.description}</Text>}
-      {links.length === 0 ? null : (
-        <View style={styles.links}>
-          {links.map((link) => (
-            <PressableScale
-              accessibilityHint="Opens in your browser"
-              accessibilityLabel={link.label}
-              accessibilityRole="link"
-              key={link.key}
-              onPress={() => void Linking.openURL(link.url).catch(() => showAppToast({ outcome: 'error', message: 'Couldn’t open the link.' }))}
-              pressedScale={0.95}
-              style={styles.link}
-            >
-              {link.icon === null ? null : <Ionicons color={light.link} name={link.icon} size={dp(14)} />}
-              <Text style={styles.linkText}>{link.label}</Text>
-            </PressableScale>
-          ))}
-        </View>
+      {profile?.website == null ? null : (
+        <PressableScale
+          accessibilityHint="Opens in your browser"
+          accessibilityLabel={`Website, ${hostOf(profile.website)}`}
+          accessibilityRole="link"
+          hitSlop={8}
+          onPress={() => open(profile.website ?? '')}
+          pressedScale={0.97}
+          style={styles.website}
+        >
+          <Ionicons color={light.link} name="link" size={dp(16)} />
+          <Text numberOfLines={1} style={styles.websiteText}>{hostOf(profile.website)}</Text>
+        </PressableScale>
       )}
       {stats.length === 0 ? null : (
         <View style={styles.stats}>
           {stats.map((stat) => (
-            <Text accessibilityLabel={`${stat.label}, ${stat.value}`} key={stat.label} style={styles.statLabel}>
+            <Text accessibilityLabel={`${stat.label}, ${stat.value}`} key={stat.label} numberOfLines={1} style={styles.statLabel}>
               <Text style={styles.statValue}>{stat.value}</Text>
               {` ${stat.label}`}
             </Text>
+          ))}
+        </View>
+      )}
+      {socials.length === 0 ? null : (
+        <View style={styles.socials}>
+          {socials.map((social) => (
+            <PressableScale
+              accessibilityHint="Opens in your browser"
+              accessibilityLabel={social.label}
+              accessibilityRole="link"
+              hitSlop={(layout.minTouchTarget - SOCIAL_KEY) / 2}
+              key={social.network}
+              onPress={() => open(social.url)}
+              pressedScale={0.9}
+              style={styles.socialKey}
+            >
+              <SocialMark network={social.network} size={dp(20)} />
+            </PressableScale>
           ))}
         </View>
       )}
@@ -123,27 +125,25 @@ const styles = StyleSheet.create({
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   // Poppins Bold 24, 16.9:1 on the page.
   symbol: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary },
-  copy: { width: dp(28), height: dp(28), alignItems: 'center', justifyContent: 'center' },
   // The name and categories in the secondary ink, 7.1:1 on the page.
-  subtitle: { ...typography.bodyCompact, marginTop: -spacing.xxs, color: colors.textSecondary },
-  // The token's own words, the body face at 15 in the primary ink.
-  bio: { ...typography.body, marginTop: spacing.xxs, color: colors.textPrimary },
-  links: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xxs },
-  // A white pill on the page with the link ink (6.0:1 on white).
-  link: {
-    maxWidth: '100%',
-    minHeight: layout.minTouchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs + dp(2),
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs + dp(2),
-    borderRadius: radii.pill,
-    backgroundColor: light.sheet,
-  },
-  linkText: { ...typography.chipLabel, flexShrink: 1, color: light.link },
+  subtitle: { ...typography.bodyCompact, color: colors.textSecondary },
+  // The token's own words, the body face at 15 in the primary ink, 8 under the name block.
+  bio: { ...typography.body, marginTop: spacing.xs, color: colors.textPrimary },
+  // The website as a profile's link line: the link mark and the host in the link ink (6.0:1 on the page).
+  website: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
+  websiteText: { ...typography.chipLabel, flexShrink: 1, color: light.link },
   // Bold figure, grey word, 16 apart, wrapping on a narrow phone.
-  stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.xxs, marginTop: spacing.xs },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.xxs },
   statValue: { ...typography.rowFigure, color: colors.textPrimary },
   statLabel: { ...typography.bodyCompact, color: colors.textSecondary },
+  // The networks as round white keys on the page, 8 apart, each mark in its own colour; 48 to touch.
+  socials: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xxs },
+  socialKey: {
+    width: SOCIAL_KEY,
+    height: SOCIAL_KEY,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: SOCIAL_KEY / 2,
+    backgroundColor: light.sheet,
+  },
 });

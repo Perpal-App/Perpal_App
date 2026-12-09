@@ -31,6 +31,8 @@ const PATHS = {
   ],
   /** Two rounded sheets, one over the other: copy. */
   copy: ['M9 8.5V6.5a2 2 0 0 1 2-2h6.5a2 2 0 0 1 2 2V13a2 2 0 0 1-2 2h-2', 'M4.5 11a2 2 0 0 1 2-2H13a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V11Z'],
+  /** One tick: done, copied. */
+  check: ['M5 12.6l4.4 4.4L19 7.4'],
   /** Two ticks, one behind the other: mark everything read. */
   readAll: ['M2.8 12.6l4.2 4.2 8.6-8.6', 'M12.2 16l.8.8 8.6-8.6'],
   /** An arc running clockwise round to its arrowhead: try again. */

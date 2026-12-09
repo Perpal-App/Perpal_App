@@ -242,6 +242,8 @@ async function loadCoinGecko(
   }
   const path = input.kind === 'context' ? `tokens/${input.mint}` : 'trending_pools';
   const url = new URL(`/api/v3/onchain/networks/solana/${path}`, config.origin);
+  // The snapshot also takes the token's top pools, for its 24h move.
+  if (input.kind === 'context' && input.view === 'snapshot') url.searchParams.set('include', 'top_pools');
   if (input.kind === 'solana') {
     url.searchParams.set('include', 'base_token,quote_token');
     url.searchParams.set('duration', '24h');
@@ -262,9 +264,32 @@ async function loadCoinGecko(
       marketCapUsd: unsignedDecimal(attributes?.market_cap_usd),
       fullyDilutedValueUsd: unsignedDecimal(attributes?.fdv_usd),
       totalSupply: unsignedDecimal(attributes?.normalized_total_supply),
+      change24hPct: topPoolChange(payload, input.mint),
     } : {}),
     asOfMs: Date.now(),
   } satisfies SwapTokenMarketContext;
+}
+
+/**
+ * The token's 24h price move, from the deepest of its top pools where it is the base token: a pool's
+ * `price_change_percentage` follows its base token's price, so a pool that quotes the token is skipped.
+ */
+function topPoolChange(payload: Record<string, unknown> | null, mint: string): number | null {
+  const tokenId = `solana_${mint}`;
+  let best: { readonly reserve: number; readonly change: number } | null = null;
+  for (const entry of Array.isArray(payload?.included) ? payload.included : []) {
+    const pool = object(entry);
+    if (pool?.type !== 'pool') continue;
+    const base = object(object(object(pool.relationships)?.base_token)?.data)?.id;
+    const attributes = object(pool.attributes);
+    if (base !== tokenId || attributes === null) continue;
+    const raw = object(attributes.price_change_percentage)?.h24;
+    const change = typeof raw === 'string' && /^-?\d{1,9}(?:\.\d{1,12})?$/u.test(raw) ? Number(raw) : NaN;
+    const reserve = Number(unsignedDecimal(attributes.reserve_in_usd) ?? NaN);
+    if (!Number.isFinite(change) || !Number.isFinite(reserve)) continue;
+    if (best === null || reserve > best.reserve) best = { reserve, change };
+  }
+  return best?.change ?? null;
 }
 
 async function readTokenMarketCheck(

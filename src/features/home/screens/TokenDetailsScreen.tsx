@@ -12,7 +12,7 @@ import { TokenProfileHeader } from '@/features/home/components/TokenProfileHeade
 import { TokenProfileNews } from '@/features/home/components/TokenProfileNews';
 import { useSearchTokens } from '@/features/home/hooks/useSearchTokens';
 import { readTokenDetailsSelection } from '@/features/home/tokenDetailsSelection';
-import { DetailGroup, DetailRow, DetailsSkeleton, PoolRow, TradeSplit, type PillTone } from '@/features/home/components/TokenDetailsParts';
+import { DetailGroup, DetailRow, DetailsSkeleton, PoolRow, StatGrid, TradeSplit, type PillTone, type Stat } from '@/features/home/components/TokenDetailsParts';
 import { useSwapTokenHistory } from '@/features/portfolio/public';
 import { NATIVE_MINT } from '@solana/spl-token';
 import { isSwapMint } from '@/integrations/solana/swapExitQuoteProtocol';
@@ -141,18 +141,18 @@ export function TokenDetailsScreen() {
 function TokenMarketSnapshot({ market }: { readonly market: SwapTokenMarketContext }) {
   const { priceUsd, marketCapUsd, fullyDilutedValueUsd, volume24hUsd, totalSupply } = market;
   if (priceUsd == null && marketCapUsd == null && fullyDilutedValueUsd == null && volume24hUsd == null && totalSupply == null) return null;
+  const stats: Stat[] = [
+    marketCapUsd == null ? null : { icon: 'pie' as const, label: 'Market cap', value: formatLiquidity(marketCapUsd), tone: 'violet' as const },
+    fullyDilutedValueUsd == null ? null : { icon: 'gauge' as const, label: 'FDV', value: formatLiquidity(fullyDilutedValueUsd), tone: 'sky' as const },
+    volume24hUsd == null ? null : { icon: 'activity' as const, label: '24h volume', value: formatLiquidity(volume24hUsd), tone: 'green' as const },
+    totalSupply == null ? null : { icon: 'coins' as const, label: 'Supply', value: formatLiquidity(totalSupply).replace('$', ''), tone: 'gold' as const },
+  ].filter((stat) => stat !== null);
   return (
-    <DetailGroup title="Market snapshot">
-      {priceUsd == null ? null : <DetailRow icon="tag" label="Price" note="CoinGecko" value={formatPrice(priceUsd)} />}
-      {marketCapUsd == null ? null : <DetailRow icon="coins" label="Market cap" value={formatLiquidity(marketCapUsd)} />}
-      {fullyDilutedValueUsd == null ? null : (
-        <DetailRow icon="coins" label="Fully diluted value" value={formatLiquidity(fullyDilutedValueUsd)} />
-      )}
-      {volume24hUsd == null ? null : <DetailRow icon="activity" label="24h on-chain volume" value={formatLiquidity(volume24hUsd)} />}
-      {totalSupply == null ? null : (
-        <DetailRow icon="coins" label="Total supply" value={formatLiquidity(totalSupply).replace('$', '')} />
-      )}
-    </DetailGroup>
+    <StatGrid
+      lead={priceUsd == null ? null : { change: market.change24hPct ?? null, label: 'Price', note: '24h · CoinGecko', value: formatPrice(priceUsd) }}
+      stats={stats}
+      title="Market snapshot"
+    />
   );
 }
 

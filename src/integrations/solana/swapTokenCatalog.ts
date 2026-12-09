@@ -75,6 +75,8 @@ export async function fetchSwapTokenContext(
     marketCapUsd: unsignedDecimal(value.marketCapUsd),
     fullyDilutedValueUsd: unsignedDecimal(value.fullyDilutedValueUsd),
     totalSupply: unsignedDecimal(value.totalSupply),
+    change24hPct: typeof value.change24hPct === 'number' && Number.isFinite(value.change24hPct) &&
+      Math.abs(value.change24hPct) < 1e7 ? value.change24hPct : null,
   };
 }
 

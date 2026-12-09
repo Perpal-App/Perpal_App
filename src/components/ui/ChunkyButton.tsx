@@ -13,7 +13,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Loader } from '@/components/feedback/Loader';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
+// Labels grow with the system text size up to this, so a long label still fits the face at the largest setting.
+const LABEL_CAP = textCap(1.2);
 
 // The face sits on a darker lip of the same shape; pressing pushes the face down onto it.
 const LIP = dp(4);
@@ -199,6 +201,7 @@ export function ChunkyButton({
             {icon}
             {label ? (
               <Text
+                maxFontSizeMultiplier={LABEL_CAP}
                 style={[
                   styles.label,
                   size === 'compact' && styles.compactLabel,

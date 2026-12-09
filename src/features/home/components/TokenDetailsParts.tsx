@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton } from '@/components/feedback/Skeleton';
+import { BalloonFigure } from '@/components/ui/BalloonFigure';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
@@ -77,7 +78,7 @@ export function PoolRow({ deepest, dex, dexImageUrl, liquidity, pair, volume }: 
   return (
     <View accessibilityLabel={[dex, pair, `liquidity ${liquidity}`, volume === null ? null : `24 hour volume ${volume}`].filter(Boolean).join(', ')} accessible style={styles.row}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {dexImageUrl === null || dexImageUrl === failedUrl ? <Icon3D name="pool" size={ICON} /> : (
+        {dexImageUrl === null || dexImageUrl === failedUrl ? <Icon3D name="drops" size={ICON} /> : (
           <Image
             cachePolicy="memory-disk"
             contentFit="contain"
@@ -139,6 +140,102 @@ export function TradeSplit({ buys, buyVolume, sells, sellVolume }: {
   );
 }
 
+export type StatTone = 'violet' | 'sky' | 'green' | 'gold' | 'orange';
+export type Stat = { readonly icon: Icon3DName; readonly label: string; readonly value: string; readonly tone: StatTone };
+
+/**
+ * A titled white card of key figures: the lead one across the top, large (the price), and the rest two
+ * abreast under it, each with its 3D mark, its name in its own colour, and its figure bold under it. The
+ * colour names what each figure is at a glance; the figures stay in the primary ink.
+ */
+export function StatGrid({ lead, stats, title }: {
+  readonly lead: {
+    readonly label: string;
+    readonly value: string;
+    readonly note?: string | undefined;
+    /** The 24h move in percent, shown beside the figure in its gain or loss colours. */
+    readonly change?: number | null | undefined;
+  } | null;
+  readonly stats: readonly Stat[];
+  readonly title: string;
+}) {
+  const pairs: Stat[][] = [];
+  for (let index = 0; index < stats.length; index += 2) pairs.push(stats.slice(index, index + 2));
+  return (
+    <View style={styles.group}>
+      <Text accessibilityRole="header" style={styles.groupTitle}>{title}</Text>
+      <View style={styles.statCard}>
+        {lead === null ? null : <LeadFigure {...lead} />}
+        {pairs.map((pair, line) => (
+          <Fragment key={`line-${line}`}>
+            {line === 0 && lead === null ? null : <View style={styles.divider} />}
+            <View style={styles.statLine}>
+              {pair.map((stat) => (
+                <View accessibilityLabel={`${stat.label}, ${stat.value}`} accessible key={stat.label} style={styles.statCell}>
+                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <Icon3D name={stat.icon} size={ICON} />
+                  </View>
+                  <View style={styles.statText}>
+                    <Text numberOfLines={1} style={[styles.statLabel, { color: light.filterTone[stat.tone].ink }]}>{stat.label}</Text>
+                    <Text numberOfLines={1} style={styles.statValue}>{stat.value}</Text>
+                  </View>
+                </View>
+              ))}
+              {pair.length === 1 ? <View style={styles.statCell} /> : null}
+            </View>
+          </Fragment>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The lead figure (the price): its name small, then the figure drawn as the app's round, puffed balloon
+ * figure (`BalloonFigure`) in green after a rise or red after a fall, with the 24h move beside it on a
+ * pill in the same hue, its arrow saying which way. The figure shrinks to fit its line, never wrapping.
+ */
+function LeadFigure({ change, label, note, value }: {
+  readonly change?: number | null | undefined;
+  readonly label: string;
+  readonly note?: string | undefined;
+  readonly value: string;
+}) {
+  const [room, setRoom] = useState(0);
+  const known = change !== undefined && change !== null;
+  const up = !known || change >= 0;
+  const move = known ? `${up ? '▲' : '▼'} ${Math.abs(change).toFixed(2)}%` : null;
+  return (
+    <View
+      accessibilityLabel={`${label}, ${value}${known ? `, ${up ? 'up' : 'down'} ${Math.abs(change).toFixed(2)}% in 24 hours` : ''}`}
+      accessible
+      style={styles.lead}
+    >
+      <View style={styles.leadLabelLine}>
+        <Text style={styles.leadLabel}>{label}</Text>
+        {note === undefined ? null : <Text style={styles.note}>{note}</Text>}
+      </View>
+      <View
+        onLayout={(event) => {
+          const next = Math.floor(event.nativeEvent.layout.width);
+          if (next !== room) setRoom(next);
+        }}
+        style={styles.leadLine}
+      >
+        <BalloonFigure maxWidth={room > 0 ? room - MOVE_ROOM : undefined} size={LEAD_SIZE} text={value} tone={up ? 'up' : 'down'} />
+        {move === null ? null : (
+          <View style={[styles.move, { backgroundColor: up ? light.filterTone.green.fill : light.filterTone.red.fill }]}>
+            <Text numberOfLines={1} style={[styles.moveText, { color: up ? light.filterTone.green.ink : light.filterTone.red.ink }]}>{move}</Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+/** The lead figure's size, and the room kept beside it for the move's pill. */
+const LEAD_SIZE = dp(32);
+const MOVE_ROOM = dp(104);
+
 /** The shapes of the groups while the first read is on its way, so the facts land where they were held. */
 export function DetailsSkeleton() {
   return (
@@ -177,6 +274,22 @@ const styles = StyleSheet.create({
   // The deepest pool's tag: violet ink on its tint, 7.0:1.
   tag: { paddingHorizontal: spacing.xs - dp(2), paddingVertical: 1, borderRadius: radii.pill, backgroundColor: light.filterTone.violet.fill },
   tagText: { ...typography.timelineBadge, color: light.filterTone.violet.ink },
+  statCard: { paddingHorizontal: spacing.md, borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
+  // The lead figure: its name in the secondary ink over Inter Bold 26 (16.9:1 on white).
+  lead: { gap: dp(2), paddingVertical: spacing.md },
+  leadLabelLine: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs },
+  leadLabel: { ...typography.checkSection, color: colors.textSecondary },
+  leadLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xxs },
+  // The move on its hue's tint: green ink 4.9:1, red 5.9:1, its arrow saying which way.
+  move: { flexShrink: 0, paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radii.pill },
+  moveText: typography.tileChip,
+  statLine: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.sm },
+  statCell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  statText: { flex: 1, minWidth: 0, gap: dp(2) },
+  // Each figure's name in its tone's ink on white (violet 8.9, sky 6.9, green 5.7, gold 5.5, orange 5.7).
+  statLabel: { ...typography.checkSection },
+  // Inter Bold 17, tabular, 16.9:1 on white.
+  statValue: { ...typography.assetValue, color: colors.textPrimary },
   pill: { flexShrink: 0, paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radii.pill },
   pillText: typography.tileChip,
   split: { gap: spacing.xs, paddingVertical: spacing.md },
