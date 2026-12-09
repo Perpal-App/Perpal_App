@@ -7,7 +7,7 @@ import { BalloonFigure } from '@/components/ui/BalloonFigure';
 import { ConfirmDialog, type DialogOrigin } from '@/components/ui/ConfirmDialog';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { colors, light, neutral, spacing, typography } from '@/theme/tokens';
-import { dp, sp } from '@/theme/density';
+import { dp, sp, textCap } from '@/theme/density';
 
 /** A label and its figure; `null` while the figure is still being worked out (a placeholder holds it). */
 export type ConfirmRow = {
@@ -39,6 +39,8 @@ export type ConfirmQuestion = {
   };
   /** The control the question was asked from, in window coordinates: the card grows out of it and back. */
   readonly origin?: DialogOrigin;
+  /** Why the action is unavailable, in place of its figures. */
+  readonly message?: string | undefined;
   readonly rows: readonly ConfirmRow[];
   /** The action's label, or the reason it cannot go (shown greyed). */
   readonly confirm: { readonly label: string; readonly enabled: boolean };
@@ -130,8 +132,12 @@ export function ConfirmQuestionHost() {
     >
       <ScrollView contentContainerStyle={styles.groups} style={styles.scroll}>
         {shown.route === undefined ? null : <Route route={shown.route} />}
-        {shown.hero === undefined ? null : <HeroFigure hero={shown.hero} />}
-        {sections(shown.rows).map((group) => (
+        {shown.message === undefined ? (
+          shown.hero === undefined ? null : <HeroFigure hero={shown.hero} />
+        ) : (
+          <Text accessibilityLiveRegion="polite" style={styles.label}>{shown.message}</Text>
+        )}
+        {shown.message === undefined && sections(shown.rows).map((group) => (
           <View key={group.name ?? 'main'} style={styles.group}>
             {group.name === undefined ? null : (
               <Text accessibilityRole="header" style={styles.sectionName}>{group.name}</Text>
@@ -219,6 +225,7 @@ function HeroFigure({ hero }: { readonly hero: NonNullable<ConfirmQuestion['hero
           <BalloonFigure maxWidth={room > 0 ? room - fixed : undefined} size={HERO_SIZE} text={hero.value} tone="up" />
           {hero.unit === undefined ? null : (
             <Text
+              maxFontSizeMultiplier={textCap(1.15)}
               numberOfLines={1}
               onLayout={(event) => {
                 const next = Math.ceil(event.nativeEvent.layout.width);
