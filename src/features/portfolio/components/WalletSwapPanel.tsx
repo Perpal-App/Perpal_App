@@ -27,7 +27,7 @@ import {
 } from '@/features/portfolio/components/walletSwapPresentation';
 import { isPositiveU64String } from '@/integrations/solana/swapExitQuoteProtocol';
 import { submitWalletStablecoinSwap, type WalletStablecoinSwapPlan } from '@/integrations/solana/walletStablecoinSwap';
-import { showAppToast, toastReason } from '@/storage/appToast';
+import { showAppToast, TOAST_MESSAGE_LIMIT, toastReason } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
@@ -134,6 +134,14 @@ export function WalletSwapPanel({
   const lacksSource = insufficientSource || fundingCode === 'insufficient_balance';
   const lacksSol = solBalance === 0n || fundingCode === 'insufficient_sol';
   const fundingBlocked = lacksSource || lacksSol;
+  const sourceShortfall = `Not enough ${from.symbol}.`;
+  const fundingError = !fundingBlocked || controlsLocked || swapInProgress || pickerOpen ||
+    !isPositiveU64String(enteredBaseUnits?.toString()) ? null : lacksSource
+    ? (sourceShortfall.length <= TOAST_MESSAGE_LIMIT ? sourceShortfall : 'Insufficient balance.')
+    : toastReason(prepared.error, 'Not enough SOL for fees.');
+  useEffect(() => {
+    if (fundingError !== null) showAppToast({ outcome: 'error', message: fundingError });
+  }, [fundingError]);
   const quoteUnavailable = estimate === 'unavailable' && origin !== null && session.signer !== null &&
     from.mint !== to.mint && isPositiveU64String(enteredBaseUnits?.toString());
   const quoteToasts = useRef({ draft: '', messages: new Set<string>() });
