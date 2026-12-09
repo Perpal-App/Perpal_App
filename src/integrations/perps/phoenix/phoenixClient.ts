@@ -4,13 +4,19 @@ import { readAppConfig } from '@/config/appConfig';
 
 let connection: { origin: string; client: PhoenixClient } | null = null;
 
+export function disposePhoenixClient(): void {
+  const current = connection;
+  connection = null;
+  current?.client.dispose();
+}
+
 export function phoenixClient(origin: string): PhoenixClient {
   if (connection?.origin === origin) return connection.client;
   const config = readAppConfig();
   if (!config.ok || origin !== config.value.perps.phoenixApiOrigin) {
     throw new Error('Phoenix mainnet configuration is unavailable.');
   }
-  connection?.client.dispose();
+  disposePhoenixClient();
   const client = createPhoenixClient({
     apiUrl: origin,
     rpcUrl: config.value.api.publicRpcUrl,

@@ -60,17 +60,18 @@ export function phoenixInstruction(ix: RiseInstruction): TransactionInstruction 
 }
 
 let verifiedExchange: {
-  readonly origin: string;
+  readonly client: ReturnType<typeof phoenixClient>;
   readonly request: ReturnType<typeof fetchVerifiedExchange>;
   expiresAt: number;
 } | undefined;
 
 export function verifiedPhoenixClient(origin: string): ReturnType<typeof fetchVerifiedExchange> {
-  if (verifiedExchange?.origin === origin && Date.now() < verifiedExchange.expiresAt) {
+  const client = phoenixClient(origin);
+  if (verifiedExchange?.client === client && Date.now() < verifiedExchange.expiresAt) {
     return verifiedExchange.request;
   }
-  const request = fetchVerifiedExchange(origin);
-  const entry = { origin, request, expiresAt: Number.POSITIVE_INFINITY };
+  const request = fetchVerifiedExchange(client);
+  const entry = { client, request, expiresAt: Number.POSITIVE_INFINITY };
   verifiedExchange = entry;
   void request.then(() => {
     entry.expiresAt = Date.now() + 10_000;
@@ -80,11 +81,10 @@ export function verifiedPhoenixClient(origin: string): ReturnType<typeof fetchVe
   return request;
 }
 
-async function fetchVerifiedExchange(origin: string) {
+async function fetchVerifiedExchange(client: ReturnType<typeof phoenixClient>) {
   const config = readAppConfig();
   if (!config.ok) throw new Error('Phoenix configuration is unavailable.');
   const { phoenixCentralState, phoenixProgramId, phoenixVault, usdcMint } = config.value.perps;
-  const client = phoenixClient(origin);
   const keys = await client.api.exchange().getKeys();
   const [canonicalVault, globalConfig] = await Promise.all([
     client.pda.getGlobalVaultAddress({ mint: keys.canonicalMint as Parameters<typeof client.pda.getGlobalVaultAddress>[0]['mint'] }),

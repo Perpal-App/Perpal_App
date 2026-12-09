@@ -4,7 +4,7 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "postinstall": "node patches/expo-router-57-initial-link.mjs && node patches/mobile-wallet-adapter-android.mjs",
+    "postinstall": "node patches/expo-router-57-initial-link.mjs && node patches/mobile-wallet-adapter-android.mjs && node patches/phoenix-rise-socket-close.mjs",
     "start": "expo start --dev-client",
     "start:clear": "expo start --dev-client --clear",
     "android": "expo run:android",
