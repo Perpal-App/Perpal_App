@@ -7,7 +7,7 @@ import { amountFromBaseUnits, formatDetailedUsd } from '@/domain/money/amount';
 import { usePortfolioDigest } from '@/features/portfolio/hooks/usePortfolioDigest';
 import { isSwapMint } from '@/integrations/solana/swapExitQuoteProtocol';
 import {
-  DIGEST_USD_DECIMALS, type DigestCoverage, type DigestDriver,
+  DIGEST_USD_DECIMALS, DIGEST_WINDOW_MS, type DigestCoverage, type DigestDriver,
 } from '@/integrations/solana/portfolioDigestProtocol';
 import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
 import { closeActionCard } from '@/storage/actionCard';
@@ -45,7 +45,10 @@ export function PortfolioDigestSection({ active, metadata }: {
 
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.heading}>Last 7 days</Text>
+      <Text accessibilityRole="header" style={styles.heading}>
+        {report === null || report.endAtMs - report.startAtMs === DIGEST_WINDOW_MS
+          ? 'Last 7 days' : `Since ${dates.format(report.startAtMs)}`}
+      </Text>
       {report === null ? (
         <Text accessibilityLiveRegion="polite" style={styles.note}>
           {loading ? 'Loading performance…' : 'Performance is unavailable'}

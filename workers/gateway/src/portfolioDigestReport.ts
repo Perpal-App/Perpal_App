@@ -28,6 +28,8 @@ export function assembleDigest(input: {
   const unresolved = new Set(ledger.entries.filter(({ kind }) => kind === 'unknown')
     .flatMap((entry) => [...entry.effects.keys()]));
   const parts: DigestDriver[] = [];
+  let spotOpening = 0n;
+  let spotClosing = 0n;
   let spot = 0n;
   let moneyIn = 0n;
   let moneyOut = 0n;
@@ -71,6 +73,8 @@ export function assembleDigest(input: {
 
     const performance = closing - opening - (inflows - outflows + venueFlow);
     verifiedAssets += 1;
+    spotOpening += opening;
+    spotClosing += closing;
     spot += performance;
     moneyIn += inflows;
     moneyOut += outflows;
@@ -84,6 +88,8 @@ export function assembleDigest(input: {
 
   let coverage: DigestCoverage = verifiedAssets < mints.size ? 'partial_spot' : 'spot_only';
   let performance: bigint | null = verifiedAssets === 0 && mints.size > 0 ? null : spot;
+  let openingUsdUnits: string | null = null;
+  let closingUsdUnits: string | null = null;
   if (coverage === 'spot_only' && input.phoenix.length > 0 && input.phoenix.every(({ equity }) => equity !== null)) {
     const equity = input.phoenix.reduce((total, report) => ({
       start: total.start + (report.equity?.start ?? 0n), end: total.end + (report.equity?.end ?? 0n),
@@ -96,13 +102,20 @@ export function assembleDigest(input: {
     const closing = usd(equity.end, endAtMs);
     if (opening !== null && closing !== null && deposits === equity.deposits && withdrawals === equity.withdrawals) {
       const phoenixChange = closing - opening + phoenixFlowUsd;
-      coverage = 'complete';
-      performance = spot + phoenixChange;
-      if (phoenixChange !== 0n) parts.push({ kind: 'phoenix', asset: 'Phoenix', usdUnits: phoenixChange.toString() });
+      const combinedOpening = spotOpening + opening;
+      const combinedClosing = spotClosing + closing;
+      const combinedPerformance = spot + phoenixChange;
+      if (combinedClosing - combinedOpening - moneyIn + moneyOut === combinedPerformance) {
+        coverage = 'complete';
+        performance = combinedPerformance;
+        openingUsdUnits = combinedOpening.toString();
+        closingUsdUnits = combinedClosing.toString();
+        if (phoenixChange !== 0n) parts.push({ kind: 'phoenix', asset: 'Phoenix', usdUnits: phoenixChange.toString() });
+      }
     }
   }
   return {
-    ...base, coverage, performanceUsdUnits: performance?.toString() ?? null,
+    ...base, coverage, openingUsdUnits, closingUsdUnits, performanceUsdUnits: performance?.toString() ?? null,
     moneyInUsdUnits: coverage === 'partial_spot' ? null : moneyIn.toString(),
     moneyOutUsdUnits: coverage === 'partial_spot' ? null : moneyOut.toString(),
     drivers: parts.sort((left, right) => {

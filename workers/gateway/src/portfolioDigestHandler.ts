@@ -7,7 +7,7 @@ import { errorResponse } from './gatewayResponses';
 import { readPhoenixDigest, type DigestWallet } from './portfolioDigestPhoenix';
 import { loadDigestPrices } from './portfolioDigestPrices';
 import { assembleDigest } from './portfolioDigestReport';
-import { NATIVE_SOL_MINT, readDigestLedger } from './portfolioDigestSolana';
+import { digestArchiveFailure, NATIVE_SOL_MINT, readDigestLedger } from './portfolioDigestSolana';
 import type { RequestState } from './requestState';
 
 const MAX_PRICED_ASSETS = 10;
@@ -49,7 +49,8 @@ export async function handlePortfolioDigest(input: {
 
   try {
     const report = await loadReport({
-      env: input.env, signal: input.signal, wallets, provider, phoenixOrigin, phoenixProgram, collateralMint, startAtMs, endAtMs,
+      env: input.env, signal: input.signal, traceId: input.traceId,
+      wallets, provider, phoenixOrigin, phoenixProgram, collateralMint, startAtMs, endAtMs,
     });
     const body = JSON.stringify(report);
     if (report.coverage === 'complete') await input.state.put(cacheKey, body, 120).catch(() => undefined);
@@ -64,6 +65,7 @@ export async function handlePortfolioDigest(input: {
 async function loadReport(input: {
   readonly env: WorkerEnv;
   readonly signal: AbortSignal;
+  readonly traceId: string;
   readonly wallets: readonly DigestWallet[];
   readonly provider: GatewayConfig['providers'][number] | undefined;
   readonly phoenixOrigin: string;
@@ -74,19 +76,29 @@ async function loadReport(input: {
 }) {
   const { wallets, provider, phoenixOrigin, phoenixProgram, collateralMint, startAtMs, endAtMs } = input;
   const window = { startAtMs, endAtMs, signal: AbortSignal.any([input.signal, AbortSignal.timeout(17_000)]) };
-  const phoenixRequest = Promise.all(wallets.map((wallet) => readPhoenixDigest({
-    ...window, wallet, origin: phoenixOrigin,
+  const initialPhoenix = new AbortController();
+  const phoenixFor = (from: number, signal: AbortSignal) => Promise.all(wallets.map((wallet) => readPhoenixDigest({
+    startAtMs: from, endAtMs, signal, wallet, origin: phoenixOrigin,
   }).catch(() => ({ fills: null, equity: null }))));
+  const phoenixRequest = phoenixFor(startAtMs, AbortSignal.any([window.signal, initialPhoenix.signal]));
   const ledger = provider === undefined ? null : await readDigestLedger({
     ...window, owners: wallets.map(({ owner }) => owner), provider, phoenixProgram, collateralMint,
-  }).catch(() => null);
+  }).catch((cause: unknown) => {
+    console.warn('[Portfolio digest archive]', { traceId: input.traceId, ...digestArchiveFailure(cause) });
+    return null;
+  });
+  const verifiedStart = ledger?.startAtMs ?? startAtMs;
   const mints = ledger === null ? [] : [...new Set([NATIVE_SOL_MINT, collateralMint, ...ledger.end.keys(),
     ...ledger.start.keys(), ...ledger.entries.flatMap(({ effects }) => [...effects.keys()]),
   ])].slice(0, MAX_PRICED_ASSETS);
-  const prices = mints.length === 0 ? new Map() :
-    await loadDigestPrices({ ...window, env: input.env, mints }).catch(() => new Map());
+  if (verifiedStart !== startAtMs) initialPhoenix.abort();
+  const [prices, phoenix] = await Promise.all([
+    mints.length === 0 ? Promise.resolve(new Map()) :
+      loadDigestPrices({ ...window, startAtMs: verifiedStart, env: input.env, mints }).catch(() => new Map()),
+    verifiedStart === startAtMs ? phoenixRequest : phoenixFor(verifiedStart, window.signal),
+  ]);
   return assembleDigest({
-    startAtMs, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger, prices, phoenix: await phoenixRequest,
+    startAtMs: verifiedStart, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger, prices, phoenix,
   });
 }
 

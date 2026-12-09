@@ -33,7 +33,7 @@ export function HistoryScreen() {
   const from = Number(params.from);
   const to = Number(params.to);
   const window = useMemo(() => Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
-    from > 0 && to - from === DIGEST_WINDOW_MS ? { from, to } : undefined, [from, to]);
+    from > 0 && to > from && to - from <= DIGEST_WINDOW_MS ? { from, to } : undefined, [from, to]);
   // The list's rows are drawn once the push has landed, not during it: building a screenful of rows
   // while the screen is zooming in is what cost frames. The header and placeholders draw at once.
   const [rowsReady, setRowsReady] = useState(false);

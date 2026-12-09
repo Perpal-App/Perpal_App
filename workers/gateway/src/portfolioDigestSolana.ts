@@ -1,5 +1,6 @@
 import type { ProviderEndpoint } from './providerRouter';
 import { readJsonBody } from './http';
+import { DIGEST_HOUR_MS } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import { JUPITER_SWAP_PROGRAM_ID } from '../../../src/integrations/solana/programIds';
 
@@ -9,11 +10,39 @@ const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 const ACCOUNT_MAINTENANCE = new Set([SYSTEM, TOKEN, TOKEN_2022, ATA,
   'ComputeBudget111111111111111111111111111111', 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr']);
-const DIGEST_PAGE_SIZE = 40;
-const MAX_HISTORY_PAGES = 6;
+const DIGEST_PAGE_SIZE = 80;
+const MAX_HISTORY_PAGES = 8;
 
 export const NATIVE_SOL_MINT = 'So11111111111111111111111111111111111111112';
 const TOKEN_2022_NATIVE_MINT = '9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXejP';
+
+const ARCHIVE_FAILURES = new Set([
+  'Invalid provider data.', 'Invalid provider list.', 'Invalid provider integer.', 'Invalid provider amount.',
+  'Invalid provider mint.', 'Invalid token decimals.', 'Inconsistent token decimals.', 'Invalid portfolio provider response.',
+  'Unexpected token account.', 'Wallet snapshot is behind the report.', 'Invalid transaction signature.',
+  'Unknown wallet balance source.', 'Invalid wallet history cursor.', 'Wallet history exceeded the report window budget.',
+  'Wallet history cannot be reconciled.', 'Wallet balance deltas do not reconcile.', 'Incomplete transaction balances.',
+  'Missing transaction token account.', 'Missing transaction token owner.', 'Token account ownership changed.',
+  'Missing token program.',
+]);
+
+class PortfolioProviderHttpError extends Error {
+  constructor(readonly status: number, readonly retryAfterMs: number | null) {
+    super('Portfolio provider request failed.');
+  }
+}
+
+class ArchiveRpcError extends Error {
+  constructor(readonly method: string, readonly status: number | null, readonly rpcCode: number | null) {
+    super('Wallet archive is unavailable.');
+  }
+}
+
+export function digestArchiveFailure(cause: unknown): Record<string, unknown> {
+  if (cause instanceof ArchiveRpcError) return { method: cause.method, status: cause.status, rpcCode: cause.rpcCode };
+  const known = cause instanceof Error && ARCHIVE_FAILURES.has(cause.message);
+  return { reason: known ? cause.message : cause instanceof Error && cause.name === 'TimeoutError' ? 'timeout' : 'archive_failed' };
+}
 
 export type DigestQuantity = { readonly units: bigint; readonly decimals: number };
 export type DigestHoldings = Map<string, DigestQuantity>;
@@ -35,6 +64,7 @@ export type DigestLedgerEntry = {
 };
 
 export type DigestLedger = {
+  readonly startAtMs?: number;
   readonly start: DigestHoldings;
   readonly end: DigestHoldings;
   readonly entries: readonly DigestLedgerEntry[];
@@ -84,7 +114,12 @@ export async function fetchDigestJson(
   const response = await fetch(url, {
     ...options, redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(6_000)]),
   });
-  if (!response.ok) throw new Error('Portfolio provider request failed.');
+  if (!response.ok) {
+    const header = response.headers.get('retry-after');
+    const delay = header === null ? NaN : /^\d+$/u.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+    await response.body?.cancel().catch(() => undefined);
+    throw new PortfolioProviderHttpError(response.status, Number.isFinite(delay) && delay >= 0 ? delay : null);
+  }
   const body = await readJsonBody(response, maxBytes);
   if (!body.ok) throw new Error('Invalid portfolio provider response.');
   return body.payload;
@@ -101,11 +136,25 @@ export async function readDigestLedger(input: {
 }): Promise<DigestLedger> {
   const { provider, owners, signal, startAtMs, endAtMs } = input;
   const rpc = async (method: string, params: readonly unknown[]) => {
-    const data = record(await fetchDigestJson(provider.url, signal, {
+    const request = () => fetchDigestJson(provider.url, signal, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    }, 3 * 1024 * 1024));
-    if (data.error !== undefined || data.result === undefined) throw new Error('Wallet archive is unavailable.');
+    }, 4 * 1024 * 1024);
+    const response = await request().catch(async (cause: unknown) => {
+      if (!(cause instanceof PortfolioProviderHttpError) || cause.status !== 429 ||
+          (cause.retryAfterMs !== null && cause.retryAfterMs > 2_000)) throw cause;
+      const delay = (cause.retryAfterMs ?? 650) + Math.floor(Math.random() * 250);
+      await scheduler.wait(delay, { signal });
+      return request();
+    }).catch((cause: unknown) => {
+      if (cause instanceof PortfolioProviderHttpError) throw new ArchiveRpcError(method, cause.status, null);
+      throw cause;
+    });
+    const data = record(response);
+    if (data.error !== undefined || data.result === undefined) {
+      const code = (data.error as { code?: unknown } | null | undefined)?.code;
+      throw new ArchiveRpcError(method, null, typeof code === 'number' && Number.isSafeInteger(code) ? code : null);
+    }
     return data.result;
   };
 
@@ -138,11 +187,12 @@ export async function readDigestLedger(input: {
   const start = combineSnapshots(snapshots);
   const end = new Map(start);
   const entries: DigestLedgerEntry[] = [];
-  await Promise.all(owners.map(async (owner) => {
+  const verifiedStarts = await Promise.all(owners.map(async (owner) => {
     let cursor: string | undefined;
+    let oldestAtMs: number | undefined;
     for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
       const result = record(await rpc('getTransactionsForAddress', [owner, {
-        transactionDetails: 'full', encoding: 'jsonParsed', maxSupportedTransactionVersion: 0,
+        transactionDetails: 'full', encoding: 'jsonParsed', maxSupportedTransactionVersion: 1,
         commitment: 'finalized', limit: DIGEST_PAGE_SIZE, sortOrder: 'desc',
         filters: { tokenAccounts: 'balanceChanged', blockTime: { gte: startAtMs / 1000 }, slot: { lte: newest } },
         ...(cursor === undefined ? {} : { paginationToken: cursor }),
@@ -151,9 +201,10 @@ export async function readDigestLedger(input: {
         const tx = record(value);
         const signature = array(record(tx.transaction).signatures)[0];
         if (typeof signature !== 'string' || signature.length > 88) throw new Error('Invalid transaction signature.');
+        const atMs = integer(tx.blockTime) * 1000;
+        oldestAtMs = Math.min(oldestAtMs ?? atMs, atMs);
         if (seen.has(signature)) continue;
         seen.add(signature);
-        const atMs = integer(tx.blockTime) * 1000;
         const slot = integer(tx.slot);
         if (atMs < startAtMs) continue;
         const decoded = decodeTransaction(tx, snapshots, input.phoenixProgram, input.collateralMint);
@@ -169,22 +220,30 @@ export async function readDigestLedger(input: {
         if (atMs < endAtMs) entries.push(decoded.entry);
       }
       const next = result.paginationToken;
-      if (next === null || next === undefined) return;
+      if (next === null || next === undefined) return startAtMs;
       if (typeof next !== 'string' || next === cursor || next.length > 128) throw new Error('Invalid wallet history cursor.');
       cursor = next;
     }
-    throw new Error('Wallet history exceeded the report window budget.');
+    if (oldestAtMs === undefined) throw new Error('Wallet history exceeded the report window budget.');
+    return Math.max(startAtMs, (Math.floor(oldestAtMs / DIGEST_HOUR_MS) + 1) * DIGEST_HOUR_MS);
   }));
 
+  const verifiedStart = Math.max(...verifiedStarts);
+  if (verifiedStart >= endAtMs) throw new Error('Wallet history exceeded the report window budget.');
+  // The partial page can end mid-slot. Move the opening balance past that hour for every wallet.
+  for (const entry of entries) if (entry.atMs < verifiedStart) {
+    for (const [mint, amount] of entry.effects) add(start, mint, amount.units, amount.decimals);
+  }
+  const verifiedEntries = entries.filter((entry) => entry.atMs >= verifiedStart);
   if ([...start.values(), ...end.values()].some(({ units }) => units < 0n)) throw new Error('Wallet history cannot be reconciled.');
   // Compare reconstructed cutoffs against the independent sum of all in-window transaction effects.
   const reconciled = new Map(start);
-  for (const entry of entries) for (const [mint, amount] of entry.effects) add(reconciled, mint, amount.units, amount.decimals);
+  for (const entry of verifiedEntries) for (const [mint, amount] of entry.effects) add(reconciled, mint, amount.units, amount.decimals);
   if (reconciled.size !== end.size || [...reconciled].some(([mint, amount]) =>
     end.get(mint)?.units !== amount.units || end.get(mint)?.decimals !== amount.decimals)) {
     throw new Error('Wallet balance deltas do not reconcile.');
   }
-  return { start, end, entries };
+  return { start, end, entries: verifiedEntries, startAtMs: verifiedStart };
 }
 
 function combineSnapshots(snapshots: WalletSnapshots): DigestHoldings {

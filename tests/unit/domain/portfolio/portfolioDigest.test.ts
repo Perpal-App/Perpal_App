@@ -33,6 +33,7 @@ const input = {
 it('matches internal collateral once, separates external flows and includes network fees', () => {
   expect(assembleDigest(input)).toMatchObject({
     coverage: 'complete', performanceUsdUnits: '8000000', moneyInUsdUnits: '50000000', moneyOutUsdUnits: '20000000',
+    openingUsdUnits: '200000000', closingUsdUnits: '238000000',
     drivers: [
       { kind: 'phoenix', usdUnits: '9000000' },
       { kind: 'fees', usdUnits: '-1000000' },

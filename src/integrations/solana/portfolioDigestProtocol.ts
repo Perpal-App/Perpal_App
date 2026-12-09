@@ -17,6 +17,8 @@ export type PortfolioDigest = {
   readonly endAtMs: number;
   readonly updatedAtMs: number;
   readonly coverage: DigestCoverage;
+  readonly openingUsdUnits?: string | null;
+  readonly closingUsdUnits?: string | null;
   readonly performanceUsdUnits: string | null;
   readonly moneyInUsdUnits: string | null;
   readonly moneyOutUsdUnits: string | null;
@@ -28,9 +30,12 @@ export function parsePortfolioDigest(value: unknown): PortfolioDigest {
   const report = value as Partial<PortfolioDigest> | null;
   if (report === null || typeof report !== 'object' || !Number.isSafeInteger(report.startAtMs) || !Number.isSafeInteger(report.endAtMs) ||
       !Number.isSafeInteger(report.updatedAtMs) || (report.startAtMs ?? 0) <= 0 ||
-      (report.endAtMs ?? 0) - (report.startAtMs ?? 0) !== DIGEST_WINDOW_MS ||
+      (report.endAtMs ?? 0) <= (report.startAtMs ?? 0) ||
+      (report.endAtMs ?? 0) - (report.startAtMs ?? 0) > DIGEST_WINDOW_MS ||
       (report.updatedAtMs ?? 0) < (report.endAtMs ?? 0) ||
       !['complete', 'spot_only', 'partial_spot', 'unavailable'].some((coverage) => coverage === report.coverage) ||
+      (report.openingUsdUnits !== undefined && !isUsdOrNull(report.openingUsdUnits)) ||
+      (report.closingUsdUnits !== undefined && !isUsdOrNull(report.closingUsdUnits)) ||
       !isUsdOrNull(report.performanceUsdUnits) || !isUsdOrNull(report.moneyInUsdUnits) ||
       !isUsdOrNull(report.moneyOutUsdUnits) ||
       (report.phoenixFills !== null && (!Number.isSafeInteger(report.phoenixFills) || (report.phoenixFills ?? -1) < 0)) ||
