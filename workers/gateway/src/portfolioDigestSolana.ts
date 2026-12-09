@@ -126,18 +126,8 @@ export async function fetchDigestJson(
   return body.payload;
 }
 
-export async function readDigestLedger(input: {
-  readonly startAtMs: number;
-  readonly endAtMs: number;
-  readonly owners: readonly string[];
-  readonly provider: ProviderEndpoint;
-  readonly phoenixProgram: string;
-  readonly emberProgram: string;
-  readonly collateralMint: string;
-  readonly signal: AbortSignal;
-}): Promise<DigestLedger> {
-  const { provider, owners, signal, startAtMs, endAtMs } = input;
-  const rpc = async (method: string, params: readonly unknown[]) => {
+function digestArchiveRpc(provider: ProviderEndpoint, signal: AbortSignal) {
+  return async (method: string, params: readonly unknown[]) => {
     const request = () => fetchDigestJson(provider.url, signal, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -159,7 +149,34 @@ export async function readDigestLedger(input: {
     }
     return data.result;
   };
+}
 
+/** The first successful appearance in finalized history, with no reporting-window filter. */
+export async function readDigestTraderFirstActivity(
+  provider: ProviderEndpoint,
+  trader: string,
+  signal: AbortSignal,
+): Promise<number | null> {
+  const result = record(await digestArchiveRpc(provider, signal)('getTransactionsForAddress', [trader, {
+    transactionDetails: 'signatures', commitment: 'finalized', sortOrder: 'asc', limit: 1,
+    filters: { status: 'succeeded' },
+  }]));
+  const rows = array(result.data);
+  return rows.length === 1 ? integer(record(rows[0]).blockTime) * 1000 : null;
+}
+
+export async function readDigestLedger(input: {
+  readonly startAtMs: number;
+  readonly endAtMs: number;
+  readonly owners: readonly string[];
+  readonly provider: ProviderEndpoint;
+  readonly phoenixProgram: string;
+  readonly emberProgram: string;
+  readonly collateralMint: string;
+  readonly signal: AbortSignal;
+}): Promise<DigestLedger> {
+  const { provider, owners, signal, startAtMs, endAtMs } = input;
+  const rpc = digestArchiveRpc(provider, signal);
   const snapshots: WalletSnapshots = new Map(await Promise.all(owners.map(async (owner) => {
     const groups = await Promise.all([SYSTEM, TOKEN, TOKEN_2022].map(async (program) => {
       const response = record(program === SYSTEM
@@ -330,7 +347,8 @@ function decodeTransaction(
       const sol = economic.get(NATIVE_SOL_MINT);
       const direct = classifyPlainTransfers(instructions.filter(({ programId }) => maintenance(programId)), snapshots, tokenAccounts);
       if (direct !== null && direct.transfers.size === 0 &&
-          (sol === undefined || allInstructions.some(isAccountMaintenance))) {
+          (sol === undefined || allInstructions.some(isAccountMaintenance) ||
+            sol.units === -phoenixRegistrationRent(inner, snapshots, phoenixProgram))) {
         if (collateral !== undefined) external.set(collateralMint, collateral);
         rent = sol?.units ?? 0n;
         kind = 'phoenix';
@@ -362,6 +380,29 @@ function isAccountMaintenance(instruction: Wire): boolean {
   return ((instruction.programId === SYSTEM || instruction.programId === ATA) &&
     ['create', 'createIdempotent', 'createAccount', 'createAccountWithSeed'].includes(String(parsed?.type))) ||
     ((instruction.programId === TOKEN || instruction.programId === TOKEN_2022) && parsed?.type === 'closeAccount');
+}
+
+/** Phoenix can fund, allocate, and assign a trader account in separate System instructions. */
+function phoenixRegistrationRent(instructions: readonly Wire[], snapshots: WalletSnapshots, phoenixProgram: string): bigint {
+  const allocations = new Set<string>();
+  const assigned = new Set<string>();
+  const transfers: { readonly destination: string; readonly lamports: bigint }[] = [];
+  for (const { programId, parsed } of instructions) {
+    if (programId !== SYSTEM) continue;
+    const instruction = parsed as { type?: unknown; info?: Wire } | undefined;
+    const info = instruction?.info;
+    if (typeof info?.account === 'string') {
+      if (instruction?.type === 'allocate' && typeof info.space === 'number' && info.space > 0) allocations.add(info.account);
+      if (instruction?.type === 'assign' && info.owner === phoenixProgram && allocations.has(info.account)) {
+        assigned.add(info.account);
+      }
+    }
+    if (instruction?.type === 'transfer' && typeof info?.source === 'string' && snapshots.has(info.source) &&
+        typeof info.destination === 'string' && !snapshots.has(info.destination)) {
+      transfers.push({ destination: info.destination, lamports: magnitude(info.lamports) });
+    }
+  }
+  return transfers.reduce((sum, transfer) => sum + (assigned.has(transfer.destination) ? transfer.lamports : 0n), 0n);
 }
 
 /** An account created and closed in one swap can be absent from both token balance snapshots. */

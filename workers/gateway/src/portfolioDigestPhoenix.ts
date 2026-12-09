@@ -20,16 +20,17 @@ type PhoenixRead = {
   readonly startAtMs: number;
   readonly endAtMs: number;
   readonly signal: AbortSignal;
+  readonly readFirstActivity?: () => Promise<number | null>;
 };
 
 const UNINITIALIZED_EQUITY = { start: 0n, end: 0n, deposits: 0n, withdrawals: 0n } as const;
 
 export async function readPhoenixDigest(input: PhoenixRead): Promise<PhoenixDigest> {
-  const { origin, signal, wallet, startAtMs, endAtMs } = input;
+  const { origin, signal, wallet, startAtMs, endAtMs, readFirstActivity } = input;
   const get = (path: string) => fetchDigestJson(new URL(path, origin), signal);
   const [completed, equity] = await Promise.all([
     readCompletedPhoenixPositions(get, wallet.owner, startAtMs, endAtMs).catch(() => null),
-    readEquity(get, wallet, startAtMs, endAtMs).catch(() => null),
+    readEquity(get, wallet, startAtMs, endAtMs, readFirstActivity).catch(() => null),
   ]);
   return { completed: completed ?? (equity === UNINITIALIZED_EQUITY ? { count: 0, netPnl: 0n } : null), equity };
 }
@@ -39,6 +40,7 @@ async function readEquity(
   wallet: DigestWallet,
   startAtMs: number,
   endAtMs: number,
+  readFirstActivity?: () => Promise<number | null>,
 ): Promise<PhoenixDigest['equity']> {
   const state = record(await get(`/v1/trader/state/${wallet.owner}?traderPdaIndex=0`));
   if (state.authority !== wallet.owner || state.traderPdaIndex !== 0) throw new Error('Unexpected Phoenix authority.');
@@ -64,21 +66,32 @@ async function readEquity(
       identity.traderPdaIndex !== 0 || identity.traderSubaccountIndex !== 0) {
     return null;
   }
-  const start = phoenixEquityAt(history, startAtMs);
   const end = phoenixEquityAt(history, endAtMs);
-  if (start === null || end === null) return null;
+  if (end === null) return null;
+  let start = phoenixEquityAt(history, startAtMs);
+  if (start === null && readFirstActivity !== undefined) {
+    const firstAtMs = await readFirstActivity();
+    if (firstAtMs !== null && firstAtMs >= startAtMs && firstAtMs < endAtMs) start = 0n;
+  }
+  if (start === null) return null;
 
   let deposits = 0n;
   let withdrawals = 0n;
   for (const row of collateral) {
     if (Number(row.traderPdaIndex) !== 0 || Number(row.traderSubaccountIndex) !== 0 ||
         (row.eventType !== 'deposit' && row.eventType !== 'withdrawal')) return null;
-    const amount = quoteUnits(row.amount);
+    const amount = collateralBaseUnits(row.amount);
     const magnitude = amount < 0n ? -amount : amount;
     if (row.eventType === 'deposit') deposits += magnitude;
     else withdrawals += magnitude;
   }
   return { start, end, deposits, withdrawals };
+}
+
+function collateralBaseUnits(value: unknown): bigint {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return BigInt(value);
+  if (typeof value === 'string' && /^-?\d{1,20}$/u.test(value)) return BigInt(value);
+  throw new Error('Invalid Phoenix collateral amount.');
 }
 
 function timestamp(value: unknown): number {

@@ -6,6 +6,7 @@ import { fetchDigestJson, NATIVE_SOL_MINT, record, type DigestQuantity } from '.
 const PRICE_DECIMALS = 18;
 const MAX_MARK_AGE = 3 * DIGEST_HOUR_MS;
 const PRICE_CACHE = 'perpal-digest-prices-v1';
+const SOLANA_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 
 type Mark = { readonly atMs: number; readonly price: string };
 export type DigestPrices = ReadonlyMap<string, readonly Mark[]>;
@@ -46,10 +47,11 @@ export async function loadDigestPrices(input: {
   const config = resolveCoinGeckoConfig(input.env);
   const cache = await caches.open(PRICE_CACHE);
   const results = await Promise.allSettled(input.mints.map(async (mint) => {
-    const native = mint === NATIVE_SOL_MINT;
-    const url = new URL(native ? '/api/v3/coins/solana/market_chart/range'
-      : `/api/v3/onchain/networks/solana/tokens/${mint}/ohlcv/hour`, config.origin);
-    if (native) {
+    // The token endpoint uses one pool and skips hours without swaps. Price canonical USDC by its coin ID.
+    const coinId = mint === NATIVE_SOL_MINT ? 'solana' : mint === SOLANA_USDC_MINT ? 'usd-coin' : null;
+    const url = new URL(coinId === null ? `/api/v3/onchain/networks/solana/tokens/${mint}/ohlcv/hour`
+      : `/api/v3/coins/${coinId}/market_chart/range`, config.origin);
+    if (coinId !== null) {
       url.searchParams.set('vs_currency', 'usd');
       url.searchParams.set('from', String((input.startAtMs - MAX_MARK_AGE) / 1000));
       url.searchParams.set('to', String(input.endAtMs / 1000));
@@ -66,12 +68,12 @@ export async function loadDigestPrices(input: {
       accept: 'application/json',
       ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
     } }));
-    const raw = native ? body.prices : record(record(body.data).attributes).ohlcv_list;
+    const raw = coinId === null ? record(record(body.data).attributes).ohlcv_list : body.prices;
     if (!Array.isArray(raw) || raw.length > 400) throw new Error('Invalid price history.');
     const marks = raw.flatMap((item): Mark[] => {
       if (!Array.isArray(item) || !Number.isSafeInteger(item[0])) return [];
-      const atMs = native ? item[0] : item[0] * 1000 + DIGEST_HOUR_MS;
-      const value = native ? item[1] : item[4];
+      const atMs = coinId === null ? item[0] * 1000 + DIGEST_HOUR_MS : item[0];
+      const value = coinId === null ? item[4] : item[1];
       if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value >= 1e15 ||
           atMs > input.endAtMs || atMs < input.startAtMs - MAX_MARK_AGE) return [];
       const price = value.toFixed(PRICE_DECIMALS);

@@ -1,6 +1,6 @@
 import { DIGEST_HOUR_MS, DIGEST_WINDOW_MS } from '@/integrations/solana/portfolioDigestProtocol';
 import { JUPITER_SWAP_PROGRAM_ID } from '@/integrations/solana/programIds';
-import { phoenixEquityAt, readCompletedPhoenixPositions } from '../../../../workers/gateway/src/portfolioDigestPhoenix';
+import { phoenixEquityAt, readCompletedPhoenixPositions, readPhoenixDigest } from '../../../../workers/gateway/src/portfolioDigestPhoenix';
 import type { DigestPrices } from '../../../../workers/gateway/src/portfolioDigestPrices';
 import { assembleDigest } from '../../../../workers/gateway/src/portfolioDigestReport';
 import { NATIVE_SOL_MINT, readDigestLedger, type DigestHoldings, type DigestLedgerEntry } from '../../../../workers/gateway/src/portfolioDigestSolana';
@@ -200,4 +200,39 @@ it('uses only the Phoenix bucket ending one second before the wallet cutoff', ()
   const later = { timestamp: cutoff + 3600, startTime: cutoff, endTime: cutoff + 3599, value: 100 };
   expect(phoenixEquityAt([valid, later], endAtMs)).toBe(34_000_000n);
   expect(phoenixEquityAt([later], endAtMs)).toBeNull();
+});
+
+it.each([true, false])('uses zero opening equity only when finalized trader activity starts inside the window (%s)', async (newTrader) => {
+  const wallet = { owner: 'owner', trader: 'trader' };
+  const cutoff = endAtMs / 1000;
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const path = new URL(String(url)).pathname;
+    const body = path.startsWith('/v1/trader/state/') ? {
+      authority: wallet.owner, traderPdaIndex: 0,
+      snapshot: { subaccounts: [{ subaccountIndex: 0, escrowRequests: [], spotCollaterals: [] }] },
+    } : path.startsWith('/v1/view/trader/') ? {
+      traderKey: wallet.trader, authority: wallet.owner, traderPdaIndex: 0, traderSubaccountIndex: 0,
+    } : path.endsWith('/portfolio-values') ? [
+      { timestamp: cutoff, startTime: cutoff - 3600, endTime: cutoff - 1, value: 34 },
+    ] : path.endsWith('/collateral-history') ? {
+      data: [
+        { eventType: 'deposit', amount: 451665, slot: 2, slotIndex: 0, eventIndex: 0,
+          timestamp: startAtMs / 1000 + 3600, traderPdaIndex: 0, traderSubaccountIndex: 0 },
+        { eventType: 'withdrawal', amount: '-150000', slot: 3, slotIndex: 0, eventIndex: 0,
+          timestamp: startAtMs / 1000 + 7200, traderPdaIndex: 0, traderSubaccountIndex: 0 },
+      ],
+      hasMore: false,
+    } : { data: [], hasMore: false };
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  });
+  try {
+    const report = await readPhoenixDigest({
+      origin: 'https://phoenix.test', wallet, startAtMs, endAtMs, signal: new AbortController().signal,
+      readFirstActivity: async () => newTrader ? startAtMs + DIGEST_HOUR_MS : startAtMs - DIGEST_HOUR_MS,
+    });
+    expect(report.equity).toEqual(newTrader
+      ? { start: 0n, end: 34_000_000n, deposits: 451_665n, withdrawals: 150_000n } : null);
+  } finally {
+    fetch.mockRestore();
+  }
 });

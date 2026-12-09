@@ -5,9 +5,9 @@ import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtoc
 import type { GatewayConfig, WorkerEnv } from './env';
 import { errorResponse } from './gatewayResponses';
 import { readPhoenixDigest, type DigestWallet } from './portfolioDigestPhoenix';
-import { loadDigestPrices, type DigestPrices } from './portfolioDigestPrices';
+import { digestValue, loadDigestPrices, type DigestPrices } from './portfolioDigestPrices';
 import { assembleDigest } from './portfolioDigestReport';
-import { digestArchiveFailure, NATIVE_SOL_MINT, readDigestLedger } from './portfolioDigestSolana';
+import { digestArchiveFailure, NATIVE_SOL_MINT, readDigestLedger, readDigestTraderFirstActivity } from './portfolioDigestSolana';
 import type { RequestState } from './requestState';
 
 const MAX_PRICED_ASSETS = 10;
@@ -38,7 +38,7 @@ export async function handlePortfolioDigest(input: {
   const started = performance.now();
   const endAtMs = Math.floor((Date.now() - 120_000) / DIGEST_HOUR_MS) * DIGEST_HOUR_MS;
   const startAtMs = endAtMs - DIGEST_WINDOW_MS;
-  const cacheKey = `digest:v3:${endAtMs}:${input.bodyHash}`;
+  const cacheKey = `digest:v4:${endAtMs}:${input.bodyHash}`;
   const lockKey = 'digest:in-flight';
   try {
     const cached = await input.state.get(cacheKey);
@@ -81,6 +81,7 @@ async function loadReport(input: {
   const initialPhoenix = new AbortController();
   const phoenixFor = (from: number, signal: AbortSignal) => Promise.all(wallets.map((wallet) => readPhoenixDigest({
     startAtMs: from, endAtMs, signal, wallet, origin: phoenixOrigin,
+    ...(provider === undefined ? {} : { readFirstActivity: () => readDigestTraderFirstActivity(provider, wallet.trader, signal) }),
   }).catch(() => ({ completed: null, equity: null }))));
   const phoenixRequest = phoenixFor(startAtMs, AbortSignal.any([window.signal, initialPhoenix.signal]));
   const noPrices: DigestPrices = new Map();
@@ -107,10 +108,26 @@ async function loadReport(input: {
     additionalMints.length === 0 ? noPrices : readPrices(additionalMints),
     verifiedStart === startAtMs ? phoenixRequest : phoenixFor(verifiedStart, window.signal),
   ]);
-  return assembleDigest({
+  const prices: DigestPrices = new Map([...commonPrices, ...additionalPrices]);
+  const report = assembleDigest({
     startAtMs: verifiedStart, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger,
-    prices: new Map([...commonPrices, ...additionalPrices]), phoenix,
+    prices, phoenix,
   });
+  if (ledger !== null && report.coverage !== 'complete') {
+    const missingMarks = (holdings: typeof ledger.start, atMs: number) =>
+      [...holdings].filter(([mint, quantity]) => digestValue(prices, mint, quantity, atMs) === null).length;
+    console.warn('[Portfolio digest coverage]', {
+      traceId: input.traceId,
+      coverage: report.coverage,
+      solMarks: prices.get(NATIVE_SOL_MINT)?.length ?? 0,
+      usdcMarks: prices.get(collateralMint)?.length ?? 0,
+      unpricedOpeningAssets: missingMarks(ledger.start, verifiedStart),
+      unpricedClosingAssets: missingMarks(ledger.end, endAtMs),
+      unclassifiedEntries: ledger.entries.filter(({ kind }) => kind === 'unknown').length,
+      missingPhoenixEquity: phoenix.filter(({ equity }) => equity === null).length,
+    });
+  }
+  return report;
 }
 
 function digestBody(report: PortfolioDigest): string {
