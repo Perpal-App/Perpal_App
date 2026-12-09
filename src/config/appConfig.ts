@@ -11,6 +11,7 @@ export type SolanaCluster = 'mainnet';
 export type AppConfig = {
   readonly cluster: SolanaCluster;
   readonly privy: PrivyPublicConfig;
+  readonly mobileWalletOrigin: string | null;
   readonly perps: {
     readonly phoenixApiOrigin: string;
     readonly phoenixAssetOrigin: string;
@@ -108,6 +109,18 @@ function validatePath(
   }
 
   return raw;
+}
+
+function validateMobileWalletOrigin(raw: string, issues: ConfigIssue[]): string | null {
+  if (raw.length === 0) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === 'https:' && url.port === '' && url.href === `${url.origin}/`) return url.origin;
+  } catch {
+    // Report only the field name and required URL format.
+  }
+  issues.push({ variable: 'EXPO_PUBLIC_MWA_IDENTITY_ORIGIN', problem: 'must be an HTTPS website origin' });
+  return null;
 }
 
 function validateAddress(
@@ -222,6 +235,7 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
   }
 
   const origin = validateOrigin(raw.apiOrigin, issues);
+  const mobileWalletOrigin = validateMobileWalletOrigin(raw.mobileWalletOrigin ?? '', issues);
   const rpcPath = validatePath(raw.rpcPath, 'EXPO_PUBLIC_RPC_PATH', issues);
   const publicRpcPath = validatePath(
     raw.publicRpcPath,
@@ -316,6 +330,7 @@ export function parseAppConfig(raw: RawAppEnv): AppConfigResult {
     value: {
       cluster: 'mainnet',
       privy: { appId: raw.privyAppId, clientId: raw.privyClientId },
+      mobileWalletOrigin,
       perps: {
         phoenixApiOrigin,
         phoenixAssetOrigin,

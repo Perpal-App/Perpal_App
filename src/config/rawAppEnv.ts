@@ -1,6 +1,7 @@
 export type RawAppEnv = {
   readonly cluster: string;
   readonly apiOrigin: string;
+  readonly mobileWalletOrigin?: string;
   readonly rpcPath: string;
   readonly publicRpcPath: string;
   readonly marketDataPath: string;
@@ -27,6 +28,7 @@ export function readRawAppEnv(): RawAppEnv {
   return {
     cluster: process.env.EXPO_PUBLIC_SOLANA_CLUSTER?.trim() ?? '',
     apiOrigin: process.env.EXPO_PUBLIC_API_ORIGIN?.trim() ?? '',
+    mobileWalletOrigin: process.env.EXPO_PUBLIC_MWA_IDENTITY_ORIGIN?.trim() ?? '',
     rpcPath: process.env.EXPO_PUBLIC_RPC_PATH?.trim() ?? '',
     publicRpcPath: process.env.EXPO_PUBLIC_PUBLIC_RPC_PATH?.trim() ?? '',
     marketDataPath: process.env.EXPO_PUBLIC_MARKET_DATA_PATH?.trim() ?? '',

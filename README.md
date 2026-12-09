@@ -20,6 +20,12 @@ On Android, **Connect wallet** opens the external wallet through Mobile Wallet A
 
 The selected wallet remains the signer for swaps, sends, and Phoenix transactions. Sign-in approval and transaction approval are separate. Google and X sign-in use Privy.
 
+### Android wallet identity
+
+The EAS preview and production profiles set `EXPO_PUBLIC_MWA_IDENTITY_ORIGIN=https://www.perpal.xyz`. MWA uses that origin for the wallet identity and the Sign In With Solana message. `EXPO_PUBLIC_API_ORIGIN` continues to route API traffic to the gateway. If the wallet origin is unset, the app uses the gateway origin as before. Changing the wallet origin requires existing external-wallet users to reconnect once.
+
+Serve `/.well-known/assetlinks.json` directly over HTTPS on the configured host with HTTP 200 and `Content-Type: application/json`. The statement must associate `com.perpal.app` with the SHA-256 signing certificate of the distributed APK. Use the certificate from the installed distribution if it re-signs the app, and include each trusted release certificate that users actually install. Verify the connection prompt and signed sign-in on a fresh wallet connection. [MWA identity verification](https://github.com/solana-mobile/mobile-wallet-adapter/blob/main/spec/spec.md#dapp-identity-verification) · [Android Digital Asset Links](https://developer.android.com/training/app-links/configure-assetlinks)
+
 ## Features
 
 - Connect an existing Solana wallet on Android, or sign in with Google or X to use a Privy wallet.
