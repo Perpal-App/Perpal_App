@@ -21,7 +21,7 @@ import {
   SettingsGroup,
   SettingsRow,
 } from '@/features/account/components/SettingsList';
-import { useAppAuth } from '@/integrations/mwa/useAppAuth';
+import { FALLBACK_PROFILE_NAME, useAppAuth, useAppProfileJoinedAt, useAppProfileName } from '@/integrations/mwa/useAppAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { showAppToast, toastReason } from '@/storage/appToast';
@@ -36,6 +36,8 @@ const X_URL = 'https://x.com/PerpalApp';
 /** Profile identity, support, and account settings. */
 export function AccountScreen() {
   const auth = useAppAuth();
+  const name = useAppProfileName(auth);
+  const joinedAtMs = useAppProfileJoinedAt(auth);
   const wallet = useWalletProvisioning();
   const session = useTradingSession();
   const config = readAppConfig();
@@ -54,7 +56,7 @@ export function AccountScreen() {
   const version = Application.nativeApplicationVersion ?? 'Unavailable';
 
   const confirmRecovery = async () => {
-    const recover = recoveryOpen ? session.recover : session.restorePreviousWallet;
+    const recover = session.recover;
     if (walletActionLoading || recover === null) return;
     setWalletActionLoading(true);
     try {
@@ -104,14 +106,14 @@ export function AccountScreen() {
     ? { label: 'Restore account access', onPress: () => void wallet.retry() }
     : session.recovery !== null
       ? { label: 'Review account recovery', onPress: () => setRecoveryOpen(true) }
-      : session.status === 'error'
+      : session.status === 'error' || session.error !== null
         ? { label: 'Retry wallet access', onPress: session.retryRestore }
         : null;
   return (
     <AppScreen background={<ProfileBackdrop />} bleedBottom contentContainerStyle={styles.content}>
       <ProfileHeader
         address={wallet.address}
-        name={auth.displayName}
+        name={name ?? FALLBACK_PROFILE_NAME}
         onEditName={auth.accountKey === null ? undefined : (x, y) => {
           setNameEditFrom({ x, y });
           setNameEditOpen(true);
@@ -119,7 +121,7 @@ export function AccountScreen() {
         stats={{
           progress: LESSON_PROGRESS_PLACEHOLDER,
           trades,
-          joinedAtMs: auth.profile.joinedAtMs,
+          joinedAtMs,
         }}
       >
 
@@ -161,15 +163,6 @@ export function AccountScreen() {
 
         <RiseInView animateLayout delay={motion.rise.stagger * 2} style={gutter}>
           <SettingsGroup title="Account">
-            {session.restorePreviousWallet !== null || (walletActionLoading && !recoveryOpen) ? (
-              <SettingsRow
-                accessibilityHint="Checks for a wallet used by an earlier version of Perpal"
-                icon="retry"
-                label="Restore previous wallet"
-                loading={walletActionLoading && !recoveryOpen}
-                onPress={() => void confirmRecovery()}
-              />
-            ) : null}
             <SettingsRow
               accessibilityHint={auth.walletConnected ? 'Disconnects your wallet on this device' : 'Ends your session on this device'}
               icon="signOut"
@@ -198,7 +191,7 @@ export function AccountScreen() {
         visible={recoveryOpen}
       />
       <EditNameDialog
-        current={auth.profile.name}
+        current={name}
         onCancel={() => setNameEditOpen(false)}
         onSave={(next) => {
           if (auth.accountKey === null) return;

@@ -7,13 +7,18 @@ import {
 } from '@/integrations/observability/clientTelemetry';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-/** Connects redacted telemetry to T's request signer without persisting signing capability. */
+/** Connects redacted telemetry to the active gateway credential. */
 export function ClientTelemetryBridge() {
   const session = useTradingSession();
 
   useEffect(() => {
-    setClientTelemetrySigner(session.status === 'ready' ? session.signer : null);
-    return () => setClientTelemetrySigner(null);
+    const signer = session.status === 'ready' ? session.signer : null;
+    if (signer === null) return;
+    const idle = requestIdleCallback(() => setClientTelemetrySigner(signer), { timeout: 500 });
+    return () => {
+      cancelIdleCallback(idle);
+      setClientTelemetrySigner(null);
+    };
   }, [session.signer, session.status]);
 
   useEffect(() => {

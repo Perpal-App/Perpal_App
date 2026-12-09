@@ -17,7 +17,7 @@ export type MarketBriefingState = {
   readonly status: 'idle' | 'loading' | 'ready' | 'error';
 };
 
-export function useMarketBriefing(url: string): MarketBriefingState {
+export function useMarketBriefing(url: string, enabled = true): MarketBriefingState {
   const [state, setState] = useState<MarketBriefingState>(() => lastBriefing?.url === url
     ? { data: lastBriefing.data, status: 'ready' }
     : { data: null, status: 'idle' });
@@ -74,7 +74,7 @@ export function useMarketBriefing(url: string): MarketBriefingState {
       controller?.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [url]));
+  }, [url]), enabled);
 
   return state;
 }

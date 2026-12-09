@@ -39,7 +39,6 @@ export type TradingSession = {
   readonly generation: number;
   readonly recovery: TradingSessionRecovery | null;
   readonly error: string | null;
-  readonly restorePreviousWallet: (() => Promise<void>) | null;
   readonly recover: () => Promise<void>;
   readonly retryRestore: () => void;
 };

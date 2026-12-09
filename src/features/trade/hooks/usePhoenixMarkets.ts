@@ -207,8 +207,8 @@ export function usePhoenixMarkets(
 ): PhoenixVenueSnapshotState {
   const getSnapshot = useCallback(() => readPhoenixVenueSnapshot(apiOrigin), [apiOrigin]);
   useSettledFocusEffect(useCallback(
-    () => enabled && apiOrigin.length > 0 ? retain(apiOrigin) : undefined,
-    [apiOrigin, enabled],
-  ));
+    () => apiOrigin.length > 0 ? retain(apiOrigin) : undefined,
+    [apiOrigin],
+  ), enabled);
   return useSyncExternalStore(subscribe, getSnapshot);
 }

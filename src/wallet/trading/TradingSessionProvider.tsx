@@ -1,5 +1,5 @@
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { base58, base64 } from '@scure/base';
+import { base58 } from '@scure/base';
 import { isConnected, useEmbeddedSolanaWallet } from '@privy-io/expo';
 import {
   useCallback,
@@ -11,7 +11,6 @@ import {
   type ReactNode,
 } from 'react';
 
-import { readAppConfig } from '@/config/appConfig';
 import { useMobileWalletSession } from '@/integrations/mwa/MobileWalletSessionProvider';
 import {
   createWalletLegacyTransactionAuthority,
@@ -23,7 +22,6 @@ import { restrictToGatewayMessages } from '@/storage/gateway-device-session';
 import {
   readActivatedTradingWallet,
   readTradingWalletIdentity,
-  writeActivatedTradingWallet,
   writeTradingWalletIdentity,
 } from '@/storage/trading-wallet-identity';
 import {
@@ -31,15 +29,10 @@ import {
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
 import {
-  DERIVATION_MESSAGE,
   checkTradingWalletIdentity,
-  deriveTradingWallet,
-  verifyDerivationSignature,
   zeroize,
-  type DerivedTradingWallet,
 } from '@/wallet/trading/derivation';
-import { signerForDerivedWallet, type RecoveryCandidate } from '@/wallet/trading/recordedTradingIdentity';
-import { hasPreviousTradingWallet } from '@/wallet/trading/identityReadiness';
+import type { RecoveryCandidate } from '@/wallet/trading/recordedTradingIdentity';
 import {
   TradingSessionContext,
   type PreviousWalletStatus,
@@ -87,6 +80,7 @@ function useEmbeddedTradingSession(enabled: boolean) {
   const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const [previousRestoreAttempt, setPreviousRestoreAttempt] = useState(0);
   const gateway = usePrivyGatewaySession(mainWalletAddress, restoreAttempt);
   const seedRef = useRef<Uint8Array | null>(null);
   const recoveryCandidateRef = useRef<RecoveryCandidate | null>(null);
@@ -207,111 +201,15 @@ function useEmbeddedTradingSession(enabled: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [clearSecret, mainWalletAddress]);
+  }, [clearSecret, mainWalletAddress, previousRestoreAttempt]);
 
   useEffect(() => clearSecret, [clearSecret]);
-  const restorePreviousWallet = useCallback(async () => {
-    const config = readAppConfig();
-    if (
-      activatingRef.current || address !== null || !config.ok ||
-      primaryWallet === undefined || mainWalletAddress === null ||
-      walletAddressRef.current !== mainWalletAddress
-    ) {
-      return;
-    }
-
-    const scopeToken = captureInAppNotificationScope();
-    activatingRef.current = true;
-    setError(null);
-    setStatus('activating');
-    let derived: DerivedTradingWallet | null = null;
-
-    try {
-      const provider = await primaryWallet.getProvider();
-      if (walletAddressRef.current !== mainWalletAddress) return;
-      const { signature: encodedSignature } = await provider.request({
-        method: 'signMessage',
-        params: {
-          message: base64.encode(new TextEncoder().encode(DERIVATION_MESSAGE)),
-        },
-      });
-      const signature = verifyDerivationSignature(
-        encodedSignature,
-        mainWalletAddress,
-      );
-      try {
-        derived = deriveTradingWallet(signature, mainWalletAddress);
-      } finally {
-        signature.fill(0);
-      }
-      const recorded = await readTradingWalletIdentity(mainWalletAddress);
-      const identity = checkTradingWalletIdentity(recorded, derived);
-
-      if (walletAddressRef.current !== mainWalletAddress) {
-        zeroize(derived.secretKey);
-        return;
-      }
-
-      if (identity.status === 'mismatch' || identity.status === 'version-upgrade') {
-        recoveryCandidateRef.current = {
-          rootSecretKey: derived.secretKey.slice(),
-          wallet: derived,
-        };
-        setRecovery({
-          reason: identity.status,
-          recorded: identity.recorded,
-          derived: identity.derived,
-        });
-        setStatus('recovery-required');
-        return;
-      }
-
-      if (recorded === null && !(await hasPreviousTradingWallet({
-        config: config.value,
-        signer: restrictToGatewayMessages(signerForDerivedWallet(derived)),
-        tradingWalletAddress: derived.address,
-      }))) throw new Error('No previous wallet found.');
-
-      if (walletAddressRef.current !== mainWalletAddress) return;
-      await writeActivatedTradingWallet(mainWalletAddress, derived);
-
-      if (walletAddressRef.current !== mainWalletAddress) {
-        return;
-      }
-
-      clearSecret();
-      seedRef.current = derived.secretKey;
-      setAddress(derived.address);
-      setGeneration(derived.generation);
-      setRecovery(null);
-      setStatus('ready');
-      publishInAppNotification({
-        kind: 'wallet',
-        outcome: 'success',
-        scopeToken,
-        title: 'Previous wallet restored',
-        message: 'View it in Portfolio.',
-      });
-    } catch (cause) {
-      if (walletAddressRef.current !== mainWalletAddress) return;
-      setStatus(status);
-      logTradingWalletError('activate', cause);
-      throw cause;
-    } finally {
-      if (
-        derived !== null &&
-        seedRef.current !== derived.secretKey &&
-        recoveryCandidateRef.current?.wallet.secretKey !== derived.secretKey
-      ) {
-        zeroize(derived.secretKey);
-      }
-      if (walletAddressRef.current === mainWalletAddress) activatingRef.current = false;
-    }
-  }, [address, clearSecret, mainWalletAddress, primaryWallet, status]);
-
   const retryRestore = useCallback(() => {
-    setRestoreAttempt((attempt) => attempt + 1);
-  }, []);
+    if (gateway === null || gateway.signer === null) setRestoreAttempt((attempt) => attempt + 1);
+    if (previousOwner === mainWalletAddress && status === 'error') {
+      setPreviousRestoreAttempt((attempt) => attempt + 1);
+    }
+  }, [gateway, mainWalletAddress, previousOwner, status]);
 
   const recover = useTradingWalletRecovery({
     activatingRef,
@@ -409,13 +307,14 @@ function useEmbeddedTradingSession(enabled: boolean) {
   }, [previousWallet, phoenixSigner]);
 
   const previousIdentityRecovery = previousOwner === mainWalletAddress ? recovery : null;
-  const canRestorePrevious = sessionStatus === 'ready' && previousOwner === mainWalletAddress &&
-    (status === 'ready' || status === 'error') && previousWallet === null;
+  const previousIdentityError = previousOwner === mainWalletAddress && (recovery !== null || status === 'error')
+    ? error
+    : null;
 
   return useMemo(
     () => ({
       address: previousWallet,
-      error: previousIdentityRecovery === null ? null : error,
+      error: previousIdentityError,
       generation,
       feePayerSigner,
       mainWalletAddress,
@@ -425,15 +324,14 @@ function useEmbeddedTradingSession(enabled: boolean) {
       recovery: previousIdentityRecovery,
       recover,
       retryRestore,
-      restorePreviousWallet: canRestorePrevious ? restorePreviousWallet : null,
       signer,
       status: sessionStatus,
       versionedSigner,
     }),
     [
-      canRestorePrevious, error, feePayerSigner, generation, mainWalletAddress, phoenixSigner,
+      feePayerSigner, generation, mainWalletAddress, phoenixSigner, previousIdentityError,
       previousIdentityRecovery, previousWallet, previousWalletSigner, priceAlertSigner, recover,
-      restorePreviousWallet, retryRestore, sessionStatus, signer, versionedSigner,
+      retryRestore, sessionStatus, signer, versionedSigner,
     ],
   );
 }

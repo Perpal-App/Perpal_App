@@ -6,7 +6,7 @@ import { readPriceAlerts } from '@/integrations/price-alerts/client';
 import { priceAlertNotificationText } from '@/integrations/price-alerts/notificationText';
 import { clearPriceAlertPushResponse, listenForPriceAlertPush, PushSetupError, syncAlertPush } from '@/integrations/price-alerts/push';
 import { alertAssetSymbol, type AlertAsset, type PriceAlert } from '@/integrations/price-alerts/protocol';
-import { useLaunchMotion } from '@/navigation/LaunchTransition';
+import { TabEntryReady } from '@/navigation/tabs/tabEntryWork';
 import { closeActionCard, openTokenSwap, readActionCard, subscribeActionCard } from '@/storage/actionCard';
 import {
   captureInAppNotificationScope, importPriceAlertNotifications, markInAppNotificationRead, type InAppNotification,
@@ -58,7 +58,7 @@ function importTriggeredAlerts(alerts: readonly PriceAlert[], scope: ReturnType<
 
 export function PriceAlertsProvider({ children }: { readonly children: ReactNode }) {
   const { priceAlertSigner: signer, mainWalletAddress } = useTradingSession();
-  const launchFinished = useLaunchMotion().phase === 'finished';
+  const entryReady = useContext(TabEntryReady);
   const router = useRouter();
   const [loaded, setLoaded] = useState<{ signer: AlertSession; owner: string; alerts: readonly PriceAlert[] } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -133,8 +133,17 @@ export function PriceAlertsProvider({ children }: { readonly children: ReactNode
   }, [mainWalletAddress, signer]);
 
   useEffect(() => {
-    if (!launchFinished) return;
     setFailed(false);
+    return () => {
+      inflight.current?.abort.abort();
+      inflight.current = null;
+      pushRefresh.current = null;
+      retryPush.current = false;
+    };
+  }, [mainWalletAddress, signer]);
+
+  useEffect(() => {
+    if (!entryReady) return;
     const abort = new AbortController();
     const refreshActive = () => {
       if (AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
@@ -157,14 +166,10 @@ export function PriceAlertsProvider({ children }: { readonly children: ReactNode
       cancelIdleCallback(idle);
       clearInterval(timer);
       abort.abort();
-      inflight.current?.abort.abort();
-      inflight.current = null;
-      pushRefresh.current = null;
-      retryPush.current = false;
       release();
       state.remove();
     };
-  }, [launchFinished, refresh, refreshPush]);
+  }, [entryReady, refresh, refreshPush]);
 
   const setPushEnabled = useCallback(async (enabled: boolean, signal?: AbortSignal) => {
     if (signer === null || mainWalletAddress === null) return false;

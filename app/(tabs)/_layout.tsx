@@ -1,7 +1,7 @@
 import { useSegments } from 'expo-router';
 import { TabList, TabSlot, TabTrigger, Tabs } from 'expo-router/ui';
-import { useCallback } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { memo, useCallback } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 
 import type { QuickAction } from '@/navigation/tabs/QuickActions';
 import { NotificationsHost } from '@/features/home/public';
@@ -12,6 +12,7 @@ import { openActionCard } from '@/storage/actionCard';
 import { TabBarButton } from '@/navigation/tabs/TabBarButton';
 import { PageScrollProvider } from '@/navigation/tabs/pageScrollState';
 import { renderTabScreen } from '@/navigation/tabs/tabScreenTransition';
+import { TabEntryReady, useTabEntryWork } from '@/navigation/tabs/tabEntryWork';
 import { useTabBarHeld } from '@/navigation/tabs/tabBarHold';
 import { colors } from '@/theme/tokens';
 
@@ -44,6 +45,17 @@ const TABS: readonly (TabItem & { readonly href: string })[] = [
  * so nothing hides behind the bar.
  */
 export default function TabsLayout() {
+  const { onLayout, ready } = useTabEntryWork();
+  return (
+    <TabEntryReady.Provider value={ready}>
+      <TabShell onLayout={onLayout} />
+    </TabEntryReady.Provider>
+  );
+}
+
+const TabShell = memo(function TabShell({ onLayout }: {
+  readonly onLayout: (event: LayoutChangeEvent) => void;
+}) {
   const segments = useSegments();
 
   // A tab root shares the bottom of the screen with the bar. A screen pushed over the
@@ -73,7 +85,7 @@ export default function TabsLayout() {
     <PriceAlertsProvider>
       <PageScrollProvider>
         <Tabs>
-          <View style={styles.shell}>
+          <View onLayout={onLayout} style={styles.shell}>
             {/* Sibling tabs fade through with the selected chip. */}
             <TabSlot renderFn={renderTabScreen} />
           </View>
@@ -93,7 +105,7 @@ export default function TabsLayout() {
       </PageScrollProvider>
     </PriceAlertsProvider>
   );
-}
+});
 
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: colors.background },

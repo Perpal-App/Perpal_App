@@ -25,6 +25,7 @@ import { AuthOrbit } from '@/features/auth/components/AuthOrbit';
 import { AuthSparkles } from '@/features/auth/components/AuthSparkles';
 import { cloudEdgePath } from '@/features/auth/components/cloudEdge';
 import { useAuthHandoff } from '@/navigation/authHandoff';
+import { markTabEntryRequested } from '@/navigation/tabs/tabEntryWork';
 import { useLaunchMotion } from '@/navigation/LaunchTransition';
 import { useAppActive } from '@/navigation/useAppActive';
 import { dismissAppToast, readAppToast, showAppToast } from '@/storage/appToast';
@@ -54,6 +55,10 @@ const HANDOFF_FADE = { duration: motion.actionCard.closeMs, easing: Easing.in(Ea
  */
 export function AuthAccessScreen() {
   const { isAwaitingEntry, confirmEntry } = useAuthHandoff();
+  const enterApp = useCallback(() => {
+    markTabEntryRequested();
+    confirmEntry();
+  }, [confirmEntry]);
   // A sign-in in a browser tab or a wallet app lands while the app is still coming back to the front;
   // the success card waits for the first settled frame after that, so it never rises under the return.
   const appActive = useAppActive();
@@ -230,7 +235,7 @@ export function AuthAccessScreen() {
             <View style={styles.successContent}>
               <SuccessView
                 actionLabel="Let’s go"
-                onAction={confirmEntry}
+                onAction={enterApp}
                 title="You’re in"
               />
             </View>

@@ -15,6 +15,7 @@ import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScr
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
 import { MobileWalletSessionProvider } from '@/integrations/mwa/MobileWalletSessionProvider';
+import { ProfileJoinRecorder } from '@/integrations/mwa/useAppAuth';
 import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
 import { warmHomeEvents } from '@/integrations/market-data/homeEvents';
 import { PhoenixAccountMonitors } from '@/integrations/perps/phoenix/PhoenixAccountMonitors';
@@ -44,6 +45,7 @@ export default function RootLayout() {
             <PrivyBoundary>
               <WalletProvisioningProvider>
                 <TradingSessionProvider>
+                  <ProfileJoinRecorder />
                   <ClientTelemetryBridge />
                   <PhoenixAccountMonitors />
                   <AuthNavigationGate />

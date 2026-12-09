@@ -31,9 +31,6 @@ export type PrivyProfile = {
 
 type PrivyAuth = {
   isReady: boolean;
-  profile: PrivyProfile;
-  /** The signed-in Privy user's id, for keying this device's local preferences; null when signed out. */
-  accountId: string | null;
   isAuthenticated: boolean;
   initializationError: Error | null;
   oauthState: OAuthFlowState;
@@ -131,7 +128,7 @@ type LinkedAccountLike = {
   address?: string;
 };
 
-function readProfile(
+export function readPrivyProfile(
   user: { created_at?: number; linked_accounts?: readonly unknown[] } | null,
 ): PrivyProfile {
   if (user === null) return { name: null, joinedAtMs: null };
@@ -152,9 +149,19 @@ function readProfile(
   };
 }
 
-export function usePrivyAuth(): PrivyAuth {
+export function usePrivySession() {
   const { error, isReady, logout, user } = usePrivy();
   const client = usePrivyClient();
+  return {
+    isReady,
+    logout,
+    user,
+    initializationError: resolvePrivyInitializationError(error, isReady, client.app.getConfig() !== undefined),
+  };
+}
+
+export function usePrivyAuth(): PrivyAuth {
+  const { initializationError, isReady, logout, user } = usePrivySession();
   const oauthLogin = useLoginWithOAuth();
 
   const loginWithSocial = async ({ provider }: SocialLoginInput) => {
@@ -170,10 +177,8 @@ export function usePrivyAuth(): PrivyAuth {
 
   return {
     isReady,
-    profile: readProfile(user),
-    accountId: user === null ? null : user.id,
     isAuthenticated: user !== null,
-    initializationError: resolvePrivyInitializationError(error, isReady, client.app.getConfig() !== undefined),
+    initializationError,
     oauthState: oauthLogin.state,
     loginWithSocial,
     getErrorKind,

@@ -13,8 +13,11 @@ export type FearGreedState = {
   readonly status: 'idle' | 'loading' | 'ready' | 'error';
 };
 
-export function useFearGreed(url: string): FearGreedState {
-  const [state, setState] = useState<FearGreedState>({ data: null, status: 'idle' });
+export function useFearGreed(url: string, enabled = true): FearGreedState {
+  const [state, setState] = useState<FearGreedState>(() => ({
+    data: null,
+    status: url.length === 0 ? 'idle' : 'loading',
+  }));
 
   useSettledFocusEffect(useCallback(() => {
     if (url.length === 0) return undefined;
@@ -56,7 +59,7 @@ export function useFearGreed(url: string): FearGreedState {
       controller?.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [url]));
+  }, [url]), enabled);
 
   return state;
 }

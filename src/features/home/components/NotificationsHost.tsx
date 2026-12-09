@@ -51,17 +51,26 @@ const FROM_CONTENT_SCALE = 0.94;
  * The panel mounts on the first open and begins its morph when its bounds are available.
  */
 export function NotificationsHost() {
+  const open = useSyncExternalStore(subscribeNotificationsPanel, readPanelOpen, readPanelOpen);
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return opened ? <NotificationsMotion /> : null;
+}
+
+function readPanelOpen(): boolean {
+  return readNotificationsPanel().open;
+}
+
+function NotificationsMotion() {
   const panel = useSyncExternalStore(subscribeNotificationsPanel, readNotificationsPanel, readNotificationsPanel);
   const { refresh } = usePriceAlerts();
   useEffect(() => { if (panel.open) void refresh(); }, [panel.open, refresh]);
   const activity = useSyncExternalStore(subscribeInAppNotifications, readVisibleNotifications, readVisibleNotifications);
   const reduceMotion = useReducedMotion();
-  const [ready, setReady] = useState(false);
-  if (panel.open && !ready) setReady(true);
   const [settling, setSettling] = useState(false);
   // Drawn only while open or on its way out. Closed, the morph shape rests on the bell at its size, and
   // a trace of it left drawn there read as a grey box behind the bell.
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(panel.open);
   if (panel.open && !shown) setShown(true);
   const hide = useCallback(() => {
     setSettling(false);
@@ -109,7 +118,6 @@ export function NotificationsHost() {
   }, [contentGate, drag, fromHeight, fromWidth, fromX, fromY, progress, reduceMotion]);
 
   useEffect(() => {
-    if (!ready) return;
     if (panel.open) {
       start();
       return;
@@ -128,7 +136,7 @@ export function NotificationsHost() {
       if (done === true) runOnJS(hide)();
     }));
     // `panel.origin` is a dependency so a reopen from a moved bell aims at where it is now.
-  }, [contentGate, drag, hide, panel.open, panel.origin, progress, ready, reduceMotion, start]);
+  }, [contentGate, drag, hide, panel.open, panel.origin, progress, reduceMotion, start]);
   useEffect(() => {
     if (!panel.open) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -205,7 +213,6 @@ export function NotificationsHost() {
     return { opacity: Math.min(Math.max(progress.get(), 0), 1) * share * light.scrimOpacity };
   });
 
-  if (!ready) return null;
   const unread = countUnreadInAppNotifications(activity);
   return (
     <View

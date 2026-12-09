@@ -37,7 +37,6 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
     recover: noSetupNeeded,
     recovery: null,
     retryRestore: () => undefined,
-    restorePreviousWallet: null,
     signer: wallet.signer,
     status: 'ready',
     versionedSigner: async (owner) => {

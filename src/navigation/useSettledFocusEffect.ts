@@ -13,9 +13,10 @@ const SETTLE_MS = motion.screen.push.fadeMs + 40;
  * stutter. The first focus runs at once, so a screen's first load is never held. Cleanup cancels a wait
  * that has not started yet.
  */
-export function useSettledFocusEffect(effect: EffectCallback): void {
+export function useSettledFocusEffect(effect: EffectCallback, enabled = true): void {
   const focusedBefore = useRef(false);
   useFocusEffect(useCallback(() => {
+    if (!enabled) return undefined;
     if (!focusedBefore.current) {
       focusedBefore.current = true;
       return effect();
@@ -30,5 +31,5 @@ export function useSettledFocusEffect(effect: EffectCallback): void {
       clearTimeout(timer);
       if (started && typeof cleanup === 'function') cleanup();
     };
-  }, [effect]));
+  }, [effect, enabled]));
 }

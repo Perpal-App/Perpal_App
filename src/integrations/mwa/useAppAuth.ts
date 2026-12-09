@@ -1,29 +1,42 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
+import { readPrivyProfile, usePrivySession } from '@/integrations/privy/usePrivyAuth';
 import { readProfileName, subscribeProfileName } from '@/storage/profileName';
 import { readOrRecordProfileJoin } from '@/storage/profileStats';
 import { useMobileWalletSession } from './MobileWalletSessionProvider';
 
-/** Shown wherever the person's name goes until they have one: a new wallet sign-in has none. */
 export const FALLBACK_PROFILE_NAME = 'Perpal member';
 
-/**
- * The wallet grant provides a sign-in independent of the Privy session.
- *
- * `profile.name` is the name the person set on this device, else the one their sign-in provider gives;
- * `displayName` is that or `FALLBACK_PROFILE_NAME`, so Home and Profile always show the same name.
- * `accountKey` names the signed-in account for local preferences (the editable name); null signed out.
- */
+/** The route guard only needs session state. Profile preferences have their own subscribers. */
 export function useAppAuth() {
   const mobile = useMobileWalletSession();
-  const privy = usePrivyAuth();
+  const privy = usePrivySession();
+  const walletConnected = mobile.session !== null;
+  const user = walletConnected ? null : privy.user;
   const accountKey = mobile.session !== null
     ? `wallet:${mobile.session.address}`
-    : privy.accountId === null ? null : `privy:${privy.accountId}`;
+    : user === null ? null : `privy:${user.id}`;
+
+  return {
+    accountKey,
+    initializationError: walletConnected || !mobile.ready ? null : privy.initializationError,
+    isAuthenticated: walletConnected || (mobile.ready && user !== null),
+    isReady: walletConnected || (mobile.ready && privy.isReady),
+    logout: walletConnected ? mobile.disconnect : privy.logout,
+    user,
+    walletConnected,
+  };
+}
+
+type AppAuth = ReturnType<typeof useAppAuth>;
+
+export function useAppProfileName({ accountKey, user }: AppAuth) {
   const readChosen = useCallback(() => readProfileName(accountKey), [accountKey]);
   const chosen = useSyncExternalStore(subscribeProfileName, readChosen, readChosen);
-  const isAuthenticated = mobile.session !== null || (mobile.ready && privy.isAuthenticated);
-  const providerJoinedAtMs = mobile.session === null ? privy.profile.joinedAtMs : null;
+  return chosen ?? readPrivyProfile(user).name;
+}
+
+export function useAppProfileJoinedAt({ accountKey, isAuthenticated, user }: AppAuth) {
+  const providerJoinedAtMs = readPrivyProfile(user).joinedAtMs;
   const [localJoin, setLocalJoin] = useState<{ accountKey: string; joinedAtMs: number } | null>(null);
 
   useEffect(() => {
@@ -32,32 +45,22 @@ export function useAppAuth() {
     if (joinedAtMs !== null) setLocalJoin({ accountKey, joinedAtMs });
   }, [accountKey, isAuthenticated, providerJoinedAtMs]);
 
-  const joinedAtMs = providerJoinedAtMs ?? (
+  return providerJoinedAtMs ?? (
     isAuthenticated && localJoin !== null && localJoin.accountKey === accountKey ? localJoin.joinedAtMs : null
   );
+}
 
-  if (mobile.session !== null) {
-    const name = chosen;
-    return {
-      isReady: true,
-      isAuthenticated: true,
-      initializationError: null,
-      profile: { name, joinedAtMs },
-      displayName: name ?? FALLBACK_PROFILE_NAME,
-      accountKey,
-      logout: mobile.disconnect,
-      walletConnected: true,
-    };
-  }
-  const name = chosen ?? privy.profile.name;
-  return {
-    isReady: mobile.ready && privy.isReady,
-    isAuthenticated,
-    initializationError: mobile.ready ? privy.initializationError : null,
-    profile: { name, joinedAtMs },
-    displayName: name ?? FALLBACK_PROFILE_NAME,
-    accountKey,
-    logout: privy.logout,
-    walletConnected: false,
-  };
+/** Record the first sign-in once for accounts with no provider date, even when Profile is unopened. */
+export function ProfileJoinRecorder() {
+  const { accountKey, isAuthenticated, user } = useAppAuth();
+  const providerJoinedAtMs = readPrivyProfile(user).joinedAtMs;
+
+  useEffect(() => {
+    if (!isAuthenticated || accountKey === null || providerJoinedAtMs !== null) return;
+    const signedInAt = Date.now();
+    const idle = requestIdleCallback(() => readOrRecordProfileJoin(accountKey, signedInAt), { timeout: 500 });
+    return () => cancelIdleCallback(idle);
+  }, [accountKey, isAuthenticated, providerJoinedAtMs]);
+
+  return null;
 }

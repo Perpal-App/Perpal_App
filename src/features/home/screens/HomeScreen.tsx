@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { memo, useCallback, useContext, useMemo } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { avatarForAddress } from '@/components/brand/catAvatars';
@@ -17,13 +17,15 @@ import { searchHints } from '@/features/home/components/searchHints';
 import { MarketTilesSection, type MoverEntry } from '@/features/home/components/MarketTilesSection';
 import { MarketNewsSection } from '@/features/home/components/MarketNewsSection';
 import { NotificationsPanel } from '@/features/home/components/NotificationsPanel';
-import { useFearGreed } from '@/features/home/hooks/useFearGreed';
+import { useFearGreed, type FearGreedState } from '@/features/home/hooks/useFearGreed';
 import { useHomeEvents } from '@/features/home/hooks/useHomeEvents';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
 import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
-import { useAppAuth } from '@/integrations/mwa/useAppAuth';
+import type { MajorFinanceEvent } from '@/integrations/market-data/marketBriefing';
+import { FALLBACK_PROFILE_NAME, useAppAuth, useAppProfileName } from '@/integrations/mwa/useAppAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
+import { TabEntryReady } from '@/navigation/tabs/tabEntryWork';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
@@ -35,27 +37,24 @@ const AVATAR_SIZE = layout.minTouchTarget;
  */
 export function HomeScreen() {
   const router = useRouter();
+  const entryReady = useContext(TabEntryReady);
   const { width } = useWindowDimensions();
   // A narrow window buys width back from the margin, not from the content (`layout.compactWidth`).
   const gutter = width < layout.compactWidth ? layout.screenPaddingCompact : layout.screenPadding;
   const inset = useMemo(() => ({ paddingHorizontal: gutter }), [gutter]);
   const config = readAppConfig();
-  const mainWallet = useWalletProvisioning();
-  const Avatar = avatarForAddress(mainWallet.address);
-  // The same name Profile shows (the one set there, else the sign-in's, else the member fallback).
-  const name = useAppAuth().displayName;
   const venue = usePhoenixMarkets(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
     config.ok ? config.value.perps.phoenixAssetOrigin : '',
     config.ok ? config.value.perps.phoenixWsOrigin : '',
+    entryReady,
   );
-  const fearGreed = useFearGreed(config.ok ? config.value.api.fearGreedUrl : '');
+  const fearGreed = useFearGreed(config.ok ? config.value.api.fearGreedUrl : '', entryReady);
   // Shared with the full card, which rises in the tab shell's card host.
   usePublishMarketMood(fearGreed);
   const briefingUrl = config.ok ? config.value.api.marketBriefingUrl : '';
-  const briefing = useMarketBriefing(briefingUrl);
+  const briefing = useMarketBriefing(briefingUrl, entryReady);
   const events = useHomeEvents(briefingUrl) ?? briefing.data?.events;
-  const mainWalletPending = mainWallet.status === 'provisioning';
 
   // Indexed, not scanned. Every price message hands back a new snapshot array, so this
   // runs at socket tick rate — and a `find` per market made that a full pass over the
@@ -97,35 +96,14 @@ export function HomeScreen() {
     }),
     [router],
   );
+  const openSearch = useCallback(() => router.push('/search' as Href), [router]);
 
   return (
     // The gutter is each section's own, not the column's, so the banners can run to the screen's edges
     // and use it (no negative margins anywhere).
     <AppScreen contentContainerStyle={styles.content}>
       <RiseInView style={[styles.header, inset]}>
-        <View style={styles.identity}>
-          {/* Assigned from the wallet address, so a given wallet always wears the same face. */}
-          <View accessibilityElementsHidden style={styles.avatar}>
-            <Avatar size={AVATAR_SIZE} />
-          </View>
-          <View style={styles.headingCopy}>
-            <Text accessibilityRole="header" style={styles.greeting}>
-              {greeting()}
-            </Text>
-            {/* The reader's name under the greeting, always the one Profile shows. Open-ended, so it ends in
-                an ellipsis inside its line rather than pushing the bell off the row. */}
-            <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.name}>{name}</Text>
-            {/* Shown only when there is something to do: the address itself is not. */}
-            {mainWallet.address === null && !mainWalletPending ? (
-              <PressableScale
-                accessibilityRole="button"
-                onPress={() => void mainWallet.retry()}
-              >
-                <Text style={styles.walletAction}>Restore access</Text>
-              </PressableScale>
-            ) : null}
-          </View>
-        </View>
+        <HomeIdentity />
         <NotificationsPanel
           latestNews={briefing.data?.news.find((article) =>
             article.category === 'perps' || article.category === 'crypto')
@@ -137,22 +115,14 @@ export function HomeScreen() {
       </RiseInView>
 
       <View style={inset}>
-        <SearchLauncher hints={hints} onPress={() => router.push('/search' as Href)} />
+        <HomeSearch hints={hints} onPress={openSearch} />
       </View>
 
       {/* The banners first under the header: the upcoming lessons, then what the app can do. */}
       <RiseInView animateLayout delay={motion.rise.stagger} fade={false}>
         <HomeBanners briefing={briefing.data} gutter={gutter} />
       </RiseInView>
-      {/* Two minimal rows held together, 8 apart: Fear & Greed, which opens into the full reading, and the
-          next U.S. release, which opens the events timeline. Each is left out when it has nothing, and the
-          pair (gap and all) when neither has, so Home never shows a failure. */}
-      {hasMarketMood(fearGreed) || nextEvent(events, Date.now()) !== null ? (
-        <RiseInView animateLayout delay={motion.rise.stagger * 2} fade={false} style={[inset, styles.pulse]}>
-          {hasMarketMood(fearGreed) ? <MarketMoodRow {...fearGreed} /> : null}
-          {events === undefined ? null : <EventsRow events={events} />}
-        </RiseInView>
-      ) : null}
+      <HomeMarketPulse events={events} fearGreed={fearGreed} inset={inset} />
       {/* Runs to the screen's edges: the tiles pad themselves onto the gutter. */}
       <RiseInView animateLayout delay={motion.rise.stagger * 3} fade={false}>
         <MarketTilesSection entries={ranked} gutter={gutter} onSelect={openMarket} pending={pending} />
@@ -165,6 +135,47 @@ export function HomeScreen() {
     </AppScreen>
   );
 }
+
+const HomeSearch = memo(SearchLauncher);
+
+const HomeIdentity = memo(function HomeIdentity() {
+  const mainWallet = useWalletProvisioning();
+  const Avatar = avatarForAddress(mainWallet.address);
+  const name = useAppProfileName(useAppAuth()) ?? FALLBACK_PROFILE_NAME;
+  const retry = useCallback(() => void mainWallet.retry(), [mainWallet.retry]);
+
+  return (
+    <View style={styles.identity}>
+      <View accessibilityElementsHidden style={styles.avatar}>
+        <Avatar size={AVATAR_SIZE} />
+      </View>
+      <View style={styles.headingCopy}>
+        <Text accessibilityRole="header" style={styles.greeting}>{greeting()}</Text>
+        <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.name}>{name}</Text>
+        {mainWallet.address === null && mainWallet.status !== 'provisioning' ? (
+          <PressableScale accessibilityRole="button" onPress={retry}>
+            <Text style={styles.walletAction}>Restore access</Text>
+          </PressableScale>
+        ) : null}
+      </View>
+    </View>
+  );
+});
+
+const HomeMarketPulse = memo(function HomeMarketPulse({ events, fearGreed, inset }: {
+  readonly events: readonly MajorFinanceEvent[] | undefined;
+  readonly fearGreed: FearGreedState;
+  readonly inset: { readonly paddingHorizontal: number };
+}) {
+  const showMood = hasMarketMood(fearGreed);
+  if (!showMood && nextEvent(events, Date.now()) === null) return null;
+  return (
+    <RiseInView animateLayout delay={motion.rise.stagger * 2} fade={false} style={[inset, styles.pulse]}>
+      {showMood ? <MarketMoodRow {...fearGreed} /> : null}
+      {events === undefined ? null : <EventsRow events={events} />}
+    </RiseInView>
+  );
+});
 
 function greeting(): string {
   const hour = new Date().getHours();

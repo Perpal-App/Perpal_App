@@ -12,7 +12,7 @@ function tradesKey(account: string) {
 }
 
 /** Records when this account first signed in on this installation. */
-export function readOrRecordProfileJoin(account: string): number | null {
+export function readOrRecordProfileJoin(account: string, signedInAt = Date.now()): number | null {
   const key = 'joined.' + privateIdentifier('profile-joined', account);
   try {
     const store = stats();
@@ -21,9 +21,8 @@ export function readOrRecordProfileJoin(account: string): number | null {
       return saved;
     }
 
-    const joinedAtMs = Date.now();
-    store.set(key, joinedAtMs);
-    return joinedAtMs;
+    store.set(key, signedInAt);
+    return signedInAt;
   } catch {
     return null;
   }

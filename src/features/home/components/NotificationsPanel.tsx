@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { memo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -25,7 +25,7 @@ const BELL = dp(36);
  * (`NotificationsHost`): no native modal to present and nothing heavy here, so it opens on the next
  * frame. It also keeps the panel's live market readings current while Home is mounted.
  */
-export function NotificationsPanel({
+export const NotificationsPanel = memo(function NotificationsPanel({
   latestNews,
   topGainer,
   topLoser,
@@ -69,7 +69,7 @@ export function NotificationsPanel({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   triggerWrapper: { position: 'relative' },
