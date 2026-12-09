@@ -8,6 +8,7 @@ import {
 import type { GatewayConfig } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { readJsonBody } from './http';
+import { isJupiterNoRoute } from './jupiterNoRoute';
 import { jupiterRateLimitResponse, observeJupiterRateLimit } from './jupiterRateLimit';
 
 const UPSTREAM_TIMEOUT_MS = 4_000;
@@ -95,8 +96,8 @@ export async function handleSwapQuoteRequest(input: {
         upstreamMs: performance.now() - upstreamStarted,
       };
     }
-    const body = response.ok ? await readJsonBody(response, MAX_QUOTE_BYTES) : null;
-    const quote = body?.ok
+    const body = response.ok || response.status === 400 ? await readJsonBody(response, MAX_QUOTE_BYTES) : null;
+    const quote = response.ok && body?.ok
       ? parseSwapOrderQuote(body.payload, { from, inputBaseUnits, inputMint, outputMint }, requestedAtMs)
       : null;
     const receivedAtMs = Date.now();
@@ -112,6 +113,13 @@ export async function handleSwapQuoteRequest(input: {
       return {
         response: quoteResponse(quote),
         outcome: 'ok',
+        upstreamMs: performance.now() - upstreamStarted,
+      };
+    }
+    if (body?.ok && isJupiterNoRoute(body.payload)) {
+      return {
+        response: errorResponse(400, 'swap_route_unavailable', 'No route. Change amount.', input.traceId),
+        outcome: 'rejected',
         upstreamMs: performance.now() - upstreamStarted,
       };
     }

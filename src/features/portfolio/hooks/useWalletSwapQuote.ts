@@ -22,10 +22,10 @@ const RATE_LIMIT_RETRY_MS = 2_000;
 const MAX_RECENT_PREVIEWS = 12;
 /** Consecutive failures before the quote is reported unavailable (it keeps retrying behind that). */
 const FAILURES_BEFORE_UNAVAILABLE = 3;
-type QuoteState = WalletSwapPairQuote | 'loading' | 'unavailable';
+type QuoteState = WalletSwapPairQuote | 'loading' | 'unavailable' | 'no_route';
 type Request = { readonly key: string };
 type Held = { readonly request: Request; readonly state: QuoteState };
-type WalletSwapQuoteValue = bigint | 'loading' | 'unavailable' | null;
+type WalletSwapQuoteValue = bigint | 'loading' | 'unavailable' | 'no_route' | null;
 
 /**
  * Indicative prices for wallet previews and swap-back estimates.
@@ -119,6 +119,10 @@ export function useWalletSwapQuote(
         );
       } catch (cause) {
         if (controller.signal.aborted) return;
+        if (cause instanceof GatewayError && cause.code === 'swap_route_unavailable') {
+          setQuote({ request, state: 'no_route' });
+          return;
+        }
         // One failed refresh is not the end of the quote: keep what is on screen (it reads as
         // refreshing, held), or keep loading, and try again with backoff. Only a run of failures says
         // unavailable, and even then it keeps retrying so it recovers on its own.

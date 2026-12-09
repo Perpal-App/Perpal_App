@@ -3,6 +3,7 @@ import { MAX_V0_SWAP_ACCOUNT_LOCKS } from '../../../src/integrations/solana/stab
 
 import type { GatewayConfig } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
+import { isJupiterNoRoute } from './jupiterNoRoute';
 import { jupiterRateLimitResponse, observeJupiterRateLimit } from './jupiterRateLimit';
 
 export const SWAP_BUILD_PATH = '/v1/swap/build';
@@ -11,6 +12,8 @@ const UPSTREAM_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const MAX_U64 = (1n << 64n) - 1n;
 const MAX_BUILD_ATTEMPTS = 3;
+// Leave room for the compute-unit limit Perpal adds to Jupiter's transaction.
+const JUPITER_BUILD_MAX_BYTES = 1_200;
 const COMPUTE_BUDGET_PROGRAM_ID = 'ComputeBudget111111111111111111111111111111';
 
 type SwapSymbol = 'SOL' | 'USDC' | 'USDT';
@@ -61,6 +64,7 @@ export async function handleSwapBuildRequest(input: {
     amount: payload.amount,
     computeUnitPricePercentile: 'medium',
     inputMint: payload.inputMint,
+    maxBytes: String(JUPITER_BUILD_MAX_BYTES),
     outputMint: payload.outputMint,
     payer: payload.taker,
     slippageBps: '50',
@@ -87,6 +91,7 @@ export async function handleSwapBuildRequest(input: {
       });
       observeJupiterRateLimit(url.origin, response);
       const body = await response.text();
+      signal.throwIfAborted();
       const upstreamMs = performance.now() - started;
       if (!response.ok) {
         if (response.status === 429) {
@@ -97,7 +102,7 @@ export async function handleSwapBuildRequest(input: {
             upstreamMs,
           };
         }
-        const noRoute = response.status === 400 && isNoRouteResponse(body);
+        const noRoute = response.status === 400 && isJupiterNoRoute(body);
         return {
           response: errorResponse(
             noRoute ? 400 : 502,
@@ -112,16 +117,16 @@ export async function handleSwapBuildRequest(input: {
         };
       }
 
-      const accountLocks = new TextEncoder().encode(body).byteLength <= MAX_RESPONSE_BYTES
-        ? readAccountLocks(body, payload) : null;
-      if (accountLocks === null) {
+      const shape = new TextEncoder().encode(body).byteLength <= MAX_RESPONSE_BYTES
+        ? readBuildShape(body, payload) : null;
+      if (shape === null) {
         return {
           response: errorResponse(502, 'swap_build_failed', 'The token swap could not be prepared.', input.traceId),
           outcome: 'error',
           upstreamMs,
         };
       }
-      if (accountLocks <= MAX_V0_SWAP_ACCOUNT_LOCKS) {
+      if (shape.accountLocks <= MAX_V0_SWAP_ACCOUNT_LOCKS && shape.validRouteSigners) {
         return {
           response: new Response(body, { status: 200, headers: JSON_HEADERS }),
           outcome: 'ok',
@@ -129,12 +134,14 @@ export async function handleSwapBuildRequest(input: {
         };
       }
       if (maxAccounts === 1) break;
-      // Jupiter caps the route, so leave room for the payer, setup, cleanup and compute budget.
-      maxAccounts = Math.max(1, maxAccounts - (accountLocks - MAX_V0_SWAP_ACCOUNT_LOCKS) - 2);
+      // Ask for a simpler route when the current route grants the payer extra privileges.
+      maxAccounts = shape.validRouteSigners
+        ? Math.max(1, maxAccounts - (shape.accountLocks - MAX_V0_SWAP_ACCOUNT_LOCKS) - 2)
+        : Math.max(1, Math.min(maxAccounts - 8, 32));
     }
 
     return {
-      response: errorResponse(400, 'swap_route_unavailable', 'No swap route fits the account limit.', input.traceId),
+      response: errorResponse(400, 'swap_route_unavailable', 'No compatible swap route found.', input.traceId),
       outcome: 'rejected',
       upstreamMs: performance.now() - started,
     };
@@ -276,7 +283,7 @@ function swapPair(
   };
 }
 
-function readAccountLocks(body: string, request: SwapBuildPayload): number | null {
+function readBuildShape(body: string, request: SwapBuildPayload) {
   try {
     const value = JSON.parse(body) as Record<string, unknown>;
     const validQuote =
@@ -305,6 +312,8 @@ function readAccountLocks(body: string, request: SwapBuildPayload): number | nul
 
     // SetComputeUnitLimit is inserted on the client. Lookup tables change encoding, not lock count.
     const keys = new Set([request.taker, COMPUTE_BUDGET_PROGRAM_ID]);
+    let routeSigners = 0;
+    let validRouteSigners = true;
     for (const instruction of instructions) {
       if (instruction === null || typeof instruction !== 'object') return null;
       const { programId, accounts } = instruction as Record<string, unknown>;
@@ -312,30 +321,21 @@ function readAccountLocks(body: string, request: SwapBuildPayload): number | nul
       keys.add(programId);
       for (const account of accounts as unknown[]) {
         if (account === null || typeof account !== 'object' ||
-          !('pubkey' in account) || typeof account.pubkey !== 'string') return null;
-        keys.add(account.pubkey);
+          !('pubkey' in account) || typeof account.pubkey !== 'string' ||
+          !('isSigner' in account) || typeof account.isSigner !== 'boolean' ||
+          !('isWritable' in account) || typeof account.isWritable !== 'boolean') return null;
+        const { pubkey, isSigner, isWritable } = account;
+        keys.add(pubkey);
+        if (instruction !== value.swapInstruction) continue;
+        if (isSigner) routeSigners += 1;
+        if ((isSigner && pubkey !== request.taker) || (isWritable && pubkey === request.taker)) {
+          validRouteSigners = false;
+        }
       }
     }
-    return keys.size;
+    return { accountLocks: keys.size, validRouteSigners: validRouteSigners && routeSigners === 1 };
   } catch {
     return null;
-  }
-}
-
-function isNoRouteResponse(body: string): boolean {
-  try {
-    const value = JSON.parse(body) as Record<string, unknown>;
-    const code = typeof value.errorCode === 'string'
-      ? value.errorCode
-      : typeof value.code === 'string'
-        ? value.code
-        : '';
-    return value.error === 'No routes found' ||
-      code === 'COULD_NOT_FIND_ANY_ROUTE' ||
-      code === 'ROUTE_PLAN_DOES_NOT_CONSUME_ALL_THE_AMOUNT' ||
-      code === 'NO_ROUTES_FOUND';
-  } catch {
-    return false;
   }
 }
 

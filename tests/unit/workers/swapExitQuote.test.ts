@@ -11,6 +11,23 @@ const route = {
 };
 const request = { from: 'SOL', inputMint: 'sol', outputMint: 'usdc', inputBaseUnits: route.inAmount } as const;
 
+it('returns a no-route result for an amount Jupiter cannot swap', async () => {
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ error: 'No routes found' }, { status: 400 }));
+  const result = await handleSwapQuoteRequest({
+    config: {
+      apiKey: 'fixture-key',
+      origin: 'https://jupiter-no-route.example',
+      legacyStablecoinMints: { USDC: 'usdc', USDT: 'usdt' },
+      swapAssetMints: { SOL: 'sol', USDC: 'usdc' },
+    },
+    exitEstimate: false, payload: { from: 'SOL', inputBaseUnits: '1' }, traceId: 'test',
+  });
+
+  expect(result.response.status).toBe(400);
+  expect(await result.response.json()).toMatchObject({ error: { code: 'swap_route_unavailable' } });
+});
+
 describe('Jupiter swap exit estimate', () => {
   it('quotes the reviewed SOL input and uses the earlier expiry', () => {
     const expiresAtMs = requestTime + 9_000;

@@ -3,6 +3,7 @@ import { Buffer } from 'buffer';
 import { NATIVE_MINT } from '@solana/spl-token';
 import {
   ComputeBudgetProgram,
+  PACKET_DATA_SIZE,
   PublicKey,
   TransactionMessage,
   type AddressLookupTableAccount,
@@ -103,6 +104,7 @@ export async function prepareStablecoinSwap(
     response,
   });
   const previewTransaction = buildTransaction(decoded, lookupTables, owner, MAX_COMPUTE_UNITS);
+  const previewBytes = serializeSwapPreview(previewTransaction);
   const [rent, previewFee, feePayerRentMinimumLamports] = await Promise.all([
     resolveSwapRent({
       decoded,
@@ -129,7 +131,7 @@ export async function prepareStablecoinSwap(
   }>({
     method: 'simulateTransaction',
     params: [
-      base64.encode(previewTransaction.serialize()),
+      base64.encode(previewBytes),
       {
         commitment: 'confirmed',
         encoding: 'base64',
@@ -228,7 +230,7 @@ async function requestSwapBuild(input: PrepareSwapInput) {
     url: input.swapBuildUrl,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
-  if (response.inputMint !== input.inputMint || response.outputMint !== input.outputMint ||
+  if (response == null || response.inputMint !== input.inputMint || response.outputMint !== input.outputMint ||
     response.inAmount !== input.amountBaseUnits.toString()) throw invalidPlan();
 
   const lookupTables = await readVerifiedStablecoinSwapLookupTables({
@@ -375,7 +377,7 @@ function buildTransaction(
 async function feeForMessage(
   transaction: VersionedTransaction,
   input: Pick<PrepareSwapInput, 'rpcUrl' | 'signal' | 'signer'>,
-): Promise<number | null> {
+): Promise<number> {
   const fee = await signedSolanaRpc<{ readonly value: number | null }>({
     method: 'getFeeForMessage',
     params: [
@@ -386,7 +388,20 @@ async function feeForMessage(
     signer: input.signer,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
+  if (fee.value === null) {
+    throw new StablecoinSwapError('Quote expired. Refreshing.', 'quote_stale');
+  }
   return fee.value;
+}
+
+function serializeSwapPreview(transaction: VersionedTransaction): Uint8Array {
+  try {
+    const bytes = transaction.serialize();
+    if (bytes.length <= PACKET_DATA_SIZE) return bytes;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  throw new StablecoinSwapError('No swap route fits.', 'swap_route_unavailable');
 }
 
 function validateSwapIntent(input: PrepareSwapInput): void {

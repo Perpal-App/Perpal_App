@@ -118,7 +118,7 @@ export function WalletSwapPanel({
   );
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
-    enabled: !controlsLocked && !insufficientSource && solBalance !== 0n && (nativeMax || typeof estimate === 'bigint'),
+    enabled: !controlsLocked && !insufficientSource && sourceBalance !== null && solBalance !== null && solBalance > 0n,
     from,
     mode: amountMode,
     owner,
@@ -140,8 +140,10 @@ export function WalletSwapPanel({
   const quoteDraft = [owner, from.mint, to.mint, amountMode, enteredBaseUnits].join(':');
   const preparationError = fundingBlocked || prepared.error === null ? null
     : userMessage(prepared.error, 'Couldn’t prepare swap.');
-  const quoteError = controlsLocked || pickerOpen ? null
-    : quoteUnavailable ? 'Jupiter quote unavailable.' : preparationError;
+  const indicativeError = estimate === 'no_route' ? 'No route. Change amount.'
+    : quoteUnavailable ? 'Jupiter quote unavailable.' : null;
+  const quoteError = controlsLocked || pickerOpen || plan !== null ? null
+    : preparationError ?? (prepared.pending ? null : indicativeError);
   useEffect(() => {
     const seen = quoteToasts.current;
     if (plan !== null || seen.draft !== quoteDraft) {
