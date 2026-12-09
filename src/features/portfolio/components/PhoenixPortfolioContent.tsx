@@ -63,6 +63,7 @@ export function PhoenixPortfolioContent({
 }: Props) {
   const config = readAppConfig();
   const session = useTradingSession();
+  const hasLegacyAccount = session.address !== null && session.address !== session.mainWalletAddress;
   const positionCount = (snapshot?.positions.length ?? 0) + (legacySnapshot?.positions.length ?? 0);
   const pendingRelease = usePendingPhoenixRelease(session.mainWalletAddress);
   const pendingLegacyRelease = usePendingPhoenixRelease(session.address);
@@ -230,7 +231,7 @@ export function PhoenixPortfolioContent({
         <PortfolioSummaryCard
           balances={balances}
           portfolio={snapshot}
-          legacyPortfolio={legacySnapshot}
+          legacyPortfolio={hasLegacyAccount ? legacySnapshot : undefined}
           onTransfer={transferCollateral}
           transferPending={pendingRelease}
         />

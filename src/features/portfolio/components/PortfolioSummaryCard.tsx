@@ -36,7 +36,7 @@ export function PortfolioSummaryCard({
   transferPending,
 }: {
   readonly balances: WalletBalances | null;
-  readonly legacyPortfolio: PhoenixPortfolioSnapshot | null;
+  readonly legacyPortfolio: PhoenixPortfolioSnapshot | null | undefined;
   /** Given where the Transfer button is, so its review grows out of it. */
   readonly onTransfer: (origin?: DialogOrigin) => void;
   readonly portfolio: PhoenixPortfolioSnapshot | null;
@@ -47,7 +47,7 @@ export function PortfolioSummaryCard({
   const reduceMotion = useReducedMotion();
   const amount = totalFunds(balances, portfolio, legacyPortfolio);
   const hasUnpricedAssets = (balances?.mainWallet?.valuation?.unpricedAssetCount ?? 0) > 0 ||
-    (balances?.tradingWallet?.valuation?.unpricedAssetCount ?? 0) > 0;
+    (legacyPortfolio !== undefined && (balances?.tradingWallet?.valuation?.unpricedAssetCount ?? 0) > 0);
   const total = hasUnpricedAssets && amount?.baseUnits === 0n ? '—' : money(amount);
   const balanceLabel = hasUnpricedAssets ? 'Priced balance' : 'Total balance';
   const transfer = () => {

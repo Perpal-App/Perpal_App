@@ -23,6 +23,8 @@ type WalletPair = {
   readonly tradingWallet: ValuedWallet | null;
 };
 
+type PortfolioEquity = Pick<PhoenixPortfolioSnapshot, 'accountEquity'>;
+
 /** USD valuation is priced at 6 decimals, matching the stablecoins it is quoted against. */
 const USD_DECIMALS = 6;
 
@@ -32,7 +34,7 @@ function walletFunds(wallet: ValuedWallet | null): Amount | null {
     : amountFromBaseUnits(wallet.valuation.usdBaseUnits, USD_DECIMALS);
 }
 
-function tradingEquity(portfolio: PhoenixPortfolioSnapshot | null): Amount | null {
+function tradingEquity(portfolio: PortfolioEquity | null): Amount | null {
   if (portfolio === null) return null;
 
   try {
@@ -42,17 +44,21 @@ function tradingEquity(portfolio: PhoenixPortfolioSnapshot | null): Amount | nul
   }
 }
 
-/** Count both wallet balances and venue equity exactly once. */
+/**
+ * Include the previous wallet and its equity only when that account exists.
+ * An undefined previous portfolio means there is no previous account. Null means its equity is unknown.
+ */
 export function totalFunds(
   balances: WalletPair | null,
-  portfolio: PhoenixPortfolioSnapshot | null,
-  legacyPortfolio: PhoenixPortfolioSnapshot | null = null,
+  portfolio: PortfolioEquity | null,
+  legacyPortfolio: PortfolioEquity | null | undefined,
 ): Amount | null {
   if (balances === null) return null;
-  return sumAmounts(
-    sumAmounts(walletFunds(balances.mainWallet), walletFunds(balances.tradingWallet)),
-    sumAmounts(tradingEquity(portfolio), tradingEquity(legacyPortfolio)),
-  );
+  const current = sumAmounts(walletFunds(balances.mainWallet), tradingEquity(portfolio));
+  if (legacyPortfolio === undefined) return current;
+
+  const previous = sumAmounts(walletFunds(balances.tradingWallet), tradingEquity(legacyPortfolio));
+  return sumAmounts(current, previous);
 }
 
 /** Null unless both parts are known: a total missing one of its halves is a wrong number. */
