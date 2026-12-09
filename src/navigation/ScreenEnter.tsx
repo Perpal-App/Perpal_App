@@ -49,7 +49,7 @@ const FADE_EASING = Easing.out(Easing.cubic);
 export function ScreenEnter({ active, children, exit, fadeMs, fromScale, onLeave, spring }: ScreenEnterProps) {
   const { onAppLayout, phase } = useLaunchMotion();
   const reduceMotion = useReducedMotion();
-  const progress = useSharedValue(active && !reduceMotion ? 0 : 1);
+  const progress = useSharedValue(active && !reduceMotion && fromScale !== 1 ? 0 : 1);
   const fade = useSharedValue(active && fadeMs !== undefined ? 0 : 1);
   // 0 while on screen; 1 once it has eased away on a pop.
   const leaving = useSharedValue(0);
@@ -79,7 +79,7 @@ export function ScreenEnter({ active, children, exit, fadeMs, fromScale, onLeave
     if (!active) {
       // Rewound while hidden, so the reset is never seen and the next arrival starts clean.
       setSettling(false);
-      progress.set(reduceMotion ? 1 : 0);
+      progress.set(reduceMotion || fromScale === 1 ? 1 : 0);
       fade.set(fadeMs === undefined ? 1 : 0);
       return undefined;
     }
@@ -101,14 +101,14 @@ export function ScreenEnter({ active, children, exit, fadeMs, fromScale, onLeave
       setSettling(false);
       fade.set(1);
     }
-    progress.set(reduceMotion ? 1 : withSpring(1, spring));
+    progress.set(reduceMotion || fromScale === 1 ? 1 : withSpring(1, spring));
     return () => {
       fadeRun.current += 1;
       clearTimeout(revealTimeout.current);
       cancelAnimation(fade);
       cancelAnimation(progress);
     };
-  }, [active, fade, fadeMs, progress, reduceMotion, releaseTexture, spring]);
+  }, [active, fade, fadeMs, fromScale, progress, reduceMotion, releaseTexture, spring]);
 
   const animatedStyle = useAnimatedStyle(() => {
     const out = leaving.get();

@@ -1,5 +1,5 @@
 import type { TabsDescriptor, TabsSlotRenderOptions } from 'expo-router/ui';
-import type { PropsWithChildren } from 'react';
+import { useEffect, useState, type PropsWithChildren } from 'react';
 import { StyleSheet } from 'react-native';
 import { Screen } from 'react-native-screens';
 
@@ -48,6 +48,7 @@ export function renderTabScreen(
       freezeOnBlur={freezeOnBlur}
       isFocused={isFocused}
       key={descriptor.route.key}
+      skipInitialMotion={descriptor.route.name === 'home'}
     >
       {descriptor.render()}
     </TabScreenTransition>
@@ -58,6 +59,7 @@ type TabScreenTransitionProps = PropsWithChildren<{
   readonly detachInactiveScreens: boolean;
   readonly freezeOnBlur: boolean | undefined;
   readonly isFocused: boolean;
+  readonly skipInitialMotion: boolean;
 }>;
 
 /**
@@ -69,7 +71,15 @@ function TabScreenTransition({
   detachInactiveScreens,
   freezeOnBlur,
   isFocused,
+  skipInitialMotion,
 }: TabScreenTransitionProps) {
+  // The launch sequence or root-stack fade already reveals the first Home frame.
+  // Once Home loses focus, it animates like any other tab on the next visit.
+  const [animateEntry, setAnimateEntry] = useState(!skipInitialMotion || !isFocused);
+  useEffect(() => {
+    if (!isFocused && !animateEntry) setAnimateEntry(true);
+  }, [animateEntry, isFocused]);
+
   return (
     <Screen
       activityState={isFocused ? 2 : 0}
@@ -79,8 +89,8 @@ function TabScreenTransition({
     >
       <ScreenEnter
         active={isFocused}
-        fadeMs={tab.fadeMs}
-        fromScale={tab.fromScale}
+        fadeMs={animateEntry ? tab.fadeMs : undefined}
+        fromScale={animateEntry ? tab.fromScale : 1}
         spring={motion.tabBar.chip}
       >
         {children}

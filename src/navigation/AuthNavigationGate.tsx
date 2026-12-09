@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { AppScreen } from '@/components/layout/AppScreen';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
@@ -26,9 +27,8 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
  * The last resolved session is kept
  * while readiness is transient (for example during an OAuth browser handoff).
  *
- * The Stack is keyed by the resolved session, so a restored `/access` history
- * cannot survive authentication: the authenticated tree remounts at `(tabs)`,
- * whose initial route is pinned to `home`.
+ * The protected groups drop the old routes from history while the same native
+ * stack transitions to the first allowed route. The tabs open at Home.
  */
 export function AuthNavigationGate() {
   const { initializationError, isAuthenticated, isReady } = useAppAuth();
@@ -56,6 +56,7 @@ export function AuthNavigationGate() {
     setLastResolvedSession(currentSession);
   }, [currentSession, lastResolvedSession]);
 
+  const reduceMotion = useReducedMotion();
   const confirmEntry = useCallback(() => setPendingEntry(false), []);
   const session = currentSession ?? lastResolvedSession;
   // Retrying initialization remounts the provider. Only do so before a session is resolved.
@@ -99,28 +100,30 @@ export function AuthNavigationGate() {
               through neither is opaque, so whatever is behind them shows: that was the root's lavender
               launch backdrop, the purple tint on every push and pop. The signed-out screens keep it. */}
           <View style={[styles.stack, showApp && styles.stackApp]}>
-          <Stack
-            key={showApp ? 'authenticated' : 'unauthenticated'}
-            initialRouteName={showApp ? '(tabs)' : '(auth)'}
-            screenLayout={renderStackScreen}
-            screenOptions={globalScreenOptions}
-          >
-            <Stack.Protected guard={!showApp}>
-              <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
-              <Stack.Screen name="index" options={{ animation: 'none' }} />
-            </Stack.Protected>
+            <Stack
+              initialRouteName={showApp ? '(tabs)' : '(auth)'}
+              screenLayout={renderStackScreen}
+              screenOptions={globalScreenOptions}
+            >
+              <Stack.Protected guard={!showApp}>
+                <Stack.Screen name="(auth)" options={{ animation: 'none', animationTypeForReplace: 'push' }} />
+                <Stack.Screen name="index" options={{ animation: 'none', animationTypeForReplace: 'push' }} />
+              </Stack.Protected>
 
-            {/* Market details are root destinations so opening one never switches tabs. */}
-            <Stack.Protected guard={showApp}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="market/[venueRef]" />
-              <Stack.Screen name="order-book/[venueRef]" />
-              <Stack.Screen name="history" />
-              <Stack.Screen name="search" />
-              <Stack.Screen name="token/[mint]" />
-              <Stack.Screen name="news/index" />
-            </Stack.Protected>
-          </Stack>
+              {/* Market details are root destinations so opening one never switches tabs. */}
+              <Stack.Protected guard={showApp}>
+                <Stack.Screen
+                  name="(tabs)"
+                  options={{ animationTypeForReplace: 'push', animation: reduceMotion ? 'none' : 'fade' }}
+                />
+                <Stack.Screen name="market/[venueRef]" />
+                <Stack.Screen name="order-book/[venueRef]" />
+                <Stack.Screen name="history" />
+                <Stack.Screen name="search" />
+                <Stack.Screen name="token/[mint]" />
+                <Stack.Screen name="news/index" />
+              </Stack.Protected>
+            </Stack>
           </View>
         </AuthHandoffProvider>
       ) : null}
