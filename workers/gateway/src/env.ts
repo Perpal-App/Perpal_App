@@ -40,6 +40,7 @@ export type WorkerEnv = {
   readonly COINGECKO_API_ORIGIN?: string;
   readonly PHOENIX_API_ORIGIN?: string;
   readonly PHOENIX_PROGRAM_ID?: string;
+  readonly PHOENIX_EMBER_PROGRAM_ID?: string;
   readonly POOL_PROVIDER_LOGOS?: string;
   readonly EXPO_PUSH_ORIGIN?: string;
   readonly SWAP_ASSET_MINTS?: string;

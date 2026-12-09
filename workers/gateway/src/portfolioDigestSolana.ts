@@ -131,6 +131,7 @@ export async function readDigestLedger(input: {
   readonly owners: readonly string[];
   readonly provider: ProviderEndpoint;
   readonly phoenixProgram: string;
+  readonly emberProgram: string;
   readonly collateralMint: string;
   readonly signal: AbortSignal;
 }): Promise<DigestLedger> {
@@ -207,7 +208,7 @@ export async function readDigestLedger(input: {
         seen.add(signature);
         const slot = integer(tx.slot);
         if (atMs < startAtMs) continue;
-        const decoded = decodeTransaction(tx, snapshots, input.phoenixProgram, input.collateralMint);
+        const decoded = decodeTransaction(tx, snapshots, input);
         for (const bucket of decoded.buckets) {
           const snapshot = snapshots.get(bucket.owner)?.get(bucket.program);
           if (snapshot === undefined) throw new Error('Unknown wallet balance source.');
@@ -257,8 +258,11 @@ function combineSnapshots(snapshots: WalletSnapshots): DigestHoldings {
 function decodeTransaction(
   tx: Wire,
   snapshots: WalletSnapshots,
-  phoenixProgram: string,
-  collateralMint: string,
+  { phoenixProgram, emberProgram, collateralMint }: {
+    readonly phoenixProgram: string;
+    readonly emberProgram: string;
+    readonly collateralMint: string;
+  },
 ): { readonly entry: DigestLedgerEntry; readonly buckets: MutableLedger['buckets'] } {
   const meta = record(tx.meta);
   const message = record(record(tx.transaction).message);
@@ -304,12 +308,8 @@ function decodeTransaction(
   if (economic.size === 0) kind = 'transfer';
   else if (meta.err === null) {
     const programs = instructions.map(({ programId }) => programId);
-    const plain = programs.every((program) => typeof program === 'string' && ACCOUNT_MAINTENANCE.has(program));
-    const hasPhoenix = programs.includes(phoenixProgram);
-    const hasJupiter = programs.includes(JUPITER_SWAP_PROGRAM_ID);
-    const other = programs.some((program) => typeof program !== 'string' ||
-      (!ACCOUNT_MAINTENANCE.has(program) && program !== phoenixProgram && program !== JUPITER_SWAP_PROGRAM_ID));
-    if (plain) {
+    const maintenance = (program: unknown) => typeof program === 'string' && ACCOUNT_MAINTENANCE.has(program);
+    if (programs.every(maintenance)) {
       const effects = classifyPlainTransfers([...instructions, ...inner], snapshots, tokenAccounts);
       if (effects !== null) {
         for (const [mint, amount] of effects.transfers) add(external, mint, amount.units, amount.decimals);
@@ -320,18 +320,20 @@ function decodeTransaction(
           kind = 'transfer';
         }
       }
-    } else if (!other && hasPhoenix && !hasJupiter &&
+    } else if (programs.includes(phoenixProgram) &&
+        programs.every((program) => maintenance(program) || program === phoenixProgram || program === emberProgram) &&
         [...economic.keys()].every((mint) => mint === collateralMint || mint === NATIVE_SOL_MINT)) {
       const collateral = economic.get(collateralMint);
       const sol = economic.get(NATIVE_SOL_MINT);
-      const direct = classifyPlainTransfers(instructions.filter(({ programId }) => programId !== phoenixProgram), snapshots, tokenAccounts);
+      const direct = classifyPlainTransfers(instructions.filter(({ programId }) => maintenance(programId)), snapshots, tokenAccounts);
       if (direct !== null && direct.transfers.size === 0 &&
           (sol === undefined || [...instructions, ...inner].some(isAccountMaintenance))) {
         if (collateral !== undefined) external.set(collateralMint, collateral);
         rent = sol?.units ?? 0n;
         kind = 'phoenix';
       }
-    } else if (!other && hasJupiter && !hasPhoenix &&
+    } else if (programs.includes(JUPITER_SWAP_PROGRAM_ID) &&
+        programs.every((program) => maintenance(program) || program === JUPITER_SWAP_PROGRAM_ID) &&
         [...economic.values()].some(({ units }) => units < 0n) &&
         [...economic.values()].some(({ units }) => units > 0n)) {
       const direct = classifyPlainTransfers(instructions.filter(({ programId }) => programId !== JUPITER_SWAP_PROGRAM_ID), snapshots, tokenAccounts);

@@ -1,5 +1,5 @@
 import {
-  DIGEST_HOUR_MS, DIGEST_WINDOW_MS,
+  DIGEST_HOUR_MS, DIGEST_WINDOW_MS, type PortfolioDigest,
 } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import type { GatewayConfig, WorkerEnv } from './env';
@@ -29,15 +29,16 @@ export async function handlePortfolioDigest(input: {
   if (wallets === null) return reject(400, 'digest_invalid_wallet');
   const provider = input.config.providers.find(({ id }) => id === 'helius');
   const phoenixProgram = input.env.PHOENIX_PROGRAM_ID;
+  const emberProgram = input.env.PHOENIX_EMBER_PROGRAM_ID;
   const collateralMint = input.config.collateralMint;
   const phoenixOrigin = input.env.PHOENIX_API_ORIGIN;
-  if (!isSwapMint(phoenixProgram) || !isSwapMint(collateralMint) || !isHttpsOrigin(phoenixOrigin)) {
+  if (!isSwapMint(phoenixProgram) || !isSwapMint(emberProgram) || !isSwapMint(collateralMint) || !isHttpsOrigin(phoenixOrigin)) {
     return reject(503, 'digest_unconfigured');
   }
   const started = performance.now();
   const endAtMs = Math.floor((Date.now() - 120_000) / DIGEST_HOUR_MS) * DIGEST_HOUR_MS;
   const startAtMs = endAtMs - DIGEST_WINDOW_MS;
-  const cacheKey = `digest:${endAtMs}:${input.bodyHash}`;
+  const cacheKey = `digest:v2:${endAtMs}:${input.bodyHash}`;
   const lockKey = 'digest:in-flight';
   try {
     const cached = await input.state.get(cacheKey);
@@ -50,9 +51,9 @@ export async function handlePortfolioDigest(input: {
   try {
     const report = await loadReport({
       env: input.env, signal: input.signal, traceId: input.traceId,
-      wallets, provider, phoenixOrigin, phoenixProgram, collateralMint, startAtMs, endAtMs,
+      wallets, provider, phoenixOrigin, phoenixProgram, emberProgram, collateralMint, startAtMs, endAtMs,
     });
-    const body = JSON.stringify(report);
+    const body = digestBody(report);
     if (report.coverage === 'complete') await input.state.put(cacheKey, body, 120).catch(() => undefined);
     return { response: privateResponse(body), outcome: report.coverage, upstreamMs: performance.now() - started };
   } catch {
@@ -70,19 +71,20 @@ async function loadReport(input: {
   readonly provider: GatewayConfig['providers'][number] | undefined;
   readonly phoenixOrigin: string;
   readonly phoenixProgram: string;
+  readonly emberProgram: string;
   readonly collateralMint: string;
   readonly startAtMs: number;
   readonly endAtMs: number;
 }) {
-  const { wallets, provider, phoenixOrigin, phoenixProgram, collateralMint, startAtMs, endAtMs } = input;
+  const { wallets, provider, phoenixOrigin, phoenixProgram, emberProgram, collateralMint, startAtMs, endAtMs } = input;
   const window = { startAtMs, endAtMs, signal: AbortSignal.any([input.signal, AbortSignal.timeout(17_000)]) };
   const initialPhoenix = new AbortController();
   const phoenixFor = (from: number, signal: AbortSignal) => Promise.all(wallets.map((wallet) => readPhoenixDigest({
     startAtMs: from, endAtMs, signal, wallet, origin: phoenixOrigin,
-  }).catch(() => ({ fills: null, equity: null }))));
+  }).catch(() => ({ completed: null, equity: null }))));
   const phoenixRequest = phoenixFor(startAtMs, AbortSignal.any([window.signal, initialPhoenix.signal]));
   const ledger = provider === undefined ? null : await readDigestLedger({
-    ...window, owners: wallets.map(({ owner }) => owner), provider, phoenixProgram, collateralMint,
+    ...window, owners: wallets.map(({ owner }) => owner), provider, phoenixProgram, emberProgram, collateralMint,
   }).catch((cause: unknown) => {
     console.warn('[Portfolio digest archive]', { traceId: input.traceId, ...digestArchiveFailure(cause) });
     return null;
@@ -100,6 +102,11 @@ async function loadReport(input: {
   return assembleDigest({
     startAtMs: verifiedStart, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger, prices, phoenix,
   });
+}
+
+function digestBody(report: PortfolioDigest): string {
+  // Earlier clients require this field. Null hides the retired fill count in those builds.
+  return JSON.stringify({ ...report, phoenixFills: null });
 }
 
 function privateResponse(body: string): Response {

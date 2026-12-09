@@ -1,8 +1,8 @@
 import { DIGEST_HOUR_MS, DIGEST_WINDOW_MS } from '@/integrations/solana/portfolioDigestProtocol';
-import { phoenixEquityAt } from '../../../../workers/gateway/src/portfolioDigestPhoenix';
+import { phoenixEquityAt, readCompletedPhoenixPositions } from '../../../../workers/gateway/src/portfolioDigestPhoenix';
 import type { DigestPrices } from '../../../../workers/gateway/src/portfolioDigestPrices';
 import { assembleDigest } from '../../../../workers/gateway/src/portfolioDigestReport';
-import { NATIVE_SOL_MINT, type DigestHoldings, type DigestLedgerEntry } from '../../../../workers/gateway/src/portfolioDigestSolana';
+import { NATIVE_SOL_MINT, readDigestLedger, type DigestHoldings, type DigestLedgerEntry } from '../../../../workers/gateway/src/portfolioDigestSolana';
 
 const USDC = 'USDC';
 const endAtMs = 1_796_803_200_000;
@@ -27,7 +27,8 @@ const input = {
     end: new Map([...token(105n), [NATIVE_SOL_MINT, { units: 990_000_000n, decimals: 9 }]]),
     entries,
   },
-  phoenix: [{ fills: 2, equity: { start: 0n, end: 34_000_000n, deposits: 25_000_000n, withdrawals: 0n } }],
+  phoenix: [{ completed: { count: 2, netPnl: 9_000_000n },
+    equity: { start: 0n, end: 34_000_000n, deposits: 25_000_000n, withdrawals: 0n } }],
 };
 
 it('matches internal collateral once, separates external flows and includes network fees', () => {
@@ -43,8 +44,85 @@ it('matches internal collateral once, separates external flows and includes netw
 
 it('keeps the spot result when Phoenix collateral does not match the wallet movement', () => {
   const equity = input.phoenix[0]!.equity;
-  expect(assembleDigest({ ...input, phoenix: [{ fills: 2, equity: { ...equity, deposits: 24_000_000n } }] }))
-    .toMatchObject({ coverage: 'spot_only', performanceUsdUnits: '-1000000', phoenixFills: 2 });
+  expect(assembleDigest({ ...input, phoenix: [{ completed: { count: 2, netPnl: 9_000_000n },
+    equity: { ...equity, deposits: 24_000_000n } }] }))
+    .toMatchObject({ coverage: 'spot_only', performanceUsdUnits: '-1000000', completedPerps: { count: 2, netPnlUsdUnits: '9000000' } });
+});
+
+it('keeps the verified SOL result when unknown activity only charged a SOL fee', () => {
+  expect(assembleDigest({
+    ...input, ledger: { ...input.ledger, entries: entries.map((row, index) => index !== 3 ? row : {
+      ...row, kind: 'unknown', effects: new Map([...row.effects, ['unrecognized', { units: 1n, decimals: 9 }]]),
+    }) },
+  })).toMatchObject({ coverage: 'partial_spot', performanceUsdUnits: '-1000000', usesCoinGeckoPrices: true });
+});
+
+it('shows closed perps even when the wallet statement is unavailable', () => {
+  expect(assembleDigest({ ...input, ledger: null })).toMatchObject({
+    coverage: 'unavailable', usesCoinGeckoPrices: false, performanceUsdUnits: null,
+    completedPerps: { count: 2, netPnlUsdUnits: '9000000' },
+  });
+});
+
+it('counts each completed position once, independent of how many fills it contained', async () => {
+  const position = {
+    positionId: 'closed-long', status: 'closed', userPubkey: 'owner', traderPdaIndex: 0, entrySize: '0.0002',
+    closedAt: new Date(startAtMs).toISOString(), closeKey: { slot: 100, slotIndex: 3, eventIndex: 1 },
+    complete: true, netPnl: '0.25',
+  };
+  const page = jest.fn()
+    .mockResolvedValueOnce({ data: [position, { ...position, positionId: 'open', status: 'open' }], hasMore: true, nextCursor: 'next' })
+    .mockResolvedValueOnce({ data: [position, { ...position, positionId: 'another-close', netPnl: '-0.06' },
+      { ...position, positionId: 'after-window', closedAt: new Date(endAtMs).toISOString() }], hasMore: false });
+  await expect(readCompletedPhoenixPositions(page, 'owner', startAtMs, endAtMs)).resolves.toEqual({ count: 2, netPnl: 190_000n });
+  expect(page).toHaveBeenCalledWith('/v1/users/owner/positions?traderPdaIndex=0&status=closed&limit=100&cursor=next');
+});
+
+it('recognizes a wrapped Phoenix deposit as venue collateral', async () => {
+  const owner = 'wallet';
+  const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+  const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const transactionToken = (amount: string) => ({
+    accountIndex: 1, mint, owner, programId: tokenProgram, uiTokenAmount: { amount, decimals: 6 },
+  });
+  const mock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => {
+    const { method, params } = JSON.parse(String(options?.body)) as { method: string; params: [unknown, { programId?: string }] };
+    const context = { slot: 30 };
+    const rows = [{
+      account: { owner: tokenProgram, data: { parsed: { info: {
+        owner, mint, tokenAmount: { amount: '75000000', decimals: 6 },
+      } } } },
+    }];
+    const result = method === 'getBalance' ? { context, value: 995_000 }
+      : method === 'getBlockTime' ? endAtMs / 1000
+        : method === 'getTokenAccountsByOwner' ? { context, value: params[1].programId === tokenProgram ? rows : [] }
+          : { data: [{
+              slot: 28, blockTime: startAtMs / 1000 + 10,
+              transaction: {
+                signatures: ['test-transaction'],
+                message: {
+                  accountKeys: [{ pubkey: owner }, { pubkey: 'token-account' }],
+                  instructions: [{ programId: 'ember' }, { programId: 'phoenix' }],
+                },
+              },
+              meta: { err: null, fee: 5000, preBalances: [1_000_000, 500], postBalances: [995_000, 500],
+                preTokenBalances: [transactionToken('100000000')], postTokenBalances: [transactionToken('75000000')] },
+            }] };
+    return new Response(JSON.stringify({ result }), { headers: { 'content-type': 'application/json' } });
+  });
+  try {
+    const ledger = await readDigestLedger({
+      owners: [owner], provider: { id: 'helius', url: 'https://archive.test' },
+      phoenixProgram: 'phoenix', emberProgram: 'ember', collateralMint: mint,
+      startAtMs, endAtMs, signal: new AbortController().signal,
+    });
+    expect(ledger.start.get(mint)?.units).toBe(100_000_000n);
+    expect(ledger.entries).toHaveLength(1);
+    expect(ledger.entries[0]).toMatchObject({ kind: 'phoenix', fee: 5000n });
+    expect(ledger.entries[0]?.external.get(mint)?.units).toBe(-25_000_000n);
+  } finally {
+    mock.mockRestore();
+  }
 });
 
 it('does not report full performance or cash flows when transfers cannot be priced', () => {

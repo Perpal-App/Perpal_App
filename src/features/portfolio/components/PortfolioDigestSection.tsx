@@ -17,7 +17,7 @@ const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric
 const coverageText: Record<DigestCoverage, string> = {
   complete: 'Spot and Phoenix',
   spot_only: 'Spot only · Phoenix performance unavailable',
-  partial_spot: 'Covered spot assets only · some activity or prices are missing',
+  partial_spot: 'Some wallet activity or prices are missing',
   unavailable: 'Wallet history is unavailable',
 };
 
@@ -26,6 +26,7 @@ export function PortfolioDigestSection({ active, metadata }: {
   readonly metadata: TokenMetadataMap | undefined;
 }) {
   const { report, loading, failed, retry } = usePortfolioDigest(active);
+  const completed = report?.completedPerps;
   const router = useRouter();
   const showHistory = (trades: boolean) => {
     closeActionCard();
@@ -56,13 +57,17 @@ export function PortfolioDigestSection({ active, metadata }: {
       ) : (
         <>
           <Text style={styles.note}>{dates.format(report.startAtMs)} – {dates.format(report.endAtMs)}</Text>
-          {report.performanceUsdUnits === null ? null : (
+          {report.performanceUsdUnits === null ? (
+            <Text accessibilityLiveRegion="polite" style={styles.note}>
+              {report.coverage === 'unavailable' ? coverageText.unavailable : 'Wallet performance unavailable'}
+            </Text>
+          ) : (
             <View style={styles.total}>
               <Text style={styles.note}>{report.coverage === 'complete' ? 'Estimated net performance' : 'Estimated spot performance'}</Text>
               <Text style={styles.figure}>{dollars(report.performanceUsdUnits, true)}</Text>
             </View>
           )}
-          <Text style={styles.note}>{coverageText[report.coverage]}</Text>
+          {report.performanceUsdUnits === null ? null : <Text style={styles.note}>{coverageText[report.coverage]}</Text>}
           {report.moneyInUsdUnits === null || report.moneyOutUsdUnits === null ? null : (
             <View>
               <FigureRow label="Money in" value={dollars(report.moneyInUsdUnits)} />
@@ -80,13 +85,18 @@ export function PortfolioDigestSection({ active, metadata }: {
               ))}
             </View>
           )}
-          {report.phoenixFills === null || report.phoenixFills === 0 || report.drivers.some((driver) => driver.kind === 'phoenix')
-            ? null : (
-              <Pressable accessibilityRole="button" onPress={() => showHistory(true)}>
-                <FigureRow label="Phoenix fills" value={String(report.phoenixFills)} />
-              </Pressable>
-            )}
-          <Text style={styles.note}>Updated {dates.format(report.updatedAtMs)} · Prices from CoinGecko</Text>
+          {completed === undefined || completed === null ? null : (
+            <View>
+              <FigureRow label="Perps trades closed" value={String(completed.count)} />
+              {report.coverage !== 'complete' && completed.count > 0 && completed.netPnlUsdUnits !== null
+                ? <FigureRow label="Net P&L on closed perps" value={dollars(completed.netPnlUsdUnits, true)} /> : null}
+            </View>
+          )}
+          {report.performanceUsdUnits === null && (completed === undefined || completed === null) ? null : (
+            <Text style={styles.note}>
+              Updated {dates.format(report.updatedAtMs)}{report.usesCoinGeckoPrices === true ? ' · Prices from CoinGecko' : ''}
+            </Text>
+          )}
         </>
       )}
       {report !== null && loading ? <Text accessibilityLiveRegion="polite" style={styles.note}>Refreshing…</Text> : null}

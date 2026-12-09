@@ -5,7 +5,7 @@ import { fetchDigestJson, record } from './portfolioDigestSolana';
 export type DigestWallet = { readonly owner: string; readonly trader: string };
 
 export type PhoenixDigest = {
-  readonly fills: number | null;
+  readonly completed: { readonly count: number; readonly netPnl: bigint | null } | null;
   readonly equity: {
     readonly start: bigint;
     readonly end: bigint;
@@ -22,54 +22,63 @@ type PhoenixRead = {
   readonly signal: AbortSignal;
 };
 
+const UNINITIALIZED_EQUITY = { start: 0n, end: 0n, deposits: 0n, withdrawals: 0n } as const;
+
 export async function readPhoenixDigest(input: PhoenixRead): Promise<PhoenixDigest> {
   const { origin, signal, wallet, startAtMs, endAtMs } = input;
   const get = (path: string) => fetchDigestJson(new URL(path, origin), signal);
+  const [completed, equity] = await Promise.all([
+    readCompletedPhoenixPositions(get, wallet.owner, startAtMs, endAtMs).catch(() => null),
+    readEquity(get, wallet, startAtMs, endAtMs).catch(() => null),
+  ]);
+  return { completed: completed ?? (equity === UNINITIALIZED_EQUITY ? { count: 0, netPnl: 0n } : null), equity };
+}
+
+async function readEquity(
+  get: (path: string) => Promise<unknown>,
+  wallet: DigestWallet,
+  startAtMs: number,
+  endAtMs: number,
+): Promise<PhoenixDigest['equity']> {
   const state = record(await get(`/v1/trader/state/${wallet.owner}?traderPdaIndex=0`));
   if (state.authority !== wallet.owner || state.traderPdaIndex !== 0) throw new Error('Unexpected Phoenix authority.');
   const snapshot = record(state.snapshot);
   if (!Array.isArray(snapshot.subaccounts)) throw new Error('Missing Phoenix subaccounts.');
   if (snapshot.subaccounts.length === 0 && record(snapshot.capabilities).state === 'uninitialized') {
-    return { fills: 0, equity: { start: 0n, end: 0n, deposits: 0n, withdrawals: 0n } };
+    return UNINITIALIZED_EQUITY;
   }
 
-  const fills = readHistory(get, `/v1/users/${wallet.owner}/trades_v2`, 'trader_pda_index', 'cursor', startAtMs, endAtMs)
-    .then((rows) => rows.length, () => null);
   const root = snapshot.subaccounts.map(record).find((row) => row.subaccountIndex === 0);
   const crossOnly = root !== undefined && snapshot.subaccounts.length === 1 &&
     Array.isArray(root.escrowRequests) && root.escrowRequests.length === 0 &&
     !((root.spotCollaterals as Array<{ balance: string }> | undefined) ?? []).some((row) => BigInt(row.balance) !== 0n);
-  if (!crossOnly) return { fills: await fills, equity: null };
+  if (!crossOnly) return null;
 
-  const result = await Promise.allSettled([
+  const [current, history, collateral] = await Promise.all([
     get(`/v1/view/trader/${wallet.trader}`),
     get(`/v1/traders/${wallet.trader}/portfolio-values?resolution=1h&startTime=${startAtMs - DIGEST_HOUR_MS}&endTime=${endAtMs}&limit=180`),
-    readHistory(get, `/v1/trader/${wallet.owner}/collateral-history`, 'pdaIndex', 'nextCursor', startAtMs, endAtMs),
+    readCollateralHistory(get, wallet.owner, startAtMs, endAtMs),
   ]);
-  const [current, history, collateral] = result;
-  if (current.status !== 'fulfilled' || history.status !== 'fulfilled' || collateral.status !== 'fulfilled') {
-    return { fills: await fills, equity: null };
-  }
-  const identity = record(current.value);
+  const identity = record(current);
   if (identity.traderKey !== wallet.trader || identity.authority !== wallet.owner ||
       identity.traderPdaIndex !== 0 || identity.traderSubaccountIndex !== 0) {
-    return { fills: await fills, equity: null };
+    return null;
   }
-  const start = phoenixEquityAt(history.value, startAtMs);
-  const end = phoenixEquityAt(history.value, endAtMs);
-  if (start === null || end === null) return { fills: await fills, equity: null };
+  const start = phoenixEquityAt(history, startAtMs);
+  const end = phoenixEquityAt(history, endAtMs);
+  if (start === null || end === null) return null;
 
   let deposits = 0n;
   let withdrawals = 0n;
-  for (const row of collateral.value) {
+  for (const row of collateral) {
     if (Number(row.traderPdaIndex) !== 0 || Number(row.traderSubaccountIndex) !== 0 ||
-        (row.eventType !== 'deposit' && row.eventType !== 'withdrawal')) return { fills: await fills, equity: null };
+        (row.eventType !== 'deposit' && row.eventType !== 'withdrawal')) return null;
     const amount = quoteUnits(row.amount);
     const magnitude = amount < 0n ? -amount : amount;
     if (row.eventType === 'deposit') deposits += magnitude;
     else withdrawals += magnitude;
   }
-  return { fills: await fills, equity: { start, end, deposits, withdrawals } };
+  return { start, end, deposits, withdrawals };
 }
 
 function timestamp(value: unknown): number {
@@ -86,16 +95,16 @@ export function phoenixEquityAt(value: unknown, atMs: number): bigint | null {
   return matches.length === 1 ? quoteUnits(matches[0]?.value) : null;
 }
 
-async function readHistory(
-  get: (path: string) => Promise<unknown>, path: string, indexParam: string, cursorParam: string,
+async function readCollateralHistory(
+  get: (path: string) => Promise<unknown>, owner: string,
   startAtMs: number, endAtMs: number,
 ): Promise<readonly Record<string, unknown>[]> {
   const rows = new Map<string, Record<string, unknown>>();
   let cursor: string | undefined;
   for (let page = 0; page < 4; page += 1) {
-    const query = new URLSearchParams({ [indexParam]: '0', limit: '100' });
-    if (cursor !== undefined) query.set(cursorParam, cursor);
-    const response = record(await get(`${path}?${query}`));
+    const query = new URLSearchParams({ pdaIndex: '0', limit: '100' });
+    if (cursor !== undefined) query.set('nextCursor', cursor);
+    const response = record(await get(`/v1/trader/${owner}/collateral-history?${query}`));
     if (!Array.isArray(response.data) || response.data.length > 100 || typeof response.hasMore !== 'boolean') {
       throw new Error('Invalid Phoenix history page.');
     }
@@ -116,4 +125,56 @@ async function readHistory(
     cursor = next;
   }
   throw new Error('Phoenix history exceeded the report window budget.');
+}
+
+export async function readCompletedPhoenixPositions(
+  get: (path: string) => Promise<unknown>, owner: string, startAtMs: number, endAtMs: number,
+): Promise<NonNullable<PhoenixDigest['completed']>> {
+  const ids = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  let netPnl: bigint | null = 0n;
+  for (let page = 0; page < 4; page += 1) {
+    const query = new URLSearchParams({ traderPdaIndex: '0', status: 'closed', limit: '100' });
+    if (cursor !== undefined) query.set('cursor', cursor);
+    const response = record(await get(`/v1/users/${owner}/positions?${query}`));
+    if (!Array.isArray(response.data) || response.data.length > 100 || typeof response.hasMore !== 'boolean') {
+      throw new Error('Invalid Phoenix positions page.');
+    }
+    let beforeWindow = false;
+    for (const item of response.data.map(record)) {
+      if (item.userPubkey !== owner || item.traderPdaIndex !== 0 || typeof item.positionId !== 'string' ||
+          item.positionId.length === 0 || item.positionId.length > 256) throw new Error('Unexpected Phoenix position.');
+      if (item.status !== 'closed') continue;
+      if (typeof item.closedAt !== 'string') throw new Error('Closed position has no timestamp.');
+      const closedAtMs = timestamp(item.closedAt);
+      beforeWindow ||= closedAtMs < startAtMs;
+      if (closedAtMs < startAtMs || closedAtMs >= endAtMs || ids.has(item.positionId) ||
+          !validCloseKey(item.closeKey) ||
+          typeof item.entrySize !== 'string' || !/^\d+(?:\.\d+)?$/u.test(item.entrySize) || !/[1-9]/u.test(item.entrySize)) continue;
+      ids.add(item.positionId);
+      // A partially indexed position still has a verified close, but its net result is incomplete.
+      if (item.complete !== true) netPnl = null;
+      if (netPnl !== null) {
+        try {
+          netPnl += quoteUnits(item.netPnl);
+        } catch {
+          netPnl = null;
+        }
+      }
+    }
+    if (!response.hasMore || beforeWindow) return { count: ids.size, netPnl };
+    const next = response.nextCursor;
+    if (typeof next !== 'string' || next.length > 512 || cursors.has(next)) throw new Error('Invalid Phoenix positions cursor.');
+    cursors.add(next);
+    cursor = next;
+  }
+  throw new Error('Phoenix positions exceeded the report window budget.');
+}
+
+function validCloseKey(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const key = value as Record<string, unknown>;
+  return [key.slot, key.slotIndex, key.eventIndex].every((part) =>
+    typeof part === 'number' && Number.isSafeInteger(part) && part >= 0);
 }

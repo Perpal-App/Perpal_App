@@ -22,7 +22,11 @@ export type PortfolioDigest = {
   readonly performanceUsdUnits: string | null;
   readonly moneyInUsdUnits: string | null;
   readonly moneyOutUsdUnits: string | null;
-  readonly phoenixFills: number | null;
+  readonly completedPerps?: {
+    readonly count: number;
+    readonly netPnlUsdUnits: string | null;
+  } | null;
+  readonly usesCoinGeckoPrices?: boolean;
   readonly drivers: readonly DigestDriver[];
 };
 
@@ -38,11 +42,17 @@ export function parsePortfolioDigest(value: unknown): PortfolioDigest {
       (report.closingUsdUnits !== undefined && !isUsdOrNull(report.closingUsdUnits)) ||
       !isUsdOrNull(report.performanceUsdUnits) || !isUsdOrNull(report.moneyInUsdUnits) ||
       !isUsdOrNull(report.moneyOutUsdUnits) ||
-      (report.phoenixFills !== null && (!Number.isSafeInteger(report.phoenixFills) || (report.phoenixFills ?? -1) < 0)) ||
+      (report.usesCoinGeckoPrices !== undefined && typeof report.usesCoinGeckoPrices !== 'boolean') ||
+      !validCompletedPerps(report.completedPerps) ||
       !Array.isArray(report.drivers) || report.drivers.length > 3 || !report.drivers.every(isDriver)) {
     throw new Error('Portfolio digest is unavailable.');
   }
   return report as PortfolioDigest;
+}
+
+function validCompletedPerps(value: PortfolioDigest['completedPerps']): boolean {
+  return value === undefined || value === null ||
+    (typeof value === 'object' && Number.isSafeInteger(value.count) && value.count >= 0 && isUsdOrNull(value.netPnlUsdUnits));
 }
 
 function isUsdOrNull(value: unknown): boolean {
