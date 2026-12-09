@@ -219,7 +219,7 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
         ? await submitSignedMultiAuthorityLegacyTransaction({
             expectedSignature: record.signature,
             idempotencyKey,
-            owner: record.owner,
+            owner: record.phoenixDelegate ?? record.owner,
             requestSigner: input.signer,
             rpcUrl: input.rpcUrl,
             signedTransactionBase64: record.signedTransactionBase64,
@@ -229,7 +229,7 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
         : await submitSignedLegacyTransaction({
           expectedSignature: record.signature,
           idempotencyKey,
-          owner: record.owner,
+          owner: record.phoenixDelegate ?? record.owner,
           rpcUrl: input.rpcUrl,
           signedTransactionBase64: record.signedTransactionBase64,
           signer: input.signer,

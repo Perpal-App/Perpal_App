@@ -7,11 +7,12 @@ export function signAndSubmitPhoenixTransaction(
   input: Parameters<typeof signAndSubmitMultiAuthorityLegacyTransaction>[0] & {
     readonly tradeTiming?: TradeTimingContext;
     readonly skipBroadcastPreflight?: true;
+    readonly delegatedOrder?: true;
   },
 ) {
   const orderConfirmation = input.operation === 'phoenix_order'
     ? { fastConfirmation: true, confirmationWindowMs: 4_000, submissionTimeoutMs: 5_000 } as const : {};
-  if (input.feePayerAddress !== input.tradingOwnerAddress) {
+  if (input.delegatedOrder !== true && input.feePayerAddress !== input.tradingOwnerAddress) {
     return signAndSubmitMultiAuthorityLegacyTransaction({ ...input, ...orderConfirmation });
   }
   return signAndSubmitLegacyTransaction({
@@ -19,7 +20,7 @@ export function signAndSubmitPhoenixTransaction(
     ...orderConfirmation,
     ...(input.operation === 'phoenix_order' ? { providerMaxRetries: null } : {}),
     ...(input.operation === 'phoenix_release' ? { fastConfirmation: true } as const : {}),
-    owner: input.tradingOwnerAddress,
+    owner: input.feePayerAddress,
     signer: input.requestSigner,
     transactionAuthority: input.publicSigner,
   });

@@ -1,6 +1,7 @@
 import {
   buildLimitOrderPacketFromMarketParams, buildMarketOrderPacketFromMarketParams, OrderFlags, Side, symbol, type Authority,
 } from '@ellipsis-labs/rise';
+import { base58 } from '@scure/base';
 import type { TransactionInstruction } from '@solana/web3.js';
 import * as Crypto from 'expo-crypto';
 
@@ -37,6 +38,7 @@ import {
   quotePhoenixOrderTransaction, verifyPhoenixSignedOrder, type PhoenixRentAccount,
 } from './phoenixOrderPreflight';
 import { buildPhoenixProtectionInstructions, phoenixProtectionPrices, readPhoenixProtection } from './phoenixProtectionInstructions';
+import { assertPhoenixPositionAuthority, readPhoenixCrossTrader, supportsPhoenixOneTap } from './phoenixPositionAuthority';
 import { watchPhoenixOrder } from './phoenixOrderTracking';
 import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
@@ -50,6 +52,7 @@ type OrderInput = {
   readonly account: string;
   readonly apiOrigin: string;
   readonly feePayer: string;
+  readonly positionAuthority?: string;
   readonly publicSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
   readonly signer: GatewayRequestSigner;
   readonly signal?: AbortSignal;
@@ -92,7 +95,7 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
   const quote = await quotePhoenixOrderTransaction({ ...input, rpcUrl: config.value.api.rpcUrl }, order.instructions,
     input.plan.expiresAtMs, order.rentAccounts, !input.plan.reduceOnly, lifetime.blockhash);
   return {
-    ...quote, ...lifetime, payer: input.feePayer, origin: input.apiOrigin, revision,
+    ...quote, ...lifetime, account: input.account, payer: input.feePayer, origin: input.apiOrigin, revision,
     plan: { ...input.plan, risk: order.risk, networkFeeLamports: quote.feeLamports, setupRentLamports: quote.rentLamports,
       ...(order.stopLossLimit === null ? {} : { stopLossLimit: order.stopLossLimit }) },
     validUntilMs: Math.min(Date.now() + 8_000, input.plan.expiresAtMs),
@@ -100,7 +103,7 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
 }
 
 export function isPhoenixPreparedOrderCurrent(prepared: PhoenixPreparedOrder, live: PhoenixMarketSnapshot, validUntilMs = prepared.validUntilMs) {
-  return isPhoenixPreflightCurrent({ ...prepared, validUntilMs }, live, phoenixTraderRevision(prepared.origin, prepared.payer));
+  return isPhoenixPreflightCurrent({ ...prepared, validUntilMs }, live, phoenixTraderRevision(prepared.origin, prepared.account));
 }
 
 export async function submitPhoenixOrder(input: OrderInput & MarketMarkReader & {
@@ -121,6 +124,10 @@ export async function submitPhoenixOrder(input: OrderInput & MarketMarkReader & 
 async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPortfolio?: PhoenixPortfolioSnapshot) {
   const { plan } = input;
   const isolated = plan.isolated;
+  const delegate = input.positionAuthority;
+  if (delegate !== undefined && (delegate !== input.feePayer || delegate === input.account || !supportsPhoenixOneTap(plan))) {
+    throw new Error('Review this trade in your wallet.');
+  }
   if (plan.owner !== undefined && plan.owner !== input.account) throw new Error('Review the order for your active wallet.');
   const topUp = plan.walletFunding?.amountBaseUnits ?? 0n;
   if (plan.walletFunding !== undefined && (input.account !== input.feePayer ||
@@ -146,6 +153,7 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
       : fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
     fetchPhoenixMarketConfig(input.apiOrigin, plan.symbol),
     plan.orderType === 'market' ? fetchPhoenixExecutionBook(input.apiOrigin, plan.symbol, input.signal) : null,
+    delegate === undefined ? null : verifyOrderDelegate(input, delegate),
   ]);
   const fresh = selectCurrentPhoenixSnapshot(plan.symbol, input.readMarketMark?.() ?? null, polled);
   const tier = market.leverageTiers[0];
@@ -204,7 +212,8 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   const clientOrderId = BigInt(`0x${plan.clientOrderId.replaceAll('-', '')}`);
   const authority = input.account as Authority;
   const subaccountIndex = isolated?.subaccountIndex ?? 0;
-  const inputs = { authority, traderPdaIndex: 0, traderSubaccountIndex: subaccountIndex, symbol: symbol(plan.symbol) };
+  const inputs = { authority, traderPdaIndex: 0, traderSubaccountIndex: subaccountIndex, symbol: symbol(plan.symbol),
+    ...(delegate === undefined ? {} : { positionAuthority: delegate as Authority }) };
   const flags = plan.reduceOnly || reducing ? OrderFlags.ReduceOnly : OrderFlags.None;
   const checkedPacket = <T extends { numBaseLots: bigint; priceInTicks: bigint | null; side: Side;
     orderFlags: OrderFlags; minBaseLotsToFill?: bigint }>(packet: T): T => {
@@ -297,6 +306,12 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   return { instructions, rentAccounts, risk, stopLossLimit };
 }
 
+async function verifyOrderDelegate(input: OrderDraft, delegate: string) {
+  const config = readAppConfig();
+  if (!config.ok) throw new Error('Trading configuration is unavailable.');
+  assertPhoenixPositionAuthority(await readPhoenixCrossTrader({ ...input, rpcUrl: config.value.api.rpcUrl }), delegate);
+}
+
 export async function cancelPhoenixOrder(input: OrderInput & {
   readonly clientOrderId: string | null;
   readonly orderId: string;
@@ -326,7 +341,7 @@ export async function cancelPhoenixOrder(input: OrderInput & {
 }
 
 export async function submitPhoenixCommand(
-  input: OrderInput,
+  input: OrderInput & { readonly refundSigner?: GatewayRequestSigner; readonly delegation?: 'enable' | 'revoke' },
   prepare: (forceFresh: boolean) => {
     readonly instructions: readonly TransactionInstruction[];
     readonly rentAccounts?: readonly PhoenixRentAccount[];
@@ -353,10 +368,14 @@ export async function submitPhoenixCommand(
       const opening = order?.plan.action === 'open' ? order.plan : null;
       const readRevision = () => phoenixTraderRevision(input.apiOrigin, input.account);
       const revision = order === undefined ? null : readRevision();
+      const delegatedOrder = order !== undefined && input.positionAuthority !== undefined;
+      const singleAuthority = delegatedOrder || (input.account === input.feePayer && input.refundSigner === undefined);
+      const delegate = input.positionAuthority ?? (input.refundSigner === undefined
+        ? undefined : base58.encode(input.refundSigner.publicKey));
       const fresh = (forceFresh: boolean) => Promise.all([prepare(forceFresh), phoenixBlockhashLifetime(rpc)]);
       const usable = prepared !== undefined && order?.plan === prepared.plan &&
         prepared.revision !== null &&
-        prepared.payer === input.feePayer && input.account === input.feePayer &&
+        prepared.account === input.account && prepared.payer === input.feePayer && singleAuthority &&
         order.readMarketMark !== undefined && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark());
       const preparation = usable ? Promise.resolve(null) : fresh(opening !== null);
       const signer = input.publicSigner();
@@ -392,12 +411,14 @@ export async function submitPhoenixCommand(
         operation: 'phoenix_order',
         feePayerAddress: input.feePayer,
         idempotencyKey,
-        tradingOwnerAddress: input.account,
+        tradingOwnerAddress: delegatedOrder ? input.account : delegate ?? input.account,
         publicSigner,
         requestSigner: input.signer,
         rpcUrl: rpc.rpcUrl,
         ...(order === undefined ? {} : { tradeTiming: order.timing, waitForConfirmation: false }),
-        ...(order !== undefined && input.account === input.feePayer ? { skipBroadcastPreflight: true } : {}),
+        ...(order !== undefined && singleAuthority ? { skipBroadcastPreflight: true } : {}),
+        ...(delegatedOrder ? { delegatedOrder: true } : {}),
+        localSigner: input.refundSigner,
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         unsignedTransaction,
         verifyTransaction: (tx) => {
@@ -409,7 +430,7 @@ export async function submitPhoenixCommand(
             const book = readPhoenixExecutionBook(input.apiOrigin, order.plan.symbol);
             if (book !== null) assertReviewedMarketDepth(order.plan, book);
           }
-          if (input.account === input.feePayer && tx.recentBlockhash !== blockhash) {
+          if (singleAuthority && tx.recentBlockhash !== blockhash) {
             throw new Error('The order blockhash changed.');
           }
           assertReviewedInstructions(tx, input.feePayer, instructions);
@@ -431,7 +452,9 @@ export async function submitPhoenixCommand(
             provider: 'phoenix',
             signature,
             signedTransactionBase64,
-            ...(input.account === input.feePayer ? { lastValidBlockHeight } : {}),
+            ...(singleAuthority ? { lastValidBlockHeight } : {}),
+            ...(delegate === undefined ? {} : { phoenixDelegate: delegate }),
+            ...(input.delegation === undefined ? {} : { phoenixDelegation: input.delegation }),
             ...(order === undefined ? {} : { orderMarket: order.plan.symbol }),
             updatedAtMs: Date.now(),
             version: 1,

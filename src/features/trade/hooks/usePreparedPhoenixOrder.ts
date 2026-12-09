@@ -9,6 +9,7 @@ import {
   type PhoenixPreparedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrder';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { supportsPhoenixOneTap } from '@/integrations/perps/phoenix/phoenixPositionAuthority';
 import { PhoenixInsufficientSolError, PhoenixOrderValidationError } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 
@@ -16,6 +17,7 @@ import type { PhoenixOrderDraft, PhoenixOrderVenue } from './usePhoenixOrderFlow
 
 type Input = {
   readonly account: string | null;
+  readonly delegate: string | null;
   readonly draft: PhoenixOrderDraft;
   readonly enabled: boolean;
   readonly market: PhoenixMarket;
@@ -38,7 +40,7 @@ export function usePreparedPhoenixOrder(input: Input) {
   } | null>(null);
   const activation = useRef<{ owner: string; quote: PhoenixActivationQuote; expiresAtMs: number } | null>(null);
   const position = input.portfolio?.positions.find((row) => row.symbol === input.market.venueRef);
-  const key = JSON.stringify([input.account, input.venue.apiOrigin, input.venue.rpcUrl, input.market.venueRef, input.draft,
+  const key = JSON.stringify([input.account, input.delegate, input.venue.apiOrigin, input.venue.rpcUrl, input.market.venueRef, input.draft,
     position?.side, position?.amount, position?.subaccountIndex, position?.positionSequenceNumber]);
   const initialized = input.portfolio?.initialized;
   const hasCollateral = input.draft.collateral.length > 0;
@@ -86,8 +88,10 @@ export function usePreparedPhoenixOrder(input: Input) {
           transactionQuote: rpc,
           ...(draft.tpSlEnabled ? { stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit } : {}),
         });
+        const delegate = latest.current.delegate;
         const execution = await preparePhoenixOrderExecution({
           ...rpc, plan, readMarketMark: () => latest.current.snapshot,
+          ...(delegate !== null && supportsPhoenixOneTap(plan) ? { feePayer: delegate, positionAuthority: delegate } : {}),
           ...(Date.now() - portfolio.fetchedAtMs < 4_000 ? { portfolio } : {}),
         });
         if (!abort.signal.aborted) {

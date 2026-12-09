@@ -197,3 +197,41 @@ it('keeps tracking a processed order without rebroadcasting it', async () => {
   expect(rpc).toHaveBeenCalledTimes(1);
   expect(removePendingTradeAction).not.toHaveBeenCalled();
 });
+
+it.each(['open', 'close'] as const)('uses the device delegate for a reviewed %s and keeps RPC authentication separate', async (action) => {
+  const delegate = Keypair.fromSeed(new Uint8Array(32).fill(4));
+  const unsigned = new Transaction({ feePayer: delegate.publicKey, recentBlockhash: gateway.publicKey.toBase58() })
+    .add(SystemProgram.transfer({ fromPubkey: delegate.publicKey, toPubkey: destination, lamports: 1n }));
+  const input = {
+    ...request(unsigned),
+    delegatedOrder: true as const,
+    feePayerAddress: delegate.publicKey.toBase58(),
+    skipBroadcastPreflight: true as const,
+    waitForConfirmation: false,
+    publicSigner: {
+      publicKey: delegate.publicKey.toBytes(),
+      signTransaction: jest.fn(async (tx: Transaction) => {
+        tx.partialSign(delegate);
+        return tx;
+      }),
+    },
+    verifyTransaction: (tx: Transaction) => {
+      expect(tx.serializeMessage()).toEqual(unsigned.serializeMessage());
+    },
+    tradeTiming: { action, provider: 'phoenix' as const, traceId: idempotencyKey, intentStartedAtMs: performance.now() },
+  };
+  rpc.mockResolvedValueOnce({ value: true });
+  rpc.mockImplementationOnce(async ({ params, signer }) => {
+    expect(signer).toBe(input.requestSigner);
+    const [signature, bytes] = input.onSigned.mock.calls[0] ?? [];
+    expect(params).toEqual([bytes, expect.anything()]);
+    const signed = Transaction.from(base64.decode(bytes!));
+    expect(signed.feePayer?.equals(delegate.publicKey)).toBe(true);
+    expect(signed.signatures).toHaveLength(1);
+    return signature;
+  });
+
+  await expect(signAndSubmitPhoenixTransaction(input)).resolves.toMatchObject({ status: 'submitted' });
+  expect(input.publicSigner.signTransaction).toHaveBeenCalledTimes(1);
+  expect(input.requestSigner.sign).not.toHaveBeenCalled();
+});

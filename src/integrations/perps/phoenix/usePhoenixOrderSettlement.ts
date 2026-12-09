@@ -68,6 +68,18 @@ export function usePhoenixOrderSettlement(input: {
               .catch(() => undefined);
           }
           if (current === 'confirmed' || current === 'filled') return;
+          if (result.delegation !== undefined) {
+            publishInAppNotification({
+              correlations, scopeToken, kind: 'wallet',
+              outcome: confirmed ? 'success' : 'error',
+              status: confirmed ? 'confirmed' : 'failed',
+              title: confirmed
+                ? result.delegation === 'enable' ? 'One-tap trading enabled' : 'One-tap trading revoked'
+                : 'One-tap trading update failed',
+              message: confirmed ? 'Solana confirmed the access update.' : 'Check trading access before trying again.',
+            });
+            return;
+          }
           publishInAppNotification({
             correlations,
             kind: 'trade',

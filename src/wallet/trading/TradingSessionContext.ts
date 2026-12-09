@@ -4,6 +4,7 @@ import { createContext, useContext } from 'react';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import type { TradingWalletIdentity } from '@/wallet/trading/derivation';
+import type { PhoenixOneTapSession } from './usePhoenixOneTapSession';
 
 export type TradingSessionStatus =
   | 'waiting-for-wallet'
@@ -33,6 +34,7 @@ export type TradingSession = {
   readonly versionedSigner: (owner: string) => Promise<VersionedTransactionAuthority>;
   /** Signs with the main wallet. A specified co-signer must occupy the second slot. */
   readonly phoenixSigner: (coSignerAddress?: string) => Promise<PublicMultiAuthorityLegacySigner>;
+  readonly phoenixOneTap?: PhoenixOneTapSession | null;
   readonly signer: GatewayRequestSigner | null;
   readonly previousWalletSigner: GatewayRequestSigner | null;
   readonly priceAlertSigner: GatewayRequestSigner | null;

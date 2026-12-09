@@ -43,6 +43,7 @@ import { useTradingWalletRecovery } from '@/wallet/trading/useTradingWalletRecov
 import { logTradingWalletError } from '@/wallet/trading/tradingWalletLog';
 import { createMobileTradingSession } from '@/wallet/trading/mobileTradingSession';
 import { usePrivyGatewaySession } from '@/wallet/trading/usePrivyGatewaySession';
+import { usePhoenixOneTapSession } from '@/wallet/trading/usePhoenixOneTapSession';
 
 export { useTradingSession } from '@/wallet/trading/TradingSessionContext';
 export type { TradingSessionRecovery, TradingSessionStatus } from '@/wallet/trading/TradingSessionContext';
@@ -58,8 +59,11 @@ export function TradingSessionProvider({
     () => mobile.session === null ? null : createMobileTradingSession(mobile.session),
     [mobile.session],
   );
+  const phoenixOneTap = usePhoenixOneTapSession(mobile.session, external);
+  const session = useMemo(() => external === null ? null : { ...external, phoenixOneTap },
+    [external, phoenixOneTap]);
   return (
-    <TradingSessionContext.Provider value={external ?? embedded}>
+    <TradingSessionContext.Provider value={session ?? embedded}>
       {children}
     </TradingSessionContext.Provider>
   );

@@ -14,6 +14,9 @@ export type PendingTradeAction = {
   /** The RPC-provided expiry height for recoverable swaps and Phoenix transactions. */
   readonly lastValidBlockHeight?: number;
   readonly orderMarket?: string;
+  /** Phoenix order fee payer, or the second signer returning a revoked delegate’s reserve. */
+  readonly phoenixDelegate?: string;
+  readonly phoenixDelegation?: 'enable' | 'revoke';
   /**
    * `setup` is a migration reader and nothing writes it any more — it belonged to the removed Velocity
    * provider-setup step. It stays in the union and in `valid` below on purpose: a device that abandoned
@@ -107,6 +110,11 @@ function valid(
         Number.isSafeInteger(record.lastValidBlockHeight) && record.lastValidBlockHeight > 0)) &&
     (record.orderMarket === undefined || (record.kind === 'phoenix-order' &&
       typeof record.orderMarket === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/u.test(record.orderMarket))) &&
+    (record.phoenixDelegate === undefined || (record.kind === 'phoenix-order' &&
+      typeof record.phoenixDelegate === 'string' && record.phoenixDelegate !== owner &&
+      /^[1-9A-HJ-NP-Za-km-z]{32,44}$/u.test(record.phoenixDelegate))) &&
+    (record.phoenixDelegation === undefined || (record.kind === 'phoenix-order' &&
+      record.orderMarket === undefined && (record.phoenixDelegation === 'enable' || record.phoenixDelegation === 'revoke'))) &&
     typeof record.amountBaseUnits === 'string' &&
     /^\d+$/u.test(record.amountBaseUnits) &&
     typeof record.signature === 'string' && record.signature.length > 0 &&

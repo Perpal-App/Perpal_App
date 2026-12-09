@@ -108,7 +108,12 @@ export async function verifyPhoenixSignedOrder(input: {
 }
 
 export async function quotePhoenixOrderTransaction(
-  input: PhoenixRpc & { readonly account: string; readonly feePayer: string },
+  input: PhoenixRpc & {
+    readonly account: string;
+    readonly feePayer: string;
+    readonly positionAuthority?: string;
+    readonly refundSigner?: { readonly publicKey: Uint8Array };
+  },
   instructions: readonly TransactionInstruction[],
   expiresAtMs: number,
   rentAccounts: readonly PhoenixRentAccount[],
@@ -116,8 +121,10 @@ export async function quotePhoenixOrderTransaction(
   recentBlockhash: string,
 ) {
   if (Date.now() >= expiresAtMs || input.signal?.aborted) throw new Error('The quote expired. Review it again.');
-  verifyPhoenixInstructions(instructions, [input.account, input.feePayer]);
-  const priority = prepareWithPriority && input.account === input.feePayer
+  const allowedSigners = [input.account, input.feePayer];
+  if (input.refundSigner !== undefined) allowedSigners.push(new PublicKey(input.refundSigner.publicKey).toBase58());
+  verifyPhoenixInstructions(instructions, allowedSigners);
+  const priority = prepareWithPriority && (input.account === input.feePayer || input.feePayer === input.positionAuthority)
     ? await readPriorityFee(input, instructions) : 0n;
   const quotedInstructions = priority === 0n ? instructions
     : [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priority }), ...instructions];

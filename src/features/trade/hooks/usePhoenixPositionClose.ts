@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import { readAppConfig } from '@/config/appConfig';
+import { supportsPhoenixOneTap } from '@/integrations/perps/phoenix/phoenixPositionAuthority';
 import { orderSubmissionNotification } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import {
   freezePosition, keepFrozenUntilSettled, readClosingPosition, samePosition, subscribeToClosingPositions,
@@ -65,8 +66,9 @@ export function usePhoenixPositionClose(input: {
 
   const close = useCallback(async (shown: PhoenixPosition, facts: LivePositionFacts, chartQuote?: ChartCloseQuote) => {
     const signer = legacy ? session.previousWalletSigner : session.signer;
-    const feePayer = session.mainWalletAddress;
-    if (account === null || scope === null || feePayer === null || signer === null ||
+    const ownerPayer = session.mainWalletAddress;
+    if (account === null || scope === null || ownerPayer === null || signer === null ||
+        session.phoenixOneTap?.managing === true ||
         controller.current !== null || readClosingPosition(scope) !== null) return;
     const tappedAtMs = performance.now();
     const release = freezePosition(scope, { position: shown, facts });
@@ -107,8 +109,6 @@ export function usePhoenixPositionClose(input: {
       }
     });
     try {
-      const signerReady = (legacy ? session.feePayerSigner : session.phoenixSigner)();
-      void signerReady.catch(() => undefined);
       const prepared = await prepareClose({ account, apiOrigin, position: shown, signal: abort.signal, chartQuote });
       if (abort.signal.aborted) return;
       if (prepared === null) {
@@ -125,10 +125,16 @@ export function usePhoenixPositionClose(input: {
       }
 
       const { snapshot, portfolio } = prepared;
+      const oneTap = legacy ? null : session.phoenixOneTap;
+      const delegate = supportsPhoenixOneTap(prepared.plan) ? oneTap?.delegate ?? null : null;
+      const feePayer = delegate ?? ownerPayer;
+      const authority = delegate === null ? {} : { positionAuthority: delegate };
+      const publicSigner = delegate !== null && oneTap != null ? () => oneTap.orderSigner(delegate)
+        : legacy ? session.feePayerSigner : session.phoenixSigner;
       const readMarketMark = () => selectCurrentPhoenixSnapshot(shown.symbol, readCloseMark(apiOrigin, shown.symbol), snapshot) ?? snapshot;
       const execution = !legacy && config.ok && phoenixTraderRevision(apiOrigin, account) !== null
         ? preparePhoenixOrderExecution({
-            account, apiOrigin, feePayer, plan: prepared.plan, readMarketMark, signal: abort.signal, signer,
+            account, apiOrigin, feePayer, ...authority, plan: prepared.plan, readMarketMark, signal: abort.signal, signer,
             portfolio,
           }) : null;
       void execution?.catch(() => undefined);
@@ -159,7 +165,8 @@ export function usePhoenixPositionClose(input: {
         apiOrigin,
         intentStartedAtMs,
         feePayer,
-        publicSigner: () => signerReady,
+        publicSigner,
+        ...authority,
         signal: abort.signal,
         plan: transaction?.plan ?? plan,
         portfolio,

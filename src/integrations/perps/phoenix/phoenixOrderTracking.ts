@@ -142,6 +142,7 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
   readonly signature: string;
   readonly status: 'confirmed' | 'failed' | 'expired' | 'pending' | 'rejected';
   readonly symbol?: string;
+  readonly delegation?: 'enable' | 'revoke';
 } | null> {
   if (isPhoenixActionInProgress(input.account)) return null;
   const pending = await readPendingTradeAction(input.account, 'phoenix');
@@ -151,7 +152,7 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
     ...input, signature: pending.signature, clientOrderId: pending.idempotencyKey, symbol: pending.orderMarket,
   });
   return withPhoenixAction(input.account, async () => {
-    const result: { order?: { clientOrderId: string; signature: string; symbol?: string } } = {};
+    const result: { order?: { clientOrderId: string; signature: string; symbol?: string; delegation?: 'enable' | 'revoke' } } = {};
     const status = await reconcilePendingTradeAction({
       ...input, owner: input.account, provider: 'phoenix',
       onRecord: (record) => {
@@ -160,6 +161,7 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
             clientOrderId: record.idempotencyKey,
             signature: record.signature,
             ...(record.orderMarket === undefined ? {} : { symbol: record.orderMarket }),
+            ...(record.phoenixDelegation === undefined ? {} : { delegation: record.phoenixDelegation }),
           };
         }
       },

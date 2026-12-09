@@ -13,6 +13,7 @@ import { ProfileBackdrop } from '@/features/account/components/ProfileBackdrop';
 import { ProfileHeader } from '@/features/account/components/ProfileHeader';
 import { ProfileSignoff } from '@/features/account/components/ProfileSignoff';
 import { usePhoenixPositionCount } from '@/features/account/hooks/usePhoenixPositionCount';
+import { useManagePhoenixOneTap } from '@/features/trade/hooks/useManagePhoenixOneTap';
 import { TradingWalletRecoveryDialog } from '@/features/account/components/TradingWalletDialogs';
 import { EditNameDialog } from '@/features/account/components/EditNameDialog';
 import type { DialogOrigin } from '@/components/ui/ConfirmDialog';
@@ -40,6 +41,7 @@ export function AccountScreen() {
   const joinedAtMs = useAppProfileJoinedAt(auth);
   const wallet = useWalletProvisioning();
   const session = useTradingSession();
+  const manageOneTap = useManagePhoenixOneTap(session);
   const config = readAppConfig();
   const trades = usePhoenixPositionCount(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
@@ -163,12 +165,21 @@ export function AccountScreen() {
 
         <RiseInView animateLayout delay={motion.rise.stagger * 2} style={gutter}>
           <SettingsGroup title="Account">
+            {session.phoenixOneTap?.canRevoke ? (
+              <SettingsRow
+                accessibilityHint="Removes this device’s Phoenix authority and returns unused SOL"
+                icon="retry"
+                label="Revoke one-tap trading"
+                loading={session.phoenixOneTap.managing}
+                onPress={() => void manageOneTap(false)}
+              />
+            ) : null}
             <SettingsRow
               accessibilityHint={auth.walletConnected ? 'Disconnects your wallet on this device' : 'Ends your session on this device'}
               icon="signOut"
               label={auth.walletConnected ? 'Disconnect wallet' : 'Sign out'}
               loading={signingOut}
-              onPress={handleSignOut}
+              onPress={session.phoenixOneTap?.managing ? null : handleSignOut}
               tone="destructive"
             />
           </SettingsGroup>

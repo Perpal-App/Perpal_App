@@ -33,11 +33,13 @@ import {
   useOrderTicketDraft,
 } from '@/features/trade/hooks/useOrderTicketDraft';
 import { usePhoenixOrderFlow } from '@/features/trade/hooks/usePhoenixOrderFlow';
+import { useManagePhoenixOneTap } from '@/features/trade/hooks/useManagePhoenixOneTap';
 import { usePhoenixTicketAccount } from '@/features/trade/hooks/usePhoenixTicketAccount';
 import { useTicketEditing } from '@/features/trade/hooks/useTicketEditing';
 import { minimumPhoenixOrderNotional } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
+import { supportsPhoenixOneTap } from '@/integrations/perps/phoenix/phoenixPositionAuthority';
 import { light, motion, spacing, typography } from '@/theme/tokens';
 import { textCap } from '@/theme/density';
 
@@ -83,6 +85,8 @@ export function PhoenixOrderTicket(props: {
     rpcUrl: props.rpcUrl,
   });
   const { session } = account;
+  const oneTap = session.phoenixOneTap;
+  const manageOneTap = useManagePhoenixOneTap(session);
   const reduceMotion = useReducedMotion();
 
   const flow = usePhoenixOrderFlow({
@@ -105,7 +109,7 @@ export function PhoenixOrderTicket(props: {
   const { phase, placed, quote, quoteError, reset } = flow;
   const busy = phase === 'preparing' || phase === 'submitting';
   // The card cannot be dragged or tapped away while an order is being priced and signed.
-  useActionCardLock(busy);
+  useActionCardLock(busy || oneTap?.managing === true);
   const editing = useTicketEditing({
     actions: ticket,
     disabled: false,
@@ -281,6 +285,16 @@ export function PhoenixOrderTicket(props: {
                   ) : null}
               </View>
               {quote === null ? null : <TicketOrderNotices asset={props.market.baseAsset} plan={quote} />}
+              {oneTap != null && !oneTap.canRevoke && (oneTap.managing ||
+                (!busy && quote !== null && supportsPhoenixOneTap(quote) && parseAmount(portfolio.balance, 6).baseUnits > 0n)) ? (
+                <ChunkyButton
+                  label="Enable one-tap trading"
+                  loading={oneTap.managing}
+                  onPress={() => void manageOneTap(true)}
+                  size="compact"
+                  variant="neutral"
+                />
+              ) : null}
             </Collapsible>
             <Collapsible collapsed={cannotFund || editor !== null || protectionOpen} spaceAfter={spacing.sm}>
               <PercentPresets onSelect={pickPreset} selected={draft.preset} tone={tone} />
@@ -300,7 +314,7 @@ export function PhoenixOrderTicket(props: {
                   onPlace={place}
                   onRequestFunding={props.onRequestFunding}
                   phase={phase}
-                  recoveryPending={account.recovery.pending}
+                  recoveryPending={account.recovery.pending || oneTap?.managing === true}
                   side={props.side}
                 />
               ) : (

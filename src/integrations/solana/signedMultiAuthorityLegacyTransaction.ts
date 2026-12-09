@@ -41,6 +41,8 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly onSubmissionRejected?: () => Promise<void>;
   readonly publicSigner: PublicMultiAuthorityLegacySigner;
   readonly requestSigner: GatewayRequestSigner;
+  /** Optional second transaction authority when the gateway credential is a different key. */
+  readonly localSigner?: GatewayRequestSigner | undefined;
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
   readonly submissionTimeoutMs?: number;
@@ -56,7 +58,8 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   const feePayer = new PublicKey(input.feePayerAddress);
   const tradingOwner = new PublicKey(input.tradingOwnerAddress);
   const publicKey = new PublicKey(input.publicSigner.publicKey);
-  const localKey = new PublicKey(input.requestSigner.publicKey);
+  const localSigner = input.localSigner ?? input.requestSigner;
+  const localKey = new PublicKey(localSigner.publicKey);
   const transaction = Transaction.from(input.unsignedTransaction);
 
   if (!publicKey.equals(feePayer) || !localKey.equals(tradingOwner)) {
@@ -103,10 +106,10 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   }
 
   if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
-  const localSignature = await input.requestSigner.sign(message);
+  const localSignature = await localSigner.sign(message);
   if (
     localSignature.length !== 64 ||
-    !ed25519.verify(localSignature, message, input.requestSigner.publicKey)
+    !ed25519.verify(localSignature, message, localSigner.publicKey)
   ) {
     throw new TransactionSigningError('The trading-wallet signature is invalid.', 'signature_invalid');
   }

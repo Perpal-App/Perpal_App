@@ -129,7 +129,9 @@ export function usePhoenixOrderFlow(input: {
   const account = session.mainWalletAddress;
   const warm = usePreparedPhoenixOrder({
     ...input, account,
-    enabled: phase === 'idle' && !submittedDraft.current && placed === null && !input.recovery.pending,
+    delegate: session.phoenixOneTap?.delegate ?? null,
+    enabled: phase === 'idle' && !submittedDraft.current && placed === null && !input.recovery.pending &&
+      session.phoenixOneTap?.managing !== true,
     portfolio: input.portfolioState.portfolio,
     signer: session.signer,
   });
@@ -210,6 +212,12 @@ export function usePhoenixOrderFlow(input: {
 
   const submit = async (prepared: PhoenixPreparedOrder, intentStartedAtMs: number) => {
     if (account === null || session.signer === null) return;
+    const delegate = prepared.payer !== account ? prepared.payer : null;
+    const oneTap = session.phoenixOneTap;
+    if (delegate !== null && oneTap?.delegate !== delegate) {
+      showAppToast({ outcome: 'info', message: 'One-tap access changed.' });
+      return;
+    }
     const confirmed = prepared.plan;
     const abort = new AbortController();
     controller.current = abort;
@@ -225,8 +233,9 @@ export function usePhoenixOrderFlow(input: {
         account,
         apiOrigin: input.venue.apiOrigin,
         intentStartedAtMs,
-        feePayer: account,
-        publicSigner: session.phoenixSigner,
+        feePayer: prepared.payer,
+        publicSigner: delegate === null || oneTap == null ? session.phoenixSigner : () => oneTap.orderSigner(delegate),
+        ...(delegate === null ? {} : { positionAuthority: delegate }),
         plan: confirmed,
         prepared,
         readMarketMark,
@@ -305,7 +314,7 @@ export function usePhoenixOrderFlow(input: {
   };
 
   const place = async () => {
-    if (placing.current || submittedDraft.current) return;
+    if (placing.current || submittedDraft.current || session.phoenixOneTap?.managing === true) return;
     placing.current = true;
     const placedAtMs = performance.now();
     try {
