@@ -1,4 +1,4 @@
-import { parseGoalHistory } from '../../../workers/gateway/src/goalHistoryHandler';
+import { parseGoalHistory, parseTokenChartHistory } from '../../../workers/gateway/src/goalHistoryHandler';
 
 const hour = 3_600_000;
 const now = Date.UTC(2026, 11, 5, 12);
@@ -41,5 +41,34 @@ describe('Goal Check history', () => {
     expect(() => parseGoalHistory({ prices: [[start - 3 * hour, 100], [end, 110]] }, now)).toThrow();
     expect(() => parseGoalHistory({ prices: [[start - 7 * hour, 100], [end - 7 * hour, 110]] }, now)).toThrow();
     expect(() => parseGoalHistory({ prices: [[start, 0], [end, 110]] }, now)).toThrow();
+  });
+});
+
+describe('Token banner history', () => {
+  const response = (candles: readonly unknown[]) => ({ data: { attributes: { ohlcv_list: candles } } });
+
+  it('plots a short on-chain series at the correct precision and excludes observations outside the window', () => {
+    const history = parseTokenChartHistory(response([
+      [end / 1000, 1, 1, 1, 0.000000000201, 20],
+      [now / 1000 + 60, 1, 1, 1, 123, 20],
+      [(end - 4 * hour) / 1000, 1, 1, 1, 0.000000000102, 20],
+      [(now - 31 * 24 * hour) / 1000, 1, 1, 1, 123, 20],
+    ]), now, 'NET');
+    expect(history).toEqual({
+      asset: 'NET',
+      source: 'CoinGecko',
+      start: { atMs: end - 4 * hour, priceUsd: '0.000000000102000000' },
+      end: { atMs: end, priceUsd: '0.000000000201000000' },
+      worstWeek: null,
+      series: [
+        { atMs: end - 4 * hour, priceUsd: '0.000000000102000000' },
+        { atMs: end, priceUsd: '0.000000000201000000' },
+      ],
+    });
+  });
+
+  it('requires two distinct candle times for a chart', () => {
+    const candle = [end / 1000, 1, 1, 1, 1, 20];
+    expect(parseTokenChartHistory(response([candle, candle]), now, 'NET')).toBeNull();
   });
 });

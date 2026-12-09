@@ -1,4 +1,7 @@
 export const GOAL_HISTORY_PATH = '/v1/goal-history';
+export const TOKEN_CHART_VIEW_PARAM = 'view';
+export const TOKEN_CHART_VIEW = 'chart';
+export const TOKEN_CHART_PRICE_DECIMALS = 18;
 export const GOAL_HISTORY_DAYS = 30;
 export const GOAL_HISTORY_DAY_MS = 86_400_000;
 export const GOAL_HISTORY_WEEK_MS = 7 * GOAL_HISTORY_DAY_MS;

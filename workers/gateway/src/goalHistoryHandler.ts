@@ -5,6 +5,9 @@ import {
   GOAL_HISTORY_PATH,
   GOAL_HISTORY_SERIES_STEP_MS,
   GOAL_HISTORY_WEEK_MS,
+  TOKEN_CHART_PRICE_DECIMALS,
+  TOKEN_CHART_VIEW,
+  TOKEN_CHART_VIEW_PARAM,
   isNewsHistoryCoin,
   type GoalHistory,
   type GoalHistoryPoint,
@@ -25,6 +28,7 @@ const MAX_BODY_BYTES = 128 * 1024;
 const UPSTREAM_TIMEOUT_MS = 5_000;
 const SAMPLE_TOLERANCE_MS = 2 * 3_600_000;
 const MAX_END_AGE_MS = 6 * 3_600_000;
+const MAX_CHART_CANDLES = 180;
 
 type HistoryStage = 'rate_limit' | 'config' | 'cache' | 'fetch' | 'body' | 'samples';
 
@@ -48,8 +52,10 @@ export async function handleGoalHistoryRequest(
   const coin = query.get('coin');
   const versionedCoin = query.size === 2 && isNewsHistoryCoin(coin) &&
     query.get(EVENTS_FEED_VERSION_PARAM) === EVENTS_FEED_VERSION;
+  const chartMint = query.size === 2 && query.get(TOKEN_CHART_VIEW_PARAM) === TOKEN_CHART_VIEW &&
+    isSwapMint(mint) ? mint : null;
   const legacyQuery = query.size === 1 && (isSwapMint(mint) || isNewsHistoryCoin(coin));
-  if (requestUrl.search !== '' && !legacyQuery && !versionedCoin) {
+  if (requestUrl.search !== '' && !legacyQuery && !versionedCoin && chartMint === null) {
     return reject(400, 'query_not_supported', 'rejected');
   }
   if (env.GLOBAL_RATE_LIMITER === undefined) return reject(503, 'rate_limit_unavailable', 'error');
@@ -69,34 +75,52 @@ export async function handleGoalHistoryRequest(
     if (cached !== undefined) return { response: new Response(cached.body, cached), outcome: 'ok', operation: OPERATION };
 
     const started = performance.now();
-    const url = new URL(mint === null ? `/api/v3/coins/${coin ?? 'solana'}/market_chart`
-      : `/api/v3/coins/solana/contract/${mint}/market_chart`, config.origin);
-    url.searchParams.set('vs_currency', 'usd');
-    url.searchParams.set('days', String(GOAL_HISTORY_DAYS + 1));
     const controller = new AbortController();
     timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-    stage = 'fetch';
-    const upstream = await fetch(url, {
-      headers: {
-        accept: 'application/json',
-        ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
-      },
-      // Reject redirect responses below before credentials can be sent to another origin.
-      redirect: 'manual',
-      signal: controller.signal,
-    });
-    if (!upstream.ok) {
-      console.warn('[Goal history]', { traceId, stage, status: upstream.status });
-      return reject(502, 'goal_history_unavailable', 'error');
+    const load = async (url: URL) => {
+      stage = 'fetch';
+      const upstream = await fetch(url, {
+        headers: {
+          accept: 'application/json',
+          ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
+        },
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (!upstream.ok) {
+        console.warn('[Goal history]', { traceId, stage, status: upstream.status });
+        return null;
+      }
+      stage = 'body';
+      const body = await readJsonBody(upstream, MAX_BODY_BYTES);
+      if (!body.ok) {
+        console.warn('[Goal history]', { traceId, stage, code: body.code });
+        return null;
+      }
+      stage = 'samples';
+      return body;
+    };
+
+    let history: GoalHistory | null;
+    if (chartMint !== null) {
+      const candles = await load(tokenCandlesUrl(config.origin, chartMint, 'hour'));
+      if (candles === null) return reject(502, 'goal_history_unavailable', 'error');
+      history = parseTokenChartHistory(candles.payload, Date.now(), chartMint);
+      if (history === null) {
+        const recent = await load(tokenCandlesUrl(config.origin, chartMint, 'minute'));
+        if (recent === null) return reject(502, 'goal_history_unavailable', 'error');
+        history = parseTokenChartHistory(recent.payload, Date.now(), chartMint);
+      }
+      if (history === null) return reject(404, 'token_chart_insufficient_history', 'rejected');
+    } else {
+      const url = new URL(mint === null ? `/api/v3/coins/${coin ?? 'solana'}/market_chart`
+        : `/api/v3/coins/solana/contract/${mint}/market_chart`, config.origin);
+      url.searchParams.set('vs_currency', 'usd');
+      url.searchParams.set('days', String(GOAL_HISTORY_DAYS + 1));
+      const body = await load(url);
+      if (body === null) return reject(502, 'goal_history_unavailable', 'error');
+      history = parseGoalHistory(body.payload, Date.now(), mint ?? coin ?? 'SOL');
     }
-    stage = 'body';
-    const body = await readJsonBody(upstream, MAX_BODY_BYTES);
-    if (!body.ok) {
-      console.warn('[Goal history]', { traceId, stage, code: body.code });
-      return reject(502, 'goal_history_unavailable', 'error');
-    }
-    stage = 'samples';
-    const history = parseGoalHistory(body.payload, Date.now(), mint ?? coin ?? 'SOL');
     const response = new Response(JSON.stringify(history), {
       headers: { ...JSON_HEADERS, 'cache-control': CACHE_CONTROL },
     });
@@ -110,6 +134,39 @@ export async function handleGoalHistoryRequest(
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
   }
+}
+
+function tokenCandlesUrl(origin: string, mint: string, timeframe: 'hour' | 'minute'): URL {
+  const url = new URL(`/api/v3/onchain/networks/solana/tokens/${mint}/ohlcv/${timeframe}`, origin);
+  url.search = new URLSearchParams({
+    currency: 'usd',
+    aggregate: timeframe === 'hour' ? '4' : '15',
+    limit: String(timeframe === 'hour' ? MAX_CHART_CANDLES : 96),
+  }).toString();
+  return url;
+}
+
+/** Pool candles are available for on-chain tokens without a CoinGecko coin listing. */
+export function parseTokenChartHistory(value: unknown, nowMs: number, asset: string): GoalHistory | null {
+  const payload = value as { data?: { attributes?: { ohlcv_list?: unknown } } } | null;
+  const rows = payload?.data?.attributes?.ohlcv_list;
+  if (!Array.isArray(rows) || rows.length > MAX_CHART_CANDLES) throw new Error('Invalid CoinGecko token candles.');
+  const firstAllowedMs = nowMs - GOAL_HISTORY_DAYS * GOAL_HISTORY_DAY_MS;
+  const points = new Map<number, GoalHistoryPoint>();
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const [timestamp, , , , close] = row as unknown[];
+    if (typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp) ||
+        typeof close !== 'number' || !Number.isFinite(close) || close < 1e-18 || close >= 1e9) continue;
+    const atMs = timestamp * 1000;
+    if (atMs < firstAllowedMs || atMs > nowMs) continue;
+    points.set(atMs, { atMs, priceUsd: close.toFixed(TOKEN_CHART_PRICE_DECIMALS) });
+  }
+  const series = [...points.values()].sort((left, right) => left.atMs - right.atMs);
+  const start = series[0];
+  const end = series.at(-1);
+  if (start === undefined || end === undefined || start === end) return null;
+  return { asset, source: 'CoinGecko', start, end, worstWeek: null, series };
 }
 
 export function parseGoalHistory(value: unknown, nowMs: number, asset = 'SOL'): GoalHistory {

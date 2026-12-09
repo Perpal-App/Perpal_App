@@ -97,7 +97,7 @@ export function TokenDetailsScreen() {
     openTokenSwap(token);
   };
   const column = [styles.column, { paddingHorizontal: gutter }];
-  const history = useSwapTokenHistory(origin, mint ?? '', SOL_MINT);
+  const history = useSwapTokenHistory(origin, mint ?? '', SOL_MINT, 'chart');
   const pool = data?.topPool ?? null;
   const stats = [
     data?.profile?.holderCount == null ? null : { value: compactCount(data.profile.holderCount), label: 'holders' },

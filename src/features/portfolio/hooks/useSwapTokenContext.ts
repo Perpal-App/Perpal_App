@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { fetchGoalHistory } from '@/integrations/market-data/goalHistory';
-import type { GoalHistory } from '@/integrations/market-data/goalHistoryProtocol';
+import type { GoalHistory, TOKEN_CHART_VIEW } from '@/integrations/market-data/goalHistoryProtocol';
 import { fetchSwapTokenContext } from '@/integrations/solana/swapTokenCatalog';
 import type { SwapTokenMarketContext } from '@/integrations/solana/swapTokenCatalogProtocol';
 
@@ -54,14 +54,16 @@ export function useSwapTokenContext(origin: string | null, mint: string): SwapTo
   return (market?.key === key ? market.value : null) ?? lastMarket.get(key) ?? null;
 }
 
-export function useSwapTokenHistory(origin: string | null, mint: string, solMint: string): SwapTokenRead<GoalHistory> {
-  const key = `${origin}:${mint}`;
+export function useSwapTokenHistory(
+  origin: string | null, mint: string, solMint: string, view?: typeof TOKEN_CHART_VIEW,
+): SwapTokenRead<GoalHistory> {
+  const key = `${origin}:${mint}:${view ?? 'full'}`;
   const [history, setHistory] = useState<{ readonly key: string; readonly value: GoalHistory | null } | null>(null);
 
   useEffect(() => {
     if (origin === null || mint === '') return;
     const controller = new AbortController();
-    void fetchGoalHistory(origin, controller.signal, mint === solMint ? undefined : mint).then(
+    void fetchGoalHistory(origin, controller.signal, mint === solMint ? undefined : mint, view).then(
       (value) => {
         if (controller.signal.aborted) return;
         lastHistory.set(key, value);
@@ -70,7 +72,7 @@ export function useSwapTokenHistory(origin: string | null, mint: string, solMint
       () => { if (!controller.signal.aborted) setHistory({ key, value: null }); },
     );
     return () => controller.abort();
-  }, [key, mint, origin, solMint]);
+  }, [key, mint, origin, solMint, view]);
 
   const answered = history?.key === key;
   return {
