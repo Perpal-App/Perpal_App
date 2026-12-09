@@ -58,6 +58,28 @@ it('keeps the verified SOL result when unknown activity only charged a SOL fee',
   })).toMatchObject({ coverage: 'partial_spot', performanceUsdUnits: '-1000000', usesCoinGeckoPrices: true });
 });
 
+it('retains a proven SOL transfer when a different asset in the same transaction is unresolved', () => {
+  const sol = (units: bigint) => new Map([[NATIVE_SOL_MINT, { units, decimals: 9 }]]);
+  const deposit = 500_000_000n;
+  const fee = 5_000n;
+  const tokenDelta = ['unrecognized', { units: 1n, decimals: 0 }] as const;
+  const ledger = {
+    start: sol(1_000_000_000n),
+    end: new Map([...sol(1_000_000_000n + deposit - fee), tokenDelta]),
+    entries: [{
+      kind: 'unknown' as const, atMs: startAtMs, rent: 0n, fee,
+      effects: new Map([...sol(deposit - fee), tokenDelta]),
+      external: sol(deposit),
+    }],
+  };
+  expect(assembleDigest({ ...input, ledger })).toMatchObject({
+    coverage: 'partial_spot', performanceUsdUnits: '-500', moneyInUsdUnits: null,
+    drivers: [{ kind: 'fees', asset: NATIVE_SOL_MINT, usdUnits: '-500' }],
+  });
+  const unresolvedSol = { ...ledger, entries: ledger.entries.map((row) => ({ ...row, external: sol(deposit - 1n) })) };
+  expect(assembleDigest({ ...input, ledger: unresolvedSol }).performanceUsdUnits).toBeNull();
+});
+
 it('shows closed perps even when the wallet statement is unavailable', () => {
   expect(assembleDigest({ ...input, ledger: null })).toMatchObject({
     coverage: 'unavailable', usesCoinGeckoPrices: false, performanceUsdUnits: null,
@@ -123,6 +145,47 @@ it('recognizes a wrapped Phoenix deposit as venue collateral', async () => {
     expect(ledger.entries[0]?.external.get(mint)?.units).toBe(-25_000_000n);
   } finally {
     mock.mockRestore();
+  }
+});
+
+it.each([false, true])('checks wallet access in an external transfer batch (%s)', async (touchesWallet) => {
+  const owner = 'connected-wallet';
+  const source = 'external-sender';
+  const amount = 30_000_000;
+  const context = { slot: 30 };
+  const rpc = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => {
+    const { method } = JSON.parse(String(options?.body)) as { method: string };
+    const result = method === 'getBalance' ? { context, value: amount }
+      : method === 'getTokenAccountsByOwner' ? { context, value: [] }
+        : method === 'getBlockTime' ? endAtMs / 1000
+          : { data: [{
+              slot: 28, blockTime: startAtMs / 1000 + 10,
+              transaction: {
+                signatures: ['batched-wallet-transfer'],
+                message: {
+                  accountKeys: [source, owner, 'other-account'].map((pubkey) => ({ pubkey })),
+                  instructions: [
+                    { programId: '11111111111111111111111111111111',
+                      parsed: { type: 'transfer', info: { source, destination: owner, lamports: amount } } },
+                    { programId: 'other-program', accounts: [touchesWallet ? owner : 'other-account'] },
+                  ],
+                },
+              },
+              meta: { err: null, fee: 5000, preBalances: [amount + 5000, 0, 1], postBalances: [0, amount, 1],
+                preTokenBalances: [], postTokenBalances: [] },
+            }] };
+    return new Response(JSON.stringify({ result }), { headers: { 'content-type': 'application/json' } });
+  });
+  try {
+    const ledger = await readDigestLedger({
+      owners: [owner], provider: { id: 'helius', url: 'https://archive.test' },
+      phoenixProgram: 'phoenix', emberProgram: 'ember', collateralMint: USDC,
+      startAtMs, endAtMs, signal: new AbortController().signal,
+    });
+    expect(ledger.entries[0]?.kind).toBe(touchesWallet ? 'unknown' : 'transfer');
+    expect(ledger.entries[0]?.external.get(NATIVE_SOL_MINT)?.units).toBe(touchesWallet ? undefined : BigInt(amount));
+  } finally {
+    rpc.mockRestore();
   }
 });
 

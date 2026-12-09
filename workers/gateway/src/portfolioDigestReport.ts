@@ -30,9 +30,20 @@ export function assembleDigest(input: {
   const mints = new Set([...ledger.start.keys(), ...ledger.end.keys(),
     ...ledger.entries.flatMap((entry) => [...entry.effects.keys(), ...entry.external.keys()])]);
   if (ledger.entries.some(({ fee, rent }) => fee !== 0n || rent !== 0n)) mints.add(NATIVE_SOL_MINT);
-  const unresolved = new Set(ledger.entries.filter(({ kind }) => kind === 'unknown')
-    .flatMap(({ effects, fee }) => [...effects].flatMap(([mint, amount]) =>
-      mint === NATIVE_SOL_MINT && amount.units === -fee ? [] : [mint])));
+  const unresolved = new Set<string>();
+  for (const { kind, effects, external, fee } of ledger.entries) {
+    if (kind !== 'unknown') continue;
+    for (const mint of new Set([...effects.keys(), ...external.keys()])) {
+      const actual = effects.get(mint);
+      const transfer = external.get(mint);
+      const networkFee = mint === NATIVE_SOL_MINT ? fee : 0n;
+      // One unexplained asset does not invalidate another asset's independently reconciled transfer.
+      if ((actual?.units ?? 0n) !== (transfer?.units ?? 0n) - networkFee ||
+          (actual !== undefined && transfer !== undefined && actual.decimals !== transfer.decimals)) {
+        unresolved.add(mint);
+      }
+    }
+  }
   const parts: DigestDriver[] = [];
   let spotOpening = 0n;
   let spotClosing = 0n;
@@ -62,7 +73,7 @@ export function assembleDigest(input: {
     let complete = true;
     let usesMark = openingQuantity.units !== 0n || closingQuantity.units !== 0n;
     for (const entry of ledger.entries) {
-      const flow = entry.kind === 'unknown' ? undefined : entry.external.get(mint);
+      const flow = entry.external.get(mint);
       const flowAtMark = flow === undefined ? 0n : digestValue(prices, mint, flow, entry.atMs);
       const networkCost = mint === NATIVE_SOL_MINT ? valueSol(prices, entry.fee, entry.atMs) : 0n;
       const rentEffect = mint === NATIVE_SOL_MINT ? valueSol(prices, entry.rent, entry.atMs) : 0n;

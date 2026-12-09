@@ -1,6 +1,6 @@
 import type { AppConfig } from '@/config/appConfig';
 import {
-  hasFreshPortfolioDigest, readCachedPortfolioDigest, retainPortfolioDigest, type DigestRequest,
+  hasFreshPortfolioDigest, preferPortfolioDigest, readCachedPortfolioDigest, retainPortfolioDigest, type DigestRequest,
 } from '@/features/portfolio/hooks/portfolioDigestRequests';
 import { postSignedGatewayRequest } from '@/integrations/api/gatewayClient';
 import { DIGEST_WINDOW_MS, type PortfolioDigest } from '@/integrations/solana/portfolioDigestProtocol';
@@ -63,4 +63,20 @@ it('hands the Portfolio prefetch to Analysis without sending a second request', 
   } finally {
     screen.release();
   }
+});
+
+it('retains the verified valuation while applying fresh activity from a partial same-window report', () => {
+  const endAtMs = Date.now();
+  const complete: PortfolioDigest = {
+    startAtMs: endAtMs - DIGEST_WINDOW_MS, endAtMs, updatedAtMs: endAtMs,
+    coverage: 'complete', performanceUsdUnits: '250000', moneyInUsdUnits: '1000000', moneyOutUsdUnits: '0',
+    drivers: [], completedSwaps: 1,
+  };
+  const partial: PortfolioDigest = {
+    ...complete, updatedAtMs: endAtMs + 1, coverage: 'partial_spot',
+    performanceUsdUnits: '100000', moneyInUsdUnits: null, moneyOutUsdUnits: null, completedSwaps: 2,
+  };
+  expect(preferPortfolioDigest(complete, partial)).toEqual({ ...complete, completedSwaps: 2 });
+  const nextWindow = { ...partial, startAtMs: partial.startAtMs + 1, endAtMs: endAtMs + 1 };
+  expect(preferPortfolioDigest(complete, nextWindow)).toBe(nextWindow);
 });

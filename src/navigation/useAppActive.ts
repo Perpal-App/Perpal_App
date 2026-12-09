@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 
 /**
  * Whether the app is in the foreground and has drawn a frame since it came back.
@@ -14,7 +14,7 @@ export function useAppActive(): boolean {
   const [active, setActive] = useState(AppState.currentState === 'active');
   useEffect(() => {
     let frame: number | null = null;
-    const subscription = AppState.addEventListener('change', (state) => {
+    const update = (state: AppStateStatus | null) => {
       if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
       if (state !== 'active') {
@@ -25,7 +25,10 @@ export function useAppActive(): boolean {
         frame = null;
         setActive(true);
       });
-    });
+    };
+    const subscription = AppState.addEventListener('change', update);
+    // Wallet handoff can finish between render and registering the listener.
+    update(AppState.currentState);
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
       subscription.remove();

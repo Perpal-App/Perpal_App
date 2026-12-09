@@ -1,7 +1,7 @@
 import { parseAmount } from '../../../src/domain/money/amount';
 import { DIGEST_HOUR_MS, DIGEST_USD_DECIMALS } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { resolveCoinGeckoConfig, type WorkerEnv } from './env';
-import { fetchDigestJson, NATIVE_SOL_MINT, record, type DigestQuantity } from './portfolioDigestSolana';
+import { fetchDigestJson, NATIVE_SOL_MINT, record, retryDigestProviderRead, type DigestQuantity } from './portfolioDigestSolana';
 
 const PRICE_DECIMALS = 18;
 const MAX_MARK_AGE = 3 * DIGEST_HOUR_MS;
@@ -64,10 +64,10 @@ export async function loadDigestPrices(input: {
     const key = new Request(url);
     const cached = await cache.match(key);
     if (cached !== undefined) return [mint, await cached.json<Mark[]>()] as const;
-    const body = record(await fetchDigestJson(url, input.signal, { headers: {
+    const body = record(await retryDigestProviderRead(() => fetchDigestJson(url, input.signal, { headers: {
       accept: 'application/json',
       ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
-    } }));
+    } }), input.signal));
     const raw = coinId === null ? record(record(body.data).attributes).ohlcv_list : body.prices;
     if (!Array.isArray(raw) || raw.length > 400) throw new Error('Invalid price history.');
     const marks = raw.flatMap((item): Mark[] => {

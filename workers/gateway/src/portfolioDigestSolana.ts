@@ -127,19 +127,26 @@ export async function fetchDigestJson(
   return body.payload;
 }
 
+/** Bound retries so one upstream cannot consume the report's entire budget. */
+export async function retryDigestProviderRead<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  try {
+    return await read();
+  } catch (cause) {
+    if (signal.aborted || !(cause instanceof PortfolioProviderHttpError) ||
+        ![429, 502, 503, 504].includes(cause.status) ||
+        (cause.retryAfterMs !== null && cause.retryAfterMs > 2_000)) throw cause;
+    await scheduler.wait((cause.retryAfterMs ?? 650) + Math.floor(Math.random() * 250), { signal });
+    return read();
+  }
+}
+
 function digestArchiveRpc(provider: ProviderEndpoint, signal: AbortSignal) {
   return async (method: string, params: readonly unknown[]) => {
     const request = () => fetchDigestJson(provider.url, signal, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     }, 4 * 1024 * 1024);
-    const response = await request().catch(async (cause: unknown) => {
-      if (!(cause instanceof PortfolioProviderHttpError) || cause.status !== 429 ||
-          (cause.retryAfterMs !== null && cause.retryAfterMs > 2_000)) throw cause;
-      const delay = (cause.retryAfterMs ?? 650) + Math.floor(Math.random() * 250);
-      await scheduler.wait(delay, { signal });
-      return request();
-    }).catch((cause: unknown) => {
+    const response = await retryDigestProviderRead(request, signal).catch((cause: unknown) => {
       if (cause instanceof PortfolioProviderHttpError) throw new ArchiveRpcError(method, cause.status, null);
       throw cause;
     });
@@ -215,7 +222,7 @@ export async function readDigestLedger(input: {
       const result = record(await rpc('getTransactionsForAddress', [owner, {
         transactionDetails: 'full', encoding: 'jsonParsed', maxSupportedTransactionVersion: 1,
         commitment: 'finalized', limit: DIGEST_PAGE_SIZE, sortOrder: 'desc',
-        filters: { tokenAccounts: 'balanceChanged', blockTime: { gte: startAtMs / 1000 }, slot: { lte: newest } },
+        filters: { status: 'any', tokenAccounts: 'balanceChanged', blockTime: { gte: startAtMs / 1000 }, slot: { lte: newest } },
         ...(cursor === undefined ? {} : { paginationToken: cursor }),
       }]));
       for (const value of array(result.data)) {
@@ -332,13 +339,18 @@ function decodeTransaction(
     addTemporaryWrappedSolAccounts(allInstructions, snapshots, tokenAccounts);
     const programs = instructions.map(({ programId }) => programId);
     const maintenance = (program: unknown) => typeof program === 'string' && ACCOUNT_MAINTENANCE.has(program);
-    if (programs.every(maintenance)) {
+    // A batched instruction that cannot access any wallet asset cannot change its transfer accounting.
+    const unrelated = (ix: Wire) => Array.isArray(ix.accounts) && ix.accounts.every((key) =>
+      typeof key === 'string' && !snapshots.has(key) && !snapshots.has(tokenAccounts.get(key)?.owner ?? ''));
+    const ordinaryTransfers = programs.every(maintenance);
+    if (ordinaryTransfers || instructions.every((ix) => maintenance(ix.programId) || unrelated(ix))) {
       const effects = classifyPlainTransfers(allInstructions, snapshots, tokenAccounts);
       if (effects !== null) {
         for (const [mint, amount] of effects.transfers) add(external, mint, amount.units, amount.decimals);
         const residual = new Map(economic);
         for (const [mint, amount] of external) add(residual, mint, -amount.units, amount.decimals);
-        if (residual.size === 0 || (effects.accountMaintenance && residual.size === 1 && residual.has(NATIVE_SOL_MINT))) {
+        if (residual.size === 0 || (ordinaryTransfers && effects.accountMaintenance &&
+            residual.size === 1 && residual.has(NATIVE_SOL_MINT))) {
           rent = residual.get(NATIVE_SOL_MINT)?.units ?? 0n;
           kind = 'transfer';
         }

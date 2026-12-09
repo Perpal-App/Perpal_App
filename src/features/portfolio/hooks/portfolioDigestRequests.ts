@@ -9,7 +9,8 @@ import {
 
 const REUSE_MS = 2 * 60_000;
 const MAX_CACHE_AGE_MS = 24 * 60 * 60_000;
-const HANDOFF_MS = 500;
+const HANDOFF_MS = 1_500;
+const COVERAGE_ORDER = { unavailable: 0, partial_spot: 1, spot_only: 2, complete: 3 } as const;
 
 export type DigestRequest = {
   readonly activityRevision?: number;
@@ -44,8 +45,23 @@ export function readCachedPortfolioDigest(request: DigestRequest | null): Portfo
 
 export function hasFreshPortfolioDigest(request: DigestRequest): boolean {
   const cached = readCachedPortfolioDigest(request);
-  return cached !== null && Date.now() - cached.updatedAtMs < REUSE_MS &&
+  return cached !== null && (cached.coverage === 'complete' || cached.coverage === 'spot_only') &&
+    cached.performanceUsdUnits !== null && Date.now() - cached.updatedAtMs < REUSE_MS &&
     (reports.get(request.signer)?.activityRevision ?? 0) >= (request.activityRevision ?? 0);
+}
+
+export function preferPortfolioDigest(cached: PortfolioDigest | null, next: PortfolioDigest | null): PortfolioDigest | null {
+  if (cached === null || next === null) return next ?? cached;
+  if (next.updatedAtMs < cached.updatedAtMs) return cached;
+  const sameWindow = cached.startAtMs === next.startAtMs && cached.endAtMs === next.endAtMs;
+  const keepValuation = next.performanceUsdUnits === null ||
+    (sameWindow && COVERAGE_ORDER[next.coverage] < COVERAGE_ORDER[cached.coverage]);
+  if (!keepValuation) return next;
+  return {
+    ...cached,
+    ...(next.completedPerps == null ? {} : { completedPerps: next.completedPerps }),
+    ...(next.completedSwaps == null ? {} : { completedSwaps: next.completedSwaps }),
+  };
 }
 
 export function retainPortfolioDigest(request: DigestRequest) {
@@ -101,6 +117,9 @@ async function fetchPortfolioDigest(request: DigestRequest, signal: AbortSignal)
   });
   if (signal.aborted) throw new Error('Portfolio digest request was cancelled.');
   const report = parsePortfolioDigest(payload);
-  if (report.performanceUsdUnits !== null) reports.set(signer, { activityRevision, scope, report });
+  const preferred = preferPortfolioDigest(readCachedPortfolioDigest(request), report);
+  if (preferred !== null && preferred.performanceUsdUnits !== null) {
+    reports.set(signer, { activityRevision, scope, report: preferred });
+  }
   return report;
 }
