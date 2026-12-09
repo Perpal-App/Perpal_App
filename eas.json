@@ -9,6 +9,9 @@
       "distribution": "internal",
       "channel": "development",
       "environment": "development",
+      "env": {
+        "EXPO_PUBLIC_MWA_IDENTITY_ORIGIN": "https://wallet.perpal.xyz"
+      },
       "android": {
         "buildType": "apk"
       }

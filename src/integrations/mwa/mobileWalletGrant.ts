@@ -17,8 +17,8 @@ export class MobileWalletReconnectError extends Error {
 
 export function configuredMobileWalletOrigin(): string {
   const config = readAppConfig();
-  if (!config.ok) throw new Error('Wallet access unavailable.');
-  return config.value.mobileWalletOrigin ?? new URL(config.value.api.origin).origin;
+  if (!config.ok || config.value.mobileWalletOrigin === null) throw new Error('Wallet access unavailable.');
+  return config.value.mobileWalletOrigin;
 }
 
 export function parseWalletGrant(value: unknown): MobileWalletGrant {
