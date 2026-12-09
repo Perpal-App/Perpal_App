@@ -25,7 +25,7 @@ import { useAppAuth } from '@/integrations/mwa/useAppAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 /** The avatar disc, matched to the bell's touch target so the header's two ends are the same size. */
 const AVATAR_SIZE = layout.minTouchTarget;
@@ -42,7 +42,8 @@ export function HomeScreen() {
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
   const Avatar = avatarForAddress(mainWallet.address);
-  const name = useAppAuth().profile.name?.trim() || null;
+  // The same name Profile shows (the one set there, else the sign-in's, else the member fallback).
+  const name = useAppAuth().displayName;
   const venue = usePhoenixMarkets(
     config.ok ? config.value.perps.phoenixApiOrigin : '',
     config.ok ? config.value.perps.phoenixAssetOrigin : '',
@@ -111,8 +112,9 @@ export function HomeScreen() {
             <Text accessibilityRole="header" style={styles.greeting}>
               {greeting()}
             </Text>
-            {/* The reader's name under the greeting, as on Profile; left out while there is none. */}
-            {name === null ? null : <Text numberOfLines={1} style={styles.name}>{name}</Text>}
+            {/* The reader's name under the greeting, always the one Profile shows. Open-ended, so it ends in
+                an ellipsis inside its line rather than pushing the bell off the row. */}
+            <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.name}>{name}</Text>
             {/* Shown only when there is something to do: the address itself is not. */}
             {mainWallet.address === null && !mainWalletPending ? (
               <PressableScale
@@ -205,6 +207,6 @@ const styles = StyleSheet.create({
   pulse: { gap: spacing.xs },
   greeting: { ...typography.greeting, flexShrink: 1, color: colors.textPrimary },
   // Poppins Medium 13 in the secondary ink, 6.8:1 on the page.
-  name: { ...typography.progressLabel, flexShrink: 1, color: colors.textSecondary },
+  name: { ...typography.progressLabel, flexShrink: 1, minWidth: 0, color: colors.textSecondary },
   walletAction: { ...typography.label, color: colors.accentSoft },
 });

@@ -14,6 +14,9 @@ import { ProfileHeader } from '@/features/account/components/ProfileHeader';
 import { ProfileSignoff } from '@/features/account/components/ProfileSignoff';
 import { usePhoenixPositionCount } from '@/features/account/hooks/usePhoenixPositionCount';
 import { TradingWalletRecoveryDialog } from '@/features/account/components/TradingWalletDialogs';
+import { EditNameDialog } from '@/features/account/components/EditNameDialog';
+import type { DialogOrigin } from '@/components/ui/ConfirmDialog';
+import { saveProfileName } from '@/storage/profileName';
 import {
   SettingsGroup,
   SettingsRow,
@@ -44,6 +47,9 @@ export function AccountScreen() {
   const signOutInFlight = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  // The name editor, and the point the pencil was tapped at: it grows out of it and goes back into it.
+  const [nameEditOpen, setNameEditOpen] = useState(false);
+  const [nameEditFrom, setNameEditFrom] = useState<DialogOrigin | null>(null);
   const [walletActionLoading, setWalletActionLoading] = useState(false);
   const version = Application.nativeApplicationVersion ?? 'Unavailable';
 
@@ -104,7 +110,11 @@ export function AccountScreen() {
     <AppScreen background={<ProfileBackdrop />} bleedBottom contentContainerStyle={styles.content}>
       <ProfileHeader
         address={wallet.address}
-        name={auth.profile.name ?? 'Perpal member'}
+        name={auth.displayName}
+        onEditName={auth.accountKey === null ? undefined : (x, y) => {
+          setNameEditFrom({ x, y });
+          setNameEditOpen(true);
+        }}
         stats={{
           progress: LESSON_PROGRESS_PLACEHOLDER,
           trades,
@@ -176,6 +186,18 @@ export function AccountScreen() {
         onConfirm={() => void confirmRecovery()}
         recovery={session.recovery}
         visible={recoveryOpen}
+      />
+      <EditNameDialog
+        current={auth.profile.name}
+        onCancel={() => setNameEditOpen(false)}
+        onSave={(next) => {
+          if (auth.accountKey === null) return;
+          saveProfileName(auth.accountKey, next);
+          setNameEditOpen(false);
+          showAppToast({ outcome: 'success', message: 'Name saved' });
+        }}
+        origin={nameEditFrom}
+        visible={nameEditOpen}
       />
     </AppScreen>
   );

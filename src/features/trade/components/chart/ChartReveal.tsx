@@ -13,6 +13,8 @@ import Svg, { Line } from 'react-native-svg';
 import { ChartLayer, LIVE_DOT, LiveDot, type ChartView } from '@/features/trade/components/chart/ChartLayer';
 import { viewX } from '@/features/trade/components/chart/chartZoom';
 import type { ChartInsets, ChartSeries } from '@/features/trade/components/chart/chartSeries';
+import { FitText } from '@/components/ui/FitText';
+import { textCap } from '@/theme/density';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 const { chart } = motion;
@@ -106,9 +108,15 @@ export const RevealLayer = memo(function RevealLayer({
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, axesStyle]}>
         {series.levels.map((level) => (
-          <Text key={level.label} numberOfLines={1} style={[styles.level, { width: insets.right - spacing.xs, top: level.y - 8 }]}>
+          <FitText
+            containerStyle={[styles.levelBox, { width: insets.right - spacing.xs, top: level.y - 8 }]}
+            key={level.label}
+            maxFontSizeMultiplier={textCap(1.15)}
+            minScale={0.8}
+            style={styles.level}
+          >
             {level.label}
-          </Text>
+          </FitText>
         ))}
       </Animated.View>
     </Animated.View>
@@ -168,7 +176,7 @@ export function LiveEnd({
           <Line stroke={tone} strokeDasharray="3 5" strokeLinecap="round" strokeWidth={1.5} x1={0} x2={series.width} y1={PILL_HEIGHT / 2} y2={PILL_HEIGHT / 2} />
         </Svg>
         <View style={[styles.pill, { minWidth: insets.right - spacing.xxs, backgroundColor: series.up ? light.chart.pillUp : light.chart.pillDown }]}>
-          <Text numberOfLines={1} style={styles.pillText}>{series.lastLabel}</Text>
+          <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.pillText}>{series.lastLabel}</Text>
         </View>
       </Animated.View>
       <Animated.View pointerEvents="none" style={[styles.liveAnchor, dotStyle]}>
@@ -181,13 +189,16 @@ export function LiveEnd({
 const styles = StyleSheet.create({
   clip: { overflow: 'hidden' },
   // Price labels down the right edge: 6.78:1 on the page.
-  level: { ...typography.caption, position: 'absolute', right: 0, textAlign: 'right', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  levelBox: { position: 'absolute', right: 0 },
+  level: { ...typography.caption, textAlign: 'right', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   liveLine: { position: 'absolute', top: 0, left: 0, right: 0, height: PILL_HEIGHT, flexDirection: 'row', alignItems: 'center' },
   liveRule: { position: 'absolute', left: 0, top: 0 },
   // The live price on a pill in the price ink at the right edge: white 5.64:1 / 5.80:1 on it.
+  // Grows with the live price (never cut); updated every tick, so a capped plain line, not a measured fit.
   pill: {
     position: 'absolute',
     right: 0,
+    flexShrink: 0,
     height: PILL_HEIGHT,
     justifyContent: 'center',
     paddingHorizontal: spacing.xs,

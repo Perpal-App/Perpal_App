@@ -5,6 +5,7 @@ import { readAppConfig } from '@/config/appConfig';
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { ActionCard, useActionCardLock } from '@/components/ui/ActionCard';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { FitText } from '@/components/ui/FitText';
 import { amountFromBaseUnits, formatAmount, type Amount } from '@/domain/money/amount';
 import { ProtectionEditor } from '@/features/trade/components/orderTicket/ProtectionEditor';
 import type { PositionBasis } from '@/features/trade/components/orderTicket/protectionMath';
@@ -23,7 +24,7 @@ import { useHoldTabBar } from '@/navigation/tabs/tabBarHold';
 import { rememberPositionProtection, usePositionProtection } from '@/features/trade/hooks/usePositionProtection';
 import { formatPositionPrice } from '@/features/trade/components/positionText';
 import { positionFigures } from '@/domain/portfolio/positionFigures';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 /** What the card that opened the editor knows about the position's market at that moment. */
 export type ProtectionMarket = {
@@ -188,9 +189,15 @@ function ProtectionPanel({ market, onClose, position }: {
           <Text accessibilityRole="header" style={styles.title}>{`${position.symbol} TP & SL`}</Text>
           <View style={styles.metaRow}>
             <View style={[styles.sideKey, { backgroundColor: key.fill }]}>
-              <Text style={[styles.sideText, { color: key.ink }]}>{position.side === 'long' ? 'Long' : 'Short'}</Text>
+              <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={[styles.sideText, { color: key.ink }]}>
+                {position.side === 'long' ? 'Long' : 'Short'}
+              </Text>
             </View>
-            {meta === '' ? null : <Text numberOfLines={1} style={styles.meta}>{meta}</Text>}
+            {meta === '' ? null : (
+              <FitText containerStyle={styles.metaBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.meta}>
+                {meta}
+              </FitText>
+            )}
           </View>
         </View>
       </View>
@@ -227,10 +234,12 @@ const styles = StyleSheet.create({
   title: { ...typography.navTitle, color: colors.textPrimary },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   // The side on the filter keys' green or red, as on the position card: ink 5.4:1 on its fill.
-  sideKey: { paddingHorizontal: spacing.xs, paddingVertical: 1, borderRadius: radii.pill },
+  sideKey: { flexShrink: 0, paddingHorizontal: spacing.xs, paddingVertical: 1, borderRadius: radii.pill },
   sideText: typography.positionStatLabel,
+  // The leverage and entry are figures: the line takes the rest of the row and scales rather than cut.
+  metaBox: { flex: 1, alignSelf: 'center' },
   // 14 in the secondary ink, 7.9:1 on the card.
-  meta: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
+  meta: { ...typography.bodyCompact, color: colors.textSecondary },
   // The ticket's open option card: the grey field the editor's white price fields and pills sit on.
   panel: {
     padding: spacing.md,

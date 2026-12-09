@@ -16,13 +16,12 @@ const POSITIVE = '#137738';
  */
 export const colors = {
   /**
-   * The page: a bright off-white with a trace of the brand violet (hue 293), not a flat mid grey. Close to
-   * Apple's grouped background (#F2F2F7), the light-mode page iOS sets white cards on, and brand-tinted the
-   * way tinted-neutral systems advise, so the light theme reads clean rather than dull. White cards stay
-   * distinct on it (1.11:1, iOS's own step) by their edge and their 24+ corners; text holds: textSecondary
-   * 7.1:1, textMuted 5.4:1, link 6.0:1, loss 5.2:1. Was #EEEEF1, which read as a dull grey.
+   * The page: a bright, neutral off-white with no violet in it, so white reads as white and the brand
+   * colour lives only in the things that carry it. The light-mode grouped page iOS sets white cards on.
+   * White cards stay distinct on it (1.10:1, iOS's own step) by their edge and their 24+ corners; text
+   * holds: textSecondary 7.1:1, textMuted 5.4:1, link 6.0:1, loss 5.2:1. Was #F3F2F8, which read lavender.
    */
-  background: '#F3F2F8',
+  background: '#F4F4F5',
   surface: '#F8F8FA',
   surfaceElevated: '#E6E5EA',
   /**

@@ -5,11 +5,12 @@ import Svg, { Path } from 'react-native-svg';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { RiseInView } from '@/components/motion/RiseInView';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import type { PhoenixMarket } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const SIDE = layout.minTouchTarget;
 const CHEVRON = dp(24);
@@ -40,11 +41,11 @@ export function MarketDetailHeader({
       <BackButton label={backLabel} />
       <View accessibilityRole="header" accessible accessibilityLabel={`${market.baseAsset}-USD, up to ${market.maxLeverage} times leverage`} style={styles.title}>
         <MarketLogo size={LOGO_SIZE} symbol={market.baseAsset} url={market.iconUrl} />
-        <Text numberOfLines={1} style={styles.pair}>
-          {market.baseAsset}-USD
-        </Text>
+        <FitText containerStyle={styles.pairBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.pair}>
+          {`${market.baseAsset}-USD`}
+        </FitText>
         <View style={styles.leverage}>
-          <Text style={styles.leverageText}>{market.maxLeverage}×</Text>
+          <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.leverageText}>{market.maxLeverage}×</Text>
         </View>
       </View>
       <View style={[styles.side, styles.trailing]}>{trailing}</View>
@@ -111,7 +112,9 @@ const styles = StyleSheet.create({
   trailingButton: { width: SIDE, height: SIDE, alignItems: 'flex-end', justifyContent: 'center' },
   title: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   // The pair as the screen's title: Poppins Bold 20, 16.8:1 on the page.
-  pair: { ...typography.navTitle, flexShrink: 1, color: colors.textPrimary },
+  // Its own width while it fits, so the group stays centred; it gives way (and scales) on a narrow bar.
+  pairBox: { flexShrink: 1, alignSelf: 'center' },
+  pair: { ...typography.navTitle, color: colors.textPrimary },
   // The leverage as a raised violet key, the chosen filter chip's material: the pale violet fill on a
   // deeper violet lip along its foot, a squircle pill, its figure in violet ink at 7.02:1. It sits on
   // the title's centre line, the figure a step under the title so the pair still leads.

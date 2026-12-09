@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { memo, useCallback, useState } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
+import { FitText } from '@/components/ui/FitText';
 import { formatCompactUsd } from '@/domain/money/amount';
 import {
   formatPhoenixRatePercent,
@@ -9,7 +10,7 @@ import {
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 export const MarketStatsList = memo(function MarketStatsList({
   fundingSchedule,
@@ -53,8 +54,18 @@ export const MarketStatsList = memo(function MarketStatsList({
           key={row.label}
           style={[styles.row, index > 0 && styles.divided]}
         >
-          <Text numberOfLines={1} style={styles.label}>{row.label}</Text>
-          <Text numberOfLines={1} selectable style={[styles.value, row.value === null && styles.pending]}>{row.value ?? '—'}</Text>
+          <FitText containerStyle={styles.labelBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.label}>
+            {row.label}
+          </FitText>
+          <FitText
+            containerStyle={styles.valueBox}
+            maxFontSizeMultiplier={textCap(1.15)}
+            minScale={0.8}
+            selectable
+            style={[styles.value, row.value === null && styles.pending]}
+          >
+            {row.value ?? '—'}
+          </FitText>
         </View>
       ))}
     </View>
@@ -90,8 +101,13 @@ const styles = StyleSheet.create({
   row: { minHeight: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   // 5.9:1 on the card.
-  label: { ...typography.bodyCompact, flexShrink: 1, color: colors.textSecondary },
+  // The label takes the free width; both boxes shrink in proportion, so a long label or figure scales a
+  // little instead of being cut.
+  labelBox: { flexGrow: 1, flexShrink: 1, alignSelf: 'center' },
+  valueBox: { flexShrink: 1, alignSelf: 'center' },
+  // 5.9:1 on the card.
+  label: { ...typography.bodyCompact, color: colors.textSecondary },
   // 16.8:1 on the card; tabular, so a ticking countdown or a live figure holds its width.
-  value: { ...typography.rowLabel, flexShrink: 0, color: colors.textPrimary, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  value: { ...typography.rowLabel, color: colors.textPrimary, textAlign: 'right', fontVariant: ['tabular-nums'] },
   pending: { color: colors.textMuted },
 });

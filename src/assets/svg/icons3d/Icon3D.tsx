@@ -1,6 +1,7 @@
 import { Circle, G, Path, Rect } from 'react-native-svg';
 import { Object3D, type Object3DProps } from '@/assets/svg/icons3d/Object3D';
 import { XTile3D } from '@/assets/svg/icons3d/XTile3D';
+import { NoMoney3D } from '@/assets/svg/icons3d/NoMoney3D';
 import { ACCOUNT_ICONS } from '@/assets/svg/icons3d/accountIcons3d';
 import { CHECK_ICONS } from '@/assets/svg/icons3d/checkIcons3d';
 import { light } from '@/theme/tokens';
@@ -413,19 +414,23 @@ const ICONS = {
 } satisfies Record<string, Spec>;
 /** The whole set: these, and the app's accounts (`accountIcons3d`), kept in their own file. */
 const ALL = { ...ICONS, ...ACCOUNT_ICONS, ...CHECK_ICONS };
-export type Icon3DName = keyof typeof ALL | 'x';
+export type Icon3DName = keyof typeof ALL | 'x' | 'noMoney';
 
 /**
  * A named 3D icon at its full size: no plate, no padding taken from the slot. The X mark is the one
  * exception: a brand logo, it keeps the dark rounded plate it is always shown on. Decorative; the
  * label beside it carries the meaning.
  */
-export function Icon3D({ blur, name, size = dp(28) }: {
+export function Icon3D({ blur, grounded = false, name, size = dp(28) }: {
   readonly name: Icon3DName;
   readonly size?: number;
   /** Out of focus, in grid units: for an object far behind a scene (see `Object3D`). */
   readonly blur?: number;
+  /** Seated in a key, with no contact shadow under it (see `Object3D`). */
+  readonly grounded?: boolean;
 }) {
   if (name === 'x') return <XTile3D size={size} />;
-  return <Object3D {...ALL[name]} {...(blur === undefined ? null : { blur })} size={size} />;
+  // Three objects in one slot (the sign over the note), so it composes them rather than being one spec.
+  if (name === 'noMoney') return <NoMoney3D grounded={grounded} size={size} />;
+  return <Object3D {...ALL[name]} {...(blur === undefined ? null : { blur })} grounded={grounded} size={size} />;
 }

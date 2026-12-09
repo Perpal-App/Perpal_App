@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { countdownText } from '@/features/home/components/eventsMath';
 import { OpenKey } from '@/features/home/components/OpenKey';
 import type { MajorFinanceEvent } from '@/integrations/market-data/marketBriefing';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const ICON = dp(32);
 
@@ -56,7 +57,8 @@ export function EventsRow({ events }: { readonly events: readonly MajorFinanceEv
             <Text style={styles.countdownText}>{countdown}</Text>
           </View>
         </View>
-        <Text numberOfLines={1} style={styles.title}>{event.event}</Text>
+        {/* Fits its line first; only a release name longer than a fifth past the row ends in an ellipsis. */}
+        <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.title}>{event.event}</FitText>
       </View>
       <OpenKey />
     </PressableScale>

@@ -16,7 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { colors, interfaceType, light, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { FitText } from '@/components/ui/FitText';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * Where the menu sits, resolved by the caller from its own control.
@@ -261,13 +262,24 @@ function MenuRow<Id extends string>({ checked, index, leaving, onPress, option, 
         onPress={onPress}
         style={({ pressed }) => [styles.option, checked && styles.optionChecked, pressed && !checked && styles.pressed]}
       >
-        <Text numberOfLines={1} style={[styles.label, plain && styles.labelPlain, checked && styles.labelChecked]}>
+        {/* The name takes the row's room; the qualifier is a figure and shrinks a little rather than cut. */}
+        <FitText
+          containerStyle={styles.labelBox}
+          maxFontSizeMultiplier={textCap(1.15)}
+          minScale={0.8}
+          style={[styles.label, plain && styles.labelPlain, checked && styles.labelChecked]}
+        >
           {option.label}
-        </Text>
+        </FitText>
         {option.detail === undefined ? null : (
-          <Text numberOfLines={1} style={[styles.detail, plain && styles.detailPlain, checked && styles.detailChecked]}>
+          <FitText
+            containerStyle={styles.detailBox}
+            maxFontSizeMultiplier={textCap(1.15)}
+            minScale={0.8}
+            style={[styles.detail, plain && styles.detailPlain, checked && styles.detailChecked]}
+          >
             {option.detail}
-          </Text>
+          </FitText>
         )}
         <View style={styles.tickSlot}>{checked ? <TickGlyph /> : null}</View>
       </Pressable>
@@ -376,12 +388,15 @@ const styles = StyleSheet.create({
   optionChecked: { backgroundColor: light.chipPressedFill },
   pressed: { backgroundColor: colors.surfaceElevated },
   // 16.8:1 on the card; the chosen label in violet11, semibold.
-  label: { ...typography.label, flex: 1, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  labelBox: { flex: 1, alignSelf: 'center' },
+  label: { ...typography.label, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   labelChecked: { color: light.link },
   // 4.8:1 on the card.
-  detail: { ...typography.caption, flexShrink: 0, color: colors.textMuted, fontVariant: ['tabular-nums'] },
+  // Its own width, never yielding to the label, but at most half the row, where it shrinks to fit.
+  detailBox: { flexShrink: 0, maxWidth: '50%', alignSelf: 'center' },
+  detail: { ...typography.caption, color: colors.textMuted, fontVariant: ['tabular-nums'] },
   detailChecked: { color: light.link },
-  tickSlot: { width: TICK, height: TICK },
+  tickSlot: { width: TICK, height: TICK, flexShrink: 0 },
   titlePlain: { ...interfaceType.overline, letterSpacing: 0 },
   labelPlain: interfaceType.figureStrong,
   detailPlain: interfaceType.figureCaption,

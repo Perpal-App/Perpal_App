@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import type { TabTriggerSlotProps } from 'expo-router/ui';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -12,7 +12,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { CHIP_HEIGHT, ICON_SIZE, type TabItem } from '@/navigation/tabs/tabBarGeometry';
+import { FitText } from '@/components/ui/FitText';
 import { layout, light, motion, spacing, typography } from '@/theme/tokens';
+import { textCap } from '@/theme/density';
 
 const { tabBar } = motion;
 const CHIP_LAYOUT = LinearTransition.springify()
@@ -67,12 +69,12 @@ export function TabBarButton({
           {...(reduceMotion ? null : { layout: CHIP_LAYOUT })}
           style={[styles.chip, isFocused && styles.chipActive, pressStyle]}
         >
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.icon}>
             <Icon3D name={TAB_ICONS[item.icon]} size={ICON_SIZE} />
           </View>
           {isFocused ? (
-            <Animated.View {...(reduceMotion ? null : { entering: LABEL_IN, exiting: LABEL_OUT })}>
-              <Text numberOfLines={1} style={styles.label}>{item.label}</Text>
+            <Animated.View {...(reduceMotion ? null : { entering: LABEL_IN, exiting: LABEL_OUT })} style={styles.labelBox}>
+              <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.label}>{item.label}</FitText>
             </Animated.View>
           ) : null}
         </Animated.View>
@@ -108,6 +110,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     backgroundColor: light.tabActiveFill,
   },
+  icon: { flexShrink: 0 },
+  // The name gives way before the icon, shrinking a little to fit rather than ending in an ellipsis.
+  labelBox: { flexShrink: 1, minWidth: 0 },
   label: {
     ...typography.tabLabel,
     color: light.tabActiveInk,

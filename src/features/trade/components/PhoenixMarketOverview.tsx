@@ -1,7 +1,8 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { RollingText } from '@/components/motion/RollingText';
+import { FitText } from '@/components/ui/FitText';
 import { amountFromBaseUnits, formatCompactTokenPrice, formatCompactUsd, type Amount } from '@/domain/money/amount';
 import { BalanceRope, MoveArrow, useTickDirection, type TickDirection } from '@/features/trade/components/bookSignals';
 import { DEPTH_CELLS, MarketDepthGraph } from '@/features/trade/components/MarketDepthGraph';
@@ -14,9 +15,10 @@ import {
 } from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderBook, PhoenixOrderBookLevel } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import { colors, motion, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const DEPTH_BPS = 10n;
+const LABEL_CAP = textCap(1.15);
 const DEPTH_PERCENT = (Number(DEPTH_BPS) / 100).toFixed(2);
 /** The centre column's width in both rows, so the mid price and the spread share one centre line. */
 const CENTRE_WIDTH = dp(112);
@@ -70,7 +72,7 @@ export function PhoenixMarketOverview({
           {/* Edge to edge: the graph's fills and baseline meet the card's sides. */}
           <View style={styles.graphBlock}>
             <MarketDepthGraph asks={quote?.askCells ?? null} bids={quote?.bidCells ?? null} />
-            <Text numberOfLines={1} style={styles.window}>{`Depth within ±${DEPTH_PERCENT}% of mid`}</Text>
+            <FitText maxFontSizeMultiplier={LABEL_CAP} minScale={0.8} style={styles.window}>{`Depth within ±${DEPTH_PERCENT}% of mid`}</FitText>
           </View>
           <View style={[styles.row, styles.inset, styles.divided]}>
             <Figure label="Bid depth" value={quote === null ? null : formatCompactUsd(quote.bidValue)} />
@@ -106,7 +108,7 @@ function TugOfWar({ bidPercent, direction, mid }: {
         <View style={styles.row}>
           <Figure label="Bids" tone="bid" value={bidPercent === null ? null : `${bidPercent}%`} />
           <View style={styles.centre}>
-            <Text numberOfLines={1} style={styles.label}>Mid price</Text>
+            <FitText maxFontSizeMultiplier={LABEL_CAP} minScale={0.8} style={[styles.label, styles.alignCenter]}>Mid price</FitText>
             <View style={styles.midLine}>
               <MoveArrow direction={direction} />
               <RollingText
@@ -148,7 +150,14 @@ function Figure({ align = 'left', label, tone, value }: {
       accessibilityLabel={`${label}, ${value ?? 'unavailable'}`}
       style={[align === 'center' ? styles.centre : styles.figure, { alignItems }]}
     >
-      <Text numberOfLines={1} style={styles.label}>{label}</Text>
+      {/* The label is fixed copy, so the fit measures once; the live figure keeps its rolling renderer. */}
+      <FitText
+        maxFontSizeMultiplier={LABEL_CAP}
+        minScale={0.8}
+        style={[styles.label, align === 'right' && styles.alignRight, align === 'center' && styles.alignCenter]}
+      >
+        {label}
+      </FitText>
       <RollingText
         anchor={align === 'right' ? 'right' : 'left'}
         style={[styles.value, value !== null && tone === 'bid' && styles.bid, value !== null && tone === 'ask' && styles.ask]}
@@ -219,6 +228,9 @@ const styles = StyleSheet.create({
   midValue: { flexShrink: 1, textAlign: 'center' },
   // 5.9:1 on the page and the card.
   label: { ...typography.caption, color: colors.textSecondary },
+  // A fitted label fills its column, so it takes the column's alignment as text alignment.
+  alignRight: { textAlign: 'right' },
+  alignCenter: { textAlign: 'center' },
   // 16.8:1; bids and asks in the price inks (4.9:1 and 5.8:1). Tabular, one line.
   value: { ...typography.rowLabel, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   bid: { color: colors.positive },

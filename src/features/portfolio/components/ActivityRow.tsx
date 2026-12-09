@@ -4,6 +4,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { sharedWalletData } from '@/features/account/hooks/walletBalanceCache';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
@@ -43,7 +44,7 @@ export function ActivityStatePill({ state }: { readonly state: ActivityState }) 
   if (!state.failed && !state.pending) return null;
   return (
     <View style={state.failed ? styles.failed : styles.pending}>
-      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} style={state.failed ? styles.failedText : styles.pendingText}>
+      <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={state.failed ? styles.failedText : styles.pendingText}>
         {state.failed ? 'Failed' : 'Pending'}
       </Text>
     </View>
@@ -66,7 +67,7 @@ function PairTitle({ item, title }: { readonly item: ActivityItem; readonly titl
   const pair = item.pair;
   const [from, to] = title.split(' → ');
   if (pair === undefined || from === undefined || to === undefined) {
-    return <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.title}>{title}</Text>;
+    return <FitText containerStyle={styles.titleBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.title}>{title}</FitText>;
   }
   const metadata = sharedWalletData.metadata;
   return (
@@ -116,13 +117,14 @@ export const ActivityRow = memo(function ActivityRow({
         </View>
       </View>
       {value === null ? null : (
-        <Text
-          maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)}
-          numberOfLines={1}
+        <FitText
+          containerStyle={styles.amountBox}
+          maxFontSizeMultiplier={textCap(1.15)}
+          minScale={0.8}
           style={[styles.amount, { color: activityAmountColor(direction === 'error' ? 'neutral' : direction) }]}
         >
           {value}
-        </Text>
+        </FitText>
       )}
     </>
   );
@@ -213,7 +215,8 @@ const styles = StyleSheet.create({
   body: { flex: 1, minWidth: 0, gap: dp(2) },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
   // 16.86:1 on the card.
-  title: { ...typography.activityTitle, flexShrink: 1, color: colors.textPrimary },
+  title: { ...typography.activityTitle, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
+  titleBox: { flexShrink: 1, minWidth: 0, alignSelf: 'center' },
   // The loss tint over white with the loss ink, 4.93:1.
   failed: {
     flexShrink: 0,
@@ -232,7 +235,9 @@ const styles = StyleSheet.create({
   },
   pendingText: { ...typography.eyebrow, letterSpacing: 0, color: light.historyPendingInk },
   // The brand's round face, semibold, a step up: up 5.64:1, down 5.80:1, flat 16.86:1 on the card.
-  amount: { ...typography.activityAmount, flexShrink: 0, maxWidth: AMOUNT_MAX_WIDTH, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  amount: { ...typography.activityAmount, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  // The amount keeps its width up to half the card, then shrinks to fit, never cut.
+  amountBox: { flexShrink: 0, maxWidth: AMOUNT_MAX_WIDTH, alignSelf: 'center' },
   // On the page, aligned with the cards' content: 7.36:1.
   day: {
     ...typography.fieldLabel,

@@ -252,10 +252,12 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: light.chipPressedFill },
   body: { flex: 1, minWidth: 0, gap: 1 },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  shrink: { flexShrink: 1 },
+  // Live rows stay plain capped lines (no measured fit per price message); a shrinking cell needs
+  // `minWidth: 0` so it gives way inside the row instead of pushing its neighbour out.
+  shrink: { flexShrink: 1, minWidth: 0 },
   tickerLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1, minWidth: 0 },
-  // 16.86:1 on the card.
-  symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
+  // 16.86:1 on the card. A ticker is open-ended, so it is the one cell that may end in an ellipsis.
+  symbol: { ...typography.rowLabel, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
   // The selected state layer over the card (violet9 at 12% over white) with violet11 (5.61:1).
   leverage: {
     flexShrink: 0,
@@ -275,7 +277,7 @@ const styles = StyleSheet.create({
   },
   absent: { color: colors.textMuted },
   // The move, semibold in its colour (up 5.64:1, down 5.80:1, flat 7.55:1 on the card).
-  changeText: { ...typography.label, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  changeText: { ...typography.label, flexShrink: 0, fontVariant: ['tabular-nums'], textAlign: 'right' },
   flatInk: { color: colors.textSecondary },
   upInk: { color: colors.positive },
   downInk: { color: colors.negative },

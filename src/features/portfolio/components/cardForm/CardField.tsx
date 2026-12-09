@@ -23,15 +23,18 @@ export function CardField({
 }: {
   readonly accessory?: ReactNode;
   readonly children: ReactNode;
-  readonly label: string;
+  /** Left out when the field's own control already says what it is (the alert's Above or Below switch). */
+  readonly label?: string;
   readonly style?: StyleProp<ViewStyle>;
 }) {
   return (
     <View style={[styles.field, style]}>
-      <View style={styles.labelRow}>
-        <Text style={styles.label}>{label}</Text>
-        {accessory}
-      </View>
+      {label === undefined && accessory === undefined ? null : (
+        <View style={styles.labelRow}>
+          {label === undefined ? null : <Text style={styles.label}>{label}</Text>}
+          {accessory}
+        </View>
+      )}
       {children}
     </View>
   );

@@ -11,6 +11,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { OBJECT3D_OPTICAL_LIFT } from '@/assets/svg/icons3d/Object3D';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
@@ -148,7 +149,8 @@ function Chip<T extends string>({
           pointerEvents="none"
           style={[styles.layer, { backgroundColor: tone.fill, borderBottomColor: tone.lip }, layerStyle]}
         />
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {/* Lifted by the object's own drop and shadow, so it centres on the label's line, not below it. */}
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.icon}>
           <Icon3D name={chip.icon} size={ICON_SIZE} />
         </View>
         <View>
@@ -200,6 +202,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     borderBottomWidth: LIP,
   },
+  icon: { transform: [{ translateY: -ICON_SIZE * OBJECT3D_OPTICAL_LIFT }] },
   // 7.81:1 on white.
   label: { ...typography.label, color: colors.textSecondary },
   ink: { position: 'absolute', left: 0, top: 0 },

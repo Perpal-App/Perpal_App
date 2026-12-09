@@ -51,7 +51,7 @@ export function renderStackScreen({
       exit={android ? EXIT : undefined}
       fadeMs={android ? push.fadeMs : undefined}
       fromScale={push.fromScale}
-      onLeave={android ? (leave) => onClosing(navigation, leave) : undefined}
+      onLeave={android ? (leave, stay) => onClosing(navigation, leave, stay) : undefined}
       spring={push.spring}
     >
       {children}
@@ -61,14 +61,36 @@ export function renderStackScreen({
 
 const EXIT = { ms: push.exitMs, toScale: push.toScale } as const;
 
-type TransitionListener = { addListener: (type: 'transitionStart', listener: (event: { data?: { closing?: boolean } }) => void) => () => void };
+type NavigationEvents = {
+  addListener: (type: 'beforeRemove' | 'focus', listener: (event: { readonly defaultPrevented?: boolean }) => void) => () => void;
+};
 
-/** Calls `leave` when the native stack starts taking this screen off. */
-function onClosing(navigation: unknown, leave: () => void): () => void {
-  if (typeof navigation !== 'object' || navigation === null || typeof (navigation as Partial<TransitionListener>).addListener !== 'function') {
+/**
+ * Calls `leave` only when this screen is being removed from the stack (back, a back gesture, a pop, or a
+ * `dismissTo` past it), and `stay` whenever it is focused again.
+ *
+ * Not `transitionStart` with `closing`: the native stack sends that to a screen that is merely being
+ * covered by a push too, so opening token details from Search faded Search out and left it invisible; going
+ * back then showed a blank page that took a second back to leave. `stay` also restores a screen whose
+ * removal was stopped (a prevented `beforeRemove`) and any screen focused again, so a screen that is still
+ * in the stack is never left hidden.
+ */
+function onClosing(navigation: unknown, leave: () => void, stay: () => void): () => void {
+  if (typeof navigation !== 'object' || navigation === null || typeof (navigation as Partial<NavigationEvents>).addListener !== 'function') {
     return () => undefined;
   }
-  return (navigation as TransitionListener).addListener('transitionStart', (event) => {
-    if (event.data?.closing === true) leave();
+  const events = navigation as NavigationEvents;
+  const offRemove = events.addListener('beforeRemove', (event) => {
+    leave();
+    // Every `beforeRemove` listener runs synchronously; once they all have, a prevented removal keeps the
+    // screen, so it comes straight back.
+    queueMicrotask(() => {
+      if (event.defaultPrevented === true) stay();
+    });
   });
+  const offFocus = events.addListener('focus', () => stay());
+  return () => {
+    offRemove();
+    offFocus();
+  };
 }

@@ -17,7 +17,7 @@ import {
 } from '@/domain/money/amount';
 import { MoveArrow, useTickDirection } from '@/features/trade/components/bookSignals';
 import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 export type OrderBookLevelView = {
   readonly price: Amount;
@@ -47,6 +47,11 @@ const SPREAD_HEIGHT = dp(60);
 /** Shared with the rest of the screen: a figure the venue has not sent. */
 const UNAVAILABLE = '—';
 const FLASH = { in: 90, out: 520 } as const;
+/**
+ * Every cell is one capped line in a fixed-height row. The book updates many times a second, so cells
+ * are plain text with `minWidth: 0` rather than a measured fit, which would add a layout pass per tick.
+ */
+const TEXT_CAP = textCap(1.15);
 
 export function orderBookTableHeight(depth: number): number {
   return BALANCE_HEIGHT + HEADER_HEIGHT + depth * 2 * ROW_HEIGHT + SPREAD_HEIGHT;
@@ -105,10 +110,10 @@ function BookBalance({ book }: { readonly book: OrderBookView | null }) {
       accessibilityLabel={bidPercent === null ? 'Book balance unavailable' : `Resting depth ${bidPercent}% bids, ${100 - bidPercent}% asks`}
       style={styles.balance}
     >
-      <Text numberOfLines={1} style={[styles.balanceText, styles.bidText]}>
+      <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.balanceText, styles.bidText]}>
         {bidPercent === null ? 'Bids —' : `Bids ${bidPercent}%`}
       </Text>
-      <Text numberOfLines={1} style={[styles.balanceText, styles.askText]}>
+      <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.balanceText, styles.askText]}>
         {bidPercent === null ? '— Asks' : `${100 - bidPercent}% Asks`}
       </Text>
     </View>
@@ -119,9 +124,9 @@ function BookBalance({ book }: { readonly book: OrderBookView | null }) {
 function BookHeader({ width }: { readonly width: OrderBookWidth }) {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.headerRow}>
-      <Text numberOfLines={1} style={[styles.header, styles.priceCell]}>Price</Text>
-      {width === 'full' ? <Text numberOfLines={1} style={[styles.header, styles.sizeCell]}>Size</Text> : null}
-      <Text numberOfLines={1} style={[styles.header, styles.totalCell]}>Total</Text>
+      <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.header, styles.priceCell]}>Price</Text>
+      {width === 'full' ? <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.header, styles.sizeCell]}>Size</Text> : null}
+      <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.header, styles.totalCell]}>Total</Text>
     </View>
   );
 }
@@ -163,15 +168,15 @@ function BookRow({ maximum, row, side, width }: {
         style={[styles.depthBar, side === 'bid' ? styles.bidBar : styles.askBar]}
       />
       <Animated.View pointerEvents="none" style={[styles.flash, side === 'bid' ? styles.bidBar : styles.askBar, flashStyle]} />
-      <Text numberOfLines={1} style={[styles.price, styles.priceCell, level !== null && (side === 'bid' ? styles.bidText : styles.askText)]}>
+      <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.price, styles.priceCell, level !== null && (side === 'bid' ? styles.bidText : styles.askText)]}>
         {price}
       </Text>
       {width === 'full' ? (
-        <Text numberOfLines={1} style={[styles.cell, styles.sizeCell]}>
+        <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.cell, styles.sizeCell]}>
           {level === null ? UNAVAILABLE : formatBookUsd(level.notional)}
         </Text>
       ) : null}
-      <Text numberOfLines={1} style={[styles.cell, styles.totalCell, styles.totalText]}>{cumulative}</Text>
+      <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={[styles.cell, styles.totalCell, styles.totalText]}>{cumulative}</Text>
     </View>
   );
 }
@@ -196,7 +201,7 @@ function SpreadBand({ book }: { readonly book: OrderBookView | null }) {
       style={styles.spreadBand}
     >
       <View style={styles.spreadSide}>
-        <Text numberOfLines={1} style={styles.bandLabel}>Mid price</Text>
+        <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={styles.bandLabel}>Mid price</Text>
         <View style={styles.midLine}>
           <MoveArrow direction={direction} />
           <RollingText
@@ -206,8 +211,8 @@ function SpreadBand({ book }: { readonly book: OrderBookView | null }) {
         </View>
       </View>
       <View style={[styles.spreadSide, styles.spreadEnd]}>
-        <Text numberOfLines={1} style={styles.bandLabel}>Spread</Text>
-        <Text numberOfLines={1} style={styles.spreadValue}>{percent === null ? spread : `${spread} · ${percent}`}</Text>
+        <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={styles.bandLabel}>Spread</Text>
+        <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={styles.spreadValue}>{percent === null ? spread : `${spread} · ${percent}`}</Text>
       </View>
     </View>
   );
@@ -264,7 +269,7 @@ function depthShare(value: bigint, maximum: bigint): number {
 const styles = StyleSheet.create({
   table: { overflow: 'hidden' },
   balance: { height: BALANCE_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.md },
-  balanceText: { ...interfaceType.figureStrong },
+  balanceText: { ...interfaceType.figureStrong, flexShrink: 1, minWidth: 0 },
   headerRow: {
     height: HEADER_HEIGHT,
     flexDirection: 'row',
@@ -291,9 +296,9 @@ const styles = StyleSheet.create({
   bidText: { color: colors.positive },
   askText: { color: colors.negative },
   // Price takes the larger share: it is the widest figure, six figures and a decimal on a large cap.
-  priceCell: { flexGrow: 11, flexShrink: 1, flexBasis: 0, textAlign: 'left' },
-  sizeCell: { flexGrow: 9, flexShrink: 1, flexBasis: 0, textAlign: 'right' },
-  totalCell: { flexGrow: 9, flexShrink: 1, flexBasis: 0, textAlign: 'right' },
+  priceCell: { flexGrow: 11, flexShrink: 1, flexBasis: 0, minWidth: 0, textAlign: 'left' },
+  sizeCell: { flexGrow: 9, flexShrink: 1, flexBasis: 0, minWidth: 0, textAlign: 'right' },
+  totalCell: { flexGrow: 9, flexShrink: 1, flexBasis: 0, minWidth: 0, textAlign: 'right' },
   // A raised grey band across the card between the sides.
   spreadBand: {
     height: SPREAD_HEIGHT,
@@ -304,7 +309,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     backgroundColor: colors.surfaceElevated,
   },
-  spreadSide: { flexShrink: 1, gap: dp(2) },
+  spreadSide: { flexShrink: 1, minWidth: 0, gap: dp(2) },
   spreadEnd: { alignItems: 'flex-end' },
   // 5.3:1 on the band.
   bandLabel: { ...interfaceType.caption, color: colors.textSecondary },

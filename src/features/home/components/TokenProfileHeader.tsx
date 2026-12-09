@@ -4,12 +4,13 @@ import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { SocialMark, type SocialNetwork } from '@/assets/svg/SocialMark';
 import { CopyKey } from '@/components/ui/CopyKey';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { TokenLogo } from '@/features/portfolio/public';
 import type { SwapTokenProfile } from '@/integrations/solana/swapTokenCatalogProtocol';
 import { showAppToast } from '@/storage/appToast';
 import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const AVATAR = dp(84);
 const RING = dp(4);
@@ -51,7 +52,9 @@ export function TokenProfileHeader({ imageUrl, mint, name, profile, stats, symbo
         <TokenLogo size={AVATAR} url={imageUrl} />
       </View>
       <View style={styles.nameLine}>
-        <Text accessibilityRole="header" numberOfLines={1} style={styles.symbol}>{symbol ?? 'Token'}</Text>
+        <FitText accessibilityRole="header" containerStyle={styles.symbolBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} style={styles.symbol}>
+          {symbol ?? 'Token'}
+        </FitText>
         {profile?.verified === true ? (
           <View accessibilityLabel="Verified by GeckoTerminal" accessible>
             <Icon3D name="shield" size={dp(22)} />
@@ -78,10 +81,17 @@ export function TokenProfileHeader({ imageUrl, mint, name, profile, stats, symbo
       {stats.length === 0 ? null : (
         <View style={styles.stats}>
           {stats.map((stat) => (
-            <Text accessibilityLabel={`${stat.label}, ${stat.value}`} key={stat.label} numberOfLines={1} style={styles.statLabel}>
+            <FitText
+              accessibilityLabel={`${stat.label}, ${stat.value}`}
+              containerStyle={styles.statBox}
+              key={stat.label}
+              maxFontSizeMultiplier={textCap(1.15)}
+              minScale={0.8}
+              style={styles.statLabel}
+            >
               <Text style={styles.statValue}>{stat.value}</Text>
               {` ${stat.label}`}
-            </Text>
+            </FitText>
           ))}
         </View>
       )}
@@ -125,17 +135,20 @@ const styles = StyleSheet.create({
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   // Poppins Bold 24, 16.9:1 on the page.
   symbol: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary },
+  symbolBox: { flexShrink: 1, minWidth: 0, alignSelf: 'center' },
   // The name and categories in the secondary ink, 7.1:1 on the page.
   subtitle: { ...typography.bodyCompact, color: colors.textSecondary },
   // The token's own words, the body face at 15 in the primary ink, 8 under the name block.
   bio: { ...typography.body, marginTop: spacing.xs, color: colors.textPrimary },
   // The website as a profile's link line: the link mark and the host in the link ink (6.0:1 on the page).
   website: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
-  websiteText: { ...typography.chipLabel, flexShrink: 1, color: light.link },
+  websiteText: { ...typography.chipLabel, flexShrink: 1, minWidth: 0, color: light.link },
   // Bold figure, grey word, 16 apart, wrapping on a narrow phone.
   stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.xxs },
   statValue: { ...typography.rowFigure, color: colors.textPrimary },
   statLabel: { ...typography.bodyCompact, color: colors.textSecondary },
+  // A stat keeps its own width in the wrapping line, shrinking to fit only if alone it is wider than the line.
+  statBox: { flexShrink: 1, minWidth: 0, maxWidth: '100%' },
   // The networks as round white keys on the page, 8 apart, each mark in its own colour; 48 to touch.
   socials: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xxs },
   socialKey: {

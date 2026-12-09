@@ -21,7 +21,7 @@ import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/
 import { readMarketBookmarks, subscribeMarketBookmarks, toggleMarketBookmark } from '@/storage/marketBookmarks';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 import { FitText } from '@/components/ui/FitText';
 
 /** One market and the venue's current reading for it. */
@@ -216,19 +216,26 @@ const MarketTile = memo(function MarketTile({
           />
         </View>
         <View style={styles.name}>
-          <FitText minScale={0.75} style={styles.ticker}>{market.baseAsset}</FitText>
-          <Text numberOfLines={1} style={styles.caption}>
+          <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} style={styles.ticker}>{market.baseAsset}</FitText>
+          <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.caption}>
             <Text style={styles.leverage}>{`${market.maxLeverage}×`}</Text>
             {` · Vol ${volume}`}
-          </Text>
+          </FitText>
         </View>
       </View>
       {/* The price on its own line, across the tile, so a large one is never cut; under it the move at the
           left and the open key at the right. */}
       <View style={styles.figures}>
-        <Text numberOfLines={1} style={styles.price}>{price}</Text>
+        <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.price}>{price}</FitText>
         <View style={styles.foot}>
-          <Text style={[styles.change, { color: up ? light.tileGain : light.tileLoss }]}>{`${up ? '▲' : '▼'} ${change}`}</Text>
+          <FitText
+            containerStyle={styles.changeBox}
+            maxFontSizeMultiplier={textCap(1.15)}
+            minScale={0.8}
+            style={[styles.change, { color: up ? light.tileGain : light.tileLoss }]}
+          >
+            {`${up ? '▲' : '▼'} ${change}`}
+          </FitText>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.key, { backgroundColor: face.key }]}>
             <Ionicons color={face.ink} name="arrow-up-outline" size={dp(18)} style={styles.arrow} />
           </View>
@@ -286,10 +293,11 @@ const styles = StyleSheet.create({
   price: { ...typography.tilePrice, color: colors.textPrimary },
   // Gain 4.8:1 or more, loss 5.1:1 or more on every face, with ▲ / ▼ so it never relies on colour.
   change: typography.tileChip,
+  changeBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
   // The leverage in deep orange, 6.1:1 or more on every face.
   leverage: { fontFamily: typography.tileChip.fontFamily, color: light.tileLeverage },
   // The open key: a round key in the face's deeper step with an arrow pointing up and out, as the ref does.
-  key: { width: KEY, height: KEY, alignItems: 'center', justifyContent: 'center', borderRadius: KEY / 2 },
+  key: { flexShrink: 0, width: KEY, height: KEY, alignItems: 'center', justifyContent: 'center', borderRadius: KEY / 2 },
   arrow: { transform: [{ rotate: '45deg' }] },
   // Flat white on the page, the tiles' 32 corner and height, across the whole content width.
   empty: {

@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, {
+  Easing,
   Extrapolation,
   interpolate,
   LinearTransition,
@@ -11,6 +12,7 @@ import Animated, {
   useSharedValue,
   withDelay,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { PerpalMascotMotion } from '@/components/brand/PerpalMascotMotion';
@@ -24,6 +26,7 @@ import { AuthSparkles } from '@/features/auth/components/AuthSparkles';
 import { cloudEdgePath } from '@/features/auth/components/cloudEdge';
 import { useAuthHandoff } from '@/navigation/authHandoff';
 import { useLaunchMotion } from '@/navigation/LaunchTransition';
+import { useAppActive } from '@/navigation/useAppActive';
 import { dismissAppToast, readAppToast, showAppToast } from '@/storage/appToast';
 import { layout, light, motion, radii, spacing } from '@/theme/tokens';
 import { dp } from '@/theme/density';
@@ -40,6 +43,8 @@ const BRAND_TRAVEL = dp(12);
 const UNMEASURED_TRAVEL = 900;
 // Let the top settle when the sheet's content changes height.
 const RESIZE = LinearTransition.springify().duration(420).dampingRatio(0.85);
+// The form leaving on a sign-in: an exit, so quicker than the success card's rise, and eased out of rest.
+const HANDOFF_FADE = { duration: motion.actionCard.closeMs, easing: Easing.in(Easing.cubic) } as const;
 
 /**
  * Bottom-anchored sign-in: the character, logo, and tagline centred on a plain solid stage, and the
@@ -49,8 +54,21 @@ const RESIZE = LinearTransition.springify().duration(420).dampingRatio(0.85);
  */
 export function AuthAccessScreen() {
   const { isAwaitingEntry, confirmEntry } = useAuthHandoff();
+  // A sign-in in a browser tab or a wallet app lands while the app is still coming back to the front;
+  // the success card waits for the first settled frame after that, so it never rises under the return.
+  const appActive = useAppActive();
+  const presentEntry = isAwaitingEntry && appActive;
+  const handoffOut = useSharedValue(0);
   const { phase, mascot, heroIn, reveal, onHeroLayout } = useLaunchMotion();
   const reduceMotion = useReducedMotion();
+  useEffect(() => {
+    if (!isAwaitingEntry) {
+      handoffOut.set(0);
+      return;
+    }
+    if (!appActive) return;
+    handoffOut.set(reduceMotion ? 1 : withTiming(1, HANDOFF_FADE));
+  }, [appActive, handoffOut, isAwaitingEntry, reduceMotion]);
   const { width } = useWindowDimensions();
   const windowWidth = width;
   const cloud = useMemo(() => cloudEdgePath(windowWidth, HILL), [windowWidth]);
@@ -118,7 +136,9 @@ export function AuthAccessScreen() {
   });
   // The sheet springs up from below the screen and may overshoot a little; the white base under the
   // home indicator follows it but is clamped at rest, so the overshoot never opens a gap below it.
+  // On a sign-in it fades out where it is while the success card rises over it.
   const sheetStyle = useAnimatedStyle(() => ({
+    opacity: 1 - handoffOut.get(),
     transform: [{ translateY: (1 - reveal.get()) * sheetTravel.get() }],
   }));
   const baseStyle = useAnimatedStyle(() => ({
@@ -169,8 +189,14 @@ export function AuthAccessScreen() {
             <AuthBrandHeader />
           </Animated.View>
         </View>
-        {isAwaitingEntry ? null : (
-          <Animated.View {...resize}>
+        {/* Kept mounted and in the layout through the handoff, only faded: taking it out let the stage grow
+            into its place, and the mascot and logo dropped the moment a sign-in landed. */}
+        <Animated.View
+          {...resize}
+          accessibilityElementsHidden={isAwaitingEntry}
+          importantForAccessibility={isAwaitingEntry ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={isAwaitingEntry ? 'none' : 'auto'}
+        >
             <Animated.View onLayout={measureSheet} style={[styles.sheet, sheetStyle]}>
               {/* A cloud's uneven puffs, drawn at the window's width so they keep their round shape. */}
               <Svg
@@ -187,19 +213,18 @@ export function AuthAccessScreen() {
                 <AuthFlowCard onMessageChange={onMessageChange} />
               </View>
             </Animated.View>
-          </Animated.View>
-        )}
+        </Animated.View>
         <PresenceView
           duration={motion.fade.duration}
           style={styles.scrim}
           toOpacity={0.4}
-          visible={isAwaitingEntry}
+          visible={presentEntry}
         />
         <PresenceView
           accessibilityViewIsModal
           offsetY={SUCCESS_SHEET_TRAVEL}
           style={styles.successSheet}
-          visible={isAwaitingEntry}
+          visible={presentEntry}
         >
           <View style={styles.successCard}>
             <View style={styles.successContent}>

@@ -149,7 +149,7 @@ export function AppToastHost() {
                   ? <Loader color={light.textOnSolid} size={MARK} />
                   : <ToastMark outcome={shown.outcome} />}
               </View>
-              <Text ellipsizeMode="tail" numberOfLines={1} style={styles.message}>{shown.message}</Text>
+              <Text ellipsizeMode="tail" numberOfLines={2} style={styles.message}>{shown.message}</Text>
             </Pressable>
           </View>
         </Animated.View>
@@ -224,5 +224,5 @@ const styles = StyleSheet.create({
   },
   mark: { width: MARK, height: MARK, flexShrink: 0 },
   // One line at default text size (`TOAST_MESSAGE_LIMIT`); wraps rather than cuts at larger sizes.
-  message: { ...typography.toast, flexShrink: 1, color: light.textOnSolid },
+  message: { ...typography.toast, flexShrink: 1, minWidth: 0, color: light.textOnSolid },
 });

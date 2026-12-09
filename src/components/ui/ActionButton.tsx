@@ -1,7 +1,8 @@
-import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
 import { Loader } from '@/components/feedback/Loader';
 import { GOOEY_ACTION_EFFECT, PressableScale } from '@/components/ui/PressableScale';
+import { FitText } from '@/components/ui/FitText';
 import { RaisedMaterial } from '@/components/ui/RaisedMaterial';
 import { colors, gradients, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
@@ -232,14 +233,15 @@ export function ActionButton({
         ) : (
           // One capped line, always. A button in a row of two that wraps to a second line becomes
           // taller than its neighbour, and the pair stops reading as a pair — which is the whole
-          // reason this is `numberOfLines={1}` and the height is fixed rather than intrinsic.
-          <Text
+          // reason this is one line and the height is fixed rather than intrinsic. A label too wide for
+          // a narrow button shrinks a little to fit (`FitText`) instead of ending in an ellipsis.
+          <FitText
             maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)}
-            numberOfLines={1}
+            minScale={0.8}
             style={[large ? styles.labelLarge : styles.label, labelStyle, { color: material.label }]}
           >
             {label}
-          </Text>
+          </FitText>
         )}
       </View>
     </PressableScale>

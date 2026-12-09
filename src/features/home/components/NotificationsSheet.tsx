@@ -8,6 +8,7 @@ import { LineIcon, type LineIconName } from '@/assets/svg/line/LineIcon';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { NotificationRow } from '@/features/home/components/NotificationRow';
@@ -110,8 +111,8 @@ export const NotificationsSheet = memo(function NotificationsSheet({
     { id: 'all', label: 'All', icon: 'bell', tone: 'gold' },
     { id: 'unread', label: 'Unread', icon: 'info', tone: 'violet', count: unread === 0 ? undefined : unread },
     { id: 'alerts', label: 'Price alerts', icon: 'dollar', tone: 'green' },
-    { id: 'trades', label: 'Trades', icon: 'leverage', tone: 'orange' },
-    { id: 'wallet', label: 'Wallet', icon: 'transfer', tone: 'sky' },
+    { id: 'trades', label: 'Trades', icon: 'bag', tone: 'green' },
+    { id: 'wallet', label: 'Wallet', icon: 'walletCards', tone: 'sky' },
   ], [unread]);
   const renderItem = useCallback<ListRenderItem<Entry>>(({ item: entry }) => {
     if (entry.type === 'market') return <MarketBlock market={market} />;
@@ -133,7 +134,7 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   return (
     <View accessibilityViewIsModal style={styles.panel}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>Notifications</Text>
+        <FitText accessibilityRole="header" containerStyle={styles.titleBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.title}>Notifications</FitText>
         {/* The sheet's two actions as icon keys beside the close, so the filters get the whole row. */}
         {unread > 0 ? (
           <Animated.View {...(reduceMotion ? {} : { entering: FadeIn.duration(motion.valueFadeMs), exiting: FadeOut.duration(motion.valueFadeMs) })}>
@@ -256,7 +257,7 @@ const MarketBlock = memo(function MarketBlock({ market }: { readonly market: Not
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <Icon3D name="news" size={PULSE_ICON} />
             </View>
-            <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.pulseLabel}>News</Text>
+            <FitText containerStyle={styles.pulseLabelBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.pulseLabel}>News</FitText>
             <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.newsTitle}>{news.headline}</Text>
           </View>
           {newsOpen ? (
@@ -287,12 +288,17 @@ function PulseRow({ icon, label, pulse, tone }: {
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Icon3D name={icon} size={PULSE_ICON} />
       </View>
-      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.pulseLabel}>{label}</Text>
+      <FitText containerStyle={styles.pulseLabelBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.pulseLabel}>{label}</FitText>
       <View style={styles.pulseValue}>
         {pulse.iconUrl === null ? null : <MarketLogo size={PULSE_LOGO} symbol={symbol ?? ''} url={pulse.iconUrl} />}
-        <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pulseText, tone === 'up' ? styles.up : styles.down]}>
+        <FitText
+          containerStyle={styles.pulseTextBox}
+          maxFontSizeMultiplier={textCap(1.15)}
+          minScale={0.8}
+          style={[styles.pulseText, tone === 'up' ? styles.up : styles.down]}
+        >
           {pulse.text}
-        </Text>
+        </FitText>
       </View>
     </View>
   );
@@ -327,7 +333,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   // Poppins Bold 20, 15.9:1 on the grey card. It takes the room, so the keys sit at the right.
-  title: { ...typography.navTitle, flex: 1, minWidth: 0, color: colors.textPrimary },
+  title: { ...typography.navTitle, color: colors.textPrimary },
+  titleBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
   close: {
     width: CLOSE_SIZE,
     height: CLOSE_SIZE,
@@ -346,7 +353,10 @@ const styles = StyleSheet.create({
   // 5.9:1 on white.
   pulseLabel: { ...typography.notificationDetail, flexShrink: 0, color: colors.textSecondary },
   pulseValue: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xxs + dp(2) },
+  // The label keeps its own width up to under half the row, shrinking to fit past that.
+  pulseLabelBox: { flexShrink: 0, maxWidth: '45%', alignSelf: 'center' },
   pulseText: { ...typography.notificationFigure, flexShrink: 1 },
+  pulseTextBox: { flexShrink: 1, minWidth: 0, alignSelf: 'center' },
   up: { color: colors.positive },
   down: { color: colors.negative },
   news: { borderRadius: radii.md },

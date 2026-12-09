@@ -5,7 +5,9 @@ import { AppState, Keyboard, Linking, StyleSheet, Text, View } from 'react-nativ
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { CardField, RollingAmountInput, SegmentedTrack, cardFieldStyles } from '@/features/portfolio/fields';
+import { CardField, RollingAmountInput } from '@/features/portfolio/fields';
+import { DirectionSwitch } from '@/features/price-alerts/DirectionSwitch';
+import { TargetHint } from '@/features/price-alerts/TargetHint';
 import { TokenPickerSkeletonRow } from '@/features/portfolio/public';
 import { GatewayError } from '@/integrations/api/gatewayClient';
 import { readAlertQuote, writePriceAlert } from '@/integrations/price-alerts/client';
@@ -22,7 +24,6 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 import { alertTargetDecimals, setupAlertPrice, targetDistance, usdAlertPrice } from './alertDisplay';
 import { AlertAssetPicker, AlertHeader, AlertRow, AssetKey, AssetMark, Notice, useMarketLogos } from './AlertParts';
-import { FitText } from '@/components/ui/FitText';
 import { usePriceAlerts } from './PriceAlertsProvider';
 import { dp } from '@/theme/density';
 import type { LineIconName } from '@/assets/svg/line/LineIcon';
@@ -31,7 +32,6 @@ const SOL: AlertAsset = {
   kind: 'token', token: { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null },
 };
 const POPULAR: readonly AlertAsset[] = [SOL, ...REFERENCE_ASSETS];
-const DIRECTIONS = [{ id: 'above', label: 'Above' }, { id: 'below', label: 'Below' }] as const;
 type QuoteState = { readonly key: string; readonly value: AlertQuote | null };
 
 export function PriceAlertsPanel({ initialAsset, initialMode }: {
@@ -237,8 +237,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
   // Cents from $1 up (BTC, ETH, SOL), the token's own precision for anything under a dollar.
   const targetDecimals = alertTargetDecimals(price?.price ?? null, asset?.kind === 'reference' ? 2 : ALERT_DECIMALS);
   // One line under the target, always held: how far it is from the price now, or that it is already past.
-  const targetHint = price === null || currentTarget === null ? null
-    : alreadyReached ? `Already ${direction} this. Alerts when it next crosses.` : targetDistance(currentTarget, price.price);
+  const targetMove = price === null || currentTarget === null || alreadyReached ? null : targetDistance(currentTarget, price.price);
   return (
     <View style={styles.stack}>
       <AlertHeader
@@ -261,15 +260,15 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
             onChange={editing === null ? () => reset(null) : undefined}
             price={price === null ? (quote?.key === selectedKey && signer !== null ? 'unavailable' : null) : setupAlertPrice(price.price)}
           />
-          {/* One field, read as a sentence: alert me when BTC is [Above | Below] $ [target]. */}
-          <CardField label={`Alert me when ${alertAssetSymbol(asset)} is`}>
-            <SegmentedTrack disabled={busy} onSelect={setDirection} options={DIRECTIONS} selected={direction} />
+          {/* One field: [Above | Below] then $ [target]. The switch's arrows and words say what it sets. */}
+          <CardField>
+            <DirectionSwitch disabled={busy} onSelect={setDirection} selected={direction} />
             <View style={styles.targetLine}>
               <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.currency}>$</Text>
               <RollingAmountInput accessibilityLabel={`Target price for ${alertAssetSymbol(asset)} in US dollars`} decimals={targetDecimals}
                 editable={!busy} onChange={setTarget} value={target} />
             </View>
-            <FitText accessibilityLiveRegion="polite" style={cardFieldStyles.hint}>{targetHint ?? ' '}</FitText>
+            <TargetHint direction={direction} move={targetMove} reached={alreadyReached} />
           </CardField>
         </>
       )}

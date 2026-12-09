@@ -1,10 +1,11 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const LOGO = dp(40);
 /** The card's corner: its 12 padding plus the logo's 20 radius, so the two curves are concentric. */
@@ -83,13 +84,24 @@ export function TokenPickerRow({
         <View style={styles.body}>
           <View style={styles.line}>
             <Text numberOfLines={1} style={styles.symbol}>{symbol}</Text>
-            {figure === null ? null : <Text numberOfLines={1} style={styles.figure}>{figure}</Text>}
+            {figure === null ? null : (
+              <FitText containerStyle={styles.figureBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.figure, styles.figureEnd]}>
+                {figure}
+              </FitText>
+            )}
           </View>
           {facts === '' && change === null ? null : (
             <View style={styles.line}>
-              <Text numberOfLines={1} style={styles.facts}>{facts}</Text>
+              <FitText containerStyle={styles.factsBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.facts}>{facts}</FitText>
               {change === null ? null : (
-                <Text numberOfLines={1} style={[styles.change, market?.up === false ? styles.down : styles.up]}>{change}</Text>
+                <FitText
+                  containerStyle={styles.figureBox}
+                  maxFontSizeMultiplier={textCap(1.15)}
+                  minScale={0.8}
+                  style={[styles.change, styles.figureEnd, market?.up === false ? styles.down : styles.up]}
+                >
+                  {change}
+                </FitText>
               )}
             </View>
           )}
@@ -134,10 +146,14 @@ const styles = StyleSheet.create({
   body: { flex: 1, minWidth: 0, gap: dp(2) },
   line: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
   // The ticker and its price: semibold, 13.51:1 on the grey.
-  symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
+  symbol: { ...typography.rowLabel, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
   figure: { ...typography.rowLabel, flexShrink: 0, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  // A figure keeps its width up to 60% of the line, then shrinks to fit; the ticker gives way first.
+  figureBox: { flexShrink: 0, maxWidth: '60%', alignSelf: 'baseline' },
+  figureEnd: { textAlign: 'right' },
+  factsBox: { flex: 1, minWidth: 0, alignSelf: 'baseline' },
   // 6.27:1 on the grey.
-  facts: { ...typography.caption, flex: 1, minWidth: 0, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  facts: { ...typography.caption, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   change: { ...typography.caption, flexShrink: 0, fontFamily: typography.buttonCompact.fontFamily, fontVariant: ['tabular-nums'] },
   // On the grey: up in the green chip ink (4.57:1), down in the loss ink (4.63:1).
   up: { color: light.filterTone.green.ink },

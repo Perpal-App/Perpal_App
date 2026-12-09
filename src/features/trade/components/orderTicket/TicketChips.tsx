@@ -12,7 +12,7 @@ import Animated, {
 import { PressableScale } from '@/components/ui/PressableScale';
 import type { TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const CHIP_HEIGHT = dp(40);
 /** The chosen chip's raised edge: the filter chips' and buttons' depth language. */
@@ -27,6 +27,8 @@ const KEYS = {
   accent: { fill: light.button.violet.face, lip: light.button.violet.lip, ink: light.button.violet.label },
 } as const;
 const GAP = spacing.xs;
+/** Chip labels are short presets on one line in a fixed-height pill, so their text scale is capped. */
+const LABEL_CAP = textCap(1.1);
 
 /** A first choice grows into place from just under full size; a cleared one shrinks away. */
 const ENTER_SCALE = 0.9;
@@ -180,8 +182,8 @@ function ChipLabel({
       style={styles.cell}
     >
       <View>
-        <Animated.Text numberOfLines={1} style={[styles.label, plainStyle]}>{label}</Animated.Text>
-        <Animated.Text numberOfLines={1} style={[styles.label, styles.tint, { color: ink }, tintStyle]}>
+        <Animated.Text maxFontSizeMultiplier={LABEL_CAP} numberOfLines={1} style={[styles.label, plainStyle]}>{label}</Animated.Text>
+        <Animated.Text maxFontSizeMultiplier={LABEL_CAP} numberOfLines={1} style={[styles.label, styles.tint, { color: ink }, tintStyle]}>
           {label}
         </Animated.Text>
       </View>

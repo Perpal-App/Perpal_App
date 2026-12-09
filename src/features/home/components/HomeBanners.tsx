@@ -4,14 +4,22 @@ import { memo, useMemo } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { HOME_BANNERS, liveBanners, type HomeBanner } from '@/features/home/components/bannerContent';
 import { LoopCarousel } from '@/features/home/components/LoopCarousel';
 import { showAppToast } from '@/storage/appToast';
 import type { MarketBriefing } from '@/integrations/market-data/marketBriefing';
 import { light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
+/** The headline grows with the system text size only this far, so `FitText` can always fit it on its line. */
+const TITLE_CAP = textCap(1.15);
+const BODY_CAP = textCap(1.2);
+const TAG_CAP = textCap(1.1);
+/** Windows narrower than this (real dp, not scaled) draw the object smaller, so the copy keeps its width. */
+const ART_COMPACT_BELOW = 380;
+const ICON_COMPACT = dp(52);
 /** The lesson's object: the card's picture, sized to sit beside the copy without crowding it. */
 const ICON = dp(64);
 /**
@@ -36,6 +44,8 @@ export const HomeBanners = memo(function HomeBanners({ briefing, gutter }: {
   // The front card's width, as the carousel lays it out (the column less a gutter each side).
   const { width } = useWindowDimensions();
   const shape = useMemo(() => ({ minHeight: Math.round(Math.max(0, width - gutter * 2) / ASPECT) }), [gutter, width]);
+  // On a narrow phone the object gives up room before the headline does.
+  const art = width < ART_COMPACT_BELOW ? ICON_COMPACT : ICON;
   // Rebuilt only when the briefing changes (its countdown is the briefing's age, at most a few minutes).
   const items = useMemo(() => [...HOME_BANNERS, ...liveBanners(briefing, Date.now())], [briefing]);
   return (
@@ -47,6 +57,7 @@ export const HomeBanners = memo(function HomeBanners({ briefing, gutter }: {
       keyOf={(banner) => banner.id}
       renderItem={(banner, hold) => (
         <BannerCard
+          art={art}
           banner={banner}
           shape={shape}
           onPress={() => {
@@ -62,7 +73,8 @@ export const HomeBanners = memo(function HomeBanners({ briefing, gutter }: {
 });
 
 /** One banner: a flat pastel face, the eyebrow, headline and line, and the lesson's 3D object at the right. */
-function BannerCard({ banner, onPress, shape }: {
+function BannerCard({ art, banner, onPress, shape }: {
+  readonly art: number;
   readonly banner: HomeBanner;
   readonly onPress: () => void;
   readonly shape: { readonly minHeight: number };
@@ -82,19 +94,20 @@ function BannerCard({ banner, onPress, shape }: {
             that ink with white words. */}
         <View style={styles.tags}>
           <View style={styles.chip}>
-            <Text style={[styles.chipText, { color: tone.ink }]}>{banner.chip}</Text>
+            <Text maxFontSizeMultiplier={TAG_CAP} numberOfLines={1} style={[styles.chipText, { color: tone.ink }]}>{banner.chip}</Text>
           </View>
           <View style={[styles.status, { backgroundColor: tone.ink }]}>
             <Ionicons color={light.textOnSolid} name={banner.action === 'news' ? 'newspaper-outline' : 'time-outline'} size={dp(12)} />
-            <Text style={[styles.chipText, styles.statusText]}>{banner.status}</Text>
+            <Text maxFontSizeMultiplier={TAG_CAP} numberOfLines={1} style={[styles.chipText, styles.statusText]}>{banner.status}</Text>
           </View>
         </View>
-        {/* One line and two: every banner the same shape, live headlines ending in an ellipsis past two. */}
-        <Text numberOfLines={1} style={[styles.title, { color: tone.ink }]}>{banner.title}</Text>
-        <Text numberOfLines={2} style={[styles.body, { color: tone.body }]}>{banner.body}</Text>
+        {/* A headline that fits its line (it shrinks up to a fifth on a narrow phone or at a large text size,
+            never cropped), and a line under it that wraps to two. Every banner the same shape. */}
+        <FitText maxFontSizeMultiplier={TITLE_CAP} minScale={0.78} style={[styles.title, { color: tone.ink }]}>{banner.title}</FitText>
+        <Text maxFontSizeMultiplier={BODY_CAP} numberOfLines={2} style={[styles.body, { color: tone.body }]}>{banner.body}</Text>
       </View>
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.art}>
-        <Icon3D name={banner.icon} size={ICON} />
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.art, { width: art, height: art }]}>
+        <Icon3D name={banner.icon} size={art} />
       </View>
     </PressableScale>
   );
@@ -118,11 +131,12 @@ const styles = StyleSheet.create({
   // so the headline groups with what it says rather than with the tag.
   copy: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
   // The object at its own size, centred on the card's height, 16 clear of the copy.
-  art: { width: ICON, height: ICON },
+  art: { flexShrink: 0 },
   // The tags, 6 apart, 12 above the headline.
   tags: { flexDirection: 'row', alignItems: 'center', gap: dp(6), marginBottom: spacing.sm },
   // A flat white tag, the lesson in the banner's ink (14.9, 11.6, 12.1 on white).
   chip: {
+    flexShrink: 0,
     paddingHorizontal: spacing.sm,
     paddingVertical: dp(5),
     borderRadius: radii.pill,
@@ -130,6 +144,7 @@ const styles = StyleSheet.create({
   },
   // The status, solid in the banner's ink with white words (14.9, 11.6, 12.1).
   status: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xxs,

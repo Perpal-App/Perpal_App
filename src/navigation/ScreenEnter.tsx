@@ -27,7 +27,7 @@ type ScreenEnterProps = PropsWithChildren<{
    * Listens for this screen being taken off (a pop), and gets the exit to play: the screen eases a touch
    * smaller and fades over `exit.ms`, on the UI thread, so going back is the arrival in reverse.
    */
-  readonly onLeave?: ((leave: () => void) => () => void) | undefined;
+  readonly onLeave?: ((leave: () => void, stay: () => void) => () => void) | undefined;
   readonly exit?: { readonly ms: number; readonly toScale: number } | undefined;
 }>;
 
@@ -55,9 +55,16 @@ export function ScreenEnter({ active, children, exit, fadeMs, fromScale, onLeave
   const leaving = useSharedValue(0);
   useEffect(() => {
     if (onLeave === undefined || exit === undefined || reduceMotion) return undefined;
-    return onLeave(() => {
-      leaving.set(withTiming(1, { duration: exit.ms, easing: Easing.in(Easing.cubic) }));
-    });
+    return onLeave(
+      () => {
+        leaving.set(withTiming(1, { duration: exit.ms, easing: Easing.in(Easing.cubic) }));
+      },
+      // Back on screen (its removal was stopped, or it was only ever covered): fully visible again.
+      () => {
+        cancelAnimation(leaving);
+        leaving.set(0);
+      },
+    );
   }, [exit, leaving, onLeave, reduceMotion]);
   const [settling, setSettling] = useState(false);
   const fadeRun = useRef(0);

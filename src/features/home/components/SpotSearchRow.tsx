@@ -3,10 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { TokenLogo, type TokenRowMarket } from '@/features/portfolio/public';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const LOGO = dp(40);
 const PADDING = spacing.sm;
@@ -51,12 +52,21 @@ export function SpotSearchRow({ actions, gutter, logoUrl, market, name, onPress,
               </View>
             </View>
           ) : ticker}
-          {price === null ? null : <Text numberOfLines={1} style={styles.price}>{price}</Text>}
+          {price === null ? null : (
+            <FitText containerStyle={styles.figureBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.price, styles.figureEnd]}>{price}</FitText>
+          )}
         </View>
         <View style={styles.line}>
           <Text numberOfLines={1} style={styles.name}>{name}</Text>
           {change === null ? null : (
-            <Text numberOfLines={1} style={[styles.change, market?.up === false ? styles.down : styles.up]}>{change}</Text>
+            <FitText
+              containerStyle={styles.figureBox}
+              maxFontSizeMultiplier={textCap(1.15)}
+              minScale={0.8}
+              style={[styles.change, styles.figureEnd, market?.up === false ? styles.down : styles.up]}
+            >
+              {change}
+            </FitText>
           )}
         </View>
       </View>
@@ -96,9 +106,12 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
   symbolLine: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
   // The ticker and price, 16.9:1 on white; the name in the secondary ink, 7.6:1.
-  symbol: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
+  symbol: { ...typography.rowLabel, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
   price: { ...typography.rowFigure, flexShrink: 0, color: colors.textPrimary },
-  name: { ...typography.caption, flexShrink: 1, color: colors.textSecondary },
+  // A figure keeps its width up to 60% of the line, then shrinks to fit; the ticker or name gives way first.
+  figureBox: { flexShrink: 0, maxWidth: '60%', alignSelf: 'center' },
+  figureEnd: { textAlign: 'right' },
+  name: { ...typography.caption, flexShrink: 1, minWidth: 0, color: colors.textSecondary },
   change: { ...typography.caption, flexShrink: 0, fontFamily: typography.buttonCompact.fontFamily, fontVariant: ['tabular-nums'] },
   // Gain in the green chip ink (4.6:1 on white), loss in the loss ink (5.8:1).
   up: { color: light.filterTone.green.ink },

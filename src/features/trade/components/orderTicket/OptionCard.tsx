@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, type ReactElement, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { MorphView } from '@/components/motion/MorphView';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { ACTION_CARD_INNER_RADIUS } from '@/components/ui/ActionCard';
 import { colors, interfaceType, motion, spacing, typography } from '@/theme/tokens';
@@ -27,12 +28,12 @@ const CHEVRON = dp(16);
 
 /**
  * Ceiling on the OS text size in the header. It still scales, but a title, a subtitle and a value share
- * one line's width, and uncapped at 2x the value is pushed out of the card entirely.
+ * one line's width, so each is a fitted line capped here.
  *
  * Exported for a drawn `value`, which sets its own text and has to stop at the same size as the header
  * around it.
  */
-export const OPTION_TEXT_SCALE = 1.3;
+export const OPTION_TEXT_SCALE = 1.15;
 
 /**
  * One of the ticket's options, which opens where it stands.
@@ -117,21 +118,19 @@ export function OptionCard({
           {icon({ color: colors.textPrimary, size: GLYPH })}
         </View>
         <View style={styles.copy}>
-          <Text maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} numberOfLines={1} style={styles.title}>{title}</Text>
+          <FitText maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} minScale={0.8} style={styles.title}>{title}</FitText>
           {subtitle === undefined ? null : (
-            <Text maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} numberOfLines={1} style={styles.subtitle}>
+            <FitText maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} minScale={0.8} style={styles.subtitle}>
               {subtitle}
-            </Text>
+            </FitText>
           )}
         </View>
         {textValue === null ? null : (
-          <Animated.Text
-            maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)}
-            numberOfLines={1}
-            style={[styles.value, valueStyle]}
-          >
-            {textValue}
-          </Animated.Text>
+          <Animated.View style={[styles.valueBox, valueStyle]}>
+            <FitText maxFontSizeMultiplier={textCap(OPTION_TEXT_SCALE)} minScale={0.8} style={styles.value}>
+              {textValue}
+            </FitText>
+          </Animated.View>
         )}
         {/* Two layers: the outer one fades the value in and out as it comes and goes, and springs its frame
             as it grows or shrinks; the inner one hides it while the card is open. Kept apart so the fade and
@@ -177,10 +176,13 @@ const styles = StyleSheet.create({
   },
   // `flex: 1` so the copy owns the leftover width and the value sits hard against the chevron.
   glyph: { width: GLYPH, height: GLYPH, alignItems: 'center', justifyContent: 'center' },
-  copy: { flex: 1, minWidth: 0, gap: 1, paddingLeft: spacing.xxs },
+  // The copy grows into the leftover width; on a full line the copy and the value give way in
+  // proportion, so each scales a little rather than one of them being cut.
+  copy: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 1, paddingLeft: spacing.xxs },
   title: { ...typography.optionTitle, color: colors.textPrimary },
   subtitle: { ...interfaceType.caption, color: colors.textMuted },
-  value: { ...typography.optionValue, flexShrink: 0, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  valueBox: { flexShrink: 1, minWidth: 0 },
+  value: { ...typography.optionValue, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   drawnValue: { flexShrink: 0 },
   body: { gap: spacing.md, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   chevron: { width: GLYPH, alignItems: 'center' },

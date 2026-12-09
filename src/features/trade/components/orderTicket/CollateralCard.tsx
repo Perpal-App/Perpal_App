@@ -1,11 +1,12 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { UsdcMark } from '@/assets/svg/UsdcMark';
+import { FitText } from '@/components/ui/FitText';
 import { entryText } from '@/features/trade/components/orderTicket/keypadEntry';
 import { KeypadAmount } from '@/features/trade/components/orderTicket/KeypadAmount';
 import { TicketPanel } from '@/features/trade/components/orderTicket/TicketPanel';
 import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const TOKEN_MARK = dp(24);
 
@@ -56,9 +57,15 @@ export function CollateralCard({
       <TicketPanel style={styles.card}>
         <View style={styles.head}>
           <Text style={styles.label}>{label}</Text>
-          <Text accessibilityLabel={`Available ${available}`} numberOfLines={1} style={[styles.available, over && styles.over]}>
+          <FitText
+            accessibilityLabel={`Available ${available}`}
+            containerStyle={styles.availableBox}
+            maxFontSizeMultiplier={textCap(1.15)}
+            minScale={0.8}
+            style={[styles.available, over && styles.over]}
+          >
             {`Available ${available}`}
-          </Text>
+          </FitText>
         </View>
         <View style={styles.amountRow}>
           <KeypadAmount
@@ -70,7 +77,7 @@ export function CollateralCard({
           {/* Decorative: the amount is spoken in dollars, which is what USDC is. */}
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.token}>
             <UsdcMark size={TOKEN_MARK} />
-            <Text style={styles.tokenLabel}>USDC</Text>
+            <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.tokenLabel}>USDC</Text>
           </View>
         </View>
       </TicketPanel>
@@ -83,7 +90,9 @@ const styles = StyleSheet.create({
   head: { minHeight: dp(20), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   // 6.26:1 on the field.
   label: { ...typography.label, color: colors.textSecondary },
-  available: { ...interfaceType.figureCaption, flexShrink: 1, textAlign: 'right', color: colors.textSecondary },
+  // The balance takes what the label leaves, and scales a little rather than being cut.
+  availableBox: { flexShrink: 1, alignSelf: 'center' },
+  available: { ...interfaceType.figureCaption, textAlign: 'right', color: colors.textSecondary },
   over: { color: colors.negative },
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // The swap card's token pill: white, round, the mark and the ticker.

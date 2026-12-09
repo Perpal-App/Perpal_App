@@ -18,7 +18,7 @@ import { isSwapMint } from '@/integrations/solana/swapExitQuoteProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 import { FitText } from '@/components/ui/FitText';
 
 const LOGO = dp(36);
@@ -48,7 +48,15 @@ export function AlertHeader({ action, title }: {
 }) {
   return (
     <View style={styles.header}>
-      <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+      <FitText
+        accessibilityRole="header"
+        containerStyle={styles.titleBox}
+        maxFontSizeMultiplier={textCap(1.15)}
+        minScale={0.8}
+        style={styles.title}
+      >
+        {title}
+      </FitText>
       {action === undefined ? null : (
         <PressableScale
           accessibilityRole="button"
@@ -60,7 +68,7 @@ export function AlertHeader({ action, title }: {
           style={styles.headerPill}
         >
           <Ionicons color={colors.textPrimary} name={action.icon} size={dp(15)} />
-          <Text style={styles.pillText}>{action.label}</Text>
+          <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={styles.pillText}>{action.label}</Text>
         </PressableScale>
       )}
     </View>
@@ -123,7 +131,9 @@ export function AssetKey({ asset, disabled, logos, onChange, price }: {
       {price === null ? (
         <SkeletonText align="right" metrics={typography.rowFigure} width={dp(88)} />
       ) : (
-        <Text numberOfLines={1} style={styles.price}>{price === 'unavailable' ? '—' : price}</Text>
+        <FitText containerStyle={styles.priceBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.price}>
+          {price === 'unavailable' ? '—' : price}
+        </FitText>
       )}
       {onChange === undefined ? null : <Ionicons color={colors.textMuted} name="chevron-forward" size={dp(18)} />}
     </>
@@ -197,9 +207,9 @@ export function AlertRow({ actions, detail, disabled = false, icon, mark, onPres
       <View style={styles.copy}>
         {/* One line each, always: the words are kept short, and on a narrow phone or at a large text
             size they shrink a little (to 80%) rather than break onto a second line. */}
-        <FitText style={styles.rowTitle}>{title}</FitText>
+        <FitText maxFontSizeMultiplier={textCap(1.15)} style={styles.rowTitle}>{title}</FitText>
         {detail === undefined ? null : (
-          <FitText style={[styles.rowDetail, tone === 'danger' && styles.problem]}>{detail}</FitText>
+          <FitText maxFontSizeMultiplier={textCap(1.15)} style={[styles.rowDetail, tone === 'danger' && styles.problem]}>{detail}</FitText>
         )}
       </View>
       <View style={styles.actions}>
@@ -259,7 +269,7 @@ export function Pill({ disabled = false, label, onPress, tone }: {
       pressedScale={0.94}
       style={[styles.pill, disabled && styles.disabled]}
     >
-      <Text numberOfLines={1} style={[styles.pillText, tone === 'danger' && styles.danger]}>{label}</Text>
+      <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={[styles.pillText, tone === 'danger' && styles.danger]}>{label}</Text>
     </PressableScale>
   );
 }
@@ -311,10 +321,13 @@ const styles = StyleSheet.create({
   stack: { gap: spacing.xs },
   header: { minHeight: dp(36), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
   // Poppins Bold 20, the cards' titles, 16.9:1 on the card.
-  title: { ...typography.navTitle, flexShrink: 1, color: colors.textPrimary },
+  // The title takes the room the pill leaves and shrinks a little to fit it rather than wrapping.
+  titleBox: { flex: 1, alignSelf: 'center' },
+  title: { ...typography.navTitle, color: colors.textPrimary },
   // A grey pill on the near-white card (surfaceElevated), the label in the primary ink (14.8:1).
   headerPill: {
     minHeight: dp(32),
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xxs + dp(2),
@@ -340,14 +353,16 @@ const styles = StyleSheet.create({
   rowTitle: { ...typography.optionTitle, color: colors.textPrimary },
   rowDetail: { ...typography.newsMeta, color: colors.textSecondary },
   // The price now, tabular, in the primary ink (14.8:1 on the key); it never gives way to the name.
-  price: { ...typography.rowFigure, flexShrink: 0, color: colors.textPrimary },
+  // At most half the key, where a long figure shrinks a little to fit rather than being cut.
+  priceBox: { flexShrink: 0, maxWidth: '50%', alignSelf: 'center' },
+  price: { ...typography.rowFigure, color: colors.textPrimary },
   // The keys never shrink; the words beside them give way instead.
   actions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   // A round white key on the grey row (the same white-on-grey as the pills), the icon in the primary ink
   // (16.9:1 on white) or the loss red for removing (5.8:1).
   key: { width: KEY, height: KEY, alignItems: 'center', justifyContent: 'center', borderRadius: KEY / 2, backgroundColor: light.sheet },
   // A white pill on the grey key, 30 tall (42 to touch with its slop).
-  pill: { minHeight: dp(30), justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.sheet },
+  pill: { minHeight: dp(30), flexShrink: 0, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.sheet },
   pillText: { ...typography.chipLabel, color: colors.textPrimary },
   // The loss red on white, 5.8:1; the word says what it does.
   danger: { color: colors.negative },

@@ -305,8 +305,8 @@ export const light = {
   /** A text filter pill: white with the primary ink when off, solid neutral 12 with white (16.9:1) when on. */
   pillOff: '#FFFFFF',
   pillOn: neutral[12],
-  /** The page (`colors.background`, #F3F2F8) at zero alpha: the clear end of an edge fade into the page. */
-  pageClear: 'rgba(243, 242, 248, 0)',
+  /** The page (`colors.background`, #F4F4F5) at zero alpha: the clear end of an edge fade into the page. */
+  pageClear: 'rgba(244, 244, 245, 0)',
   /** The 30-day chart's quarter lines: neutral 5, a quiet guide on white. */
   chartGrid: neutral[5],
   /** The banners' page dots: resting neutral 7 on the page, the current one the brand violet. */

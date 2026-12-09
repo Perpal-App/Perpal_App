@@ -1,9 +1,10 @@
 import { Children, Fragment, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { SkeletonText } from '@/components/feedback/Skeleton';
+import { FitText } from '@/components/ui/FitText';
 import type { SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
 import { colors, interfaceType, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
@@ -30,7 +31,7 @@ export function CheckSection({ children, title, variant = 'list' }: {
   const rows = Children.toArray(children);
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" maxFontSizeMultiplier={textCap(1.3)} numberOfLines={1} style={styles.sectionTitle}>{title}</Text>
+      <FitText accessibilityRole="header" maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.sectionTitle}>{title}</FitText>
       <View style={[styles.group, variant === 'grid' && styles.groupGrid]}>
         {variant === 'grid' ? children : rows.map((row, index) => (
           <Fragment key={index}>
@@ -54,18 +55,15 @@ export function CheckRow({ row, reduceMotion }: { readonly row: SwapCheckRow; re
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Icon3D name={row.icon} size={ICON} />
       </View>
-      <Text numberOfLines={1} style={styles.label}>{row.label}</Text>
+      <FitText containerStyle={styles.labelBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.label}>{row.label}</FitText>
       {row.value === null ? (
         <SkeletonText align="right" key="pending" metrics={interfaceType.figureStrong} width={VALUE_PLACEHOLDER} />
       ) : (
-        <Animated.Text
-          {...(reduceMotion ? {} : { entering: FADE_VALUE })}
-          key="value"
-          numberOfLines={1}
-          style={[styles.value, row.tone === 'down' && styles.down]}
-        >
-          {row.value}
-        </Animated.Text>
+        <Animated.View {...(reduceMotion ? {} : { entering: FADE_VALUE })} key="value" style={styles.valueBox}>
+          <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.value, row.tone === 'down' && styles.down]}>
+            {row.value}
+          </FitText>
+        </Animated.View>
       )}
     </View>
   );
@@ -101,18 +99,15 @@ function CheckCell({ row, reduceMotion }: { readonly row: SwapCheckRow; readonly
         <Icon3D name={row.icon} size={ICON} />
       </View>
       <View style={styles.cellText}>
-        <Text numberOfLines={1} style={styles.cellLabel}>{row.label}</Text>
+        <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.cellLabel}>{row.label}</FitText>
         {row.value === null ? (
           <SkeletonText key="pending" metrics={typography.positionStatValue} width={CELL_PLACEHOLDER} />
         ) : (
-          <Animated.Text
-            {...(reduceMotion ? {} : { entering: FADE_VALUE })}
-            key="value"
-            numberOfLines={1}
-            style={[styles.cellValue, row.tone === 'down' && styles.down]}
-          >
-            {row.value}
-          </Animated.Text>
+          <Animated.View {...(reduceMotion ? {} : { entering: FADE_VALUE })} key="value">
+            <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.cellValue, row.tone === 'down' && styles.down]}>
+              {row.value}
+            </FitText>
+          </Animated.View>
         )}
       </View>
     </View>
@@ -140,9 +135,12 @@ const styles = StyleSheet.create({
   // 44 tall: mark, name and figure on one centre line, 8 between the mark and the name.
   row: { minHeight: dp(44), flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   // Regular 14 in the secondary ink (5.9:1 on white); it gives way before the figure does.
-  label: { ...typography.bodyCompact, flex: 1, minWidth: 0, color: colors.textSecondary },
+  label: { ...typography.bodyCompact, color: colors.textSecondary },
+  labelBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
   // Semibold 14 tabular in the primary ink (16.9:1 on white).
   value: { ...interfaceType.figureStrong, flexShrink: 0, textAlign: 'right', color: colors.textPrimary },
+  // The figure keeps its width up to 60% of the line, then shrinks to fit, never cut.
+  valueBox: { flexShrink: 1, minWidth: 0, maxWidth: '60%' },
   // Two even columns, 12 above and below each line, 16 between the columns.
   gridLine: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.sm },
   cell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

@@ -35,9 +35,21 @@ export type Object3DProps = {
    * Drawn once: the icon is static, so the filter costs one pass, never a frame.
    */
   readonly blur?: number;
+  /**
+   * Seated in a key or plate rather than standing on the page: no contact shadow, which inside a key reads
+   * as the object hovering over it. The dropped side still gives it its depth.
+   */
+  readonly grounded?: boolean;
 };
 
 const SIDE = 'translate(0 1.3)';
+
+/**
+ * How far, as a share of its size, an object sits low of its slot's centre to the eye: its dropped side
+ * (1.3) and the contact shadow under it (to 23.9) add weight below the face and none above. Beside a line
+ * of text, lift the icon by `size * OBJECT3D_OPTICAL_LIFT` so the object and the words share one centre.
+ */
+export const OBJECT3D_OPTICAL_LIFT = 2.4 / 24;
 
 /**
  * One 3D object icon with no container (perpal-icons, "3D icons"). Built the way 3D icon systems
@@ -50,7 +62,7 @@ const SIDE = 'translate(0 1.3)';
  * both platforms; the one exception is `blur`, a whole-object depth-of-field for scene art. Gradient ids come from `useId`, so any number can share a screen. The object
  * fills its 24 grid edge to edge, so the icon is the full size it is given.
  */
-export function Object3D({ blur = 0, details, extruded, facet, shape, size = dp(24), strokeWidth, tone }: Object3DProps) {
+export function Object3D({ blur = 0, details, extruded, facet, grounded = false, shape, size = dp(24), strokeWidth, tone }: Object3DProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const face = `url(#${uid}f)`;
   const stroked = strokeWidth !== undefined;
@@ -91,7 +103,7 @@ export function Object3D({ blur = 0, details, extruded, facet, shape, size = dp(
         )}
       </Defs>
       <G {...(blur > 0 ? { filter: `url(#${uid}b)` } : null)}>
-      <Ellipse cx={12} cy={22.7} fill={`url(#${uid}s)`} rx={8.5} ry={1.2} />
+      {grounded ? null : <Ellipse cx={12} cy={22.7} fill={`url(#${uid}s)`} rx={8.5} ry={1.2} />}
       <G transform={SIDE}>
         {body(tone.deep)}
         {extruded?.(tone.deep)}

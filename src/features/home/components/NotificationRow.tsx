@@ -14,6 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { Collapsible } from '@/components/motion/Collapsible';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
+import { FitText } from '@/components/ui/FitText';
 import { sharedWalletData } from '@/features/account/hooks/walletBalanceCache';
 import {
   summarizeNotification,
@@ -164,9 +165,9 @@ export const NotificationRow = memo(function NotificationRow({
               {/* The title over its subheading (the kind and the time). */}
               <View style={styles.copy}>
                 {pair === null ? (
-                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.title, isPriceAlert && styles.alertText, !unread && styles.read]}>
+                  <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.title, isPriceAlert && styles.alertText, !unread && styles.read]}>
                     {title}
-                  </Text>
+                  </FitText>
                 ) : (
                   // A swap names its pair, each ticker with its logo: `[USDC] USDC → [SOL] SOL`.
                   <View style={styles.pairLine}>
@@ -177,12 +178,19 @@ export const NotificationRow = memo(function NotificationRow({
                     <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.pairText, !unread && styles.read]}>{pair[1]}</Text>
                   </View>
                 )}
-                <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.subheading}>{subheading}</Text>
+                <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.subheading}>{subheading}</FitText>
               </View>
               {amount === null ? null : (
                 <View style={styles.amountLine}>
                   {amountLogo === null ? null : <TokenLogo size={LOGO} url={amountLogo} />}
-                  <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={[styles.amount, isPriceAlert && styles.alertText]}>{amount}</Text>
+                  <FitText
+                    containerStyle={styles.amountBox}
+                    maxFontSizeMultiplier={textCap(1.15)}
+                    minScale={0.8}
+                    style={[styles.amount, isPriceAlert && styles.alertText]}
+                  >
+                    {amount}
+                  </FitText>
                 </View>
               )}
               <View style={[styles.dot, unread && styles.dotOn]} />
@@ -254,7 +262,7 @@ function FactRow({ fact }: { readonly fact: NotificationFact }) {
         {fact.status !== undefined ? <StatusMark tone={fact.status} />
           : logo === null ? <Icon3D name={fact.icon} size={FACT_MARK} /> : <TokenLogo size={FACT_MARK} url={logo} />}
       </View>
-      <Text maxFontSizeMultiplier={textCap(MAX_TEXT_SCALE)} numberOfLines={1} style={styles.factLabel}>{fact.label}</Text>
+      <FitText containerStyle={styles.factLabelBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} style={styles.factLabel}>{fact.label}</FitText>
       {/* Not selectable: on Android a selectable text ignores its line limit, wrapped and was cut by the
           row. Two lines at most, for a value that is long at a large text size. */}
       <Text
@@ -357,8 +365,10 @@ const styles = StyleSheet.create({
   alertText: { ...typography.bodyCompact, fontVariant: typography.notificationFigure.fontVariant },
   read: { color: colors.textSecondary },
   pairLine: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-  pairText: { ...typography.notificationTitle, flexShrink: 1, color: colors.textPrimary },
-  amountLine: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
+  pairText: { ...typography.notificationTitle, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
+  // The amount keeps its width up to half the row, then shrinks to fit, never cut.
+  amountLine: { flexShrink: 1, minWidth: 0, maxWidth: '50%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs + dp(2) },
+  amountBox: { flexShrink: 1, minWidth: 0, alignSelf: 'center' },
   amount: { ...typography.notificationFigure, flexShrink: 0, color: colors.textPrimary },
   // Always laid out, so reading a row never moves its amount.
   dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },
@@ -376,7 +386,8 @@ const styles = StyleSheet.create({
   fact: { minHeight: dp(36), flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   factMark: { width: FACT_MARK, height: FACT_MARK, alignItems: 'center', justifyContent: 'center' },
   // 5.6:1 on the grey card.
-  factLabel: { ...typography.notificationDetail, width: dp(64), color: colors.textSecondary },
+  factLabel: { ...typography.notificationDetail, color: colors.textSecondary },
+  factLabelBox: { width: dp(64), flexShrink: 0, alignSelf: 'center' },
   // 15.9:1 on the grey card; a failure's reason in the loss ink (5.3:1).
   factValue: { ...typography.notificationFigure, flex: 1, minWidth: 0, textAlign: 'right', color: colors.textPrimary },
   factDown: { color: colors.negative },

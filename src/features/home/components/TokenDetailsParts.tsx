@@ -5,8 +5,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { BalloonFigure } from '@/components/ui/BalloonFigure';
+import { FitText } from '@/components/ui/FitText';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const ICON = dp(24);
 
@@ -52,10 +53,10 @@ export function DetailRow({ icon, label, note, pill, value }: {
         {note === undefined ? null : <Text style={styles.note}>{note}</Text>}
       </View>
       {pill === undefined ? (
-        <Text numberOfLines={1} style={styles.value}>{value}</Text>
+        <FitText containerStyle={styles.valueBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.value, styles.figureEnd]}>{value}</FitText>
       ) : (
         <View style={[styles.pill, { backgroundColor: PILL[pill].fill }]}>
-          <Text numberOfLines={1} style={[styles.pillText, { color: PILL[pill].ink }]}>{value}</Text>
+          <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={[styles.pillText, { color: PILL[pill].ink }]}>{value}</Text>
         </View>
       )}
     </View>
@@ -91,13 +92,15 @@ export function PoolRow({ deepest, dex, dexImageUrl, liquidity, pair, volume }: 
       <View style={styles.rowText}>
         <View style={styles.dexLine}>
           <Text numberOfLines={1} style={styles.dex}>{dex}</Text>
-          {deepest ? <View style={styles.tag}><Text style={styles.tagText}>Deepest</Text></View> : null}
+          {deepest ? <View style={styles.tag}><Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={styles.tagText}>Deepest</Text></View> : null}
         </View>
         {pair === null ? null : <Text numberOfLines={1} style={styles.note}>{pair}</Text>}
       </View>
       <View style={styles.figures}>
-        <Text numberOfLines={1} style={styles.value}>{liquidity}</Text>
-        {volume === null ? null : <Text numberOfLines={1} style={styles.note}>{`Vol ${volume}`}</Text>}
+        <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.value, styles.figureEnd]}>{liquidity}</FitText>
+        {volume === null ? null : (
+          <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.note, styles.figureEnd]}>{`Vol ${volume}`}</FitText>
+        )}
       </View>
     </View>
   );
@@ -176,8 +179,8 @@ export function StatGrid({ lead, stats, title }: {
                     <Icon3D name={stat.icon} size={ICON} />
                   </View>
                   <View style={styles.statText}>
-                    <Text numberOfLines={1} style={[styles.statLabel, { color: light.filterTone[stat.tone].ink }]}>{stat.label}</Text>
-                    <Text numberOfLines={1} style={styles.statValue}>{stat.value}</Text>
+                    <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.statLabel, { color: light.filterTone[stat.tone].ink }]}>{stat.label}</FitText>
+                    <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.statValue}>{stat.value}</FitText>
                   </View>
                 </View>
               ))}
@@ -225,7 +228,7 @@ function LeadFigure({ change, label, note, value }: {
         <BalloonFigure maxWidth={room > 0 ? room - MOVE_ROOM : undefined} size={LEAD_SIZE} text={value} tone={up ? 'up' : 'down'} />
         {move === null ? null : (
           <View style={[styles.move, { backgroundColor: up ? light.filterTone.green.fill : light.filterTone.red.fill }]}>
-            <Text numberOfLines={1} style={[styles.moveText, { color: up ? light.filterTone.green.ink : light.filterTone.red.ink }]}>{move}</Text>
+            <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={[styles.moveText, { color: up ? light.filterTone.green.ink : light.filterTone.red.ink }]}>{move}</Text>
           </View>
         )}
       </View>
@@ -267,12 +270,15 @@ const styles = StyleSheet.create({
   note: { ...typography.caption, color: colors.textSecondary },
   // Inter SemiBold 15, tabular, 16.9:1 on white.
   value: { ...typography.rowFigure, flexShrink: 0, color: colors.textPrimary },
+  // A row's figure at the right: it shrinks to fit (never past 60% of the row) instead of crowding the name.
+  valueBox: { flexShrink: 1, maxWidth: '60%', alignSelf: 'center' },
+  figureEnd: { textAlign: 'right' },
   dexLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   // The DEX in semibold 15, 16.9:1 on white.
-  dex: { ...typography.rowLabel, flexShrink: 1, color: colors.textPrimary },
-  figures: { flexShrink: 0, alignItems: 'flex-end', gap: dp(2) },
+  dex: { ...typography.rowLabel, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
+  figures: { flexShrink: 1, minWidth: 0, maxWidth: '50%', alignItems: 'flex-end', gap: dp(2) },
   // The deepest pool's tag: violet ink on its tint, 7.0:1.
-  tag: { paddingHorizontal: spacing.xs - dp(2), paddingVertical: 1, borderRadius: radii.pill, backgroundColor: light.filterTone.violet.fill },
+  tag: { flexShrink: 0, paddingHorizontal: spacing.xs - dp(2), paddingVertical: 1, borderRadius: radii.pill, backgroundColor: light.filterTone.violet.fill },
   tagText: { ...typography.timelineBadge, color: light.filterTone.violet.ink },
   statCard: { paddingHorizontal: spacing.md, borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
   // The lead figure: its name in the secondary ink over Inter Bold 26 (16.9:1 on white).

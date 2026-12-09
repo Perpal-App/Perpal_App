@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
   image: { aspectRatio: 2, borderRadius: radii.lg, borderCurve: 'continuous' },
   // The words, 12 in from the card's own 8 (20 from its edge), and the tokens pushed to the foot.
   body: { flexGrow: 1, justifyContent: 'space-between', gap: spacing.sm, padding: spacing.sm },
-  copy: { gap: spacing.xxs },
+  copy: { minWidth: 0, gap: spacing.xxs },
   // Poppins SemiBold 17, 16.9:1 on white; the source and time in the secondary ink, 7.9:1.
   title: { ...typography.newsTitle, color: colors.textPrimary },
   meta: { ...typography.newsMeta, color: colors.textSecondary },

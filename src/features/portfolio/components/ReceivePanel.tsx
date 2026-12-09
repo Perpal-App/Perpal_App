@@ -194,5 +194,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
   },
   // Sized to the row's remaining width, so it is never cut or scrolled; no flex, so it hugs the mark.
-  address: { ...typography.address, flexShrink: 1, color: colors.textPrimary },
+  address: { ...typography.address, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
 });

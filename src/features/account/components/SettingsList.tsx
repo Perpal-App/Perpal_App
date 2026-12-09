@@ -1,6 +1,7 @@
 import { Children, Fragment, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
@@ -128,13 +129,14 @@ export function SettingsRow({
         <Icon3D name={icon} size={ROW_ICON} />
       </View>
       <View style={styles.headline}>
-        <Text
+        <FitText
+          containerStyle={styles.labelBox}
           maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)}
-          numberOfLines={1}
+          minScale={0.8}
           style={[styles.label, tone === 'destructive' && styles.destructive]}
         >
           {label}
-        </Text>
+        </FitText>
         {accessory ?? (value === undefined ? null : (
           <Text
             maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)}
@@ -228,11 +230,17 @@ const styles = StyleSheet.create({
   // address it shares the row with, so the value outweighed its own heading) and then SemiBold 14
   // (heavier than everything, so the whole column shouted). Medium 15 is the one that reads as a list:
   // lighter than SemiBold, larger than either, and still a step above the value beside it.
-  label: {
-    ...typography.rowLabel,
+  //
+  // Never wider than the row, though: a label that alone overruns it (a narrow phone at the largest text
+  // size) shrinks a little to fit (`FitText`) rather than pushing past the edge.
+  labelBox: {
     flexGrow: 1,
     flexShrink: 0,
-    minWidth: 0,
+    maxWidth: '100%',
+    alignSelf: 'center',
+  },
+  label: {
+    ...typography.rowLabel,
     color: colors.textPrimary,
   },
   // `caption`, a step under the label rather than level with it.

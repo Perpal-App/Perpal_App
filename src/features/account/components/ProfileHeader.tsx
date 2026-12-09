@@ -1,16 +1,21 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { avatarForAddress } from '@/components/brand/catAvatars';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 import { FitText } from '@/components/ui/FitText';
+import { PressableScale } from '@/components/ui/PressableScale';
 
 const AVATAR_SIZE = dp(96);
 const AVATAR_RING = dp(5);
 const AVATAR_BOX = AVATAR_SIZE + AVATAR_RING * 2;
 const STAT_ICON = dp(32);
+/** The edit pencil: a 3D object at its slot's size, with the touch made up to 48 around it. */
+const EDIT_ICON = dp(28);
+const EDIT_SLOT = dp(32);
+const EDIT_HIT_SLOP = 8;
 
 export type ProfileStats = {
   /** Lesson progress, 0 to 100. */
@@ -34,11 +39,14 @@ export function ProfileHeader({
   address,
   children,
   name,
+  onEditName,
   stats,
 }: {
   readonly address: string | null;
   readonly children?: ReactNode;
   readonly name: string;
+  /** Opens the name editor, from the point tapped; leave out to hide the pencil. */
+  readonly onEditName?: ((x: number, y: number) => void) | undefined;
   readonly stats: ProfileStats;
 }) {
   const Avatar = avatarForAddress(address);
@@ -58,7 +66,33 @@ export function ProfileHeader({
       </View>
       <View style={styles.sheet}>
         <View style={[styles.identity, { paddingHorizontal: gutter }]}>
-          <Text accessibilityRole="header" style={styles.name}>{name}</Text>
+          {/* The name, centred, with the edit pencil beside it; a spacer of the pencil's width on the other
+              side keeps the name on the centre line. A long name shrinks to fit, then ends in an ellipsis. */}
+          <View style={styles.nameRow}>
+            {onEditName === undefined ? null : <View style={styles.editSpacer} />}
+            <FitText
+              accessibilityRole="header"
+              containerStyle={styles.nameBox}
+              maxFontSizeMultiplier={textCap(1.15)}
+              minScale={0.75}
+              style={styles.name}
+            >
+              {name}
+            </FitText>
+            {onEditName === undefined ? null : (
+              <PressableScale
+                accessibilityHint="Changes the name shown on Profile and Home"
+                accessibilityLabel="Edit name"
+                accessibilityRole="button"
+                hitSlop={EDIT_HIT_SLOP}
+                onPress={(event) => onEditName(event.nativeEvent.pageX, event.nativeEvent.pageY)}
+                pressedScale={0.88}
+                style={styles.edit}
+              >
+                <Icon3D name="edit" size={EDIT_ICON} />
+              </PressableScale>
+            )}
+          </View>
           <View style={styles.stats}>
             {/* Progress is held back for now; the card shows the trades and the join date. */}
             <StatCell
@@ -95,11 +129,11 @@ function StatCell({
         {icon}
       </View>
       {/* The figure leads and the name sits under it, the way a game's stat row reads. One line each:
-          a long figure (`Aug 2026`) shrinks to fit its column rather than wrapping. */}
+          a long figure (`Aug 2026`) or name shrinks to fit its column rather than wrapping. */}
       <FitText maxFontSizeMultiplier={textCap(1.3)} minScale={0.75} style={styles.cellValue}>
         {value ?? '–'}
       </FitText>
-      <Text maxFontSizeMultiplier={textCap(1.3)} numberOfLines={1} style={styles.cellLabel}>{label}</Text>
+      <FitText maxFontSizeMultiplier={textCap(1.3)} minScale={0.8} style={styles.cellLabel}>{label}</FitText>
     </View>
   );
 }
@@ -144,11 +178,21 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     paddingTop: spacing.xs,
   },
+  nameRow: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  nameBox: { flexShrink: 1, alignSelf: 'center' },
   name: {
     ...typography.profileName,
     color: colors.textPrimary,
     textAlign: 'center',
   },
+  editSpacer: { width: EDIT_SLOT, flexShrink: 0 },
+  edit: { width: EDIT_SLOT, height: EDIT_SLOT, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   // The stat card: one flat pastel violet face (no lip, no shadow), the Home banners' colour, equal columns
   // on the 8pt grid. Each column is one centred stack (icon, figure, name), every part
   // in a fixed slot, so the three icons, figures and names each share one line across the card. 16 above

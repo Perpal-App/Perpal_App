@@ -41,6 +41,11 @@ export type ConfirmQuestion = {
   readonly origin?: DialogOrigin;
   /** Why the action is unavailable, in place of its figures. */
   readonly message?: string | undefined;
+  /**
+   * There is nothing to act on (no funds to move): the card shows this empty state alone, its 3D object
+   * large, and one Close button in place of Back and a dead action.
+   */
+  readonly empty?: { readonly icon: Icon3DName; readonly title: string; readonly hint?: string } | undefined;
   readonly rows: readonly ConfirmRow[];
   /** The action's label, or the reason it cannot go (shown greyed). */
   readonly confirm: { readonly label: string; readonly enabled: boolean };
@@ -116,11 +121,13 @@ export function ConfirmQuestionHost() {
   const question = useSyncExternalStore(subscribe, read, read);
   const shown = useRetainedValue(question);
   if (shown === null) return null;
+  const empty = shown.empty;
   return (
     <ConfirmDialog
       actions="row"
-      cancelLabel="Back"
+      cancelLabel={empty === undefined ? 'Back' : 'Close'}
       confirmDisabled={!shown.confirm.enabled && shown.busy !== true}
+      hideConfirm={empty !== undefined}
       confirmLabel={shown.confirm.label}
       confirmLoading={shown.busy === true}
       onCancel={() => question?.answer(false)}
@@ -130,6 +137,7 @@ export function ConfirmQuestionHost() {
       tone={shown.tone ?? 'accent'}
       visible={question !== null}
     >
+      {empty !== undefined ? <EmptyState empty={empty} /> : (
       <ScrollView contentContainerStyle={styles.groups} style={styles.scroll}>
         {shown.route === undefined ? null : <Route route={shown.route} />}
         {shown.message === undefined ? (
@@ -163,7 +171,25 @@ export function ConfirmQuestionHost() {
           </View>
         ))}
       </ScrollView>
+      )}
     </ConfirmDialog>
+  );
+}
+
+/** Nothing to act on: the object, large and centred, a short headline, and what would fill it. */
+function EmptyState({ empty }: { readonly empty: NonNullable<ConfirmQuestion['empty']> }) {
+  return (
+    <View accessibilityLiveRegion="polite" style={styles.empty}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name={empty.icon} size={EMPTY_ICON} />
+      </View>
+      <View style={styles.emptyCopy}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={textCap(1.2)} style={styles.emptyTitle}>{empty.title}</Text>
+        {empty.hint === undefined ? null : (
+          <Text maxFontSizeMultiplier={textCap(1.3)} style={styles.emptyHint}>{empty.hint}</Text>
+        )}
+      </View>
+    </View>
   );
 }
 
@@ -246,6 +272,7 @@ const HERO_SIZE = dp(34);
 const HERO_ICON = dp(30);
 const ROUTE_ICON = dp(56);
 const VIA_ICON = dp(28);
+const EMPTY_ICON = dp(72);
 
 /** The rows in order, grouped by section: the unnamed rows first as the summary, then each named group. */
 function sections(rows: readonly ConfirmRow[]): readonly { readonly name: string | undefined; readonly rows: readonly ConfirmRow[] }[] {
@@ -296,4 +323,10 @@ const styles = StyleSheet.create({
   // Inter SemiBold 15 tabular, 16.9:1 on white.
   value: { ...typography.rowFigure, flexShrink: 1, minWidth: 0, color: colors.textPrimary, textAlign: 'right' },
   stackedValue: { textAlign: 'left' },
+  // The empty state: the object, 16 under it the headline, 4 under that the line; centred, 8 above and below.
+  empty: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs },
+  emptyCopy: { alignItems: 'center', gap: spacing.xxs },
+  // Poppins SemiBold 16, 16.9:1 on white; the line 14, 7.9:1.
+  emptyTitle: { ...typography.optionTitle, textAlign: 'center', color: colors.textPrimary },
+  emptyHint: { ...typography.bodyCompact, maxWidth: dp(280), textAlign: 'center', color: colors.textSecondary },
 });

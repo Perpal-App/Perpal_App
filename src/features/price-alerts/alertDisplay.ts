@@ -35,19 +35,31 @@ export function alertTargetDecimals(price: string | null, fallback: number): num
   return /[1-9]/u.test(whole) ? 2 : fallback;
 }
 
-/** The target's distance from the price now, in a few words: `2.15% above now`, `<0.01% below now`. */
-export function targetDistance(target: string, price: string): string | null {
+/** How far the target is from the price now: its side, the move in percent, and the move in dollars. */
+export type TargetMove =
+  | { readonly side: 'same' }
+  | { readonly side: 'up' | 'down'; readonly percent: string; readonly change: string };
+
+const SCALE_DIGITS = 30;
+
+/**
+ * The target's distance from the price now, as parts for the hint line: `up`, `2.15%` (`<0.01%` when tiny)
+ * and `$928.52`, the dollars at the setup price's precision. Exact decimal-string arithmetic, never a float.
+ */
+export function targetDistance(target: string, price: string): TargetMove | null {
   const scale = (value: string) => {
     const [whole = '0', fraction = ''] = value.split('.');
-    return BigInt(whole + fraction.padEnd(30, '0').slice(0, 30));
+    return BigInt(whole + fraction.padEnd(SCALE_DIGITS, '0').slice(0, SCALE_DIGITS));
   };
   const now = scale(price);
   if (now === 0n) return null;
   const difference = scale(target) - now;
-  if (difference === 0n) return 'Same as now';
+  if (difference === 0n) return { side: 'same' };
   const magnitude = difference < 0n ? -difference : difference;
   const bps = (magnitude * 10_000n + now / 2n) / now;
   const whole = (bps / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
-  const percent = bps === 0n ? '<0.01' : `${whole}.${(bps % 100n).toString().padStart(2, '0')}`;
-  return `${percent}% ${difference < 0n ? 'below' : 'above'} now`;
+  const percent = bps === 0n ? '<0.01%' : `${whole}.${(bps % 100n).toString().padStart(2, '0')}%`;
+  const digits = magnitude.toString().padStart(SCALE_DIGITS + 1, '0');
+  const dollars = `${digits.slice(0, -SCALE_DIGITS)}.${digits.slice(-SCALE_DIGITS)}`;
+  return { side: difference < 0n ? 'down' : 'up', percent, change: setupAlertPrice(dollars) };
 }

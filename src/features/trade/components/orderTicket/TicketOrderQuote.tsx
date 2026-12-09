@@ -1,12 +1,13 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
+import { FitText } from '@/components/ui/FitText';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { amountFromBaseUnits, formatAmount, formatPerpPrice, parseAmount } from '@/domain/money/amount';
 import type { PhoenixOrderPlan } from '@/integrations/perps/phoenix/phoenixOrder';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { TicketFigure } from './TicketFigure';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 const price = (value: string) => formatPerpPrice(parseAmount(value, 10));
 const sol = (value: bigint) => `${formatAmount(amountFromBaseUnits(value, 9))} SOL`;
 export function TicketOrderQuote({ plan }: { readonly plan: PhoenixOrderPlan }) {
@@ -74,29 +75,34 @@ function TicketNotice({ icon, live = false, text, tone, value }: {
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Icon3D name={icon} size={NOTICE_ICON} />
       </View>
-      <Text
+      <FitText
         {...(live ? { accessibilityLiveRegion: 'polite' as const } : {})}
         accessibilityLabel={value === undefined ? text : `${text}, ${value}`}
-        numberOfLines={1}
+        containerStyle={styles.noticeTextBox}
+        maxFontSizeMultiplier={NOTICE_TEXT_CAP}
+        minScale={0.8}
         style={styles.noticeText}
       >
         {text}
-      </Text>
+      </FitText>
       {value === undefined ? null : (
-        <Text
+        <FitText
           accessibilityElementsHidden
+          containerStyle={styles.noticeValueBox}
           importantForAccessibility="no"
-          numberOfLines={1}
+          maxFontSizeMultiplier={NOTICE_TEXT_CAP}
+          minScale={0.8}
           style={[styles.noticeValue, { color: key.ink }]}
         >
           {value}
-        </Text>
+        </FitText>
       )}
     </Animated.View>
   );
 }
 
 const NOTICE_ICON = dp(24);
+const NOTICE_TEXT_CAP = textCap(1.15);
 
 const styles = StyleSheet.create({
   // The notes as one group: 12 clear of the last figure, 8 between them.
@@ -117,9 +123,12 @@ const styles = StyleSheet.create({
   // 14 in the hue's ink: gold 5.5:1, sky 5.6:1 on the fill.
   // One line, bold 14 in the primary ink (14.8:1 on gold, 13.7:1 on sky): read before the order. The
   // text takes the width and gives way first; the figure keeps its whole width at the right.
-  noticeText: { ...typography.noticeLabel, flex: 1, minWidth: 0, color: colors.textPrimary },
+  // Both boxes give way in proportion when the line is full, so each scales a little instead of being cut.
+  noticeTextBox: { flexGrow: 1, flexShrink: 1, alignSelf: 'center' },
+  noticeValueBox: { flexShrink: 1, alignSelf: 'center' },
+  noticeText: { ...typography.noticeLabel, color: colors.textPrimary },
   // Inter SemiBold 15 tabular, the figures' face; gold 5.5:1, sky 5.6:1.
-  noticeValue: { ...typography.positionStatValue, flexShrink: 0, includeFontPadding: false },
+  noticeValue: { ...typography.positionStatValue, includeFontPadding: false },
 });
 
 function positionUpdateNote(

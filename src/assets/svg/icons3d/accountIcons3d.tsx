@@ -45,6 +45,24 @@ export const ACCOUNT_ICONS = {
       </G>
     ),
   },
+  // Wallet activity: a chunky sky-blue wallet with a white card tucked in behind its top edge and a deep
+  // clasp tab on the right with a white stud: money coming in and going out of the wallet. Distinct from
+  // the orange main-wallet object, which names the account rather than its activity.
+  walletCards: {
+    shape:
+      'M7 3.6h9.6a1.6 1.6 0 0 1 1.6 1.6V9H5.4V5.2A1.6 1.6 0 0 1 7 3.6Z' +
+      'M5.4 7.4h13.2a3 3 0 0 1 3 3v7.2a3 3 0 0 1-3 3H5.4a3 3 0 0 1-3-3v-7.2a3 3 0 0 1 3-3Z',
+    tone: light.object3dSky,
+    facet: 'M16 11.6h5.6v4.8H16a2.4 2.4 0 0 1 0-4.8Z',
+    details: () => (
+      <G>
+        <Path d="M7 3.6h9.6a1.6 1.6 0 0 1 1.6 1.6v2.2H5.4V5.2A1.6 1.6 0 0 1 7 3.6Z" fill={WHITE} opacity={0.95} />
+        <Path d="M7.4 5.5h6.4" fill="none" stroke={light.object3dSky.light} strokeWidth={1.2} {...round} />
+        <Path d="M5.4 10.2h7.4" fill="none" opacity={0.7} stroke={WHITE} strokeWidth={1.4} {...round} />
+        <Circle cx={17.6} cy={14} fill={WHITE} r={1.25} />
+      </G>
+    ),
+  },
   // Edit: a chunky pencil on the diagonal in orange, a white band across it near the top and a deep
   // graphite point at the lower left: changing something already set.
   edit: {

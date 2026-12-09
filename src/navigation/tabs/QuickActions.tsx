@@ -92,9 +92,12 @@ export const QuickActions = memo(
     const pressed = useSharedValue(0);
     const cardWidth = useSharedValue(0);
     const cardHeight = useSharedValue(0);
+    // 1 while the menu hands over to an action card: it fades out in place instead of shrinking back.
+    const handingOff = useSharedValue(0);
 
     const animateTo = useCallback(
       (next: boolean, handoff = false) => {
+        handingOff.set(!next && handoff ? 1 : 0);
         if (reduceMotion) progress.set(withTiming(next ? 1 : 0, REDUCED));
         else progress.set(next ? withSpring(1, menu.open) : withTiming(0, CLOSE));
         // Handing over to an action card, whose scrim fades in on `SCRIM_IN`: this one fades out on
@@ -102,7 +105,7 @@ export const QuickActions = memo(
         dim.set(withTiming(next ? 1 : 0, next || handoff ? SCRIM_IN : SCRIM_OUT));
         setOpen(next);
       },
-      [dim, progress, reduceMotion],
+      [dim, handingOff, progress, reduceMotion],
     );
     const measureCard = useCallback(
       ({ nativeEvent }: LayoutChangeEvent) => {
@@ -127,7 +130,10 @@ export const QuickActions = memo(
     const choose = useCallback(
       (action: QuickAction) => {
         animateTo(false, true);
-        onAction(action);
+        // The card's content is a large tree to build (a swap form, balances). Opening it on the tap's own
+        // frame stalled the menu's first frames out and the card's first frames in; one frame later the
+        // menu's fade is already running on the UI thread and the card mounts behind it.
+        requestAnimationFrame(() => onAction(action));
       },
       [animateTo, onAction],
     );
@@ -142,6 +148,15 @@ export const QuickActions = memo(
       const w = cardWidth.get();
       const h = cardHeight.get();
       if (reduceMotion || w === 0) return { opacity: reduceMotion ? p : 0 };
+      // Handing over to a card: the menu stays its size and fades, an iOS menu dismissing on a choice.
+      // One opacity on a still shape, so a frame the card's mount takes cannot make it stutter.
+      if (handingOff.get() === 1) {
+        return {
+          opacity: p,
+          borderRadius: radii.panel,
+          transform: [{ translateX: 0 }, { translateY: 0 }, { scaleX: 1 }, { scaleY: 1 }],
+        };
+      }
       const fromX = ACTION_SIZE / w;
       const fromY = ACTION_SIZE / h;
       const rest = 1 - p;
@@ -163,6 +178,7 @@ export const QuickActions = memo(
     const rowsStyle = useAnimatedStyle(() => {
       const p = progress.get();
       if (reduceMotion) return { opacity: p };
+      if (handingOff.get() === 1) return { opacity: p, transform: [{ scale: 1 }] };
       return {
         opacity: interpolate(p, [0.45, 0.85], [0, 1], Extrapolation.CLAMP),
         transform: [{ scale: interpolate(p, [0.3, 1], [menu.rowsFromScale, 1], Extrapolation.CLAMP) }],

@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -48,6 +48,8 @@ type ConfirmDialogProps = ConfirmDialogBody & {
   readonly actions?: 'row' | 'stack';
   readonly cancelLabel?: string;
   readonly confirmDisabled?: boolean;
+  /** Nothing to go ahead with (an empty state): only the cancel answer shows, full width. */
+  readonly hideConfirm?: boolean;
   readonly confirmLabel: string;
   readonly confirmLoading?: boolean;
   readonly onCancel: () => void;
@@ -65,6 +67,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   children,
   confirmDisabled = false,
+  hideConfirm = false,
   confirmLabel,
   confirmLoading = false,
   message,
@@ -105,6 +108,8 @@ export function ConfirmDialog({
       transparent
       visible={morph.mounted}
     >
+      {/* A dialog with a field in it (the name editor) rises above the keyboard instead of under it. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.keyboard}>
       <SafeAreaView edges={['top', 'bottom']} style={styles.root}>
         {/* The morph fades this layer from 0 to 1; the dim itself is the app's shared scrim opacity, so the
             screen behind stays visible (never a blackout) and matches every other floating layer. */}
@@ -168,19 +173,22 @@ export function ConfirmDialog({
                 style={inline ? styles.actionInline : styles.action}
                 variant="grey"
               />
-              <ChunkyButton
-                disabled={confirmDisabled}
-                label={confirmLabel}
-                loading={confirmLoading}
-                onPress={requestConfirm}
-                size={inline ? 'compact' : 'regular'}
-                style={inline ? styles.actionInline : styles.action}
-                variant={confirmDisabled ? 'grey' : tone === 'negative' ? 'red' : 'primary'}
-              />
+              {hideConfirm ? null : (
+                <ChunkyButton
+                  disabled={confirmDisabled}
+                  label={confirmLabel}
+                  loading={confirmLoading}
+                  onPress={requestConfirm}
+                  size={inline ? 'compact' : 'regular'}
+                  style={inline ? styles.actionInline : styles.action}
+                  variant={confirmDisabled ? 'grey' : tone === 'negative' ? 'red' : 'primary'}
+                />
+              )}
             </View>
           </Animated.View>
         </Animated.View>
       </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -200,6 +208,7 @@ function CloseIcon() {
 }
 
 const styles = StyleSheet.create({
+  keyboard: { flex: 1 },
   root: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: layout.screenPadding },
   // Its own layer, so the fade never touches the card's opacity: dimming the card as it grew would make
   // it read as a projection rather than as a surface.

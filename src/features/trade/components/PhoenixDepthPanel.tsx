@@ -9,6 +9,7 @@ import {
   type MenuOption,
 } from '@/components/ui/AnchoredMenu';
 import { ChevronDown } from '@/components/ui/ChevronDown';
+import { FitText } from '@/components/ui/FitText';
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import {
   OrderBookTable,
@@ -26,7 +27,7 @@ import {
 } from '@/integrations/perps/phoenix/phoenixPublicMarket';
 import { isPhoenixPriceTimestampCurrent } from '@/integrations/perps/phoenix/phoenixMarketData';
 import { colors, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 type AggregationId = `${PhoenixBookAggregation}`;
 
@@ -42,6 +43,8 @@ const DEPTH: Record<OrderBookWidth, number> = { full: 12, split: 9 };
 
 /** Width of the price-step menu, enough for the largest aggregated step. */
 const STEP_MENU_WIDTH = dp(176);
+/** The toolbar is one fixed-height row, so its text scale is capped. */
+const TEXT_CAP = textCap(1.15);
 
 /**
  * Phoenix's order book: a toolbar (the title, the price step to group by, the unit) over the live
@@ -116,9 +119,19 @@ export function PhoenixDepthPanel({
           at every width, so the controls never rearrange around the value they show. */}
       <View style={[styles.toolbar, page && styles.pageToolbar]}>
         {showTitle ? (
-          <Text accessibilityRole="header" numberOfLines={1} style={page ? styles.pageTitle : styles.title}>Order book</Text>
+          <FitText
+            accessibilityRole="header"
+            containerStyle={styles.titleBox}
+            maxFontSizeMultiplier={TEXT_CAP}
+            minScale={0.8}
+            style={page ? styles.pageTitle : styles.title}
+          >
+            Order book
+          </FitText>
         ) : (
-          <Text numberOfLines={1} style={styles.toolbarLabel}>Group by</Text>
+          <FitText containerStyle={styles.titleBox} maxFontSizeMultiplier={TEXT_CAP} minScale={0.8} style={styles.toolbarLabel}>
+            Group by
+          </FitText>
         )}
         <View style={styles.headerControls}>
           <View ref={anchorRef}>
@@ -131,11 +144,11 @@ export function PhoenixDepthPanel({
               onPress={openMenu}
               style={({ pressed }) => [styles.stepButton, pressed && styles.pressed]}
             >
-              <Text numberOfLines={1} style={styles.stepValue}>{selectedStep}</Text>
+              <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={styles.stepValue}>{selectedStep}</Text>
               <ChevronDown size={dp(12)} />
             </Pressable>
           </View>
-          <Text style={styles.unit}>USD</Text>
+          <Text maxFontSizeMultiplier={TEXT_CAP} numberOfLines={1} style={styles.unit}>USD</Text>
         </View>
       </View>
       {/* Always the full ladder: before the first book, or while it is stale, the same rows hold
@@ -185,10 +198,12 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  headerControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  title: { ...typography.label, flexShrink: 1, color: colors.textPrimary },
+  // The title takes what the controls leave; the step chip and its unit keep their whole width.
+  titleBox: { flex: 1, alignSelf: 'center' },
+  headerControls: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  title: { ...typography.label, color: colors.textPrimary },
   // 5.9:1 on the card.
-  toolbarLabel: { ...typography.caption, flexShrink: 1, color: colors.textSecondary },
+  toolbarLabel: { ...typography.caption, color: colors.textSecondary },
   unit: { ...typography.caption, color: colors.textMuted },
   // A raised chip on the card: the page grey, a hairline, the inner 10 corner.
   stepButton: {
@@ -210,5 +225,5 @@ const styles = StyleSheet.create({
   page: {},
   pageToolbar: { minHeight: dp(48), borderBottomWidth: 0, paddingBottom: spacing.xs },
   // The screen title, in the toolbar's row; 16.8:1 on the page.
-  pageTitle: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary, includeFontPadding: false },
+  pageTitle: { ...typography.cardHeading, color: colors.textPrimary, includeFontPadding: false },
 });

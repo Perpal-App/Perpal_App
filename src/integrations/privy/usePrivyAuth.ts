@@ -32,6 +32,8 @@ export type PrivyProfile = {
 type PrivyAuth = {
   isReady: boolean;
   profile: PrivyProfile;
+  /** The signed-in Privy user's id, for keying this device's local preferences; null when signed out. */
+  accountId: string | null;
   isAuthenticated: boolean;
   initializationError: Error | null;
   oauthState: OAuthFlowState;
@@ -168,6 +170,7 @@ export function usePrivyAuth(): PrivyAuth {
   return {
     isReady,
     profile: readProfile(user),
+    accountId: user === null ? null : user.id,
     isAuthenticated: user !== null,
     initializationError: resolvePrivyInitializationError(error, isReady, client.app.getConfig() !== undefined),
     oauthState: oauthLogin.state,

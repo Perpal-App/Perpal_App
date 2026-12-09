@@ -21,7 +21,12 @@ const TRANSFER_ROUTE = {
   from: { label: 'Trading Account', icon: 'tradingAccount' },
   to: { label: 'Main wallet', icon: 'wallet' },
 } as const;
-const EMPTY_TRANSFER = 'No USDC to transfer yet.';
+/** A new account, or one with nothing free in the Trading Account: an empty box and what would fill it. */
+const EMPTY_TRANSFER = {
+  icon: 'noMoney',
+  title: 'No USDC to transfer',
+  hint: 'Profits and unused margin from your trades land here.',
+} as const;
 const DISABLED_TRANSFER = { label: 'Transfer', enabled: false } as const;
 
 /** Reviews and transfers the USDC that Phoenix currently allows the user to withdraw. */
@@ -46,7 +51,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
     const question = openConfirm({
       title: 'Transfer USDC',
       route: TRANSFER_ROUTE,
-      ...(knownEmpty ? { message: EMPTY_TRANSFER } : {}),
+      ...(knownEmpty ? { empty: EMPTY_TRANSFER } : {}),
       hero: { label: 'You receive', value: null, unit: 'USDC', credit: true },
       // Grows out of the Transfer button and goes back into it, as the notifications grow from the bell.
       ...(origin === undefined ? {} : { origin }),
@@ -80,11 +85,13 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
       if (signal.aborted) return;
       const gross = parseAmount(portfolio.availableToWithdraw, 6).baseUnits;
       if (gross <= 0n) {
-        await showStatus(EMPTY_TRANSFER);
+        question.update({ empty: EMPTY_TRANSFER, message: undefined, confirm: DISABLED_TRANSFER, busy: false });
+        await question.answer;
         return;
       }
 
-      if (knownEmpty) question.update({ message: undefined, busy: true });
+      // The cached balance said empty, but there is USDC now: back to the transfer's own figures.
+      if (knownEmpty) question.update({ empty: undefined, message: undefined, busy: true });
       const [terms, wallet] = await (details ?? readDetails());
       if (signal.aborted) return;
       if (terms.queued) {

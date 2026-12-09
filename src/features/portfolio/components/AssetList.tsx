@@ -7,6 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { FitText } from '@/components/ui/FitText';
 import { RollingText } from '@/components/motion/RollingText';
 import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatDetailedUsd, parseAmount } from '@/domain/money/amount';
@@ -19,7 +20,7 @@ import { listTradingCollateralOptions } from '@/integrations/perps/providerColla
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { openActionCard } from '@/storage/actionCard';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 
 const LOGO_SIZE = dp(40);
 const CARD_PADDING = spacing.sm; // 12
@@ -109,7 +110,7 @@ export function AssetList({
                 )}
               </View>
               <View style={styles.line}>
-                <Text numberOfLines={1} style={[styles.source, styles.shrink]}>{asset.source}</Text>
+                <FitText containerStyle={styles.shrink} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.source}>{asset.source}</FitText>
                 <RollingText style={styles.amount} text={asset.amount} />
               </View>
             </View>
@@ -335,9 +336,9 @@ const styles = StyleSheet.create({
   // column ends on the card's padding, so every value lines up down the list.
   body: { flex: 1, minWidth: 0, gap: dp(2) },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  shrink: { flexShrink: 1 },
+  shrink: { flexShrink: 1, minWidth: 0, alignSelf: 'center' },
   // Inter Bold 16, 16.9:1 on the card.
-  symbol: { ...typography.assetTicker, flexShrink: 1, color: colors.textPrimary },
+  symbol: { ...typography.assetTicker, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
   // Inter Bold 17, the row's lead figure, 16.9:1.
   usd: { ...typography.assetValue, color: colors.textPrimary, textAlign: 'right' },
   absent: { color: colors.textMuted },
