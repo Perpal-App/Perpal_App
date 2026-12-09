@@ -5,7 +5,7 @@ import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtoc
 import type { GatewayConfig, WorkerEnv } from './env';
 import { errorResponse } from './gatewayResponses';
 import { readPhoenixDigest, type DigestWallet } from './portfolioDigestPhoenix';
-import { loadDigestPrices } from './portfolioDigestPrices';
+import { loadDigestPrices, type DigestPrices } from './portfolioDigestPrices';
 import { assembleDigest } from './portfolioDigestReport';
 import { digestArchiveFailure, NATIVE_SOL_MINT, readDigestLedger } from './portfolioDigestSolana';
 import type { RequestState } from './requestState';
@@ -38,7 +38,7 @@ export async function handlePortfolioDigest(input: {
   const started = performance.now();
   const endAtMs = Math.floor((Date.now() - 120_000) / DIGEST_HOUR_MS) * DIGEST_HOUR_MS;
   const startAtMs = endAtMs - DIGEST_WINDOW_MS;
-  const cacheKey = `digest:v2:${endAtMs}:${input.bodyHash}`;
+  const cacheKey = `digest:v3:${endAtMs}:${input.bodyHash}`;
   const lockKey = 'digest:in-flight';
   try {
     const cached = await input.state.get(cacheKey);
@@ -83,24 +83,33 @@ async function loadReport(input: {
     startAtMs: from, endAtMs, signal, wallet, origin: phoenixOrigin,
   }).catch(() => ({ completed: null, equity: null }))));
   const phoenixRequest = phoenixFor(startAtMs, AbortSignal.any([window.signal, initialPhoenix.signal]));
-  const ledger = provider === undefined ? null : await readDigestLedger({
-    ...window, owners: wallets.map(({ owner }) => owner), provider, phoenixProgram, emberProgram, collateralMint,
-  }).catch((cause: unknown) => {
-    console.warn('[Portfolio digest archive]', { traceId: input.traceId, ...digestArchiveFailure(cause) });
-    return null;
-  });
+  const noPrices: DigestPrices = new Map();
+  const readPrices = (mints: readonly string[]) =>
+    loadDigestPrices({ ...window, env: input.env, mints }).catch(() => noPrices);
+  const commonMints = [NATIVE_SOL_MINT, collateralMint];
+  // Start the standard prices before paging through the wallet so all three sources share the request budget.
+  const [ledger, commonPrices] = await Promise.all([
+    provider === undefined ? null : readDigestLedger({
+      ...window, owners: wallets.map(({ owner }) => owner), provider, phoenixProgram, emberProgram, collateralMint,
+    }).catch((cause: unknown) => {
+      console.warn('[Portfolio digest archive]', { traceId: input.traceId, ...digestArchiveFailure(cause) });
+      return null;
+    }),
+    provider === undefined ? noPrices : readPrices(commonMints),
+  ]);
   const verifiedStart = ledger?.startAtMs ?? startAtMs;
-  const mints = ledger === null ? [] : [...new Set([NATIVE_SOL_MINT, collateralMint, ...ledger.end.keys(),
-    ...ledger.start.keys(), ...ledger.entries.flatMap(({ effects }) => [...effects.keys()]),
-  ])].slice(0, MAX_PRICED_ASSETS);
+  const additionalMints = ledger === null ? [] : [...new Set([
+    ...ledger.end.keys(), ...ledger.start.keys(),
+    ...ledger.entries.flatMap(({ effects, external }) => [...effects.keys(), ...external.keys()]),
+  ])].filter((mint) => !commonMints.includes(mint)).slice(0, MAX_PRICED_ASSETS - commonMints.length);
   if (verifiedStart !== startAtMs) initialPhoenix.abort();
-  const [prices, phoenix] = await Promise.all([
-    mints.length === 0 ? Promise.resolve(new Map()) :
-      loadDigestPrices({ ...window, startAtMs: verifiedStart, env: input.env, mints }).catch(() => new Map()),
+  const [additionalPrices, phoenix] = await Promise.all([
+    additionalMints.length === 0 ? noPrices : readPrices(additionalMints),
     verifiedStart === startAtMs ? phoenixRequest : phoenixFor(verifiedStart, window.signal),
   ]);
   return assembleDigest({
-    startAtMs: verifiedStart, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger, prices, phoenix,
+    startAtMs: verifiedStart, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger,
+    prices: new Map([...commonPrices, ...additionalPrices]), phoenix,
   });
 }
 

@@ -1,4 +1,5 @@
 import { DIGEST_HOUR_MS, DIGEST_WINDOW_MS } from '@/integrations/solana/portfolioDigestProtocol';
+import { JUPITER_SWAP_PROGRAM_ID } from '@/integrations/solana/programIds';
 import { phoenixEquityAt, readCompletedPhoenixPositions } from '../../../../workers/gateway/src/portfolioDigestPhoenix';
 import type { DigestPrices } from '../../../../workers/gateway/src/portfolioDigestPrices';
 import { assembleDigest } from '../../../../workers/gateway/src/portfolioDigestReport';
@@ -122,6 +123,69 @@ it('recognizes a wrapped Phoenix deposit as venue collateral', async () => {
     expect(ledger.entries[0]?.external.get(mint)?.units).toBe(-25_000_000n);
   } finally {
     mock.mockRestore();
+  }
+});
+
+it.each(['wallet', 'another-wallet'])('classifies a SOL swap with a temporary account closed to %s', async (destination) => {
+  const owner = 'wallet';
+  const wrapped = 'temporary-wsol';
+  const systemProgram = '11111111111111111111111111111111';
+  const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+  const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const tokenAmount = { amount: '50000000', decimals: 6 };
+  const info = { mint, owner, tokenAmount };
+  const parsed = (programId: string, type: string, fields: Record<string, unknown>) =>
+    ({ programId, parsed: { type, info: fields } });
+  const transaction = {
+    slot: 28, blockTime: startAtMs / 1000 + 10,
+    transaction: {
+      signatures: ['wrapped-sol-swap'],
+      message: {
+        accountKeys: [owner, wrapped, 'usdc-account'].map((pubkey) => ({ pubkey })),
+        instructions: [
+          parsed(tokenProgram, 'initializeAccount3', { account: wrapped, mint: NATIVE_SOL_MINT, owner }),
+          parsed(systemProgram, 'transfer', { source: owner, destination: wrapped, lamports: 500_000_000 }),
+          parsed(tokenProgram, 'syncNative', { account: wrapped }),
+          { programId: JUPITER_SWAP_PROGRAM_ID },
+          parsed(tokenProgram, 'closeAccount', { account: wrapped, destination, owner }),
+        ],
+      },
+    },
+    meta: {
+      err: null, fee: 5000, preBalances: [1_000_000_000, 0, 500], postBalances: [499_995_000, 0, 500],
+      preTokenBalances: [],
+      postTokenBalances: [{ accountIndex: 2, mint, owner, uiTokenAmount: tokenAmount, programId: tokenProgram }],
+    },
+  };
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => {
+    const { method, params } = JSON.parse(String(options?.body)) as { method: string; params: [unknown, { programId?: string }] };
+    const context = { slot: 30 };
+    const accounts = [{ account: { owner: tokenProgram, data: { parsed: { info } } } }];
+    const result = method === 'getBalance' ? { context, value: 499_995_000 }
+      : method === 'getBlockTime' ? endAtMs / 1000
+        : method === 'getTokenAccountsByOwner' ? { context, value: params[1].programId === tokenProgram ? accounts : [] }
+          : { data: [transaction] };
+    return new Response(JSON.stringify({ result }), { headers: { 'content-type': 'application/json' } });
+  });
+  try {
+    const ledger = await readDigestLedger({
+      owners: [owner], provider: { id: 'helius', url: 'https://archive.test' },
+      phoenixProgram: 'phoenix', emberProgram: 'ember', collateralMint: mint,
+      startAtMs, endAtMs, signal: new AbortController().signal,
+    });
+    expect(ledger.entries[0]).toMatchObject({ kind: destination === owner ? 'swap' : 'unknown', fee: 5000n });
+    expect(ledger.start.get(NATIVE_SOL_MINT)?.units).toBe(1_000_000_000n);
+    expect(ledger.end.get(mint)?.units).toBe(50_000_000n);
+    if (destination === owner) {
+      const report = assembleDigest({
+        ...input, ledger, collateralMint: mint,
+        prices: new Map([[mint, marks('1')], [NATIVE_SOL_MINT, marks('100')]]),
+      });
+      expect(report.performanceUsdUnits).toBe('-500');
+      expect(report.moneyOutUsdUnits).toBe('0');
+    }
+  } finally {
+    fetch.mockRestore();
   }
 });
 

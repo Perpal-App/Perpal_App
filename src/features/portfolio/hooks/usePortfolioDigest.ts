@@ -28,7 +28,8 @@ export function usePortfolioDigest(active: boolean) {
   const cached = signer === null ? null : readCached(signer, scope);
   const completed = request?.scope === scope && request?.attempt === attempt;
   const fresh = completed ? request.report : null;
-  const report = fresh?.coverage === 'unavailable' ? cached ?? fresh : fresh ?? cached;
+  const failed = completed && fresh?.performanceUsdUnits == null;
+  const report = failed ? cached ?? fresh : fresh ?? cached;
 
   useEffect(() => {
     if (!active || !config.ok || scope === null || signer === null || mainWalletAddress === null) return;
@@ -50,7 +51,7 @@ export function usePortfolioDigest(active: boolean) {
         });
         if (controller.signal.aborted) return;
         const fresh = parsePortfolioDigest(payload);
-        if (fresh.coverage !== 'unavailable') reportsBySigner.set(signer, { scope, report: fresh });
+        if (fresh.performanceUsdUnits !== null) reportsBySigner.set(signer, { scope, report: fresh });
         setRequest({ scope, attempt, report: fresh });
       } catch {
         if (!controller.signal.aborted) setRequest({ scope, attempt, report: null });
@@ -63,7 +64,7 @@ export function usePortfolioDigest(active: boolean) {
   return {
     report,
     loading: active && scope !== null && !completed && (cached === null || attempt > 0),
-    failed: completed && (request.report === null || request.report.coverage === 'unavailable'),
+    failed,
     retry: () => setAttempt((value) => value + 1),
   };
 }

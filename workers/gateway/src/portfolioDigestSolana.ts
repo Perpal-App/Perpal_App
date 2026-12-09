@@ -49,6 +49,7 @@ export type DigestHoldings = Map<string, DigestQuantity>;
 type Snapshot = { readonly slot: number; readonly holdings: DigestHoldings };
 type WalletSnapshots = ReadonlyMap<string, ReadonlyMap<string, Snapshot>>;
 type Wire = Record<string, unknown>;
+type DigestTokenAccount = { readonly owner: string; readonly mint: string; readonly decimals: number };
 type MutableLedger = {
   readonly holdings: DigestHoldings;
   readonly buckets: { readonly owner: string; readonly program: string; readonly holdings: DigestHoldings }[];
@@ -275,7 +276,7 @@ function decodeTransaction(
     if (typeof owner !== 'string' || !snapshots.has(owner)) continue;
     append(ledger, owner, SYSTEM, NATIVE_SOL_MINT, magnitude(post[index]) - magnitude(pre[index]), 9);
   }
-  const tokenAccounts = new Map<string, { owner: string; mint: string; decimals: number }>();
+  const tokenAccounts = new Map<string, DigestTokenAccount>();
   const tokenRows = [[array(meta.preTokenBalances), -1n], [array(meta.postTokenBalances), 1n]] as const;
   for (const [rows, direction] of tokenRows) for (const value of rows) {
     const row = record(value);
@@ -307,10 +308,12 @@ function decodeTransaction(
   let rent = 0n;
   if (economic.size === 0) kind = 'transfer';
   else if (meta.err === null) {
+    const allInstructions = [...instructions, ...inner];
+    addTemporaryWrappedSolAccounts(allInstructions, snapshots, tokenAccounts);
     const programs = instructions.map(({ programId }) => programId);
     const maintenance = (program: unknown) => typeof program === 'string' && ACCOUNT_MAINTENANCE.has(program);
     if (programs.every(maintenance)) {
-      const effects = classifyPlainTransfers([...instructions, ...inner], snapshots, tokenAccounts);
+      const effects = classifyPlainTransfers(allInstructions, snapshots, tokenAccounts);
       if (effects !== null) {
         for (const [mint, amount] of effects.transfers) add(external, mint, amount.units, amount.decimals);
         const residual = new Map(economic);
@@ -327,7 +330,7 @@ function decodeTransaction(
       const sol = economic.get(NATIVE_SOL_MINT);
       const direct = classifyPlainTransfers(instructions.filter(({ programId }) => maintenance(programId)), snapshots, tokenAccounts);
       if (direct !== null && direct.transfers.size === 0 &&
-          (sol === undefined || [...instructions, ...inner].some(isAccountMaintenance))) {
+          (sol === undefined || allInstructions.some(isAccountMaintenance))) {
         if (collateral !== undefined) external.set(collateralMint, collateral);
         rent = sol?.units ?? 0n;
         kind = 'phoenix';
@@ -361,9 +364,37 @@ function isAccountMaintenance(instruction: Wire): boolean {
     ((instruction.programId === TOKEN || instruction.programId === TOKEN_2022) && parsed?.type === 'closeAccount');
 }
 
+/** An account created and closed in one swap can be absent from both token balance snapshots. */
+function addTemporaryWrappedSolAccounts(
+  instructions: readonly Wire[],
+  snapshots: WalletSnapshots,
+  tokenAccounts: Map<string, DigestTokenAccount>,
+): void {
+  const wrapped = new Map<string, DigestTokenAccount>();
+  const closeDestinations = new Map<string, string>();
+  for (const { programId, parsed } of instructions) {
+    if (programId !== TOKEN && programId !== TOKEN_2022) continue;
+    const instruction = parsed as { type?: unknown; info?: Wire } | undefined;
+    const info = instruction?.info;
+    if (typeof info?.account !== 'string' || tokenAccounts.has(info.account)) continue;
+    if (instruction?.type === 'closeAccount' && typeof info.destination === 'string') {
+      closeDestinations.set(info.account, info.destination);
+    }
+    const nativeMint = programId === TOKEN ? NATIVE_SOL_MINT : TOKEN_2022_NATIVE_MINT;
+    if (['initializeAccount', 'initializeAccount2', 'initializeAccount3'].includes(String(instruction?.type)) &&
+        info.mint === nativeMint && typeof info.owner === 'string' && snapshots.has(info.owner)) {
+      wrapped.set(info.account, { owner: info.owner, mint: NATIVE_SOL_MINT, decimals: 9 });
+    }
+  }
+  for (const [address, account] of wrapped) {
+    const destination = closeDestinations.get(address);
+    if (destination !== undefined && snapshots.has(destination)) tokenAccounts.set(address, account);
+  }
+}
+
 function classifyPlainTransfers(
   instructions: readonly Wire[], snapshots: WalletSnapshots,
-  tokenAccounts: ReadonlyMap<string, { readonly owner: string; readonly mint: string; readonly decimals: number }>,
+  tokenAccounts: ReadonlyMap<string, DigestTokenAccount>,
 ): { readonly transfers: DigestHoldings; readonly accountMaintenance: boolean } | null {
   const transfers: DigestHoldings = new Map();
   let accountMaintenance = false;
