@@ -8,13 +8,14 @@ import Animated, {
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { PillFilters, type PillOption } from '@/components/ui/PillFilters';
 import { readAppConfig } from '@/config/appConfig';
 import { EventsPanel } from '@/features/home/components/EventsPanel';
 import { NewsArticleCard } from '@/features/home/components/NewsArticleCard';
 import { NewsScreenHeader } from '@/features/home/components/NewsScreenHeader';
 import { useMarketBriefing } from '@/features/home/hooks/useMarketBriefing';
-import type { MarketNewsArticle, NewsCategory } from '@/integrations/market-data/marketBriefing';
+import { hasCoinGeckoNewsData, type MarketNewsArticle, type NewsCategory } from '@/integrations/market-data/marketBriefing';
 import { interfaceType, layout, light, motion, spacing } from '@/theme/tokens';
 
 type Filter = NewsCategory | 'events';
@@ -121,6 +122,7 @@ export function MarketNewsScreen() {
           ListEmptyComponent={active === 'events' ? <EventsPanel data={data} focusedEvent={event ?? ''} /> : status === 'error' || !config.ok
             ? <Text style={styles.note}>News is temporarily unavailable.</Text>
             : <SkeletonText role="label" width="85%" />}
+          ListHeaderComponent={articles.some(hasCoinGeckoNewsData) ? <CoinGeckoCredit label="Market data by CoinGecko" /> : null}
           maxToRenderPerBatch={8}
           renderItem={renderItem}
           showsVerticalScrollIndicator={false}

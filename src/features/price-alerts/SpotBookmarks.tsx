@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { readWatchlistQuotes } from '@/integrations/price-alerts/client';
 import {
   alertAssetKey, alertAssetSymbol, MAX_SAMPLE_AGE_MS, type AlertAsset, type AlertQuote,
@@ -80,19 +81,24 @@ export function SpotBookmarks({ assets, gutter }: { readonly assets: readonly Al
     return byAsset;
   }, [alerts]);
   if (assets.length === 0) return null;
+  const now = Date.now();
+  const hasFreshPrices = assets.some((asset) => {
+    const quote = quotes.get(alertAssetKey(asset));
+    return quote !== undefined && now - quote.observedAtMs <= MAX_SAMPLE_AGE_MS;
+  });
   return (
     <View style={[styles.list, { paddingHorizontal: gutter }]}>
       <Text accessibilityRole="header" style={styles.title}>Spot bookmarks</Text>
       {assets.map((asset) => {
         const key = alertAssetKey(asset);
         const quote = quotes.get(key);
-        const fresh = quote !== undefined && Date.now() - quote.observedAtMs <= MAX_SAMPLE_AGE_MS ? quote : null;
+        const fresh = quote !== undefined && now - quote.observedAtMs <= MAX_SAMPLE_AGE_MS ? quote : null;
         const change = fresh?.change24h == null ? null : Number(fresh.change24h);
         return (
           <View key={key} style={styles.row}>
             <Pressable accessibilityRole="button" onPress={() => openAsset(asset)} style={styles.body}>
               <Text style={styles.title}>{alertAssetSymbol(asset)}</Text>
-              <Text style={styles.caption}>{fresh === null ? 'Price unavailable' : `CoinGecko · ${usdAlertPrice(fresh.price)}`}</Text>
+              <Text style={styles.caption}>{fresh === null ? 'Price unavailable' : usdAlertPrice(fresh.price)}</Text>
               {change === null ? null : <Text style={styles.caption}>{change > 0 ? '+' : ''}{MOVE.format(change)}% · 24h</Text>}
               {active.has(key) ? <Text style={styles.caption}>{active.get(key)}</Text> : null}
             </Pressable>
@@ -104,6 +110,7 @@ export function SpotBookmarks({ assets, gutter }: { readonly assets: readonly Al
           </View>
         );
       })}
+      {hasFreshPrices ? <CoinGeckoCredit label="Price data by CoinGecko" /> : null}
     </View>
   );
 }

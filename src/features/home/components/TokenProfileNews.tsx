@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { NewsArticleCard } from '@/features/home/components/NewsArticleCard';
 import type { MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import { fetchSwapTokenNews } from '@/integrations/solana/swapTokenCatalog';
@@ -30,7 +31,7 @@ export function TokenProfileNews({ coinId, origin }: { readonly coinId: string; 
     <View style={styles.section}>
       <View style={styles.titleLine}>
         <Text accessibilityRole="header" style={styles.title}>Related news</Text>
-        <Text style={styles.source}>CoinGecko</Text>
+        {news !== null && news.length > 0 ? <CoinGeckoCredit label="Via CoinGecko" /> : null}
       </View>
       {news !== null && news.length > 0 ? news.map((article) => (
         <NewsArticleCard article={article} key={article.url} />
@@ -52,10 +53,8 @@ export function TokenProfileNews({ coinId, origin }: { readonly coinId: string; 
 
 const styles = StyleSheet.create({
   section: { gap: spacing.xs },
-  titleLine: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs, paddingHorizontal: spacing.xxs },
-  // Poppins SemiBold 15, 16.9:1 on the page; the source in grey beside it, 7.1:1.
+  titleLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.xxs },
   title: { ...typography.moodLabel, color: colors.textPrimary },
-  source: { ...typography.caption, color: colors.textSecondary },
   // The groups' white card: the 24 corner, 16 in, the mark beside its two lines.
   empty: {
     flexDirection: 'row',

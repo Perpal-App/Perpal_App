@@ -5,6 +5,7 @@ import { AppState, Keyboard, Linking, StyleSheet, Text, View } from 'react-nativ
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { CardField, RollingAmountInput } from '@/features/portfolio/fields';
 import { DirectionSwitch } from '@/features/price-alerts/DirectionSwitch';
 import { TargetHint } from '@/features/price-alerts/TargetHint';
@@ -228,6 +229,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
             title={shortTitle(alert)}
           />
         ))}
+        {triggered.length > 0 ? <CoinGeckoCredit label="Price data by CoinGecko" /> : null}
       </View>
     );
   }
@@ -270,6 +272,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
             </View>
             <TargetHint direction={direction} move={targetMove} reached={alreadyReached} />
           </CardField>
+          {price === null ? null : <CoinGeckoCredit label="Price data by CoinGecko" />}
         </>
       )}
       {status}

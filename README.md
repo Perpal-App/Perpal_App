@@ -175,7 +175,9 @@ Signed requests carry `x-perpal-network`, `-nonce`, `-public-key`, `-signature` 
 
 Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
 
-Set `COINGECKO_API_KEY` as a Worker secret for token price history and Market News. Mainnet uses `https://pro-api.coingecko.com`. Crypto news requires an Analyst plan or higher. The briefing keeps the RSS feeds available if CoinGecko news cannot be loaded. The mobile app uses its existing gateway origin.
+Perpal uses CoinGecko for token research, market news, the Events chart, price alerts, and spot valuation in Portfolio Analysis. The mobile app reads these through the gateway and links to the data sources. [CoinGecko API](https://www.coingecko.com/en/api/) · [GeckoTerminal](https://www.geckoterminal.com/)
+
+Set `COINGECKO_API_KEY` only as a Cloudflare Worker secret. Keep it out of Expo and EAS variables, app config, and committed files. Mainnet uses `https://pro-api.coingecko.com`. Crypto news requires an Analyst plan or higher. The briefing keeps the RSS feeds available if CoinGecko news cannot be loaded.
 
 ```sh
 cd workers/gateway

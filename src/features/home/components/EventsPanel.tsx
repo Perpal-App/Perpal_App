@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { readAppConfig } from '@/config/appConfig';
 import { EventsChart } from '@/features/home/components/EventsChart';
 import { EventsTimeline } from '@/features/home/components/EventsTimeline';
@@ -50,6 +51,7 @@ export function EventsPanel({ data, focusedEvent }: Pick<MarketBriefingState, 'd
       {charted ? (
         <View style={styles.chartCard}>
           <EventsChart events={pins} series={series} />
+          <CoinGeckoCredit label="Price data by CoinGecko" />
         </View>
       ) : null}
       {ahead.length === 0 && past.length === 0 ? (

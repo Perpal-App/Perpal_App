@@ -2,6 +2,7 @@ import { NATIVE_MINT } from '@solana/spl-token';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatDetailedUsd } from '@/domain/money/amount';
 import { usePortfolioDigest } from '@/features/portfolio/hooks/usePortfolioDigest';
@@ -93,9 +94,10 @@ export function PortfolioDigestSection({ active, metadata }: {
             </View>
           )}
           {report.performanceUsdUnits === null && (completed === undefined || completed === null) ? null : (
-            <Text style={styles.note}>
-              Updated {dates.format(report.updatedAtMs)}{report.usesCoinGeckoPrices === true ? ' · Prices from CoinGecko' : ''}
-            </Text>
+            <View>
+              <Text style={styles.note}>Updated {dates.format(report.updatedAtMs)}</Text>
+              {report.usesCoinGeckoPrices === true ? <CoinGeckoCredit label="Spot prices by CoinGecko" /> : null}
+            </View>
           )}
         </>
       )}

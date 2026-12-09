@@ -8,6 +8,7 @@ import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
@@ -32,7 +33,7 @@ import { MarketTableRow, usePhoenixMarkets, type MarketTableEntry } from '@/feat
 import { PriceAlertBell, useSpotBookmarks } from '@/features/price-alerts/public';
 import { alertAssetKey, type AlertAsset } from '@/integrations/price-alerts/protocol';
 import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
-import type { MajorFinanceEvent, MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
+import { hasCoinGeckoNewsData, type MajorFinanceEvent, type MarketNewsArticle } from '@/integrations/market-data/marketBriefing';
 import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 import { openActionCard, openPriceAlerts, type ActionCardKind } from '@/storage/actionCard';
 import { showAppToast } from '@/storage/appToast';
@@ -47,7 +48,7 @@ type Place = { readonly key: string; readonly label: string; readonly keywords: 
 type SearchToken = SwapToken & { readonly market?: ReturnType<typeof trendingTokenMarket>['market'] };
 /** One line of the results, each drawn by the component that already draws it elsewhere in the app. */
 type Item =
-  | { readonly type: 'heading'; readonly key: string; readonly title: string }
+  | { readonly type: 'heading'; readonly key: string; readonly title: string; readonly credit?: string | undefined }
   | { readonly type: 'place'; readonly key: string; readonly place: Place }
   | { readonly type: 'perp'; readonly key: string; readonly entry: MarketTableEntry; readonly index: number }
   | { readonly type: 'token'; readonly key: string; readonly token: SearchToken; readonly verified: boolean }
@@ -190,12 +191,13 @@ export function SearchScreen() {
     if (intent !== deferred || (intent.mint === null && intent.text === '')) return NO_ITEMS;
     const { mint, category, match, matchTopic } = deferred;
     if (mint !== null) return exact === undefined ? NO_ITEMS : [
-      { type: 'heading', key: 'heading:Tokens', title: 'Tokens' }, tokenItem(exact, exactVerified),
+      { type: 'heading', key: 'heading:Tokens', title: 'Tokens', credit: 'asOfMs' in exact ? 'Data provided by CoinGecko' : undefined },
+      tokenItem(exact, exactVerified),
     ];
     const out: Item[] = [];
-    const section = (title: string, rows: readonly Item[]) => {
+    const section = (title: string, rows: readonly Item[], credit?: string) => {
       if (rows.length === 0) return;
-      out.push({ type: 'heading', key: `heading:${title}`, title }, ...rows);
+      out.push({ type: 'heading', key: `heading:${title}`, title, credit }, ...rows);
     };
     section('In Perpal', rankSearchResults(places, (place) => match(place.label, place.key, place.keywords))
       .map((place) => ({ type: 'place', key: `place:${place.key}`, place })));
@@ -208,10 +210,11 @@ export function SearchScreen() {
     const isVerified = (mint: string) => (remoteMarkets.get(mint)?.jupiterVerified ?? discovery.get(mint)?.jupiterVerified) === true;
     const spot = rankSearchResults([...matchingTokens.values()], (token) => matchTopic(token.symbol, token.name ?? ''), 12,
       (token) => isVerified(token.mint));
+    const memeCredit = category.tokens === 'memes' ? 'Memecoin discovery by CoinGecko' : undefined;
     section('Tokens', spot.map((token) => {
       const withMarket = discovery.get(token.mint) ?? remoteMarkets.get(token.mint);
       return tokenItem(withMarket === undefined ? token : trendingTokenMarket(withMarket), isVerified(token.mint));
-    }));
+    }), spot.some((token) => discovery.has(token.mint)) ? memeCredit : undefined);
 
     const categoryAssets = new Set([...discovery.values()].filter((token) => token.name)
       .map((token) => assetSearchKey(token.symbol, token.name ?? '')));
@@ -233,7 +236,7 @@ export function SearchScreen() {
     const shownMints = new Set(spot.map((token) => token.mint));
     const title = category.tokens === 'memes' ? 'Memecoins' : category.tokens === 'traded' ? 'Top traded' : 'Trending coins';
     section(title, [...discovery.values()].filter((token) => !shownMints.has(token.mint)).map((token) =>
-      tokenItem(trendingTokenMarket(token), isVerified(token.mint))));
+      tokenItem(trendingTokenMarket(token), isVerified(token.mint))), memeCredit);
 
     const data = briefing.data;
     if (data !== null) {
@@ -253,7 +256,8 @@ export function SearchScreen() {
         const inCategory = category.allNews || article.relatedTokens.some((token) => categoryAssets.has(assetSearchKey(token.symbol, token.name)));
         return Math.max(rank, matchTopic(article.headline) * 2, inCategory ? 1 : 0);
       }, category.allNews ? 20 : 6);
-      section('News', news.map((article) => ({ type: 'news', key: `news:${article.url}`, article })));
+      section('News', news.map((article) => ({ type: 'news', key: `news:${article.url}`, article })),
+        news.some(hasCoinGeckoNewsData) ? 'Market data by CoinGecko' : undefined);
     }
     return out;
   }, [briefing.data, deferred, exact, exactVerified, feed.tokens, intent, places, remote, seedTokens, venue.markets, venue.snapshots]);
@@ -261,6 +265,12 @@ export function SearchScreen() {
   const renderItem = useCallback<ListRenderItem<Item>>(({ item }) => {
     switch (item.type) {
       case 'heading':
+        if (item.credit !== undefined) return (
+          <View style={[styles.creditedHeading, { paddingHorizontal: gutter }]}>
+            <Text accessibilityRole="header" style={styles.headingLabel}>{item.title}</Text>
+            <CoinGeckoCredit label={item.credit} />
+          </View>
+        );
         return <Text accessibilityRole="header" style={[styles.heading, { paddingHorizontal: gutter }]}>{item.title}</Text>;
       case 'perp':
         // The Trade list's own card, which carries its own inset onto the gutter.
@@ -436,6 +446,8 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center', paddingBottom: spacing.xl },
   // Poppins SemiBold 15, 16.9:1 on the page; 16 above a section, 8 to its first result.
   heading: { ...typography.moodLabel, paddingTop: spacing.md, paddingBottom: spacing.xs, color: colors.textPrimary },
+  creditedHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs },
+  headingLabel: { ...typography.moodLabel, color: colors.textPrimary },
   cell: { marginBottom: spacing.xs },
   events: { paddingTop: spacing.md },
   // With nothing listed, the list takes the room under the field and the empty state sits in its middle.

@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatCompactTokenPrice, formatCompactUsd, parseAmount } from '@/domain/money/amount';
 import { TokenBanner } from '@/features/home/components/TokenBanner';
@@ -127,6 +128,7 @@ export function TokenDetailsScreen() {
               symbol={token?.symbol ?? null}
             />
           )}
+          {(history.value?.series.length ?? 0) >= 2 ? <CoinGeckoCredit label="Price history by CoinGecko" /> : null}
         </View>
         {market === null ? null : <TokenMarketSnapshot market={market} />}
         {mint === null ? null : data !== null ? <TokenFacts data={data} />
@@ -148,11 +150,14 @@ function TokenMarketSnapshot({ market }: { readonly market: SwapTokenMarketConte
     totalSupply == null ? null : { icon: 'coins' as const, label: 'Supply', value: formatLiquidity(totalSupply).replace('$', ''), tone: 'gold' as const },
   ].filter((stat) => stat !== null);
   return (
-    <StatGrid
-      lead={priceUsd == null ? null : { change: market.change24hPct ?? null, label: 'Price', note: '24h · CoinGecko', value: formatPrice(priceUsd) }}
-      stats={stats}
-      title="Market snapshot"
-    />
+    <View>
+      <StatGrid
+        lead={priceUsd == null ? null : { change: market.change24hPct ?? null, label: 'Price', note: market.change24hPct == null ? undefined : '24h change', value: formatPrice(priceUsd) }}
+        stats={stats}
+        title="Market snapshot"
+      />
+      <CoinGeckoCredit label="Data provided by CoinGecko" />
+    </View>
   );
 }
 
@@ -185,7 +190,6 @@ function TokenFacts({ data }: { readonly data: SwapTokenMarketCheck }) {
           <DetailRow
             icon="gauge"
             label="Trust score"
-            note="GeckoTerminal"
             pill={score >= 70 ? 'good' : score >= 40 ? 'warn' : 'bad'}
             value={`${Math.round(score)}/100`}
           />
@@ -220,14 +224,17 @@ function TokenFacts({ data }: { readonly data: SwapTokenMarketCheck }) {
           />
         )}
       </DetailGroup>
-      <DetailGroup title="Deepest pool · last hour">
-        <TradeSplit
-          buyVolume={volume == null ? null : formatCompactUsd(amountFromBaseUnits(BigInt(volume.buyUsdMicros), 6))}
-          buys={pool?.buys1h ?? null}
-          sellVolume={volume == null ? null : formatCompactUsd(amountFromBaseUnits(BigInt(volume.sellUsdMicros), 6))}
-          sells={pool?.sells1h ?? null}
-        />
-      </DetailGroup>
+      <View>
+        <DetailGroup title="Deepest pool · last hour">
+          <TradeSplit
+            buyVolume={volume == null ? null : formatCompactUsd(amountFromBaseUnits(BigInt(volume.buyUsdMicros), 6))}
+            buys={pool?.buys1h ?? null}
+            sellVolume={volume == null ? null : formatCompactUsd(amountFromBaseUnits(BigInt(volume.sellUsdMicros), 6))}
+            sells={pool?.sells1h ?? null}
+          />
+        </DetailGroup>
+        <CoinGeckoCredit label="On-chain data provided by GeckoTerminal" provider="GeckoTerminal" />
+      </View>
     </>
   );
 }

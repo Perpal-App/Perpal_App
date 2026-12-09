@@ -3,10 +3,12 @@ import { memo } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { LoopCarousel } from '@/features/home/components/LoopCarousel';
 import { NewsSlide } from '@/features/home/components/NewsSlide';
 import type { MarketBriefingState } from '@/features/home/hooks/useMarketBriefing';
+import { hasCoinGeckoNewsData } from '@/integrations/market-data/marketBriefing';
 import { colors, interfaceType, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
@@ -16,8 +18,7 @@ const STORIES = 6;
 /**
  * Home's market news: the title and `All news`, then the latest crypto stories on the same looping
  * carousel as the lesson banners (`LoopCarousel`), turning by itself half a beat after them so the two
- * never move together. Stories with a picture and named tokens lead. The data credit lives on the news
- * list and each story, where the data is shown in full, not on Home's glance.
+ * never move together. Stories with a picture and named tokens lead.
  */
 export const MarketNewsSection = memo(function MarketNewsSection({ data, gutter, status }: MarketBriefingState & { readonly gutter: number }) {
   const router = useRouter();
@@ -58,6 +59,11 @@ export const MarketNewsSection = memo(function MarketNewsSection({ data, gutter,
           <SkeletonText role="label" width="85%" />
         </View>
       )}
+      {stories.some(hasCoinGeckoNewsData) ? (
+        <View style={{ paddingHorizontal: gutter }}>
+          <CoinGeckoCredit label="Market data by CoinGecko" />
+        </View>
+      ) : null}
     </View>
   );
 });

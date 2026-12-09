@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SectionList, StyleSheet, Text, View } from 'react-native';
 
 import { useActionCardLayer, useActionCardStack } from '@/components/ui/ActionCard';
+import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
 import { SearchField } from '@/components/ui/SearchField';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
@@ -35,7 +36,13 @@ const LIST_TITLES: Readonly<Record<TrendingSwapSource, string>> = {
 };
 const SKELETON_ROWS = 4;
 type PickerToken = SwapToken & { readonly market?: TokenRowMarket; readonly balance?: bigint };
-type TokenSection = { readonly key: string; readonly title: string; readonly note: string | null; readonly data: readonly PickerToken[] };
+type TokenSection = {
+  readonly key: string;
+  readonly title: string;
+  readonly note: string | null;
+  readonly data: readonly PickerToken[];
+  readonly memeDiscovery?: boolean;
+};
 
 /**
  * Search and browse screened token lists, with positive wallet holdings first.
@@ -78,6 +85,7 @@ export function SwapTokenPicker({
 
   const sections = useMemo<readonly TokenSection[]>(() => {
     const listed = feed.tokens.map(trendingTokenMarket);
+    const memeMints = new Set(source === 'memes' ? listed.map(({ mint }) => mint) : []);
     const found = (current?.tokens ?? []).map(trendingTokenMarket);
     const byMint = new Map([...found, ...listed].map((token) => [token.mint, token]));
     const wallet = options.flatMap((token): PickerToken[] => {
@@ -95,14 +103,15 @@ export function SwapTokenPicker({
     });
     const walletMints = new Set(wallet.map((token) => token.mint));
     if (search === '') {
+      const browse = listed.filter((token) => !walletMints.has(token.mint));
       return [
-        { key: 'wallet', title: 'Your tokens', note: null, data: wallet },
+        { key: 'wallet', title: 'Your tokens', note: null, data: wallet, memeDiscovery: wallet.some(({ mint }) => memeMints.has(mint)) },
         {
           key: source,
           title: LIST_TITLES[source],
-          // The list's time window only; its source is the screen's business, not the reader's.
           note: '24h',
-          data: listed.filter((token) => !walletMints.has(token.mint)),
+          data: browse,
+          memeDiscovery: source === 'memes' && browse.length > 0,
         },
       ].filter((section) => section.data.length > 0 || section.key === source);
     }
@@ -113,7 +122,9 @@ export function SwapTokenPicker({
       seen.add(token.mint);
       return true;
     });
-    return matches.length === 0 ? [] : [{ key: 'search', title: 'Results', note: null, data: matches }];
+    return matches.length === 0 ? [] : [{
+      key: 'search', title: 'Results', note: null, data: matches, memeDiscovery: matches.some(({ mint }) => memeMints.has(mint)),
+    }];
   }, [balanceOf, current, feed.tokens, options, search, source]);
 
   const listEmpty = search === '' && feed.tokens.length === 0;
@@ -149,13 +160,16 @@ export function SwapTokenPicker({
         ListFooterComponent={footer}
         ItemSeparatorComponent={CardGap}
         renderSectionHeader={({ section }) => (
-          <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.headerTitle}>{section.title}</Text>
-            {section.note === null ? null : (
-              <View accessibilityLabel="Last 24 hours" accessible style={styles.headerBadge}>
-                <Text style={styles.headerNote}>{section.note}</Text>
-              </View>
-            )}
+          <View>
+            <View style={styles.header}>
+              <Text accessibilityRole="header" style={styles.headerTitle}>{section.title}</Text>
+              {section.note === null ? null : (
+                <View accessibilityLabel="Last 24 hours" accessible style={styles.headerBadge}>
+                  <Text style={styles.headerNote}>{section.note}</Text>
+                </View>
+              )}
+            </View>
+            {section.memeDiscovery ? <CoinGeckoCredit label="Memecoin discovery by CoinGecko" /> : null}
           </View>
         )}
         renderItem={({ item: token }) => (
