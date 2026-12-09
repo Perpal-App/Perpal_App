@@ -1,65 +1,69 @@
-import type { Authority } from '@ellipsis-labs/rise';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { readAppConfig } from '@/config/appConfig';
-import { postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
-import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
 import {
-  parsePortfolioDigest, PORTFOLIO_DIGEST_OPERATION, PORTFOLIO_DIGEST_PATH, type PortfolioDigest,
-} from '@/integrations/solana/portfolioDigestProtocol';
+  hasFreshPortfolioDigest, readCachedPortfolioDigest, retainPortfolioDigest, type DigestRequest,
+} from '@/features/portfolio/hooks/portfolioDigestRequests';
+import type { PortfolioDigest } from '@/integrations/solana/portfolioDigestProtocol';
+import { useAppActive } from '@/navigation/useAppActive';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
-const REUSE_MS = 2 * 60_000;
-const MAX_CACHE_AGE_MS = 24 * 60 * 60_000;
-type CachedDigest = { readonly scope: string; readonly report: PortfolioDigest };
-const reportsBySigner = new WeakMap<GatewayRequestSigner, CachedDigest>();
-
-export function usePortfolioDigest(active: boolean) {
+function useDigestRequest(): DigestRequest | null {
   const config = readAppConfig();
   const { address, generation, mainWalletAddress, signer, status } = useTradingSession();
-  const scope = status === 'ready' && signer !== null && mainWalletAddress !== null && config.ok
-    ? `${config.value.api.origin}:${mainWalletAddress}:${address ?? ''}:${generation}` : null;
+  return useMemo(() => status === 'ready' && signer !== null && mainWalletAddress !== null && config.ok
+    ? {
+        address, config: config.value, mainWalletAddress, signer,
+        scope: `${config.value.api.origin}:${mainWalletAddress}:${address ?? ''}:${generation}`,
+      }
+    : null, [address, config, generation, mainWalletAddress, signer, status]);
+}
+
+export function usePortfolioDigestPreload(enabled: boolean): void {
+  const input = useDigestRequest();
+  const active = useAppActive();
+  useEffect(() => {
+    if (!enabled || !active || input === null || hasFreshPortfolioDigest(input)) return;
+    let release: (() => void) | undefined;
+    const idle = requestIdleCallback(() => {
+      if (hasFreshPortfolioDigest(input)) return;
+      release = retainPortfolioDigest(input).release;
+    }, { timeout: 500 });
+    return () => {
+      cancelIdleCallback(idle);
+      release?.();
+    };
+  }, [active, enabled, input]);
+}
+
+export function usePortfolioDigest(active: boolean) {
+  const input = useDigestRequest();
+  const scope = input?.scope ?? null;
   const [attempt, setAttempt] = useState(0);
   const [request, setRequest] = useState<{
     readonly scope: string;
     readonly attempt: number;
     readonly report: PortfolioDigest | null;
   } | null>(null);
-  const cached = signer === null ? null : readCached(signer, scope);
+  const cached = readCachedPortfolioDigest(input);
   const completed = request?.scope === scope && request?.attempt === attempt;
   const fresh = completed ? request.report : null;
   const failed = completed && fresh?.performanceUsdUnits == null;
   const report = failed ? cached ?? fresh : fresh ?? cached;
 
   useEffect(() => {
-    if (!active || !config.ok || scope === null || signer === null || mainWalletAddress === null) return;
-    const cached = readCached(signer, scope);
-    if (attempt === 0 && cached !== null && Date.now() - cached.updatedAtMs < REUSE_MS) return;
-
-    const controller = new AbortController();
-    const read = async () => {
-      try {
-        const client = phoenixClient(config.value.perps.phoenixApiOrigin);
-        const owners = address === null || address === mainWalletAddress ? [mainWalletAddress] : [mainWalletAddress, address];
-        const wallets = await Promise.all(owners.map(async (owner) => ({
-          owner,
-          trader: await client.pda.getTraderAddress({ authority: owner as Authority, traderPdaIndex: 0, subaccountIndex: 0 }),
-        })));
-        const payload = await postSignedGatewayRequest<unknown>({
-          body: { wallets }, cluster: config.value.cluster, operation: PORTFOLIO_DIGEST_OPERATION, signer,
-          url: new URL(PORTFOLIO_DIGEST_PATH, config.value.api.origin).toString(), timeoutMs: 20_000, signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        const fresh = parsePortfolioDigest(payload);
-        if (fresh.performanceUsdUnits !== null) reportsBySigner.set(signer, { scope, report: fresh });
-        setRequest({ scope, attempt, report: fresh });
-      } catch {
-        if (!controller.signal.aborted) setRequest({ scope, attempt, report: null });
-      }
+    if (!active || input === null || (attempt === 0 && hasFreshPortfolioDigest(input))) return;
+    let disposed = false;
+    const read = retainPortfolioDigest(input);
+    void read.promise.then(
+      (report) => { if (!disposed) setRequest({ scope: input.scope, attempt, report }); },
+      () => { if (!disposed) setRequest({ scope: input.scope, attempt, report: null }); },
+    );
+    return () => {
+      disposed = true;
+      read.release();
     };
-    void read();
-    return () => controller.abort();
-  }, [active, address, attempt, config, mainWalletAddress, scope, signer]);
+  }, [active, attempt, input]);
 
   return {
     report,
@@ -67,9 +71,4 @@ export function usePortfolioDigest(active: boolean) {
     failed,
     retry: () => setAttempt((value) => value + 1),
   };
-}
-
-function readCached(signer: GatewayRequestSigner, scope: string | null): PortfolioDigest | null {
-  const cached = reportsBySigner.get(signer);
-  return cached?.scope === scope && Date.now() - cached.report.updatedAtMs < MAX_CACHE_AGE_MS ? cached.report : null;
 }

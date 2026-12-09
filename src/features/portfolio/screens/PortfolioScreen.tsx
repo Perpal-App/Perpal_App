@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -5,6 +6,7 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { readAppConfig } from '@/config/appConfig';
 import { useWalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { PhoenixPortfolioContent } from '@/features/portfolio/components/PhoenixPortfolioContent';
+import { usePortfolioDigestPreload } from '@/features/portfolio/hooks/usePortfolioDigest';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { PhoenixProtectionHost } from '@/features/trade/public';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
@@ -13,6 +15,7 @@ import { layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function PortfolioScreen() {
+  const focused = useIsFocused();
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
   const session = useTradingSession();
@@ -30,6 +33,7 @@ export function PortfolioScreen() {
     signer: session.status === 'ready' ? session.signer : null,
     watchMainWallet: true,
   });
+  usePortfolioDigestPreload(focused && walletBalances.balances !== null);
 
   if (!config.ok) {
     return <PortfolioState title="Configuration required" message="The mainnet wallet configuration is invalid." />;
