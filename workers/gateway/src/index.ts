@@ -61,6 +61,7 @@ export default {
     context: { readonly waitUntil: (promise: Promise<unknown>) => void },
   ): Promise<Response> {
     const started = performance.now();
+    const receivedAtMs = Date.now();
     const traceId = crypto.randomUUID();
     const url = new URL(request.url);
     let allowedOrigins: readonly string[] = [];
@@ -315,7 +316,10 @@ export default {
             key: request.headers.get(gatewayHeaders.idempotencyKey),
           }), upstreamMs: undefined }
         : await handleSignedAction({ operation: actionOperation, config, payload: bodyResult.payload,
-            requestStartedAt: started, signal: request.signal, traceId });
+            requestStartedAt: started, signal: request.signal, traceId,
+            ...(actionOperation === WALLET_SWAP_QUOTE_OPERATION
+              ? { quoteClockOffsetMs: Number(request.headers.get(gatewayHeaders.timestamp)) - receivedAtMs }
+              : {}) });
       return complete(result.response, result.outcome, operation, {
         auth: authDuration,
         ...authStages,

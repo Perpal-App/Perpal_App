@@ -24,6 +24,7 @@ export async function handleSignedAction(input: {
   readonly operation: string;
   readonly config: GatewayConfig;
   readonly payload: unknown;
+  readonly quoteClockOffsetMs?: number;
   readonly requestStartedAt: number;
   readonly signal: AbortSignal;
   readonly traceId: string;
@@ -37,5 +38,6 @@ export async function handleSignedAction(input: {
   if (operation === 'swap.build') return handleSwapBuildRequest({ ...swapInput, signal: input.signal });
   if (operation === SWAP_TOKEN_SEARCH_OPERATION) return handleSwapTokenSearchRequest({ ...swapInput, signal: input.signal });
   return handleSwapQuoteRequest({ ...swapInput, signal: input.signal, requestStartedAt: input.requestStartedAt,
+    ...(input.quoteClockOffsetMs === undefined ? {} : { quoteClockOffsetMs: input.quoteClockOffsetMs }),
     exitEstimate: operation === SWAP_EXIT_QUOTE_OPERATION });
 }

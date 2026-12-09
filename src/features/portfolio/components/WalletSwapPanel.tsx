@@ -19,7 +19,7 @@ import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWal
 import { useSwapTokenChecks } from '@/features/portfolio/hooks/useSwapTokenChecks';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
 import type { SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
-import { useWalletSwapQuote } from '@/features/portfolio/hooks/useWalletSwapQuote';
+import { useWalletSwapQuote, walletSwapQuoteError } from '@/features/portfolio/hooks/useWalletSwapQuote';
 import type { WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
   formatSol, formatSwapAmount, formatSwapAmountShort,
@@ -142,16 +142,15 @@ export function WalletSwapPanel({
   useEffect(() => {
     if (fundingError !== null) showAppToast({ outcome: 'error', message: fundingError });
   }, [fundingError]);
-  const quoteUnavailable = estimate === 'unavailable' && origin !== null && session.signer !== null &&
-    from.mint !== to.mint && isPositiveU64String(enteredBaseUnits?.toString());
   const quoteToasts = useRef({ draft: '', messages: new Set<string>() });
   const quoteDraft = [owner, from.mint, to.mint, amountMode, enteredBaseUnits].join(':');
   const preparationError = fundingBlocked || prepared.error === null ? null
     : userMessage(prepared.error, 'Couldn’t prepare swap.');
-  const indicativeError = estimate === 'no_route' ? 'No route. Change amount.'
-    : quoteUnavailable ? 'Jupiter quote unavailable.' : null;
-  const quoteError = controlsLocked || pickerOpen || plan !== null ? null
-    : preparationError ?? (prepared.pending ? null : indicativeError);
+  const indicativeError = origin !== null && session.signer !== null &&
+    from.mint !== to.mint && isPositiveU64String(enteredBaseUnits?.toString())
+    ? walletSwapQuoteError(estimate) : null;
+  const quoteError = controlsLocked || pickerOpen || plan !== null || fundingError !== null ? null
+    : preparationError ?? indicativeError;
   useEffect(() => {
     const seen = quoteToasts.current;
     if (plan !== null || seen.draft !== quoteDraft) {
@@ -209,7 +208,7 @@ export function WalletSwapPanel({
       refreshAtMs={swapDeadline}
       refreshing={prepared.pending}
       quoteExpected={quoteExpected}
-      exitUnavailable={exitRead === 'unavailable' || !quoteExpected || fundingBlocked}
+      exitUnavailable={walletSwapQuoteError(exitRead) !== null || !quoteExpected || fundingBlocked}
       toMint={to.mint}
       warning={warning}
     />
@@ -382,6 +381,8 @@ function userMessage(cause: unknown, fallback = 'Swap failed. Try again.'): stri
     if (cause.code === 'swap_build_failed') return 'Jupiter quote unavailable.';
     if (cause.code === 'rate_limited') return 'Quotes busy. Retrying.';
     if (cause.code === 'request_timeout' || cause.code === 'swap_build_timeout') return 'Quote timed out. Retrying.';
+    if (cause.code === 'auth_expired') return 'Check device date and time.';
+    if (cause.code === 'network_error') return 'Connection failed. Retrying.';
     if (cause.code === 'simulation_failed') return 'Swap preview failed.';
   }
   return toastReason(cause, fallback);

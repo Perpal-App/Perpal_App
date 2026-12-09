@@ -28,6 +28,70 @@ it('returns a no-route result for an amount Jupiter cannot swap', async () => {
   expect(await result.response.json()).toMatchObject({ error: { code: 'swap_route_unavailable' } });
 });
 
+it('returns no route when Jupiter echoes the request with zero output', async () => {
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ ...route, inAmount: '1', outAmount: '0', routePlan: [] }));
+  const result = await handleSwapQuoteRequest({
+    config: {
+      apiKey: 'fixture-key',
+      origin: 'https://jupiter-zero-output.example',
+      legacyStablecoinMints: { USDC: 'usdc', USDT: 'usdt' },
+      swapAssetMints: { SOL: 'sol', USDC: 'usdc' },
+    },
+    exitEstimate: false, payload: { from: 'SOL', inputBaseUnits: '1' }, traceId: 'test',
+  });
+
+  expect(result.response.status).toBe(400);
+  expect(await result.response.json()).toMatchObject({ error: { code: 'swap_route_unavailable' } });
+});
+
+it('keeps an upstream quote rejection distinct from an outage', async () => {
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ error: 'Provider rejected the request' }, { status: 400 }));
+  const result = await handleSwapQuoteRequest({
+    config: {
+      apiKey: 'fixture-key',
+      origin: 'https://jupiter-rejected-quote.example',
+      legacyStablecoinMints: { USDC: 'usdc', USDT: 'usdt' },
+      swapAssetMints: { SOL: 'sol', USDC: 'usdc' },
+    },
+    exitEstimate: false, payload: { from: 'SOL', inputBaseUnits: '1' }, traceId: 'test',
+  });
+
+  expect(result.response.status).toBe(400);
+  expect(await result.response.json()).toMatchObject({ error: { code: 'swap_quote_rejected' } });
+});
+
+it('translates a cached wallet quote separately for phones with different clocks', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(requestTime);
+  const fetchQuote = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const query = new URL(String(url)).searchParams;
+    return Response.json({ ...route, inputMint: query.get('inputMint'), outputMint: query.get('outputMint') });
+  });
+  const quote = {
+    config: {
+      apiKey: 'fixture-key',
+      origin: 'https://jupiter-clock.example',
+      legacyStablecoinMints: { USDC: 'usdc', USDT: 'usdt' },
+      swapAssetMints: { SOL: 'sol', USDC: 'usdc' },
+    },
+    exitEstimate: false,
+    payload: {
+      inputMint: 'So11111111111111111111111111111111111111112',
+      outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      inputBaseUnits: route.inAmount,
+    },
+    traceId: 'test',
+  };
+  const slowPhone = await handleSwapQuoteRequest({ ...quote, quoteClockOffsetMs: -10_000 });
+  expect(await slowPhone.response.json()).toMatchObject({ expiresAtMs: requestTime + 5_000 });
+
+  now.mockReturnValue(requestTime + 500);
+  const fastPhone = await handleSwapQuoteRequest({ ...quote, quoteClockOffsetMs: 20_000 });
+  expect(await fastPhone.response.json()).toMatchObject({ expiresAtMs: requestTime + 35_000 });
+  expect(fetchQuote).toHaveBeenCalledTimes(1);
+});
+
 describe('Jupiter swap exit estimate', () => {
   it('quotes the reviewed SOL input and uses the earlier expiry', () => {
     const expiresAtMs = requestTime + 9_000;

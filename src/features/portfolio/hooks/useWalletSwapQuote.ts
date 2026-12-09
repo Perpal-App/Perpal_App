@@ -22,10 +22,26 @@ const RATE_LIMIT_RETRY_MS = 2_000;
 const MAX_RECENT_PREVIEWS = 12;
 /** Consecutive failures before the quote is reported unavailable (it keeps retrying behind that). */
 const FAILURES_BEFORE_UNAVAILABLE = 3;
-type QuoteState = WalletSwapPairQuote | 'loading' | 'unavailable' | 'no_route';
+type QuoteProblem = 'no_route' | 'rejected' | 'rate_limited' | 'timeout' | 'connection' | 'clock' | 'invalid' | 'unavailable';
+type QuoteState = WalletSwapPairQuote | 'loading' | QuoteProblem;
 type Request = { readonly key: string };
 type Held = { readonly request: Request; readonly state: QuoteState };
-type WalletSwapQuoteValue = bigint | 'loading' | 'unavailable' | 'no_route' | null;
+type WalletSwapQuoteValue = bigint | 'loading' | QuoteProblem | null;
+
+const quoteProblemMessage: Record<QuoteProblem, string> = {
+  no_route: 'No route. Change amount.',
+  rejected: 'Try another amount or pair.',
+  rate_limited: 'Quotes busy. Retrying.',
+  timeout: 'Quote timed out. Retrying.',
+  connection: 'Connection failed. Retrying.',
+  clock: 'Check device date and time.',
+  invalid: 'Invalid quote. Retrying.',
+  unavailable: 'Jupiter unavailable. Retrying.',
+};
+
+export function walletSwapQuoteError(quote: WalletSwapQuoteValue): string | null {
+  return typeof quote === 'string' && quote !== 'loading' ? quoteProblemMessage[quote] : null;
+}
 
 /**
  * Indicative prices for wallet previews and swap-back estimates.
@@ -59,13 +75,11 @@ export function useWalletSwapQuote(
     let failures = 0;
     async function load(activeSigner: GatewayRequestSigner) {
       const started = performance.now();
-      const pendingState = failures >= FAILURES_BEFORE_UNAVAILABLE ? 'unavailable' : 'loading';
       // A refresh of the same request keeps the quote on screen until the new one lands.
       setQuote((current) => {
-        if (current?.request !== request) return current;
-        if (typeof current.state !== 'string' &&
+        if (current?.request !== request || typeof current.state === 'string' ||
           current.state.expiresAtMs + REFRESH_GRACE_MS > Date.now()) return current;
-        return current.state === pendingState ? current : { request, state: pendingState };
+        return { request, state: 'loading' };
       });
       try {
         const result = await postSignedGatewayRequest<WalletSwapPairQuote | null>({
@@ -83,7 +97,7 @@ export function useWalletSwapQuote(
           result?.inputMint !== inputMint || result.outputMint !== outputMint || result.inputBaseUnits !== inputBaseUnits ||
           !isPositiveU64String(result.outputBaseUnits) || !Number.isSafeInteger(result.expiresAtMs) ||
           remainingMs <= EXPIRY_MARGIN_MS || remainingMs > SWAP_EXIT_QUOTE_TTL_MS + 5_000
-        ) throw new Error('Invalid swap quote.');
+        ) throw new GatewayError('Invalid swap quote.', 0, 'quote_invalid');
         failures = 0;
         setQuote({ request, state: result });
         if (selfRefresh) {
@@ -119,19 +133,20 @@ export function useWalletSwapQuote(
         );
       } catch (cause) {
         if (controller.signal.aborted) return;
-        if (cause instanceof GatewayError && cause.code === 'swap_route_unavailable') {
-          setQuote({ request, state: 'no_route' });
+        const problem = classifyQuoteProblem(cause);
+        if (problem === 'no_route' || problem === 'rejected') {
+          setQuote({ request, state: problem });
           return;
         }
         // One failed refresh is not the end of the quote: keep what is on screen (it reads as
         // refreshing, held), or keep loading, and try again with backoff. Only a run of failures says
         // unavailable, and even then it keeps retrying so it recovers on its own.
         failures += 1;
-        const unavailable = failures >= FAILURES_BEFORE_UNAVAILABLE;
+        const explain = failures >= FAILURES_BEFORE_UNAVAILABLE || problem === 'clock';
         setQuote((current) => {
-          if (!unavailable && current?.request === request && typeof current.state !== 'string' &&
+          if (!explain && current?.request === request && typeof current.state !== 'string' &&
             current.state.expiresAtMs + REFRESH_GRACE_MS > Date.now()) return current;
-          return { request, state: unavailable ? 'unavailable' : 'loading' };
+          return { request, state: explain ? problem : 'loading' };
         });
         const base = cause instanceof GatewayError && cause.status === 429 ? RATE_LIMIT_RETRY_MS : RETRY_BASE_MS;
         const backoffMs = Math.min(RETRY_MAX_MS, base * 2 ** (failures - 1));
@@ -172,4 +187,19 @@ export function useWalletSwapQuote(
   if (!selfRefresh && typeof follow === 'number' && follow <= Date.now()) return 'unavailable';
   if (quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';
   return BigInt(quote.state.outputBaseUnits);
+}
+
+function classifyQuoteProblem(cause: unknown): QuoteProblem {
+  if (!(cause instanceof GatewayError)) return 'unavailable';
+  if (cause.status === 429) return 'rate_limited';
+  switch (cause.code) {
+    case 'swap_route_unavailable': return 'no_route';
+    case 'swap_quote_rejected': return 'rejected';
+    case 'auth_expired': return 'clock';
+    case 'quote_invalid': return 'invalid';
+    case 'request_timeout':
+    case 'swap_quote_timeout': return 'timeout';
+    case 'network_error': return 'connection';
+    default: return 'unavailable';
+  }
 }

@@ -23,6 +23,7 @@ export async function handleSwapQuoteRequest(input: {
   readonly config: NonNullable<GatewayConfig['jupiter']>;
   readonly exitEstimate: boolean;
   readonly payload: unknown;
+  readonly quoteClockOffsetMs?: number;
   readonly requestStartedAt?: number;
   readonly signal?: AbortSignal;
   readonly traceId: string;
@@ -116,9 +117,17 @@ export async function handleSwapQuoteRequest(input: {
         upstreamMs: performance.now() - upstreamStarted,
       };
     }
-    if (body?.ok && isJupiterNoRoute(body.payload)) {
+    if (body?.ok && (isJupiterNoRoute(body.payload) ||
+      (response.ok && hasNoOutput(body.payload, { inputMint, outputMint, inputBaseUnits })))) {
       return {
         response: errorResponse(400, 'swap_route_unavailable', 'No route. Change amount.', input.traceId),
+        outcome: 'rejected',
+        upstreamMs: performance.now() - upstreamStarted,
+      };
+    }
+    if (response.status === 400) {
+      return {
+        response: errorResponse(400, 'swap_quote_rejected', 'Try another amount or pair.', input.traceId),
         outcome: 'rejected',
         upstreamMs: performance.now() - upstreamStarted,
       };
@@ -133,9 +142,12 @@ export async function handleSwapQuoteRequest(input: {
     }
     console.warn('[Swap quote]', { traceId: input.traceId, code: cause instanceof Error ? cause.name : 'unknown' });
   }
+  const timedOut = deadline.aborted;
   return {
-    response: errorResponse(502, input.exitEstimate ? 'swap_exit_quote_unavailable' : 'swap_quote_unavailable',
-      input.exitEstimate ? 'Exit estimate is unavailable.' : 'Swap quote is unavailable.', input.traceId),
+    response: errorResponse(timedOut ? 504 : 502,
+      timedOut ? 'swap_quote_timeout' : input.exitEstimate ? 'swap_exit_quote_unavailable' : 'swap_quote_unavailable',
+      timedOut ? 'Swap quote timed out.' : input.exitEstimate ? 'Exit estimate is unavailable.' : 'Swap quote is unavailable.',
+      input.traceId),
     outcome: 'error',
     upstreamMs: performance.now() - upstreamStarted,
   };
@@ -144,9 +156,23 @@ export async function handleSwapQuoteRequest(input: {
     const { outputBaseUnits, expiresAtMs } = quote;
     const result = input.exitEstimate
       ? { inputLamports: inputBaseUnits, outputUsdcBaseUnits: outputBaseUnits, expiresAtMs }
-      : pair === null ? { ...quote, from } : { ...pair, outputBaseUnits, expiresAtMs };
+      : pair === null ? { ...quote, from } : {
+          ...pair,
+          outputBaseUnits,
+          // The signed client timestamp precedes receipt. Translating here keeps the
+          // cached quote on the gateway clock and accounts conservatively for transit.
+          expiresAtMs: expiresAtMs + (input.quoteClockOffsetMs ?? 0),
+        };
     return new Response(JSON.stringify(result), { headers: { ...JSON_HEADERS, 'cache-control': 'no-store' } });
   }
+}
+
+function hasNoOutput(payload: unknown, request: { inputMint: string; outputMint: string; inputBaseUnits: string }) {
+  if (typeof payload !== 'object' || payload === null) return false;
+  const quote = payload as Record<string, unknown>;
+  return quote.inputMint === request.inputMint && quote.outputMint === request.outputMint &&
+    quote.inAmount === request.inputBaseUnits && quote.swapMode === 'ExactIn' &&
+    (quote.outAmount === '0' || (Array.isArray(quote.routePlan) && quote.routePlan.length === 0));
 }
 
 async function waitForSelection(remainingMs: number, signal: AbortSignal): Promise<void> {
