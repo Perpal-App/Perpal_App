@@ -5,7 +5,6 @@ import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'r
 import Animated, {
   Extrapolation,
   interpolate,
-  LayoutAnimationConfig,
   LinearTransition,
   useAnimatedStyle,
   useReducedMotion,
@@ -36,7 +35,7 @@ const HILL = dp(72);
 const BRAND_TRAVEL = dp(12);
 // Until the sheet reports its height, assume it is tall enough to start fully below the screen.
 const UNMEASURED_TRAVEL = 900;
-// When a step changes the sheet's height, the sheet's top glides to its new place instead of jumping.
+// Let the top settle when the sheet's content changes height.
 const RESIZE = LinearTransition.springify().duration(420).dampingRatio(0.85);
 
 /**
@@ -181,12 +180,9 @@ export function AuthAccessScreen() {
               >
                 <Path d={cloud} fill={light.sheet} />
               </Svg>
-              {/* The first step is in place before the sheet rises; only later steps spring in. */}
-              <LayoutAnimationConfig skipEntering>
-                <View style={[styles.sheetContent, { paddingHorizontal: gutter }]}>
-                  <AuthFlowCard onMessageChange={onMessageChange} />
-                </View>
-              </LayoutAnimationConfig>
+              <View style={[styles.sheetContent, { paddingHorizontal: gutter }]}>
+                <AuthFlowCard onMessageChange={onMessageChange} />
+              </View>
             </Animated.View>
           </Animated.View>
         )}

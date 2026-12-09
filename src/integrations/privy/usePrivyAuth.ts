@@ -1,20 +1,13 @@
 import {
-  useLoginWithEmail,
   useLoginWithOAuth,
   usePrivy,
   usePrivyClient,
   type OAuthFlowState,
-  type OtpFlowState,
 } from '@privy-io/expo';
 
 import { resolvePrivyInitializationError } from '@/integrations/privy/privyInitialization';
 
 export type SocialAuthProvider = 'google' | 'twitter';
-
-export type EmailVerificationInput = {
-  email: string;
-  code: string;
-};
 
 export type SocialLoginInput = {
   provider: SocialAuthProvider;
@@ -41,10 +34,7 @@ type PrivyAuth = {
   profile: PrivyProfile;
   isAuthenticated: boolean;
   initializationError: Error | null;
-  emailState: OtpFlowState;
   oauthState: OAuthFlowState;
-  sendEmailCode: (email: string) => Promise<void>;
-  verifyEmailCode: (input: EmailVerificationInput) => Promise<boolean>;
   loginWithSocial: (input: SocialLoginInput) => Promise<boolean>;
   getErrorKind: (error: unknown) => PrivyAuthErrorKind;
   logout: () => Promise<void>;
@@ -162,21 +152,7 @@ function readProfile(
 export function usePrivyAuth(): PrivyAuth {
   const { error, isReady, logout, user } = usePrivy();
   const client = usePrivyClient();
-  const emailLogin = useLoginWithEmail();
   const oauthLogin = useLoginWithOAuth();
-
-  const sendEmailCode = async (email: string) => {
-    await emailLogin.sendCode({ email });
-  };
-
-  const verifyEmailCode = async ({
-    email,
-    code,
-  }: EmailVerificationInput) => {
-    const authenticatedUser = await emailLogin.loginWithCode({ email, code });
-
-    return authenticatedUser !== undefined;
-  };
 
   const loginWithSocial = async ({ provider }: SocialLoginInput) => {
     const authenticatedUser = await oauthLogin.login({
@@ -194,10 +170,7 @@ export function usePrivyAuth(): PrivyAuth {
     profile: readProfile(user),
     isAuthenticated: user !== null,
     initializationError: resolvePrivyInitializationError(error, isReady, client.app.getConfig() !== undefined),
-    emailState: emailLogin.state,
     oauthState: oauthLogin.state,
-    sendEmailCode,
-    verifyEmailCode,
     loginWithSocial,
     getErrorKind,
     logout,

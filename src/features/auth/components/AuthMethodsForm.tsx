@@ -1,59 +1,48 @@
-import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { AuthMailIcon } from '@/features/auth/components/AuthMailIcon';
 import { AuthProviderButton } from '@/features/auth/components/AuthProviderButton';
+import { mobileWalletSupported } from '@/integrations/mwa/mobileWallet';
 import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
-import { light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
+const WALLET_ICON = dp(30);
+
 type AuthMethodsFormProps = {
-  email: string;
-  emailError: boolean;
   isBusy: boolean;
-  pending: 'send-email' | 'verify-email' | 'wallet' | SocialAuthProvider | null;
+  pending: 'wallet' | SocialAuthProvider | null;
   onConnectWallet: () => void;
-  onChangeEmail: (value: string) => void;
-  onSendCode: () => void;
   onSocialLogin: (provider: SocialAuthProvider) => void;
-  walletSelected: boolean;
 };
 
 export function AuthMethodsForm({
-  email,
-  emailError,
   isBusy,
   pending,
   onConnectWallet,
-  onChangeEmail,
-  onSendCode,
   onSocialLogin,
-  walletSelected,
 }: AuthMethodsFormProps) {
   return (
     <View accessibilityLabel="Login or sign up options" style={styles.form}>
-      {walletSelected ? (
-        <ChunkyButton
-          disabled={isBusy}
-          label="Connect wallet"
-          loading={pending === 'wallet'}
-          onPress={onConnectWallet}
-        />
-      ) : (
-        <EmailFields
-          email={email}
-          emailError={emailError}
-          isBusy={isBusy}
-          onChangeEmail={onChangeEmail}
-          onSendCode={onSendCode}
-          pending={pending}
-        />
-      )}
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.divider}>
-        <View style={styles.rule} />
-        <Text style={styles.dividerLabel}>or</Text>
-        <View style={styles.rule} />
-      </View>
+      {mobileWalletSupported ? (
+        <>
+          <View style={styles.walletTile}>
+            <Icon3D name="wallet" size={WALLET_ICON} />
+            <Text style={styles.walletText}>Opens your Solana wallet app</Text>
+          </View>
+          <ChunkyButton
+            disabled={isBusy}
+            label="Connect wallet"
+            loading={pending === 'wallet'}
+            onPress={onConnectWallet}
+          />
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.divider}>
+            <View style={styles.rule} />
+            <Text style={styles.dividerLabel}>or</Text>
+            <View style={styles.rule} />
+          </View>
+        </>
+      ) : null}
       <View style={styles.socialRow}>
         <AuthProviderButton
           disabled={isBusy}
@@ -72,84 +61,26 @@ export function AuthMethodsForm({
   );
 }
 
-function EmailFields({
-  email,
-  emailError,
-  isBusy,
-  onChangeEmail,
-  onSendCode,
-  pending,
-}: Pick<AuthMethodsFormProps, 'email' | 'emailError' | 'isBusy' | 'onChangeEmail' | 'onSendCode' | 'pending'>) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <>
-      <View
-        style={[
-          styles.inputShell,
-          focused && styles.focusedInput,
-          emailError && styles.errorInput,
-        ]}
-      >
-        <AuthMailIcon color={focused ? light.focus : light.textPlaceholder} />
-        <TextInput
-          accessibilityLabel="Email address"
-          autoCapitalize="none"
-          autoComplete="email"
-          autoCorrect={false}
-          editable={!isBusy}
-          keyboardType="email-address"
-          onBlur={() => setFocused(false)}
-          onChangeText={onChangeEmail}
-          onFocus={() => setFocused(true)}
-          onSubmitEditing={onSendCode}
-          placeholder="Email address"
-          placeholderTextColor={light.textPlaceholder}
-          returnKeyType="send"
-          style={styles.input}
-          textContentType="emailAddress"
-          value={email}
-        />
-      </View>
-      <ChunkyButton
-        disabled={isBusy}
-        label="Continue with email"
-        loading={pending === 'send-email'}
-        onPress={onSendCode}
-      />
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
   form: {
     alignSelf: 'stretch',
     gap: spacing.sm,
   },
-  inputShell: {
+  walletTile: {
     minHeight: dp(56),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1.5,
-    borderColor: light.outline,
     borderRadius: radii.md,
-    backgroundColor: light.fieldFill,
+    borderCurve: 'continuous',
+    backgroundColor: colors.backgroundTinted,
     paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
   },
-  focusedInput: {
-    borderWidth: 2,
-    borderColor: light.focus,
-    backgroundColor: light.sheet,
-  },
-  errorInput: {
-    borderColor: light.negative,
-  },
-  input: {
-    flex: 1,
+  walletText: {
+    ...typography.bodyCompact,
+    flexShrink: 1,
     color: light.text,
-    ...typography.field,
-    // No lineHeight on an input: Android derives the caret box from the font's
-    // own metrics, and forcing a shorter line clips the typed text.
   },
   divider: {
     flexDirection: 'row',
@@ -166,7 +97,6 @@ const styles = StyleSheet.create({
     ...typography.separatorLabel,
     color: light.textSecondary,
   },
-  // Side by side while both fit; stacks on a narrow window or at large text sizes.
   socialRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

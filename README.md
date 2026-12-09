@@ -1,12 +1,12 @@
 # Perpal
 
-Perpal is a non-custodial mobile client for Phoenix Trade perpetual futures on Solana mainnet. Use the same Privy wallet to receive, swap, send, and fund new trades.
+Perpal is a non-custodial mobile client for Phoenix Trade perpetual futures on Solana mainnet. Use your Solana wallet to receive, swap, send, and fund new trades.
 
 Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for Android and iOS (`com.perpal.app`). It runs in a custom dev client. Expo Go is not supported.
 
 ## Features
 
-- Sign in with an email code, Google or X.
+- Connect an existing Solana wallet on Android, or sign in with Google or X to use a Privy wallet.
 - Receive funds at one Solana address. Fund a new Phoenix order from that wallet in one approval when the transaction fits Solana's limits.
 - Phoenix mainnet markets, with charts, order books, trades and funding by market.
 - One position per Phoenix market, with cross margin where supported and optional take-profit and stop-loss.
@@ -19,7 +19,7 @@ Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for And
 | Route | Screen | Contents |
 | --- | --- | --- |
 | `/` | Onboarding | Intro, shown until it has been seen |
-| `(auth)/access` | Sign in | Email code, Google, X |
+| `(auth)/access` | Sign in | Connect wallet on Android, Google and X |
 | Home tab | `HomeScreen` | Account overview, notifications, Fear and Greed, movers, news and events |
 | Markets tab | `TradeScreen` | Search and the live market table |
 | `market/[venueRef]` | `MarketDetailScreen` | Instrument header, stat tiles, chart with range switch and scrub, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
@@ -58,13 +58,13 @@ flowchart LR
 flowchart TD
   Launch(["Launch"]) --> Config{"Config valid?"}
   Config -->|"no"| ConfigError["Config error screen"]
-  Config -->|"yes"| Session{"Signed in with Privy?"}
+  Config -->|"yes"| Session{"Signed in?"}
   Session -->|"yes"| Tabs["Tabs: Home, Markets, Portfolio, Profile"]
-  Session -->|"no, intro seen"| Access["Sign in: email code, Google or X"]
+  Session -->|"no, intro seen"| Access["Connect wallet on Android, or sign in with Google or X"]
   Session -->|"no, first launch"| Intro["Onboarding"]
   Intro --> Access
   Access --> Tabs
-  Tabs -.->|"background"| Wallet["Create or recover wallet M"]
+  Tabs -.->|"Privy sign-in"| Wallet["Create or recover wallet M"]
   Wallet -.-> Activate["Restore gateway signing and previous account access"]
 ```
 

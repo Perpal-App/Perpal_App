@@ -2,7 +2,7 @@ import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 
 import { useMobileWalletSession } from './MobileWalletSessionProvider';
 
-/** The wallet grant is an independent sign-in from the email and social session. */
+/** The wallet grant provides a sign-in independent of the Privy session. */
 export function useAppAuth() {
   const mobile = useMobileWalletSession();
   const privy = usePrivyAuth();
