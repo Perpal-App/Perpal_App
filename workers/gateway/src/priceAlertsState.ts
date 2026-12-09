@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-import { priceAlertNotificationText } from '../../../src/integrations/price-alerts/notificationText';
+import { priceAlertPushText } from '../../../src/integrations/price-alerts/notificationText';
 import {
   alertAssetKey, MAX_ACTIVE_ALERTS, MAX_ALERT_HISTORY, meetsAlertTarget, nextPriceAlertState, normalizedAlertTarget,
   parseAlertAsset, parseAlertQuote, parsePriceAlert,
@@ -17,7 +17,7 @@ type StoredAlert = {
 };
 type Outbox = {
   rowid: number; alert_id: string; owner: string; token: string; ticket: string | null; attempts: number;
-  asset: string; target: string; trigger: string;
+  asset: string; direction: string; target: string; trigger: string;
 };
 type AlertResponse =
   | { readonly alerts: NonNullable<ReturnType<typeof parsePriceAlert>>[] }
@@ -34,14 +34,14 @@ const DAY = 24 * 60 * MINUTE;
 const MAX_DEVICES = 4;
 export const PRICE_ALERTS_OBJECT = 'mainnet';
 
-function queuedPushTitle(job: Outbox): string | null {
+function queuedPushText(job: Outbox): { readonly title: string; readonly body: string } | null {
   try {
     const asset = parseAlertAsset(JSON.parse(job.asset) as unknown);
     const target = normalizedAlertTarget(job.target);
     const trigger = parseAlertQuote(JSON.parse(job.trigger) as unknown);
     if (asset === null || target === null || trigger === null) return null;
-    const text = priceAlertNotificationText(asset, target, trigger.price);
-    return `${text.line} ${text.change}`;
+    if (job.direction !== 'above' && job.direction !== 'below') return null;
+    return priceAlertPushText(asset, job.direction, target, trigger.price);
   } catch {
     return null;
   }
@@ -296,17 +296,17 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
     )`);
     const jobs = this.sql.exec<Outbox>(`
       SELECT job.rowid, job.alert_id, job.owner, job.token, job.ticket, job.attempts,
-        alert.asset, alert.target, alert.trigger
+        alert.asset, alert.direction, alert.target, alert.trigger
       FROM push_jobs AS job JOIN alerts AS alert ON alert.owner = job.owner AND alert.id = job.alert_id
       WHERE job.due_ms <= ? AND alert.trigger IS NOT NULL
       ORDER BY job.due_ms LIMIT ?
     `, now, PUSH_BATCH).toArray().flatMap((job) => {
-      const title = queuedPushTitle(job);
-      if (title === null) {
+      const text = queuedPushText(job);
+      if (text === null) {
         this.sql.exec('DELETE FROM push_jobs WHERE rowid = ?', job.rowid);
         return [];
       }
-      return [{ ...job, title }];
+      return [{ ...job, ...text }];
     });
     for (const job of jobs) {
       this.sql.exec('UPDATE push_jobs SET attempts = attempts + 1, due_ms = ? WHERE rowid = ?',
@@ -318,7 +318,7 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
       try {
         const statuses = ticketed
           ? await readPriceAlertReceipts(this.env, batch.map((job) => job.ticket!))
-          : await sendPriceAlertPush(this.env, batch.map((job) => ({ alertId: job.alert_id, token: job.token, title: job.title })));
+          : await sendPriceAlertPush(this.env, batch.map((job) => ({ alertId: job.alert_id, token: job.token, title: job.title, body: job.body })));
         for (const [index, job] of batch.entries()) {
           const status = statuses[index];
           if (status?.kind === 'ticket') {

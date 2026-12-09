@@ -23,8 +23,6 @@ const URL_SCHEME = 'perpal';
 const LAUNCH_BACKGROUND = '#A78BFA';
 /** The app icon gradient's violet foot (`assets/appIcon`), behind the Android adaptive foreground. */
 const ICON_BACKGROUND = '#9B5AFF';
-/** The brand violet (`light.solid`): Android tints the notification's small icon and app name with it. */
-const NOTIFICATION_ACCENT = '#7F45EC';
 
 /**
  * Every font the app is allowed to render, embedded natively at build time so
@@ -97,16 +95,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-asset',
     'expo-image',
-    [
-      'expo-notifications',
-      {
-        defaultChannel: 'price-alerts',
-        // Android draws a notification's small icon as a silhouette: the "P" alone, white on transparent,
-        // traced from the app icon, so the status bar and the notification show the mark, not a grey square.
-        icon: './assets/appIcon/android/notification-icon.png',
-        color: NOTIFICATION_ACCENT,
-      },
-    ],
+    ['expo-notifications', { defaultChannel: 'price-alerts' }],
     [
       'expo-navigation-bar',
       {

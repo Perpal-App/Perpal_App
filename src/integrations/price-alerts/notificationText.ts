@@ -24,6 +24,21 @@ export function priceAlertNotificationText(asset: AlertAsset, target: string, ob
   };
 }
 
+/**
+ * A crossed alert as a phone notification: two short lines, so the system lays them out centred on the app
+ * icon instead of one line riding at its top. The title says what happened in a few words
+ * (`SOL rose above $988`); the body gives the price it was seen at and how far past the target that is
+ * (`Now $989.12 · +0.11% past your target`). No emoji or symbols the system font may not carry.
+ */
+export function priceAlertPushText(asset: AlertAsset, direction: 'above' | 'below', target: string, observed: string) {
+  const text = priceAlertNotificationText(asset, target, observed);
+  const crossed = direction === 'above' ? 'rose above' : 'fell below';
+  return {
+    title: `${alertAssetSymbol(asset)} ${crossed} ${compactPrice(target)}`,
+    body: `Now ${compactPrice(observed)} · ${text.change} past your target`,
+  };
+}
+
 function compactPrice(price: string): string {
   const [whole = '0', fraction = ''] = price.split('.');
   const leadingZeros = fraction.search(/[1-9]/u);

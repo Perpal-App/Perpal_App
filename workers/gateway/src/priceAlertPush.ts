@@ -2,7 +2,7 @@ import { alertObject, PRICE_ALERT_CHANNEL, PRICE_ALERT_PUSH_TYPE } from '../../.
 import type { WorkerEnv } from './env';
 import { readJsonBody } from './http';
 
-type PushJob = { readonly alertId: string; readonly token: string; readonly title: string };
+type PushJob = { readonly alertId: string; readonly token: string; readonly title: string; readonly body: string };
 type PushStatus = { readonly kind: 'ticket'; readonly id: string } |
   { readonly kind: 'ok' | 'invalid' | 'retry' | 'failed' };
 
@@ -71,9 +71,11 @@ function readStatus(value: unknown, ticket: boolean): PushStatus {
 }
 
 export async function sendPriceAlertPush(env: WorkerEnv, jobs: readonly PushJob[]): Promise<PushStatus[]> {
-  const data = await pushRequest(env, '/--/api/v2/push/send', jobs.map(({ alertId, token, title }) => ({
+  // A title and a body: two lines, which both platforms centre on the app icon.
+  const data = await pushRequest(env, '/--/api/v2/push/send', jobs.map(({ alertId, body, token, title }) => ({
     to: token,
     title,
+    body,
     channelId: PRICE_ALERT_CHANNEL,
     priority: 'high',
     sound: 'default',
