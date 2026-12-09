@@ -43,15 +43,18 @@ export function walletSwapQuoteError(quote: WalletSwapQuoteValue): string | null
   return typeof quote === 'string' && quote !== 'loading' ? quoteProblemMessage[quote] : null;
 }
 
+export function useRecentWalletSwapQuotes() {
+  return useState<ReadonlyMap<string, WalletSwapPairQuote>>(() => new Map());
+}
+
 /**
  * Indicative prices for wallet previews and swap-back estimates.
  *
- * `follow` ties the quote to another one instead of its own clock: it is fetched again exactly when
- * `follow` changes (the swap's quote refreshed) and never on its own expiry, so it refreshes in step with
- * the countdown the reader sees rather than in the middle of it. Without it, the quote refreshes itself
- * as it expires.
+ * Both directions share fresh estimates for the same pair and exact amount. A swap-back estimate
+ * refreshes only while the prepared swap it follows is still valid.
  */
 export function useWalletSwapQuote(
+  [recent, setRecent]: ReturnType<typeof useRecentWalletSwapQuotes>,
   origin: string | null,
   inputMint: string,
   outputMint: string,
@@ -60,19 +63,29 @@ export function useWalletSwapQuote(
   follow?: string | number | null,
 ): WalletSwapQuoteValue {
   const [quote, setQuote] = useState<Held | null>(null);
-  const [recent, setRecent] = useState<ReadonlyMap<string, WalletSwapPairQuote>>(() => new Map());
   const inputBaseUnits = amount?.toString() ?? '';
   const selfRefresh = follow === undefined;
-  const key = `${origin}:${signer?.publicKey ?? ''}:${inputMint}:${outputMint}:${inputBaseUnits}:${follow ?? ''}`;
-  const request = useMemo<Request>(() => ({ key }), [key, signer]);
+  const key = `${origin}:${signer?.publicKey ?? ''}:${inputMint}:${outputMint}:${inputBaseUnits}`;
+  const request = useMemo<Request>(() => ({ key }), [key, signer, follow]);
   const readRecent = useEffectEvent((requestKey: string) => recent.get(requestKey));
 
   useEffect(() => {
-    if (origin === null || signer === null || inputMint === outputMint || !isPositiveU64String(inputBaseUnits)) return undefined;
+    if (origin === null || signer === null || inputMint === outputMint || !isPositiveU64String(inputBaseUnits) ||
+      (typeof follow === 'number' && follow <= Date.now())) return undefined;
     const controller = new AbortController();
     const url = new URL(WALLET_SWAP_QUOTE_PATH, origin).toString();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+
+    function scheduleRefresh(activeSigner: GatewayRequestSigner, expiresAtMs: number) {
+      const refreshAtMs = expiresAtMs - EXPIRY_MARGIN_MS;
+      if (typeof follow === 'number' && follow <= refreshAtMs) {
+        timer = setTimeout(() => setQuote({ request, state: 'unavailable' }), Math.max(0, follow - Date.now()));
+      } else {
+        timer = setTimeout(() => void load(activeSigner), Math.max(0, refreshAtMs - Date.now()));
+      }
+    }
+
     async function load(activeSigner: GatewayRequestSigner) {
       const started = performance.now();
       // A refresh of the same request keeps the quote on screen until the new one lands.
@@ -100,37 +113,22 @@ export function useWalletSwapQuote(
         ) throw new GatewayError('Invalid swap quote.', 0, 'quote_invalid');
         failures = 0;
         setQuote({ request, state: result });
+        setRecent((previous) => {
+          const next = new Map(previous);
+          next.delete(request.key);
+          next.set(request.key, result);
+          if (next.size > MAX_RECENT_PREVIEWS) {
+            const oldest = next.keys().next().value;
+            if (oldest !== undefined) next.delete(oldest);
+          }
+          return next;
+        });
         if (selfRefresh) {
-          setRecent((previous) => {
-            const next = new Map(previous);
-            next.delete(request.key);
-            next.set(request.key, result);
-            if (next.size > MAX_RECENT_PREVIEWS) {
-              const oldest = next.keys().next().value;
-              if (oldest !== undefined) next.delete(oldest);
-            }
-            return next;
-          });
           const durationMs = performance.now() - started;
           const report = () => recordClientTelemetry({ operation: 'swap.quote.preview', outcome: 'ok', durationMs });
           if (typeof requestIdleCallback === 'function') requestIdleCallback(report);
         }
-        if (!selfRefresh) {
-          // This quote lives 15 s and the swap's quote it follows 30 s. It used to go unavailable when
-          // its own 15 s ran out, so the swap-back estimate vanished halfway through every countdown.
-          // Fetched again before it expires while the followed quote stands; unavailable only once
-          // that quote is over too (a new one brings a new key and a fresh fetch).
-          const followUntil = typeof follow === 'number' ? follow : Number.POSITIVE_INFINITY;
-          const refreshAtMs = result.expiresAtMs - EXPIRY_MARGIN_MS;
-          timer = refreshAtMs < followUntil
-            ? setTimeout(() => void load(activeSigner), Math.max(0, refreshAtMs - Date.now()))
-            : setTimeout(() => setQuote({ request, state: 'unavailable' }), Math.max(0, followUntil - Date.now()));
-          return;
-        }
-        timer = setTimeout(
-          () => void load(activeSigner),
-          Math.max(0, result.expiresAtMs - EXPIRY_MARGIN_MS - Date.now()),
-        );
+        scheduleRefresh(activeSigner, result.expiresAtMs);
       } catch (cause) {
         if (controller.signal.aborted) return;
         const problem = classifyQuoteProblem(cause);
@@ -160,10 +158,10 @@ export function useWalletSwapQuote(
       }
     }
 
-    const cached = selfRefresh ? readRecent(request.key) : undefined;
+    const cached = readRecent(request.key);
     if (cached !== undefined && cached.expiresAtMs - EXPIRY_MARGIN_MS > Date.now()) {
       setQuote({ request, state: cached });
-      timer = setTimeout(() => void load(signer), Math.max(0, cached.expiresAtMs - EXPIRY_MARGIN_MS - Date.now()));
+      scheduleRefresh(signer, cached.expiresAtMs);
     } else {
       void load(signer);
     }
@@ -171,20 +169,20 @@ export function useWalletSwapQuote(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [follow, inputMint, outputMint, inputBaseUnits, origin, request, selfRefresh, signer]);
+  }, [follow, inputMint, outputMint, inputBaseUnits, origin, request, selfRefresh, setRecent, signer]);
 
   if (amount === null || amount <= 0n) return null;
   if (origin === null || signer === null || inputMint === outputMint || !isPositiveU64String(inputBaseUnits)) {
     return 'unavailable';
   }
+  if (typeof follow === 'number' && follow <= Date.now()) return 'unavailable';
   if (quote?.request !== request) {
-    const cached = selfRefresh ? recent.get(request.key) : undefined;
+    const cached = recent.get(request.key);
     return cached !== undefined && cached.expiresAtMs - EXPIRY_MARGIN_MS > Date.now()
       ? BigInt(cached.outputBaseUnits)
       : 'loading';
   }
   if (typeof quote.state === 'string') return quote.state;
-  if (!selfRefresh && typeof follow === 'number' && follow <= Date.now()) return 'unavailable';
   if (quote.state.expiresAtMs + REFRESH_GRACE_MS <= Date.now()) return 'loading';
   return BigInt(quote.state.outputBaseUnits);
 }

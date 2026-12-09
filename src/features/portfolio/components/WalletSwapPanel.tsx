@@ -19,7 +19,9 @@ import { usePreparedWalletSwap } from '@/features/portfolio/hooks/usePreparedWal
 import { useSwapTokenChecks } from '@/features/portfolio/hooks/useSwapTokenChecks';
 import { useSwapTokenContext, useSwapTokenHistory } from '@/features/portfolio/hooks/useSwapTokenContext';
 import type { SwapCheckRow } from '@/features/portfolio/components/swapCheckRows';
-import { useWalletSwapQuote, walletSwapQuoteError } from '@/features/portfolio/hooks/useWalletSwapQuote';
+import {
+  useRecentWalletSwapQuotes, useWalletSwapQuote, walletSwapQuoteError,
+} from '@/features/portfolio/hooks/useWalletSwapQuote';
 import type { WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import {
   formatSol, formatSwapAmount, formatSwapAmountShort,
@@ -63,6 +65,12 @@ export function WalletSwapPanel({
     : { from: usdc, to: initialToken ?? sol });
   const [amount, setAmount] = useState('');
   const [amountMode, setAmountMode] = useState<'exact' | 'max'>('exact');
+  const previousDirection = useRef<{
+    readonly key: string;
+    readonly amount: string;
+    readonly mode: typeof amountMode;
+  } | null>(null);
+  const recentQuotes = useRecentWalletSwapQuotes();
   const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const submittedSignature = useRef<string | null>(null);
@@ -74,6 +82,7 @@ export function WalletSwapPanel({
   useEffect(() => {
     if (recovery.confirmedSignature === null || recovery.confirmedSignature !== submittedSignature.current) return;
     submittedSignature.current = null;
+    previousDirection.current = null;
     setAmount('');
     setAmountMode('exact');
     setHeldPlan(null);
@@ -114,7 +123,7 @@ export function WalletSwapPanel({
   const nativeMax = amountMode === 'max' && from.mint === solMint;
   // A typed amount only needs a Jupiter market quote. SOL Max has no exact amount until fees and rent are reserved.
   const estimate = useWalletSwapQuote(
-    origin, from.mint, to.mint, controlsLocked || nativeMax ? null : enteredBaseUnits, session.signer,
+    recentQuotes, origin, from.mint, to.mint, controlsLocked || nativeMax ? null : enteredBaseUnits, session.signer,
   );
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
@@ -172,7 +181,7 @@ export function WalletSwapPanel({
   const historyToken = to.mint === usdcMint || to.mint === usdtMint ? from : to;
   const historyRead = useSwapTokenHistory(origin, historyToken.mint, solMint);
   const exitRead = useWalletSwapQuote(
-    origin, to.mint, from.mint,
+    recentQuotes, origin, to.mint, from.mint,
     canSwap && !swapInProgress ? plan?.swap.expectedOutputBaseUnits ?? null : null,
     session.signer, swapDeadline,
   );
@@ -220,20 +229,23 @@ export function WalletSwapPanel({
     prepared.refresh();
   };
 
-  // Turns the swap around: what was received is now paid, and the amount carries over as what the
-  // quote said would come back, so the figure stays meaningful (69 USDC → 1.16 SOL flips to 1.16 SOL).
   const swapSides = () => {
     if (submitInFlight.current || controlsLocked) return;
-    const carried = receiveAmount === null ? '' : formatSwapAmount(receiveAmount, to);
-    invalidate();
+    const previous = previousDirection.current;
+    const reversedKey = [owner, to.mint, from.mint].join(':');
+    // Switching back before the reverse quote arrives restores the original draft.
+    const restore = receiveAmount === null && previous?.key === reversedKey ? previous : null;
+    previousDirection.current = { key: [owner, from.mint, to.mint].join(':'), amount, mode: amountMode };
     setPair({ from: to, to: from });
-    setAmount(carried);
+    setAmount(receiveAmount === null ? restore?.amount ?? '' : formatSwapAmount(receiveAmount, to));
+    setAmountMode(restore?.mode ?? 'exact');
   };
   const selectToken = (side: 'from' | 'to', token: SwapToken) => {
     if (submitInFlight.current || controlsLocked || token.mint === (side === 'from' ? from : to).mint) return;
     const next = side === 'from'
       ? { from: token, to: token.mint === to.mint ? from : to }
       : { from: token.mint === from.mint ? to : from, to: token };
+    previousDirection.current = null;
     setPair(next);
     if (next.from.mint !== from.mint) {
       setAmount('');
@@ -348,6 +360,7 @@ export function WalletSwapPanel({
             maxDisabled={controlsLocked || sourceBalance === null || sourceBalance === 0n}
             onChange={(value) => {
               if (submitInFlight.current) return;
+              if (value === '') previousDirection.current = null;
               setAmountMode('exact');
               setAmount(value);
             }}
