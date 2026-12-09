@@ -20,8 +20,8 @@ import {
   type RecoveryCandidate,
 } from '@/wallet/trading/recordedTradingIdentity';
 import type {
+  PreviousWalletStatus,
   TradingSessionRecovery,
-  TradingSessionStatus,
 } from '@/wallet/trading/TradingSessionContext';
 
 type EmbeddedWalletState = ReturnType<typeof useEmbeddedSolanaWallet>;
@@ -37,8 +37,8 @@ export function useTradingWalletRecovery(input: {
   readonly setError: Dispatch<SetStateAction<string | null>>;
   readonly setGeneration: Dispatch<SetStateAction<number>>;
   readonly setRecovery: Dispatch<SetStateAction<TradingSessionRecovery | null>>;
-  readonly setStatus: Dispatch<SetStateAction<TradingSessionStatus>>;
-  readonly status: TradingSessionStatus;
+  readonly setStatus: Dispatch<SetStateAction<PreviousWalletStatus>>;
+  readonly status: PreviousWalletStatus;
   readonly wallet: EmbeddedWalletState;
   readonly walletAddressRef: MutableRefObject<string | null>;
 }): () => Promise<void> {
@@ -60,6 +60,7 @@ export function useTradingWalletRecovery(input: {
     let recordedWallet: DerivedTradingWallet | null = null;
     try {
       const provider = await embeddedWallet.getProvider();
+      if (input.walletAddressRef.current !== input.mainWalletAddress) return;
       const { signature: encodedSignature } = await provider.request({
         method: 'signMessage',
         params: { message: base64.encode(new TextEncoder().encode(DERIVATION_MESSAGE)) },
@@ -69,6 +70,7 @@ export function useTradingWalletRecovery(input: {
         input.mainWalletAddress,
       );
       authorization.fill(0);
+      if (input.walletAddressRef.current !== input.mainWalletAddress) return;
       recordedWallet = deriveRecordedTradingWallet(
         candidate,
         input.mainWalletAddress,
@@ -89,6 +91,7 @@ export function useTradingWalletRecovery(input: {
         selected,
         candidate.rootSecretKey,
       );
+      if (input.walletAddressRef.current !== input.mainWalletAddress) return;
       input.recoveryCandidateRef.current = null;
       input.clearSecret();
       input.seedRef.current = selected.secretKey;
@@ -110,6 +113,7 @@ export function useTradingWalletRecovery(input: {
         candidate.wallet.secretKey.fill(0);
       }
     } catch (cause) {
+      if (input.walletAddressRef.current !== input.mainWalletAddress) return;
       const error = cause instanceof Error
         ? cause
         : new Error('Trading wallet recovery could not be verified.');
@@ -128,7 +132,7 @@ export function useTradingWalletRecovery(input: {
         recordedWallet !== null &&
         input.seedRef.current !== recordedWallet.secretKey
       ) recordedWallet.secretKey.fill(0);
-      input.activatingRef.current = false;
+      if (input.walletAddressRef.current === input.mainWalletAddress) input.activatingRef.current = false;
     }
   }, [input]);
 }

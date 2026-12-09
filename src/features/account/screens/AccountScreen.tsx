@@ -54,15 +54,16 @@ export function AccountScreen() {
   const version = Application.nativeApplicationVersion ?? 'Unavailable';
 
   const confirmRecovery = async () => {
-    if (walletActionLoading) return;
+    const recover = recoveryOpen ? session.recover : session.restorePreviousWallet;
+    if (walletActionLoading || recover === null) return;
     setWalletActionLoading(true);
     try {
-      await session.recover();
+      await recover();
       setRecoveryOpen(false);
     } catch (cause) {
       showAppToast({
         outcome: 'error',
-        message: toastReason(cause, 'Recovery paused. Identity kept.'),
+        message: toastReason(cause, 'Wallet recovery unavailable.'),
       });
     } finally {
       setWalletActionLoading(false);
@@ -101,10 +102,10 @@ export function AccountScreen() {
 
   const recoveryAction = wallet.status === 'error' || wallet.status === 'needs-recovery'
     ? { label: 'Restore account access', onPress: () => void wallet.retry() }
-    : session.status === 'recovery-required'
+    : session.recovery !== null
       ? { label: 'Review account recovery', onPress: () => setRecoveryOpen(true) }
       : session.status === 'error'
-        ? { label: 'Retry account setup', onPress: session.retryRestore }
+        ? { label: 'Retry wallet access', onPress: session.retryRestore }
         : null;
   return (
     <AppScreen background={<ProfileBackdrop />} bleedBottom contentContainerStyle={styles.content}>
@@ -160,6 +161,15 @@ export function AccountScreen() {
 
         <RiseInView animateLayout delay={motion.rise.stagger * 2} style={gutter}>
           <SettingsGroup title="Account">
+            {session.restorePreviousWallet !== null || (walletActionLoading && !recoveryOpen) ? (
+              <SettingsRow
+                accessibilityHint="Checks for a wallet used by an earlier version of Perpal"
+                icon="retry"
+                label="Restore previous wallet"
+                loading={walletActionLoading && !recoveryOpen}
+                onPress={() => void confirmRecovery()}
+              />
+            ) : null}
             <SettingsRow
               accessibilityHint={auth.walletConnected ? 'Disconnects your wallet on this device' : 'Ends your session on this device'}
               icon="signOut"

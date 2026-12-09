@@ -25,6 +25,7 @@ export function PhoenixPendingReleaseCard({
   const config = readAppConfig();
   const session = useTradingSession();
   const account = main ? session.mainWalletAddress : session.address;
+  const signer = main ? session.signer : session.previousWalletSigner;
   const [amountBaseUnits, setAmountBaseUnits] = useState<bigint | null>(null);
   const [loading, setLoading] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -74,7 +75,7 @@ export function PhoenixPendingReleaseCard({
   };
 
   const runResume = async () => {
-    if (!config.ok || account === null || session.signer === null || loading) {
+    if (!config.ok || account === null || signer === null || loading) {
       showAppToast({
         outcome: 'error',
         message: 'Still loading. Try again.',
@@ -92,7 +93,7 @@ export function PhoenixPendingReleaseCard({
         mint: config.value.perps.usdcMint,
         rpcUrl: config.value.api.rpcUrl,
         signal: abort.signal,
-        signer: session.signer,
+        signer,
       });
       if (abort.signal.aborted) return;
       setAmountBaseUnits(null);

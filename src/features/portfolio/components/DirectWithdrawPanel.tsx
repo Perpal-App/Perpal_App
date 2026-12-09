@@ -102,8 +102,9 @@ export function DirectWithdrawPanel({
     ? null
     : `${selected?.phoenixRelease !== undefined ? 'After fee' : selected?.balanceLabel ?? 'Balance'} ${shortBalance(maxBaseUnits, asset.decimals)} ${asset.symbol}`;
   const owner = source === 'main' ? session.mainWalletAddress : session.address;
+  const signer = source === 'main' ? session.signer : session.previousWalletSigner;
   const { amount, nativeMaximum, checkingMaximum, fillMaximum, setAmount } = useWithdrawalAmount(
-    owner, config.ok ? config.value.api.rpcUrl : null, session.signer,
+    owner, config.ok ? config.value.api.rpcUrl : null, signer,
   );
   const running = draft !== null || phase !== 'idle' || checkingMaximum;
   const feesFromReceiveAccount = source === 'trading' && asset?.kind === 'spl';
@@ -143,7 +144,7 @@ export function DirectWithdrawPanel({
     phase: tradingPhase,
     rpcUrl: config.ok ? config.value.api.rpcUrl : null,
     setPhase: setTradingPhase,
-    signer: session.signer,
+    signer: session.previousWalletSigner,
   });
 
   const blockReview = (blocker: string) => {
@@ -157,7 +158,7 @@ export function DirectWithdrawPanel({
     readonly releaseReceipt?: PhoenixReleaseReceipt | null;
     readonly signal: AbortSignal;
   }) => {
-    if (!config.ok || owner === null || feePayer === null || session.signer === null || asset === null) {
+    if (!config.ok || owner === null || feePayer === null || signer === null || asset === null) {
       throw new Error('Withdrawal services are still loading.');
     }
     const plan = await prepareDirectWithdrawal({
@@ -170,7 +171,7 @@ export function DirectWithdrawPanel({
       owner,
       rpcUrl: config.value.api.rpcUrl,
       signal: input.signal,
-      signer: session.signer,
+      signer,
       symbol: asset.symbol,
       ...(source === 'main'
         ? { transactionAuthorityPublicKey: new PublicKey(owner).toBytes() }
@@ -190,7 +191,8 @@ export function DirectWithdrawPanel({
     readonly signal: AbortSignal;
   }) => {
     if (input.signal.aborted) return;
-    if (!config.ok || session.address === null || session.mainWalletAddress === null || session.signer === null) {
+    const previousWalletSigner = session.previousWalletSigner;
+    if (!config.ok || session.address === null || session.mainWalletAddress === null || previousWalletSigner === null) {
       blockReview('Wallet unavailable.');
       return;
     }
@@ -200,7 +202,7 @@ export function DirectWithdrawPanel({
       apiOrigin: config.value.perps.phoenixApiOrigin,
       mint: config.value.perps.usdcMint,
       rpcUrl: config.value.api.rpcUrl,
-      signer: session.signer,
+      signer: previousWalletSigner,
       signal: input.signal,
       feePayer: session.mainWalletAddress,
       publicSigner: session.feePayerSigner,
@@ -360,7 +362,7 @@ export function DirectWithdrawPanel({
   const submit = async (plan: DirectWithdrawalPlan) => {
     if (draft === null || draft.blocker !== null || phase !== 'reviewing' || submitInFlight.current) return;
     if (
-      !config.ok || session.signer === null ||
+      !config.ok || signer === null ||
       plan.owner !== owner ||
       session.status !== 'ready' ||
       (plan.feePayer !== plan.owner && plan.feePayer !== session.mainWalletAddress)
@@ -381,7 +383,7 @@ export function DirectWithdrawPanel({
       const result = await submitDirectWithdrawal({
         plan,
         rpcUrl: config.value.api.rpcUrl,
-        signer: session.signer,
+        signer,
         ...(transactionAuthority === undefined ? {} : { transactionAuthority }),
         ...(feePayerAuthority === undefined ? {} : { feePayerAuthority }),
       });

@@ -3,10 +3,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   clearMobileWalletGrant,
-  createMobileWalletGatewaySession,
   readMobileWalletGrant,
   saveMobileWalletGrant,
 } from '@/storage/mobile-wallet-session';
+import { createDeviceGatewaySession } from '@/storage/gateway-device-session';
 
 import { connectMobileWallet, mobileWalletSupported, signMobileWalletTransaction } from './mobileWallet';
 import { MobileWalletReconnectError, type MobileWalletGrant } from './mobileWalletGrant';
@@ -28,7 +28,7 @@ const MobileWalletContext = createContext<WalletConnection | null>(null);
 
 type ActiveWallet = {
   grant: MobileWalletGrant;
-  readonly gateway: Awaited<ReturnType<typeof createMobileWalletGatewaySession>>;
+  readonly gateway: Awaited<ReturnType<typeof createDeviceGatewaySession>>;
 };
 
 export function MobileWalletSessionProvider({ children }: { readonly children: ReactNode }) {
@@ -78,7 +78,7 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
     let stale = false;
     void readMobileWalletGrant().then(async (grant) => {
       if (stale || grant === null) return;
-      const gateway = await createMobileWalletGatewaySession(grant.address);
+      const gateway = await createDeviceGatewaySession(grant.address, 'mwa');
       if (stale) gateway.dispose();
       else open({ grant, gateway });
     }).catch(() => {
@@ -98,7 +98,7 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
     busy.current = true;
     try {
       const grant = await connectMobileWallet();
-      const gateway = await createMobileWalletGatewaySession(grant.address);
+      const gateway = await createDeviceGatewaySession(grant.address, 'mwa');
       try {
         await saveMobileWalletGrant(grant);
       } catch (cause) {

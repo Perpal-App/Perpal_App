@@ -1,5 +1,4 @@
 import { StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { AppScreen } from '@/components/layout/AppScreen';
@@ -14,7 +13,6 @@ import { layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 export function PortfolioScreen() {
-  const router = useRouter();
   const config = readAppConfig();
   const mainWallet = useWalletProvisioning();
   const session = useTradingSession();
@@ -50,34 +48,16 @@ export function PortfolioScreen() {
     );
   }
 
-  if (session.status === 'inactive') {
-    return (
-      <PortfolioState
-        action={{ label: 'Finish setup', onPress: () => void session.activate() }}
-        message="Finish setup to view positions and account activity."
-        title="Trading setup"
-      />
-    );
-  }
-
-  if (
-    session.status === 'restoring' ||
-    session.status === 'activating'
-  ) {
+  if (session.status === 'restoring') {
     return <PortfolioPlaceholder />;
   }
 
-  if (session.status !== 'ready') {
-    const recoveryRequired = session.status === 'recovery-required';
+  if (session.status === 'error') {
     return (
       <PortfolioState
-        action={recoveryRequired
-          ? { label: 'Review recovery', onPress: () => router.navigate('/account') }
-          : { label: 'Retry setup', onPress: session.retryRestore }}
-        message={recoveryRequired
-          ? 'Verify your account to restore access to the saved trading identity.'
-          : 'Retry setup to restore portfolio access.'}
-        title={recoveryRequired ? 'Account recovery required' : 'Setup paused'}
+        action={{ label: 'Retry', onPress: session.retryRestore }}
+        message="Retry to load balances and positions."
+        title="Portfolio unavailable"
       />
     );
   }

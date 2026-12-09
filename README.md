@@ -43,22 +43,26 @@ Route files in `app/` only select a screen from `src/features/`.
 
 ```mermaid
 flowchart LR
-  App["Perpal app<br/>T key in SecureStore"]
-  Privy["Privy<br/>sign-in and wallet M"]
+  App["Perpal app"]
+  Privy["Privy embedded wallet<br/>Google or X sign-in"]
+  MWA["Connected Solana wallet<br/>Mobile Wallet Adapter"]
+  Credential["Device gateway credential<br/>SecureStore"]
   Phoenix["Phoenix<br/>REST and WebSocket"]
   GW["Perpal gateway<br/>Cloudflare Worker"]
   RPC["Solana RPC<br/>Helius, Alchemy"]
   Jup["Jupiter<br/>prices and swap routes"]
   Feeds["News, U.S. calendar,<br/>Fear and Greed"]
-  App -->|"M signatures"| Privy
+  App -->|"Approve transactions"| Privy
+  App -->|"Approve transactions"| MWA
   App -->|"market data and first-time onboarding"| Phoenix
-  App -->|"requests signed by T"| GW
+  App -->|"Authenticate API requests"| Credential
+  Credential -->|"Signed requests"| GW
   GW --> RPC
   GW --> Jup
   GW --> Feeds
 ```
 
-- **Privy** handles sign-in and holds the key for wallet M.
+- **Privy and Mobile Wallet Adapter** provide two sign-in routes. Social sign-in uses the Privy embedded wallet. Connect Wallet uses the account selected in the external wallet app.
 - **Phoenix Trade** supplies market data and the first-time onboarding co-signature. The Rise SDK builds the trading and collateral instructions locally.
 - **Gateway** (`workers/gateway`) keeps provider keys off the phone. It fronts Solana RPC, Jupiter and the news feeds. The app broadcasts trading and funding transactions through it. Phoenix supplies the additional signature and broadcasts first-time account setup.
 
@@ -74,44 +78,27 @@ flowchart TD
   Session -->|"no, first launch"| Intro["Onboarding"]
   Intro --> Access
   Access --> Tabs
-  Tabs -.->|"Privy sign-in"| Wallet["Create or recover wallet M"]
-  Wallet -.-> Activate["Restore gateway signing and previous account access"]
+  Tabs -.->|"Social sign-in"| Wallet["Load the Privy wallet"]
+  Tabs -.->|"Connect wallet"| External["Use the selected Solana wallet"]
+  Wallet --> Device["Load device gateway credential"]
+  External --> Device
 ```
 
 `app/_layout.tsx` validates config, then mounts the providers (Privy, wallet provisioning, trading session, preferences) and the Phoenix account monitor. `src/navigation/rootRouteMode.ts` picks the route group.
 
 ## Wallets and keys
 
-| | Main wallet (M) | Gateway and previous-account signer (T) |
-| --- | --- | --- |
-| Key | Privy embedded wallet, Privy recovery | On the device, in SecureStore |
-| Created | After sign-in | Derived from M's signature of a fixed message |
-| Signs | The derivation message and reviewed trades, deposits, withdrawals and swaps | Gateway requests and management of positions or funds held by the previous account |
+| Credential | What it does |
+| --- | --- |
+| Main Solana wallet | Holds funds and signs approved swaps, sends, and Phoenix transactions. This is either the Privy wallet or the externally connected wallet. |
+| Device gateway credential | Authenticates API requests with a key scoped to the wallet and login provider. Its device secret lives in SecureStore and can only sign gateway messages through the app. |
+| Previous trading wallet | Retained for users who already have one. It can manage its existing funds, orders, and positions. Existing price alerts continue to use their original request identity. |
 
-T's seed is HKDF-SHA512 over M's signature of `DERIVATION_MESSAGE`, salted with M's address (`src/wallet/trading/derivation.ts`). Ed25519 signatures are deterministic, so the same Privy account always derives the same T. The app sets up T automatically and offers a setup or recovery action if needed.
-
-```mermaid
-sequenceDiagram
-  participant App
-  participant Store as SecureStore
-  participant M as Privy wallet M
-  App->>Store: Read saved T for M
-  alt T saved
-    Store-->>App: T
-    App->>Store: Check the identity record
-    App->>App: Restore the saved signing identity
-  else Nothing saved
-    App->>M: Sign the fixed derivation message
-    M-->>App: Signature
-    App->>App: Verify it, derive T with HKDF-SHA512
-    App->>Store: Check the identity record, then save T
-  end
-  Note over App: ready if the identity matches, otherwise recovery-required
-```
+Social sign-in loads the embedded wallet and the device credential. Signing a message to derive a previous wallet happens only when a user explicitly restores a saved trading identity through **Profile → Restore previous wallet** or reviews an account recovery. Phoenix activation is separate and still requires approval when needed.
 
 ## Funding
 
-Balances are read through the gateway, and USD values come from Jupiter prices. The portfolio total includes both signers’ holdings and Phoenix equity.
+Balances are read through the gateway, and USD values come from Jupiter prices. The portfolio total includes the main wallet, Phoenix equity, and any holdings in a restored previous wallet.
 
 ### Receive
 
@@ -178,7 +165,7 @@ The chart is native (`src/features/trade/components/chart/`): a static SVG line 
 | `GET /health` | Public | Health check |
 | `/v1/markets` (and `/history`, `/stream`), `/v1/rpc/public` | Public | Pyth markets and public RPC. Not used by the app |
 
-Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signature` and `-timestamp`, plus `-idempotency-key` on writes. The Worker rejects timestamps outside 60 s and rate-limits each wallet to 120 requests a minute per route (3000 a minute per route overall). A Cloudflare Durable Object scoped to the network and wallet keeps nonces for 120 s and completed write results for six hours. The Worker returns 503 when request state or the limiters are unavailable.
+Signed requests carry `x-perpal-network`, `-nonce`, `-public-key`, `-signature` and `-timestamp`, plus `-idempotency-key` on writes. The Worker rejects timestamps outside 60 s and rate-limits each signing credential to 120 requests a minute per route (3000 a minute per route overall). A Cloudflare Durable Object scoped to the network and credential keeps nonces for 120 s and completed write results for six hours. The Worker returns 503 when request state or the limiters are unavailable.
 
 Worker secrets include `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (for the public Pyth routes). Vars and Durable Object bindings are in `wrangler.toml`.
 
@@ -206,7 +193,7 @@ Activation uses the configured Phoenix API origin and the existing gateway for S
 Local storage:
 
 - **MMKV**: preferences, notifications, bookmarks, the account monitor checkpoint and the telemetry queue.
-- **SecureStore**: T's seed and identity, pending orders and trade actions, and withdrawal records.
+- **SecureStore** stores device gateway credentials, saved previous-wallet access, and pending transaction and withdrawal records.
 
 ## Getting started
 
@@ -267,7 +254,7 @@ src/
   navigation/        route gate and tabs
   storage/           MMKV and SecureStore adapters
   theme/             design tokens, fonts, motion
-  wallet/trading/    wallet T derivation, session and recovery
+  wallet/trading/    wallet session and previous-account recovery
 workers/gateway/     Cloudflare Worker
 scripts/             env switch, clean, chart generator, smoke test, file-size check
 tests/               unit and integration tests
@@ -281,7 +268,7 @@ Font choices and usage are in [Perpal typography](TYPOGRAPHY.md).
 
 Main wallet trades and transfers are recorded on Solana. Perpal preserves a previous account's identity so its positions, orders, and funds stay accessible.
 
-- Privy holds M's key. If Privy can see the derivation signature, it could derive T (noted in `derivation.ts`).
-- The app signs gateway RPC requests with T, including balance reads for M, so the gateway operator can link the two.
-- Phoenix accounts are tied to their authority. New trades use M.
+- Privy manages the embedded wallet used for social sign-in. An external wallet manages the key for Connect Wallet.
+- Gateway requests can include public wallet addresses for balance and activity lookups. The gateway can associate those requests with the signing credential.
+- Phoenix accounts are tied to their authority. The main wallet authorizes new trades.
 - Telemetry is off by default.

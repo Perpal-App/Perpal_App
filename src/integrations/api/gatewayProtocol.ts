@@ -20,7 +20,7 @@ export type GatewaySigningInput = {
   readonly timestamp: string;
 };
 
-/** Canonical bytes signed by the trading key for every gateway call. */
+/** Canonical bytes used to authenticate a gateway request. */
 export function buildGatewaySigningMessage(input: GatewaySigningInput): Uint8Array {
   return new TextEncoder().encode(
     [

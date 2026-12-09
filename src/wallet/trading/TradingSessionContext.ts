@@ -8,7 +8,11 @@ import type { TradingWalletIdentity } from '@/wallet/trading/derivation';
 export type TradingSessionStatus =
   | 'waiting-for-wallet'
   | 'restoring'
-  | 'inactive'
+  | 'ready'
+  | 'error';
+
+export type PreviousWalletStatus =
+  | 'restoring'
   | 'activating'
   | 'ready'
   | 'recovery-required'
@@ -30,10 +34,12 @@ export type TradingSession = {
   /** Signs with the main wallet. A specified co-signer must occupy the second slot. */
   readonly phoenixSigner: (coSignerAddress?: string) => Promise<PublicMultiAuthorityLegacySigner>;
   readonly signer: GatewayRequestSigner | null;
+  readonly previousWalletSigner: GatewayRequestSigner | null;
+  readonly priceAlertSigner: GatewayRequestSigner | null;
   readonly generation: number;
   readonly recovery: TradingSessionRecovery | null;
   readonly error: string | null;
-  readonly activate: () => Promise<void>;
+  readonly restorePreviousWallet: (() => Promise<void>) | null;
   readonly recover: () => Promise<void>;
   readonly retryRestore: () => void;
 };

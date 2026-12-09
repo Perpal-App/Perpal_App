@@ -64,7 +64,7 @@ export function usePhoenixPositionClose(input: {
   }, [scope, session.mainWalletAddress]);
 
   const close = useCallback(async (shown: PhoenixPosition, facts: LivePositionFacts, chartQuote?: ChartCloseQuote) => {
-    const signer = session.signer;
+    const signer = legacy ? session.previousWalletSigner : session.signer;
     const feePayer = session.mainWalletAddress;
     if (account === null || scope === null || feePayer === null || signer === null ||
         controller.current !== null || readClosingPosition(scope) !== null) return;

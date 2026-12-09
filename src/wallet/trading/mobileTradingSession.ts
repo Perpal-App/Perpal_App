@@ -14,7 +14,6 @@ const noSetupNeeded = async () => undefined;
 export function createMobileTradingSession(wallet: MobileWalletSession): TradingSession {
   const address = wallet.address;
   return {
-    activate: noSetupNeeded,
     address: null,
     error: null,
     feePayerSigner: async () => { throw new Error('No previous trading wallet.'); },
@@ -33,9 +32,12 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
         ? createWalletLegacyTransactionAuthority({ address, provider })
         : createWalletMultiAuthorityLegacySigner({ address, provider, coSignerAddress });
     },
+    previousWalletSigner: null,
+    priceAlertSigner: wallet.signer,
     recover: noSetupNeeded,
     recovery: null,
     retryRestore: () => undefined,
+    restorePreviousWallet: null,
     signer: wallet.signer,
     status: 'ready',
     versionedSigner: async (owner) => {

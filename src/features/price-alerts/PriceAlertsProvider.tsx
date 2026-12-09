@@ -19,7 +19,7 @@ import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 const REFRESH_MS = 60_000;
 const EMPTY: readonly PriceAlert[] = [];
-type AlertSession = ReturnType<typeof useTradingSession>['signer'];
+type AlertSession = ReturnType<typeof useTradingSession>['priceAlertSigner'];
 type AlertContext = {
   readonly alerts: readonly PriceAlert[];
   readonly loaded: boolean;
@@ -57,7 +57,7 @@ function importTriggeredAlerts(alerts: readonly PriceAlert[], scope: ReturnType<
 }
 
 export function PriceAlertsProvider({ children }: { readonly children: ReactNode }) {
-  const { signer, mainWalletAddress } = useTradingSession();
+  const { priceAlertSigner: signer, mainWalletAddress } = useTradingSession();
   const launchFinished = useLaunchMotion().phase === 'finished';
   const router = useRouter();
   const [loaded, setLoaded] = useState<{ signer: AlertSession; owner: string; alerts: readonly PriceAlert[] } | null>(null);

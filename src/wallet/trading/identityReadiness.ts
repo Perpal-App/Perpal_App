@@ -6,12 +6,34 @@ import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { hasPendingPhoenixWithdrawal } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage';
+import { readPriceAlerts } from '@/integrations/price-alerts/client';
 
 type IdentityReadinessInput = {
   readonly config: AppConfig;
   readonly signer: GatewayRequestSigner;
   readonly tradingWalletAddress: string;
 };
+
+/** A recovery on a new install only saves a derived wallet when there is prior use to recover. */
+export async function hasPreviousTradingWallet(input: IdentityReadinessInput): Promise<boolean> {
+  const results = await Promise.allSettled([
+    fetchFreshPhoenixPortfolio(input.config.perps.phoenixApiOrigin, input.tradingWalletAddress)
+      .then((portfolio) => portfolio.initialized),
+    signedSolanaRpc<unknown>({
+      method: 'getSignaturesForAddress',
+      params: [input.tradingWalletAddress, { limit: 1, commitment: 'confirmed' }],
+      rpcUrl: input.config.api.rpcUrl,
+      signer: input.signer,
+    }).then((signatures) => {
+      if (!Array.isArray(signatures)) throw new Error('Previous history unavailable.');
+      return signatures.length > 0;
+    }),
+    readPriceAlerts(input.signer).then((alerts) => alerts.length > 0),
+  ]);
+  if (results.some((result) => result.status === 'fulfilled' && result.value)) return true;
+  if (results.some((result) => result.status === 'rejected')) throw new Error('Previous wallet check failed.');
+  return false;
+}
 
 /** A recorded identity can only be replaced after its assets and pending operations are cleared. */
 export async function assertTradingWalletIdentityRetired(

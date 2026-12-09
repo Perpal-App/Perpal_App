@@ -38,7 +38,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
   readonly initialAsset: AlertAsset | undefined;
   readonly initialMode: 'setup' | 'manage';
 }) {
-  const { signer, mainWalletAddress } = useTradingSession();
+  const { priceAlertSigner: signer, mainWalletAddress } = useTradingSession();
   const { alerts, loaded, unavailable, refresh, openAsset, pushEnabled, setPushEnabled } = usePriceAlerts();
   const existing = initialAsset === undefined ? null : alerts.find((item) =>
     item.trigger === null && alertAssetKey(item.asset) === alertAssetKey(initialAsset)) ?? null;

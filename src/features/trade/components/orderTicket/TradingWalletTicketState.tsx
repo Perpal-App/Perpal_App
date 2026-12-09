@@ -15,7 +15,7 @@ export function TradingWalletTicketState(props: {
   const router = useRouter();
   if (isPreparing(props.status)) {
     return (
-      <View accessibilityLabel="Preparing your trading account" style={styles.state}>
+      <View accessibilityLabel="Loading wallet" style={styles.state}>
         <SkeletonText role="heading" width={dp(180)} />
         <SkeletonText role="bodyCompact" width="100%" />
       </View>
@@ -24,9 +24,9 @@ export function TradingWalletTicketState(props: {
   return (
     <View style={styles.state}>
       <Text accessibilityRole="header" style={styles.title}>Trade {props.baseAsset}</Text>
-      <Text style={styles.message}>Finish account setup to trade.</Text>
+      <Text style={styles.message}>Wallet access is unavailable.</Text>
       <Button
-        label={props.status === 'error' ? 'Retry setup' : 'Open profile'}
+        label={props.status === 'error' ? 'Retry' : 'Open profile'}
         onPress={props.status === 'error' ? props.onRetry : () => router.push('/(tabs)/account')}
       />
     </View>
@@ -34,10 +34,7 @@ export function TradingWalletTicketState(props: {
 }
 
 function isPreparing(status: TradingSessionStatus): boolean {
-  return status === 'waiting-for-wallet' ||
-    status === 'restoring' ||
-    status === 'inactive' ||
-    status === 'activating';
+  return status === 'waiting-for-wallet' || status === 'restoring';
 }
 
 const styles = StyleSheet.create({

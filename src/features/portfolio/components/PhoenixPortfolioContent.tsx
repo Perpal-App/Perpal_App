@@ -98,7 +98,8 @@ export function PhoenixPortfolioContent({
         style: 'destructive',
         onPress: () => {
           const account = legacy ? session.address : session.mainWalletAddress;
-          if (!config.ok || account === null || session.mainWalletAddress === null || session.signer === null) return;
+          const signer = legacy ? session.previousWalletSigner : session.signer;
+          if (!config.ok || account === null || session.mainWalletAddress === null || signer === null) return;
           const scopeToken = captureInAppNotificationScope();
           const stopCancelling = showAppProgressToast(`Cancelling ${order.symbol} order…`);
           void cancelPhoenixOrder({
@@ -108,7 +109,7 @@ export function PhoenixPortfolioContent({
             feePayer: session.mainWalletAddress,
             publicSigner: legacy ? session.feePayerSigner : session.phoenixSigner,
             orderId: order.orderId,
-            signer: session.signer,
+            signer,
             symbol: order.symbol,
           }).then((result) => {
             stopCancelling();
