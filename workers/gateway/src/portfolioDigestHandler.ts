@@ -1,0 +1,121 @@
+import {
+  DIGEST_HOUR_MS, DIGEST_WINDOW_MS,
+} from '../../../src/integrations/solana/portfolioDigestProtocol';
+import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
+import type { GatewayConfig, WorkerEnv } from './env';
+import { errorResponse } from './gatewayResponses';
+import { readPhoenixDigest, type DigestWallet } from './portfolioDigestPhoenix';
+import { loadDigestPrices } from './portfolioDigestPrices';
+import { assembleDigest } from './portfolioDigestReport';
+import { NATIVE_SOL_MINT, readDigestLedger } from './portfolioDigestSolana';
+import type { RequestState } from './requestState';
+
+const MAX_PRICED_ASSETS = 10;
+
+export async function handlePortfolioDigest(input: {
+  readonly config: GatewayConfig;
+  readonly env: WorkerEnv;
+  readonly payload: unknown;
+  readonly signal: AbortSignal;
+  readonly state: RequestState;
+  readonly bodyHash: string;
+  readonly traceId: string;
+}): Promise<{ readonly response: Response; readonly outcome: string; readonly upstreamMs?: number }> {
+  const reject = (status: number, code: string) => ({
+    response: errorResponse(status, code, 'Portfolio digest is unavailable.', input.traceId),
+    outcome: status === 400 ? 'rejected' : 'error',
+  });
+  const wallets = parseWallets(input.payload);
+  if (wallets === null) return reject(400, 'digest_invalid_wallet');
+  const provider = input.config.providers.find(({ id }) => id === 'helius');
+  const phoenixProgram = input.env.PHOENIX_PROGRAM_ID;
+  const collateralMint = input.config.collateralMint;
+  const phoenixOrigin = input.env.PHOENIX_API_ORIGIN;
+  if (!isSwapMint(phoenixProgram) || !isSwapMint(collateralMint) || !isHttpsOrigin(phoenixOrigin)) {
+    return reject(503, 'digest_unconfigured');
+  }
+  const started = performance.now();
+  const endAtMs = Math.floor((Date.now() - 120_000) / DIGEST_HOUR_MS) * DIGEST_HOUR_MS;
+  const startAtMs = endAtMs - DIGEST_WINDOW_MS;
+  const cacheKey = `digest:${endAtMs}:${input.bodyHash}`;
+  const lockKey = 'digest:in-flight';
+  try {
+    const cached = await input.state.get(cacheKey);
+    if (cached !== null) return { response: privateResponse(cached), outcome: 'cached' };
+    if (!await input.state.reserve(lockKey, input.traceId, 25)) return reject(429, 'digest_refreshing');
+  } catch {
+    return reject(503, 'digest_state_unavailable');
+  }
+
+  try {
+    const report = await loadReport({
+      env: input.env, signal: input.signal, wallets, provider, phoenixOrigin, phoenixProgram, collateralMint, startAtMs, endAtMs,
+    });
+    const body = JSON.stringify(report);
+    if (report.coverage === 'complete') await input.state.put(cacheKey, body, 120).catch(() => undefined);
+    return { response: privateResponse(body), outcome: report.coverage, upstreamMs: performance.now() - started };
+  } catch {
+    return reject(502, 'digest_unavailable');
+  } finally {
+    await input.state.release(lockKey, input.traceId).catch(() => undefined);
+  }
+}
+
+async function loadReport(input: {
+  readonly env: WorkerEnv;
+  readonly signal: AbortSignal;
+  readonly wallets: readonly DigestWallet[];
+  readonly provider: GatewayConfig['providers'][number] | undefined;
+  readonly phoenixOrigin: string;
+  readonly phoenixProgram: string;
+  readonly collateralMint: string;
+  readonly startAtMs: number;
+  readonly endAtMs: number;
+}) {
+  const { wallets, provider, phoenixOrigin, phoenixProgram, collateralMint, startAtMs, endAtMs } = input;
+  const window = { startAtMs, endAtMs, signal: AbortSignal.any([input.signal, AbortSignal.timeout(17_000)]) };
+  const phoenixRequest = Promise.all(wallets.map((wallet) => readPhoenixDigest({
+    ...window, wallet, origin: phoenixOrigin,
+  }).catch(() => ({ fills: null, equity: null }))));
+  const ledger = provider === undefined ? null : await readDigestLedger({
+    ...window, owners: wallets.map(({ owner }) => owner), provider, phoenixProgram, collateralMint,
+  }).catch(() => null);
+  const mints = ledger === null ? [] : [...new Set([NATIVE_SOL_MINT, collateralMint, ...ledger.end.keys(),
+    ...ledger.start.keys(), ...ledger.entries.flatMap(({ effects }) => [...effects.keys()]),
+  ])].slice(0, MAX_PRICED_ASSETS);
+  const prices = mints.length === 0 ? new Map() :
+    await loadDigestPrices({ ...window, env: input.env, mints }).catch(() => new Map());
+  return assembleDigest({
+    startAtMs, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger, prices, phoenix: await phoenixRequest,
+  });
+}
+
+function privateResponse(body: string): Response {
+  return new Response(body, { headers: { 'content-type': 'application/json', 'cache-control': 'private, no-store' } });
+}
+
+function parseWallets(value: unknown): readonly DigestWallet[] | null {
+  const body = value as { wallets?: unknown } | null;
+  if (body === null || typeof body !== 'object' || Object.keys(body).length !== 1 ||
+      !Array.isArray(body.wallets) || body.wallets.length < 1 || body.wallets.length > 2) return null;
+  const wallets: DigestWallet[] = [];
+  for (const item of body.wallets) {
+    const row = item as Partial<DigestWallet> | null;
+    if (row === null || typeof row !== 'object' || Object.keys(row).length !== 2 ||
+        !isSwapMint(row.owner) || !isSwapMint(row.trader) ||
+        wallets.some(({ owner, trader }) => owner === row.owner || trader === row.trader)) return null;
+    wallets.push({ owner: row.owner, trader: row.trader });
+  }
+  return wallets;
+}
+
+function isHttpsOrigin(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+

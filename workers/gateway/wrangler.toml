@@ -26,6 +26,8 @@ FED_MONETARY_NEWS_FEED_URL = "https://www.federalreserve.gov/feeds/press_monetar
 USD_ECONOMIC_CALENDAR_URL = "https://api.fxmacrodata.com/v1/calendar/usd"
 JUPITER_API_ORIGIN = "https://api.jup.ag"
 COINGECKO_API_ORIGIN = "https://pro-api.coingecko.com"
+PHOENIX_API_ORIGIN = "https://perp-api.phoenix.trade"
+PHOENIX_PROGRAM_ID = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
 # Fallback brand marks for CoinGecko DEX records that only include a name.
 POOL_PROVIDER_LOGOS = '{"raydium":"https://raw.githubusercontent.com/raydium-io/media-assets/master/logo.svg","stonkfun":"https://stonkfun.xyz/stonkfun-logo.png","orca":"https://dd.dexscreener.com/ds-data/dexes/orca.png","meteora":"https://dd.dexscreener.com/ds-data/dexes/meteora.png","pumpswap":"https://dd.dexscreener.com/ds-data/dexes/pumpswap.png","pump-fun":"https://dd.dexscreener.com/ds-data/dexes/pumpfun.png"}'
 EXPO_PUSH_ORIGIN = "https://exp.host"

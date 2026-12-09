@@ -38,6 +38,8 @@ export type WorkerEnv = {
   readonly USD_ECONOMIC_CALENDAR_URL?: string;
   readonly JUPITER_API_ORIGIN?: string;
   readonly COINGECKO_API_ORIGIN?: string;
+  readonly PHOENIX_API_ORIGIN?: string;
+  readonly PHOENIX_PROGRAM_ID?: string;
   readonly POOL_PROVIDER_LOGOS?: string;
   readonly EXPO_PUSH_ORIGIN?: string;
   readonly SWAP_ASSET_MINTS?: string;
@@ -69,6 +71,7 @@ export type GatewayConfig = {
   readonly cluster: ResolvedCluster;
   readonly perpsProviders: readonly ['phoenix'];
   readonly providers: readonly ProviderEndpoint[];
+  readonly collateralMint: string;
   readonly marketData: MarketDataConfig;
   readonly jupiter: {
     readonly origin: string;
@@ -426,6 +429,7 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
     cluster,
     perpsProviders: ['phoenix'],
     providers,
+    collateralMint: swapAssetMints.USDC,
     marketData,
     jupiter:
       jupiterApiKey.length === 0

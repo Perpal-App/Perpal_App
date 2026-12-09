@@ -1,0 +1,87 @@
+import { parseAmount } from '../../../src/domain/money/amount';
+import { DIGEST_HOUR_MS, DIGEST_USD_DECIMALS } from '../../../src/integrations/solana/portfolioDigestProtocol';
+import { resolveCoinGeckoConfig, type WorkerEnv } from './env';
+import { fetchDigestJson, NATIVE_SOL_MINT, record, type DigestQuantity } from './portfolioDigestSolana';
+
+const PRICE_DECIMALS = 18;
+const MAX_MARK_AGE = 3 * DIGEST_HOUR_MS;
+const PRICE_CACHE = 'perpal-digest-prices-v1';
+
+type Mark = { readonly atMs: number; readonly price: string };
+export type DigestPrices = ReadonlyMap<string, readonly Mark[]>;
+
+export function quoteUnits(value: unknown): bigint {
+  if (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER / 1_000_000) {
+    return parseAmount(value.toFixed(DIGEST_USD_DECIMALS), DIGEST_USD_DECIMALS).baseUnits;
+  }
+  if (typeof value !== 'string' || !/^-?\d{1,20}(?:\.\d{1,6})?$/u.test(value)) throw new Error('Invalid USD value.');
+  return parseAmount(value, DIGEST_USD_DECIMALS).baseUnits;
+}
+
+export function digestValue(prices: DigestPrices, mint: string, quantity: DigestQuantity, atMs: number): bigint | null {
+  if (quantity.units === 0n) return 0n;
+  const marks = prices.get(mint);
+  if (marks === undefined) return null;
+  const mark = marks.find((point) => point.atMs <= atMs && atMs - point.atMs <= MAX_MARK_AGE);
+  if (mark === undefined) return null;
+  const price = parseAmount(mark.price, PRICE_DECIMALS);
+  const scale = 10n ** BigInt(quantity.decimals + price.decimals - DIGEST_USD_DECIMALS);
+  const signedProduct = quantity.units * price.baseUnits;
+  const magnitude = signedProduct < 0n ? -signedProduct : signedProduct;
+  const value = (magnitude + scale / 2n) / scale;
+  return signedProduct < 0n ? -value : value;
+}
+
+export function valueSol(prices: DigestPrices, lamports: bigint, atMs: number): bigint | null {
+  return digestValue(prices, NATIVE_SOL_MINT, { units: lamports, decimals: 9 }, atMs);
+}
+
+export async function loadDigestPrices(input: {
+  readonly env: WorkerEnv;
+  readonly mints: readonly string[];
+  readonly startAtMs: number;
+  readonly endAtMs: number;
+  readonly signal: AbortSignal;
+}): Promise<DigestPrices> {
+  const config = resolveCoinGeckoConfig(input.env);
+  const cache = await caches.open(PRICE_CACHE);
+  const results = await Promise.allSettled(input.mints.map(async (mint) => {
+    const native = mint === NATIVE_SOL_MINT;
+    const url = new URL(native ? '/api/v3/coins/solana/market_chart/range'
+      : `/api/v3/onchain/networks/solana/tokens/${mint}/ohlcv/hour`, config.origin);
+    if (native) {
+      url.searchParams.set('vs_currency', 'usd');
+      url.searchParams.set('from', String((input.startAtMs - MAX_MARK_AGE) / 1000));
+      url.searchParams.set('to', String(input.endAtMs / 1000));
+    } else {
+      url.searchParams.set('currency', 'usd');
+      url.searchParams.set('aggregate', '1');
+      url.searchParams.set('limit', '174');
+      url.searchParams.set('before_timestamp', String(input.endAtMs / 1000 - 1));
+    }
+    const key = new Request(url);
+    const cached = await cache.match(key);
+    if (cached !== undefined) return [mint, await cached.json<Mark[]>()] as const;
+    const body = record(await fetchDigestJson(url, input.signal, { headers: {
+      accept: 'application/json',
+      ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
+    } }));
+    const raw = native ? body.prices : record(record(body.data).attributes).ohlcv_list;
+    if (!Array.isArray(raw) || raw.length > 400) throw new Error('Invalid price history.');
+    const marks = raw.flatMap((item): Mark[] => {
+      if (!Array.isArray(item) || !Number.isSafeInteger(item[0])) return [];
+      const atMs = native ? item[0] : item[0] * 1000 + DIGEST_HOUR_MS;
+      const value = native ? item[1] : item[4];
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value >= 1e15 ||
+          atMs > input.endAtMs || atMs < input.startAtMs - MAX_MARK_AGE) return [];
+      const price = value.toFixed(PRICE_DECIMALS);
+      return parseAmount(price, PRICE_DECIMALS).baseUnits === 0n ? [] : [{ atMs, price }];
+    }).sort((left, right) => right.atMs - left.atMs);
+    if (marks.length === 0) throw new Error('Missing market prices.');
+    await cache.put(key, new Response(JSON.stringify(marks), {
+      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=900' },
+    })).catch(() => undefined);
+    return [mint, marks] as const;
+  }));
+  return new Map(results.flatMap((entry) => entry.status === 'fulfilled' ? [entry.value] : []));
+}

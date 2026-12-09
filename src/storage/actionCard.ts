@@ -9,8 +9,9 @@ export type ActionCardKind = 'receive' | 'swap' | 'withdraw' | 'return-legacy' |
 
 type ActionCardRequest =
   | { readonly kind: 'swap'; readonly token?: SwapToken }
+  | { readonly kind: 'analysis'; readonly hideBalance?: boolean }
   | { readonly kind: 'price-alerts'; readonly asset?: AlertAsset; readonly mode?: 'setup' | 'manage' }
-  | { readonly kind: Exclude<ActionCardKind, 'swap' | 'price-alerts'> };
+  | { readonly kind: Exclude<ActionCardKind, 'swap' | 'analysis' | 'price-alerts'> };
 
 let current: ActionCardRequest | null = null;
 const listeners = new Set<() => void>();
@@ -26,6 +27,10 @@ export function subscribeActionCard(listener: () => void): () => void {
 
 export function openActionCard(kind: ActionCardKind): void {
   publish({ kind });
+}
+
+export function openPortfolioAnalysis(hideBalance: boolean): void {
+  publish({ kind: 'analysis', hideBalance });
 }
 
 export function openTokenSwap(token: SwapToken): void {

@@ -46,6 +46,7 @@ export function GlobalActivityTracker({
   account,
   apiOrigin,
   header,
+  initialFilter = 'all',
   onOpenItem,
   phoenixProgramId,
   mainAccount,
@@ -55,10 +56,12 @@ export function GlobalActivityTracker({
   signer,
   usdcMint,
   usdtMint,
+  window,
 }: {
   readonly account: string;
   readonly apiOrigin: string;
   readonly header: ReactNode;
+  readonly initialFilter?: ActivityFilter;
   readonly onOpenItem: (item: ActivityItem) => void;
   readonly phoenixProgramId: string;
   readonly mainAccount: string | null;
@@ -69,6 +72,7 @@ export function GlobalActivityTracker({
   readonly signer: GatewayRequestSigner | null;
   readonly usdcMint: string;
   readonly usdtMint: string;
+  readonly window?: { readonly from: number; readonly to: number };
 }) {
   const remote = usePhoenixActivity(apiOrigin, account);
   const wallet = useSolanaWalletActivity({
@@ -86,7 +90,7 @@ export function GlobalActivityTracker({
     readInAppNotifications,
     readInAppNotifications,
   );
-  const [filter, setFilter] = useState<ActivityFilter>('all');
+  const [filter, setFilter] = useState<ActivityFilter>(initialFilter);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [prepared, setPrepared] = useState<{ readonly account: string; readonly items: readonly ActivityItem[] } | null>(null);
@@ -118,10 +122,11 @@ export function GlobalActivityTracker({
   const current = prepared?.account === account ? prepared : null;
   const items = current?.items ?? NO_ACTIVITY;
   const visible = useMemo(() => {
-    if (filter === 'all' && deferredQuery.trim() === '') return items;
+    if (filter === 'all' && deferredQuery.trim() === '' && window === undefined) return items;
     const matches = activityQueryMatcher(deferredQuery);
-    return items.filter((item) => (filter === 'all' || item.kind === filter) && matches(item));
-  }, [deferredQuery, filter, items]);
+    return items.filter((item) => (window === undefined || (item.createdAtMs >= window.from && item.createdAtMs < window.to)) &&
+      (filter === 'all' || item.kind === filter) && matches(item));
+  }, [deferredQuery, filter, items, window]);
   // Each row's day header worked out once per list, not per render: the row renderer no longer depends on
   // the list, so a refresh that changes one row does not hand every row a new renderer and redraw it.
   const rows = useMemo(() => {

@@ -1,4 +1,4 @@
-import { useNavigation, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -11,6 +11,7 @@ import { ActivityDetailsCard } from '@/features/portfolio/components/ActivityDet
 import type { ActivityItem } from '@/features/portfolio/components/activityItems';
 import { GlobalActivityTracker } from '@/features/portfolio/components/GlobalActivityTracker';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
+import { DIGEST_WINDOW_MS } from '@/integrations/solana/portfolioDigestProtocol';
 import { privateIdentifier } from '@/storage/privateIdentifier';
 import { colors, layout, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
@@ -28,6 +29,11 @@ const ROWS_FALLBACK_MS = 360;
 export function HistoryScreen() {
   const router = useRouter();
   const navigation = useNavigation();
+  const params = useLocalSearchParams<{ filter?: string; from?: string; to?: string }>();
+  const from = Number(params.from);
+  const to = Number(params.to);
+  const window = useMemo(() => Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
+    from > 0 && to - from === DIGEST_WINDOW_MS ? { from, to } : undefined, [from, to]);
   // The list's rows are drawn once the push has landed, not during it: building a screenful of rows
   // while the screen is zooming in is what cost frames. The header and placeholders draw at once.
   const [rowsReady, setRowsReady] = useState(false);
@@ -97,6 +103,7 @@ export function HistoryScreen() {
             account={owner}
             apiOrigin={config.value.perps.phoenixApiOrigin}
             header={header}
+            initialFilter={params.filter === 'trade' ? 'trade' : 'all'}
             key={historyScope}
             onOpenItem={openItem}
             mainAccount={session.mainWalletAddress}
@@ -107,6 +114,7 @@ export function HistoryScreen() {
             signer={session.signer}
             usdcMint={config.value.perps.usdcMint}
             usdtMint={config.value.perps.usdtMint}
+            {...(window === undefined ? {} : { window })}
           />
         ) : (
           <>

@@ -52,6 +52,10 @@ export class GatewayRequestState extends DurableObject<unknown> {
     this.ctx.storage.sql.exec('DELETE FROM request_state WHERE key = ?', key);
   }
 
+  async release(key: string, value: string): Promise<void> {
+    this.ctx.storage.sql.exec('DELETE FROM request_state WHERE key = ? AND value = ?', key, value);
+  }
+
   override async alarm(): Promise<void> {
     this.nextAlarmAt = null;
     this.ctx.storage.sql.exec('DELETE FROM request_state WHERE expires_at <= ?', Date.now());

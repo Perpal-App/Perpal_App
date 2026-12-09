@@ -159,6 +159,7 @@ The chart is native (`src/features/trade/components/chart/`): a static SVG line 
 | `POST /v1/swap/quote` | Signed | Jupiter quote for the selected mint pair |
 | `POST /v1/swap/build` | Signed | Jupiter swap route |
 | `POST /v1/swap/exit-quote` | Signed | Read-only Jupiter estimate for selling the reviewed SOL amount back to USDC |
+| `POST /v1/portfolio/digest` | Signed | Seven-day performance from Helius archive, CoinGecko USD prices, and Phoenix equity and collateral history |
 | `POST /v1/telemetry` | Signed | Client telemetry into Workers Analytics Engine |
 | `/v1/token-prices` | Public | Jupiter USD prices |
 | `/v1/sentiment/fear-greed` | Public | Fear and Greed index |

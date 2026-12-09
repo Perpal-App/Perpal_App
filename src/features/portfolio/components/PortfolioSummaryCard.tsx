@@ -14,7 +14,7 @@ import type { WalletBalances } from '@/features/account/hooks/useWalletBalances'
 import { BalanceFigure } from '@/features/portfolio/components/BalanceFigure';
 import { WalletNoteArt } from '@/features/portfolio/components/WalletNoteArt';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import { openActionCard } from '@/storage/actionCard';
+import { openActionCard, openPortfolioAnalysis } from '@/storage/actionCard';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
@@ -73,11 +73,11 @@ export function PortfolioSummaryCard({
       <WalletNoteArt />
       <View style={styles.top}>
         <PressableScale
-          accessibilityHint="Shows where your balance is held"
+          accessibilityHint="Shows what moved your balance and where it is held"
           accessibilityLabel="Portfolio analysis"
           accessibilityRole="button"
           hitSlop={KEY_HIT_SLOP}
-          onPress={() => openActionCard('analysis')}
+          onPress={() => openPortfolioAnalysis(hidden)}
           pressedScale={0.92}
           style={styles.key}
         >

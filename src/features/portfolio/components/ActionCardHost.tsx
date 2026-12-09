@@ -71,6 +71,7 @@ export function ActionCardHost() {
         )
         : <ActionCardBody
             closing={request === null}
+            hideAnalysisBalance={shown.kind === 'analysis' && shown.hideBalance === true}
             kind={shown.kind}
             swapRecovery={swapRecovery}
             token={shown.kind === 'swap' ? shown.token : undefined}
@@ -80,9 +81,10 @@ export function ActionCardHost() {
 }
 
 /** Mounted only while a card is shown, so balances load only for an open card. */
-function ActionCardBody({ closing, kind, swapRecovery, token }: {
+function ActionCardBody({ closing, hideAnalysisBalance, kind, swapRecovery, token }: {
   /** The card is on its way out (its content is kept through the exit). */
   readonly closing: boolean;
+  readonly hideAnalysisBalance: boolean;
   readonly kind: ActionCardKind;
   readonly swapRecovery: WalletSwapRecovery;
   readonly token: SwapToken | undefined;
@@ -102,7 +104,7 @@ function ActionCardBody({ closing, kind, swapRecovery, token }: {
   });
 
   if (kind === 'receive') return <ReceivePanel />;
-  if (kind === 'analysis') return <PortfolioAnalysisPanel balances={wallet.balances} closing={closing} />;
+  if (kind === 'analysis') return <PortfolioAnalysisPanel balances={wallet.balances} closing={closing} hidden={hideAnalysisBalance} />;
   if (kind === 'swap') {
     return <WalletSwapPanel balances={wallet.balances} initialToken={token} key={token?.mint ?? 'swap'} recovery={swapRecovery} />;
   }

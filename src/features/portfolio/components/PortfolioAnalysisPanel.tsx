@@ -19,6 +19,7 @@ import { amountFromBaseUnits, formatDetailedUsd } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { listHoldings } from '@/features/portfolio/components/AssetList';
 import { portfolioBreakdown, type BreakdownSlice } from '@/features/portfolio/components/portfolioBreakdown';
+import { PortfolioDigestSection } from '@/features/portfolio/components/PortfolioDigestSection';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
@@ -49,10 +50,11 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
  * rise in one after another. Closing runs it back, quicker. Dash props of a few small SVG circles,
  * transform and opacity, all on the UI thread; still under reduce motion.
  */
-export function PortfolioAnalysisPanel({ balances, closing = false }: {
+export function PortfolioAnalysisPanel({ balances, closing = false, hidden = false }: {
   readonly balances: WalletBalances | null;
   /** The card is leaving: the chart winds back as it goes. */
   readonly closing?: boolean;
+  readonly hidden?: boolean;
 }) {
   const config = readAppConfig();
   const session = useTradingSession();
@@ -69,7 +71,10 @@ export function PortfolioAnalysisPanel({ balances, closing = false }: {
   return (
     <View style={styles.panel}>
       <Text accessibilityRole="header" style={styles.title}>Portfolio analysis</Text>
-      {breakdown === null ? <Loading /> : (
+      {hidden ? <Text style={styles.empty}>Balance hidden</Text> : (
+        <PortfolioDigestSection active={!closing} metadata={balances?.tokenMetadata} />
+      )}
+      {hidden ? null : breakdown === null ? <Loading /> : (
         <>
           <Ring progress={progress} slices={breakdown.slices} total={breakdown.totalBaseUnits} />
           {breakdown.slices.length === 0 ? (

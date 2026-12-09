@@ -1,5 +1,6 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
 import { PRICE_ALERTS_OPERATION, PRICE_ALERTS_PATH } from '../../../src/integrations/price-alerts/protocol';
+import { PORTFOLIO_DIGEST_OPERATION, PORTFOLIO_DIGEST_PATH } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { SWAP_EXIT_QUOTE_OPERATION, WALLET_SWAP_QUOTE_OPERATION } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import {
   ConfigurationError,
@@ -41,6 +42,7 @@ import {
 } from './gatewayResponses';
 import { handleSignedAction, signedActionOperation } from './signedActionRouter';
 import { handlePriceAlerts } from './priceAlertsHandler';
+import { handlePortfolioDigest } from './portfolioDigestHandler';
 import { PRICE_ALERTS_OBJECT } from './priceAlertsState';
 
 const MAX_RPC_BODY_BYTES = 256 * 1024;
@@ -173,7 +175,8 @@ export default {
       );
     }
 
-    const actionOperation = url.pathname === PRICE_ALERTS_PATH ? PRICE_ALERTS_OPERATION : signedActionOperation(url.pathname);
+    const actionOperation = url.pathname === PRICE_ALERTS_PATH ? PRICE_ALERTS_OPERATION
+      : url.pathname === PORTFOLIO_DIGEST_PATH ? PORTFOLIO_DIGEST_OPERATION : signedActionOperation(url.pathname);
     if (actionOperation === undefined && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
       return complete(
         errorResponse(404, 'not_found', 'Unknown route.', traceId),
@@ -266,6 +269,7 @@ export default {
     const authStarted = performance.now();
     const isSwapRead = actionOperation === WALLET_SWAP_QUOTE_OPERATION ||
       actionOperation === SWAP_EXIT_QUOTE_OPERATION || actionOperation === 'swap.build';
+    const cancelable = isSwapRead || actionOperation === PORTFOLIO_DIGEST_OPERATION;
     const authStages: Record<string, number> = {};
     const auth = await authenticateRequest({
       body: bodyResult.body,
@@ -273,7 +277,7 @@ export default {
       nowMs: Date.now(),
       operation,
       request,
-      ...(isSwapRead ? { signal: request.signal, timings: authStages } : {}),
+      ...(cancelable ? { signal: request.signal, timings: authStages } : {}),
       security: {
         state: env.REQUEST_STATE,
         rateLimiter: env.RATE_LIMITER,
@@ -289,7 +293,8 @@ export default {
           auth.code,
           auth.code === 'state_unavailable' ? 'Gateway security state is unavailable.'
             : auth.code === 'rate_limited' ? 'Too many requests.'
-              : auth.code === 'request_cancelled' ? 'Swap request cancelled.' : 'Request authorization failed.',
+              : auth.code === 'request_cancelled' ? (isSwapRead ? 'Swap request cancelled.' : 'Request cancelled.')
+                : 'Request authorization failed.',
           traceId,
         ),
         'rejected',
@@ -310,6 +315,15 @@ export default {
     }
 
     if (actionOperation !== undefined) {
+      if (actionOperation === PORTFOLIO_DIGEST_OPERATION) {
+        const result = await handlePortfolioDigest({
+          config, env, payload: bodyResult.payload, signal: request.signal, traceId, state: auth.state, bodyHash: auth.bodyHash,
+        });
+        return complete(result.response, result.outcome, operation, {
+          auth: authDuration, ...authStages,
+          ...(result.upstreamMs === undefined ? {} : { upstream: result.upstreamMs }),
+        });
+      }
       const result = actionOperation === PRICE_ALERTS_OPERATION
         ? { ...await handlePriceAlerts({
             env, payload: bodyResult.payload, traceId, owner: auth.actorHash, bodyHash: auth.bodyHash,
