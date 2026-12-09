@@ -1,6 +1,7 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { usePrivyAuth } from '@/integrations/privy/usePrivyAuth';
 import { readProfileName, subscribeProfileName } from '@/storage/profileName';
+import { readOrRecordProfileJoin } from '@/storage/profileStats';
 import { useMobileWalletSession } from './MobileWalletSessionProvider';
 
 /** Shown wherever the person's name goes until they have one: a new wallet sign-in has none. */
@@ -21,13 +22,27 @@ export function useAppAuth() {
     : privy.accountId === null ? null : `privy:${privy.accountId}`;
   const readChosen = useCallback(() => readProfileName(accountKey), [accountKey]);
   const chosen = useSyncExternalStore(subscribeProfileName, readChosen, readChosen);
+  const isAuthenticated = mobile.session !== null || (mobile.ready && privy.isAuthenticated);
+  const providerJoinedAtMs = mobile.session === null ? privy.profile.joinedAtMs : null;
+  const [localJoin, setLocalJoin] = useState<{ accountKey: string; joinedAtMs: number } | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || accountKey === null || providerJoinedAtMs !== null) return;
+    const joinedAtMs = readOrRecordProfileJoin(accountKey);
+    if (joinedAtMs !== null) setLocalJoin({ accountKey, joinedAtMs });
+  }, [accountKey, isAuthenticated, providerJoinedAtMs]);
+
+  const joinedAtMs = providerJoinedAtMs ?? (
+    isAuthenticated && localJoin !== null && localJoin.accountKey === accountKey ? localJoin.joinedAtMs : null
+  );
+
   if (mobile.session !== null) {
     const name = chosen;
     return {
       isReady: true,
       isAuthenticated: true,
       initializationError: null,
-      profile: { name, joinedAtMs: null },
+      profile: { name, joinedAtMs },
       displayName: name ?? FALLBACK_PROFILE_NAME,
       accountKey,
       logout: mobile.disconnect,
@@ -37,9 +52,9 @@ export function useAppAuth() {
   const name = chosen ?? privy.profile.name;
   return {
     isReady: mobile.ready && privy.isReady,
-    isAuthenticated: mobile.ready && privy.isAuthenticated,
+    isAuthenticated,
     initializationError: mobile.ready ? privy.initializationError : null,
-    profile: { ...privy.profile, name },
+    profile: { name, joinedAtMs },
     displayName: name ?? FALLBACK_PROFILE_NAME,
     accountKey,
     logout: privy.logout,

@@ -145,9 +145,10 @@ function readProfile(
   const name = social?.name?.trim()
     ?? (handle?.username ? `@${handle.username}` : null)
     ?? (typeof email?.address === 'string' ? email.address.split('@')[0] ?? null : null);
+  const joinedAtMs = typeof user.created_at === 'number' ? user.created_at * 1_000 : 0;
   return {
     name: name !== null && name.length > 0 ? name : null,
-    joinedAtMs: typeof user.created_at === 'number' ? user.created_at * 1000 : null,
+    joinedAtMs: joinedAtMs > 0 && Number.isFinite(new Date(joinedAtMs).getTime()) ? joinedAtMs : null,
   };
 }
 
