@@ -19,9 +19,12 @@ const ANDROID_PACKAGE = 'com.perpal.app';
 const URL_SCHEME = 'perpal';
 
 // Surface-level brand colors only. Semantic design tokens live in the app.
-const BACKGROUND = '#0B0D10';
 // Match colors.launchBackdrop so the system splash and the first React frame blend.
 const LAUNCH_BACKGROUND = '#A78BFA';
+/** The app icon gradient's violet foot (`assets/appIcon`), behind the Android adaptive foreground. */
+const ICON_BACKGROUND = '#9B5AFF';
+/** The brand violet (`light.solid`): Android tints the notification's small icon and app name with it. */
+const NOTIFICATION_ACCENT = '#7F45EC';
 
 /**
  * Every font the app is allowed to render, embedded natively at build time so
@@ -64,7 +67,8 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
   orientation: 'default',
   userInterfaceStyle: 'light',
   // New architecture is always enabled on SDK 57; the config key no longer exists.
-  icon: './assets/icon.png',
+  // The app icon: the Perpal "P" on its violet gradient (`assets/appIcon`, exported per platform).
+  icon: './assets/appIcon/apple-devices/AppIcon.appiconset/icon-ios-1024x1024.png',
   ios: {
     bundleIdentifier: IOS_BUNDLE_IDENTIFIER,
     supportsTablet: false,
@@ -76,9 +80,12 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
     package: ANDROID_PACKAGE,
     ...androidGoogleServices(projectRoot),
     predictiveBackGestureEnabled: false,
+    icon: './assets/appIcon/android/playstore-icon.png',
+    // The foreground is the full icon, gradient and "P", edge to edge; the background is its own violet
+    // foot, so a launcher that shows past the foreground's edge shows the same colour.
     adaptiveIcon: {
-      foregroundImage: './assets/adaptive-icon-foreground.png',
-      backgroundColor: BACKGROUND,
+      foregroundImage: './assets/appIcon/android/mipmap-xxxhdpi/ic_launcher_foreground.png',
+      backgroundColor: ICON_BACKGROUND,
     },
   },
   updates: {
@@ -90,7 +97,16 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-asset',
     'expo-image',
-    ['expo-notifications', { defaultChannel: 'price-alerts' }],
+    [
+      'expo-notifications',
+      {
+        defaultChannel: 'price-alerts',
+        // Android draws a notification's small icon as a silhouette: the "P" alone, white on transparent,
+        // traced from the app icon, so the status bar and the notification show the mark, not a grey square.
+        icon: './assets/appIcon/android/notification-icon.png',
+        color: NOTIFICATION_ACCENT,
+      },
+    ],
     [
       'expo-navigation-bar',
       {
