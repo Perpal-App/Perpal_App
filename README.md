@@ -14,6 +14,12 @@ npx solana-mobile@latest create perpal-seeker --template expo-web3js-wallet --pm
 
 The untouched scaffold is commit `6aac72cf143a78815e0aedf52e1ff47873d05c4d`. The template’s Expo Router entry loads Perpal’s existing crypto initialization. Perpal supplies the screens, MWA signing adapter, Expo SDK 57 dependencies, Android package, and mainnet gateway configuration. [License for the scaffold](licenses/solana-mobile-scaffold.txt).
 
+## How Solana Mobile is used
+
+On Android, **Connect wallet** opens the external wallet through Mobile Wallet Adapter and requests a Sign In With Solana message. The signature binds the selected account to Perpal’s configured origin, Solana mainnet, and a short-lived one-time challenge. Perpal verifies it on the device before opening the app. Wallets that use MWA’s message-signing compatibility path may show two prompts. The sign-in works with an unfunded wallet and costs no network fee.
+
+The selected wallet remains the signer for swaps, sends, and Phoenix transactions. Sign-in approval and transaction approval are separate. Google and X sign-in use Privy.
+
 ## Features
 
 - Connect an existing Solana wallet on Android, or sign in with Google or X to use a Privy wallet.

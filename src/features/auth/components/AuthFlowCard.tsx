@@ -165,7 +165,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
     } catch (cause) {
       const code = cause instanceof Error && 'code' in cause ? cause.code : null;
       if (code === 'ERROR_WALLET_NOT_FOUND') setMessage('Install a Solana wallet.');
-      else if (code !== 'ERROR_ASSOCIATION_CANCELLED' && code !== -1) {
+      else if (code !== 'ERROR_ASSOCIATION_CANCELLED' && code !== -1 && code !== -3) {
         setMessage('Wallet didn’t connect. Retry.');
       }
     } finally {

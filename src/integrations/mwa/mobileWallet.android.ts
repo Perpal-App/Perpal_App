@@ -8,13 +8,16 @@ import { base58, base64 } from '@scure/base';
 import { TurboModuleRegistry } from 'react-native';
 
 import {
+  configuredMobileWalletOrigin,
   MobileWalletReconnectError,
   parseWalletGrant,
   type MobileWalletGrant,
 } from './mobileWalletGrant';
+import { createMobileWalletSignInPayload, mobileWalletChain, verifyMobileWalletSignIn } from './mobileWalletSignIn';
 
-const identity = { name: 'Perpal' };
-const chain = 'solana:mainnet';
+function appIdentity(origin: string) {
+  return { name: 'Perpal', uri: origin };
+}
 
 export const mobileWalletSupported = TurboModuleRegistry.get('SolanaMobileWalletAdapter') !== null;
 
@@ -24,20 +27,26 @@ function walletAddress(encoded: string): string {
   return base58.encode(publicKey);
 }
 
-function grantFrom(result: AuthorizationResult, address: string, walletUri?: string) {
+function grantFrom(result: AuthorizationResult, address: string, signInOrigin: string, walletUri?: string) {
   return parseWalletGrant({
     address,
     token: result.auth_token,
+    signInOrigin,
     walletUri: result.wallet_uri_base || walletUri,
   });
 }
 
 export async function connectMobileWallet(): Promise<MobileWalletGrant> {
+  const origin = configuredMobileWalletOrigin();
   return transact(async (wallet) => {
-    const authorization = await wallet.authorize({ chain, identity });
-    const account = authorization.accounts[0];
-    if (account === undefined) throw new Error('Select a wallet account.');
-    return grantFrom(authorization, walletAddress(account.address));
+    const payload = createMobileWalletSignInPayload(origin);
+    // The installed MWA SDK uses signMessages in this session if the wallet lacks native SIWS.
+    const authorization = await wallet.authorize({
+      chain: mobileWalletChain,
+      identity: appIdentity(origin),
+      sign_in_payload: payload,
+    });
+    return grantFrom(authorization, verifyMobileWalletSignIn(authorization, payload), origin);
   });
 }
 
@@ -46,12 +55,13 @@ export async function signMobileWalletTransaction(
   transaction: Uint8Array,
   onAuthorized: (grant: MobileWalletGrant) => Promise<void>,
 ): Promise<Uint8Array> {
+  if (grant.signInOrigin !== configuredMobileWalletOrigin()) throw new MobileWalletReconnectError();
   return transact(async (wallet) => {
     const result = await wallet.authorize({
       addresses: [base64.encode(base58.decode(grant.address))],
       auth_token: grant.token,
-      chain,
-      identity,
+      chain: mobileWalletChain,
+      identity: appIdentity(grant.signInOrigin),
     }).catch((cause: unknown) => {
       if (errorCode(cause) === SolanaMobileWalletAdapterProtocolErrorCode.ERROR_AUTHORIZATION_FAILED) {
         throw new MobileWalletReconnectError();
@@ -62,7 +72,7 @@ export async function signMobileWalletTransaction(
     if (!result.accounts.some((account) => walletAddress(account.address) === grant.address)) {
       throw new MobileWalletReconnectError();
     }
-    await onAuthorized(grantFrom(result, grant.address, grant.walletUri));
+    await onAuthorized(grantFrom(result, grant.address, grant.signInOrigin, grant.walletUri));
 
     try {
       const { signed_payloads: [signed] } = await wallet.signTransactions({

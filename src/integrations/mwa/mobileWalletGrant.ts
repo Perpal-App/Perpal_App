@@ -1,8 +1,11 @@
 import { PublicKey } from '@solana/web3.js';
 
+import { readAppConfig } from '@/config/appConfig';
+
 export type MobileWalletGrant = {
   readonly address: string;
   readonly token: string;
+  readonly signInOrigin: string;
   readonly walletUri?: string;
 };
 
@@ -12,10 +15,17 @@ export class MobileWalletReconnectError extends Error {
   }
 }
 
+export function configuredMobileWalletOrigin(): string {
+  const config = readAppConfig();
+  if (!config.ok) throw new Error('Wallet access unavailable.');
+  return new URL(config.value.api.origin).origin;
+}
+
 export function parseWalletGrant(value: unknown): MobileWalletGrant {
   if (typeof value !== 'object' || value === null ||
       !('address' in value) || typeof value.address !== 'string' ||
-      !('token' in value) || typeof value.token !== 'string' || value.token.length === 0) {
+      !('token' in value) || typeof value.token !== 'string' || value.token.length === 0 ||
+      !('signInOrigin' in value) || value.signInOrigin !== configuredMobileWalletOrigin()) {
     throw new MobileWalletReconnectError();
   }
 
@@ -28,6 +38,7 @@ export function parseWalletGrant(value: unknown): MobileWalletGrant {
   return {
     address,
     token: value.token,
+    signInOrigin: value.signInOrigin,
     ...(uri?.protocol === 'https:' && !uri.username && !uri.password
       ? { walletUri: uri.href }
       : {}),
