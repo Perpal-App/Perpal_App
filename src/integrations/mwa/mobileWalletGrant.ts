@@ -4,7 +4,8 @@ import { readAppConfig } from '@/config/appConfig';
 
 export type MobileWalletGrant = {
   readonly address: string;
-  readonly token: string;
+  /** A wallet can revoke transaction access independently of the verified Perpal sign-in. */
+  readonly token: string | null;
   readonly signInOrigin: string;
   readonly walletUri?: string;
 };
@@ -24,7 +25,7 @@ export function configuredMobileWalletOrigin(): string {
 export function parseWalletGrant(value: unknown): MobileWalletGrant {
   if (typeof value !== 'object' || value === null ||
       !('address' in value) || typeof value.address !== 'string' ||
-      !('token' in value) || typeof value.token !== 'string' || value.token.length === 0 ||
+      !('token' in value) || (value.token !== null && (typeof value.token !== 'string' || value.token.length === 0)) ||
       !('signInOrigin' in value) || value.signInOrigin !== configuredMobileWalletOrigin()) {
     throw new MobileWalletReconnectError();
   }

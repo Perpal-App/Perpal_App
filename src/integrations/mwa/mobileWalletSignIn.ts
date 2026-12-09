@@ -21,7 +21,7 @@ export function createMobileWalletSignInPayload(origin: string) {
   };
 }
 
-function normalizeBase64(value: string): string {
+export function normalizeMobileWalletBase64(value: string): string {
   return value.replace(/-/gu, '+').replace(/_/gu, '/').replace(/=+$/u, '');
 }
 
@@ -39,17 +39,17 @@ export function verifyMobileWalletSignIn(
       throw new Error('Invalid sign-in proof.');
     }
 
-    const encodedKey = normalizeBase64(result.address);
+    const encodedKey = normalizeMobileWalletBase64(result.address);
     const publicKey = base64nopad.decode(encodedKey);
     if (publicKey.length !== 32 || !authorization.accounts.some(
-      (account) => normalizeBase64(account.address) === encodedKey,
+      (account) => normalizeMobileWalletBase64(account.address) === encodedKey,
     )) throw new Error('The signed account is unauthorized.');
 
     const address = base58.encode(publicKey);
     if (!verifySignIn(payload, {
       account: { address, publicKey, chains: [mobileWalletChain], features: [] },
-      signedMessage: base64nopad.decode(normalizeBase64(result.signed_message)),
-      signature: base64nopad.decode(normalizeBase64(result.signature)),
+      signedMessage: base64nopad.decode(normalizeMobileWalletBase64(result.signed_message)),
+      signature: base64nopad.decode(normalizeMobileWalletBase64(result.signature)),
     })) throw new Error('Invalid sign-in signature.');
 
     return address;

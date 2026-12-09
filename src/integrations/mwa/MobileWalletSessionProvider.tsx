@@ -63,15 +63,12 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
           });
           if (active.current !== wallet) throw new MobileWalletReconnectError();
           return signed;
-        } catch (cause) {
-          if (cause instanceof MobileWalletReconnectError && active.current === wallet) await close();
-          throw cause;
         } finally {
           busy.current = false;
         }
       },
     });
-  }, [close]);
+  }, []);
 
   useEffect(() => {
     if (!mobileWalletSupported) return;
