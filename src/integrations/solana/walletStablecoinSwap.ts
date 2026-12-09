@@ -5,6 +5,7 @@ import { PublicKey } from '@solana/web3.js';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { logTradeTiming } from '@/integrations/observability/tradeTiming';
 import {
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
@@ -131,7 +132,7 @@ export async function submitWalletStablecoinSwap(input: {
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
   readonly transactionAuthority: () => Promise<VersionedTransactionAuthority>;
-  readonly onCheckpoint?: (signature: string) => void;
+  readonly onCheckpoint?: (signature: string, signedAtMs: number) => void;
 }): Promise<SubmittedTransactionResult> {
   const { plan } = input;
   if (Date.now() >= plan.expiresAtMs) throw expiredQuote();
@@ -147,10 +148,14 @@ export async function submitWalletStablecoinSwap(input: {
   });
 
   let signedSignature: string | null = null;
+  let signedAtMs: number | null = null;
+  let acknowledged = false;
   try {
-    return await signAndSubmitVersionedTransaction({
+    const result = await signAndSubmitVersionedTransaction({
       idempotencyKey: plan.idempotencyKey,
       onSigned: async (signature, signedTransactionBase64) => {
+        const verifiedAtMs = performance.now();
+        signedAtMs = verifiedAtMs;
         await writePendingTradeAction({
           amountBaseUnits: plan.amountBaseUnits.toString(),
           expiresAtMs: plan.expiresAtMs,
@@ -161,15 +166,15 @@ export async function submitWalletStablecoinSwap(input: {
           provider: 'wallet',
           signature,
           signedTransactionBase64,
+          skipBroadcastPreflight: true,
           updatedAtMs: Date.now(),
           version: 1,
         });
         signedSignature = signature;
-        input.onCheckpoint?.(signature);
+        input.onCheckpoint?.(signature, verifiedAtMs);
       },
       operationLabel: 'wallet token swap',
       owner: plan.owner,
-      preflightInSend: true,
       providerMaxRetries: null,
       rpcUrl: input.rpcUrl,
       signer: input.requestSigner,
@@ -179,11 +184,18 @@ export async function submitWalletStablecoinSwap(input: {
       validateBeforeSigning: () => beforeQuoteExpires(plan.expiresAtMs, () => verifySwapForSigning(input)),
       waitForConfirmation: false,
     });
+    acknowledged = result.status === 'submitted';
+    return result;
   } catch (cause) {
     // A lost relay or storage reply cannot tell us what happened to the signed transaction.
     // Recovery consults the durable checkpoint and never asks for another signature.
     if (signedSignature === null) throw cause;
     return { signature: signedSignature, status: 'unknown' };
+  } finally {
+    if (signedAtMs !== null) {
+      logTradeTiming({ action: 'swap', provider: 'wallet', traceId: plan.idempotencyKey },
+        'signed_to_acknowledgement', signedAtMs, acknowledged ? 'ok' : signedSignature === null ? 'error' : 'unknown');
+    }
   }
 }
 

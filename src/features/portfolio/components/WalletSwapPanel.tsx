@@ -72,7 +72,7 @@ export function WalletSwapPanel({
   } | null>(null);
   const recentQuotes = useRecentWalletSwapQuotes();
   const [submitting, setSubmitting] = useState(false);
-  const submitInFlight = useRef(false);
+  const submitInFlight = useRef<{ sending: boolean; acknowledged: boolean } | null>(null);
   const submittedSignature = useRef<string | null>(null);
   // The plan being swapped, held on screen from the tap until the swap is settled. While it signs and
   // confirms, the balances move and the build is paused, and without this the quote, the receive figure
@@ -82,6 +82,8 @@ export function WalletSwapPanel({
   useEffect(() => {
     if (recovery.confirmedSignature === null || recovery.confirmedSignature !== submittedSignature.current) return;
     submittedSignature.current = null;
+    submitInFlight.current = null;
+    setSubmitting(false);
     previousDirection.current = null;
     setAmount('');
     setAmountMode('exact');
@@ -264,36 +266,45 @@ export function WalletSwapPanel({
     if (!canSwap || submitInFlight.current || plan === null || plan.owner !== owner ||
       !config.ok || session.signer === null || swapDeadline === null ||
       swapDeadline <= Date.now() || recovery.isBlocked()) return;
-    const relay = { sending: true };
-    submitInFlight.current = true;
+    const relay = { sending: true, acknowledged: false };
+    let checkpointed = false;
+    submitInFlight.current = relay;
     recovery.startProgress();
     setHeldPlan(plan);
     setSubmitting(true);
     Keyboard.dismiss();
     try {
-      await submitWalletStablecoinSwap({
+      const result = await submitWalletStablecoinSwap({
         plan,
         requestSigner: session.signer,
         rpcUrl: config.value.api.rpcUrl,
         transactionAuthority: () => session.versionedSigner(plan.owner),
-        onCheckpoint: (signature) => {
+        onCheckpoint: (signature, signedAtMs) => {
+          checkpointed = true;
           submittedSignature.current = signature;
           rememberSwapNotice(signature, {
             amount: `${formatSwapAmount(plan.amountBaseUnits, plan.from)} ${plan.from.symbol}`,
             tokens: [plan.from.symbol, plan.to.symbol],
           });
-          recovery.resume(() => relay.sending);
+          recovery.resume({
+            isActive: () => relay.sending || relay.acknowledged,
+            signedAtMs,
+            traceId: plan.idempotencyKey,
+          });
         },
       });
+      relay.acknowledged = result.status === 'submitted';
     } catch (cause) {
       logSwapFailure(cause);
       showAppToast({ outcome: 'error', message: userMessage(cause) });
       recovery.stopProgress();
     } finally {
       relay.sending = false;
-      submitInFlight.current = false;
-      prepared.refresh();
-      setSubmitting(false);
+      if (submitInFlight.current === relay) {
+        submitInFlight.current = null;
+        if (!checkpointed) prepared.refresh();
+        setSubmitting(false);
+      }
     }
   };
 

@@ -32,9 +32,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly signer: GatewayRequestSigner;
   readonly transactionAuthority: VersionedTransactionAuthority | Promise<VersionedTransactionAuthority>;
   readonly transaction: VersionedTransaction;
-  readonly validateBeforeSigning?: () => Promise<void>;
-  /** The gateway submission still performs preflight on the exact signed bytes. */
-  readonly preflightInSend?: true;
+  readonly validateBeforeSigning: () => Promise<void>;
   readonly waitForConfirmation?: boolean;
   /** Null uses the RPC node's default rebroadcasts through blockhash expiry. */
   readonly providerMaxRetries?: number | null;
@@ -49,7 +47,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   const [authority, valid] = await Promise.all([
     input.transactionAuthority,
     isBlockhashValid(input.transaction.message.recentBlockhash, input.rpcUrl, input.signer),
-    input.validateBeforeSigning?.(),
+    input.validateBeforeSigning(),
   ]);
   assertTransactionAuthority(input.transaction, owner, authority.publicKey, true);
 
@@ -81,26 +79,11 @@ export async function signAndSubmitVersionedTransaction(input: {
 
   const expectedSignature = base58.encode(signature);
   const signedTransactionBase64 = base64.encode(signed.serialize());
-  if (!input.preflightInSend) {
-    const simulation = await signedSolanaRpc<{ readonly value: { readonly err: unknown } }>({
-      method: 'simulateTransaction',
-      params: [signedTransactionBase64, {
-        commitment: 'confirmed',
-        encoding: 'base64',
-        replaceRecentBlockhash: false,
-        sigVerify: true,
-      }],
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      timeoutMs: 12_000,
-    });
-    if (simulation.value.err !== null) {
-      throw new TransactionSigningError(`The ${operation} preview failed.`, 'simulation_failed');
-    }
-  }
-
   await input.onSigned(expectedSignature, signedTransactionBase64);
-  return sendVerifiedVersionedTransaction({ ...input, expectedSignature, signedTransactionBase64 });
+  // The signed message matches the one that passed local validation and pre-sign simulation.
+  return sendVerifiedVersionedTransaction({
+    ...input, expectedSignature, signedTransactionBase64, skipBroadcastPreflight: true,
+  });
 }
 
 export async function submitSignedVersionedTransaction(input: {
@@ -111,6 +94,7 @@ export async function submitSignedVersionedTransaction(input: {
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
   readonly signer: GatewayRequestSigner;
+  readonly skipBroadcastPreflight?: true;
   readonly waitForConfirmation?: boolean;
   readonly providerMaxRetries?: number | null;
   readonly submissionTimeoutMs?: number;
@@ -147,6 +131,7 @@ async function sendVerifiedVersionedTransaction(input: {
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
   readonly signer: GatewayRequestSigner;
+  readonly skipBroadcastPreflight?: true;
   readonly waitForConfirmation?: boolean;
   readonly providerMaxRetries?: number | null;
   readonly submissionTimeoutMs?: number;
@@ -159,7 +144,7 @@ async function sendVerifiedVersionedTransaction(input: {
         encoding: 'base64',
         ...(input.providerMaxRetries === null ? {} : { maxRetries: input.providerMaxRetries ?? SEND_TRANSACTION_MAX_RETRIES }),
         preflightCommitment: 'confirmed',
-        skipPreflight: false,
+        skipPreflight: input.skipBroadcastPreflight === true,
       },
     ],
     rpcUrl: input.rpcUrl,

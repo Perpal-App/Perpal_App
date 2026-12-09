@@ -39,6 +39,8 @@ export type TradeActionRecoveryStatus =
 
 const WITHDRAWAL_RECOVERY_RPC_TIMEOUT_MS = 2_500;
 const PHOENIX_RELAY_TIMEOUT_MS = 2_500;
+const WALLET_SWAP_STATUS_TIMEOUT_MS = 2_500;
+export const WALLET_SWAP_FAST_STATUS_WINDOW_MS = 8_000;
 
 /**
  * What became of a signed transaction this device submitted, and a rebroadcast if it can still land.
@@ -64,7 +66,7 @@ type TradeActionRecoveryInput = {
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
   readonly onRecord?: (record: PendingTradeAction) => void;
-  readonly isSending?: () => boolean;
+  readonly isSwapRelayActive?: () => boolean;
   readonly observePhoenixOrder?: boolean;
 };
 
@@ -83,6 +85,9 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
   if (record === null) return 'none';
   input.onRecord?.(record);
   const walletSwap = record.provider === 'wallet' && record.kind === 'conversion';
+  const swapAgeMs = Date.now() - record.updatedAtMs;
+  const watchingFreshSwap = walletSwap && input.isSwapRelayActive?.() === true &&
+    swapAgeMs >= 0 && swapAgeMs < WALLET_SWAP_FAST_STATUS_WINDOW_MS;
   const withdrawal = record.provider === 'wallet-withdrawal';
   const withdrawalRpcOptions = withdrawal ? {
     timeoutMs: WITHDRAWAL_RECOVERY_RPC_TIMEOUT_MS,
@@ -100,6 +105,7 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
     ...(walletSwap ? {
       operation: 'wallet_swap',
       requireConfirmedFailure: true,
+      ...(watchingFreshSwap ? { recentOnly: true, timeoutMs: WALLET_SWAP_STATUS_TIMEOUT_MS } : {}),
       onFailure: (failure: TransactionFailureDiagnostic) => {
         priceMoved = isJupiterSlippage(failure, storedJupiterRouteIndex(record.signedTransactionBase64));
       },
@@ -119,11 +125,17 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
       : {}),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   };
-  const status = await readSubmittedTransactionStatus(statusInput);
+  let status: SubmittedTransactionStatus;
+  try {
+    status = await readSubmittedTransactionStatus(statusInput);
+  } catch (cause) {
+    if (watchingFreshSwap && cause instanceof SolanaRpcError) return 'pending';
+    throw cause;
+  }
   const settled = await settleObservedStatus(record, status, priceMoved);
   if (settled !== null) return settled;
-  // Observe immediately after checkpointing, but let the original relay own the first send.
-  if (walletSwap && (status === 'processed' || input.isSending?.())) return 'pending';
+  // The live relay handles this signature during the initial confirmation window.
+  if (walletSwap && (status === 'processed' || watchingFreshSwap)) return 'pending';
   if ((phoenixOrder || withdrawal) && status === 'processed') return 'pending';
 
   // Nothing stored to inspect or resend, so the clock is the only bound there is — and here it is only
@@ -201,6 +213,7 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
           // the original retry options, so they must still use the old bounded retry count.
           ...(walletSwap && record.lastValidBlockHeight !== undefined
             ? { providerMaxRetries: null, submissionTimeoutMs: 5_000 } : {}),
+          ...(record.skipBroadcastPreflight === true ? { skipBroadcastPreflight: true as const } : {}),
         })
       : multipleAuthorities
         ? await submitSignedMultiAuthorityLegacyTransaction({

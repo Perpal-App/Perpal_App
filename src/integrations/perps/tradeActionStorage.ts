@@ -32,6 +32,8 @@ export type PendingTradeAction = {
   readonly provider: TradeActionScope;
   readonly signature: string;
   readonly signedTransactionBase64: string | null;
+  /** Match the original send options when replaying a current swap checkpoint. */
+  readonly skipBroadcastPreflight?: true;
   readonly updatedAtMs: number;
   readonly version: 1;
 };
@@ -111,6 +113,9 @@ function valid(
     typeof record.idempotencyKey === 'string' && record.idempotencyKey.length > 0 &&
     (record.signedTransactionBase64 === null ||
       typeof record.signedTransactionBase64 === 'string') &&
+    (record.skipBroadcastPreflight === undefined ||
+      (provider === 'wallet' && record.kind === 'conversion' && record.skipBroadcastPreflight === true &&
+        record.signedTransactionBase64 !== null && record.lastValidBlockHeight !== undefined)) &&
     Number.isSafeInteger(record.expiresAtMs) &&
     Number.isSafeInteger(record.updatedAtMs);
 }

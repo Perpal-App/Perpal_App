@@ -8,10 +8,10 @@ export type TradeTimingContext = {
 };
 
 export function logTradeTiming(
-  context: TradeTimingContext,
+  context: TradeTimingContext | { readonly action: 'swap'; readonly provider: 'wallet'; readonly traceId: string },
   phase: 'intent_to_submission' | 'submission_to_acknowledgement' | 'acknowledgement_to_confirmation' |
     'prepare_order' | 'prepare_transaction' | 'wallet_sign' | 'sign_and_checkpoint' | 'signed_to_broadcast' | 'intent_to_chain_confirmation' |
-    'intent_to_first_fill_observed' | 'intent_to_fill_confirmed',
+    'intent_to_first_fill_observed' | 'intent_to_fill_confirmed' | 'signed_to_acknowledgement' | 'signed_to_chain_confirmation',
   startedAtMs: number,
   outcome: 'ok' | 'error' | 'unknown',
 ): void {
