@@ -16,7 +16,7 @@ import {
 import { createMobileWalletSignInPayload, mobileWalletChain, verifyMobileWalletSignIn } from './mobileWalletSignIn';
 
 function appIdentity(origin: string) {
-  return { name: 'Perpal', uri: origin };
+  return { name: 'Perpal', uri: origin, icon: '/perpal-icon.png' };
 }
 
 export const mobileWalletSupported = TurboModuleRegistry.get('SolanaMobileWalletAdapter') !== null;
