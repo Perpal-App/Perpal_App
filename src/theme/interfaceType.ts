@@ -1,0 +1,129 @@
+import { Platform, type TextStyle } from 'react-native';
+import { scaleTextRoles } from './density';
+
+/**
+ * Native interface and financial roles. Tabular digits keep equal-length values steady while they
+ * update. Apply a figure role to numbers and a text role to surrounding copy.
+ */
+const FACE = Platform.select({ ios: 'System', default: 'sans-serif' });
+const TABULAR: TextStyle['fontVariant'] = ['tabular-nums'];
+
+/**
+ * The roles as designed, at the reference phone width. `fonts.ts` builds its roles from these; everything
+ * else uses `interfaceType`, the same roles at this device's density.
+ */
+export const interfaceTypeBase = {
+  // Words.
+
+  /**
+   * A screen's own name at the top of its tab: `Portfolio`. Display size, so it is pulled in a little, as
+   * the large figures are.
+   */
+  largeTitle: { fontFamily: FACE, fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6 },
+  /** The sheet's title and a page header: `SOL-USD`. */
+  headline: { fontFamily: FACE, fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  /** A heading inside the sheet: the receipt's outcome, the deposit form's title. */
+  title: { fontFamily: FACE, fontSize: 20, lineHeight: 25, fontWeight: '600' },
+  /** An option's name: `Leverage`, `Auto close`. */
+  rowTitle: { fontFamily: FACE, fontSize: 16, lineHeight: 21, fontWeight: '500' },
+  /** A figure's name beside its value, and sentences: `Position size`. */
+  body: { fontFamily: FACE, fontSize: 15, lineHeight: 20, fontWeight: '400' },
+  /** Secondary lines: an option's state, notes, errors under a field. */
+  caption: { fontFamily: FACE, fontSize: 13, lineHeight: 18, fontWeight: '400' },
+  /** The quietest line on a dense row, a step under a caption: an activity event's particulars. */
+  footnote: { fontFamily: FACE, fontSize: 12, lineHeight: 16, fontWeight: '400' },
+  /** What a card or a section holds, in sentence case: `Collateral`, `Take profit`, `Order`. */
+  overline: { fontFamily: FACE, fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  /** A compact card's name: a position's instrument. */
+  cardTitle: { fontFamily: FACE, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  /** A figure's name in a dense grid, over its value. */
+  fieldLabel: { fontFamily: FACE, fontSize: 11, lineHeight: 14, fontWeight: '500' },
+  /** A word that can be pressed inside the sheet: `Clear`, `Done`, a token's ticker beside its mark. */
+  control: { fontFamily: FACE, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  /** A control's word where room is short: three funding actions abreast, a chip in a card's header. */
+  controlCompact: { fontFamily: FACE, fontSize: 14, lineHeight: 18, fontWeight: '600' },
+  /** The label on the ticket's primary action. */
+  action: { fontFamily: FACE, fontSize: 17, lineHeight: 22, fontWeight: '600' },
+
+  // Numbers. Every one tabular.
+
+  /** The amount being entered: the collateral. */
+  amount: {
+    fontFamily: FACE,
+    fontSize: 44,
+    lineHeight: 52,
+    fontWeight: '600',
+    letterSpacing: -1.1,
+    fontVariant: TABULAR,
+  },
+  /**
+   * A surface's lead figure at display size: the multiple being chosen on the leverage editor, the
+   * portfolio's total balance. Bold: at this size the semibold read thin, and the figure is the one thing
+   * the eye has to find.
+   */
+  amountLarge: {
+    fontFamily: FACE,
+    fontSize: 40,
+    lineHeight: 48,
+    fontWeight: '700',
+    letterSpacing: -1,
+    fontVariant: TABULAR,
+  },
+  /** The unit beside a large figure, a step down so the number leads: the `×` of `5×`. */
+  amountUnit: { fontFamily: FACE, fontSize: 24, lineHeight: 30, fontWeight: '500', fontVariant: TABULAR },
+  /** A price typed into a field: a take profit or a stop loss. */
+  amountField: {
+    fontFamily: FACE,
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '600',
+    letterSpacing: -0.4,
+    fontVariant: TABULAR,
+  },
+  /** A figure's value beside its name, and an option's value: `$120.68`, `5×`. */
+  figure: { fontFamily: FACE, fontSize: 15, lineHeight: 20, fontWeight: '600', fontVariant: TABULAR },
+  /** An estimate under a price: the profit or loss at a take profit or a stop loss. */
+  figureStrong: { fontFamily: FACE, fontSize: 14, lineHeight: 18, fontWeight: '600', fontVariant: TABULAR },
+  /** Figures in a secondary line: `0 USDC`, `Available balance: $13.10`, a slider's bounds. */
+  figureCaption: { fontFamily: FACE, fontSize: 13, lineHeight: 18, fontWeight: '400', fontVariant: TABULAR },
+  /** A figure on a footnote's line: the time under an activity event's amount. */
+  figureFootnote: { fontFamily: FACE, fontSize: 12, lineHeight: 16, fontWeight: '400', fontVariant: TABULAR },
+  /** An estimate on its badge: `+$91.50`. */
+  badge: { fontFamily: FACE, fontSize: 12, lineHeight: 16, fontWeight: '600', fontVariant: TABULAR },
+  /** The lead figure of a compact card: a position's unrealized profit or loss. */
+  figureLead: { fontFamily: FACE, fontSize: 17, lineHeight: 22, fontWeight: '600', fontVariant: TABULAR },
+  /**
+   * The one figure a tile exists to show: a side of the balance, a count of open trades, the unrealized
+   * profit and loss. A step under the display size, and pulled in the same way.
+   */
+  figureLarge: {
+    fontFamily: FACE,
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    fontVariant: TABULAR,
+  },
+  /** A value in a dense grid of figures, three to a row. */
+  figureCompact: { fontFamily: FACE, fontSize: 13, lineHeight: 17, fontWeight: '600', fontVariant: TABULAR },
+  /** A heavy PnL figure, with the native rounded face on iOS. */
+  figureRounded: Platform.select<TextStyle>({
+    ios: { fontFamily: 'ui-rounded', fontSize: 15, lineHeight: 20, fontWeight: '700', fontVariant: TABULAR },
+    default: { fontFamily: FACE, fontSize: 15, lineHeight: 22, fontWeight: '700', fontVariant: TABULAR },
+  }),
+  /** The same face a step down, for the rate beside the figure. */
+  figureRoundedSmall: Platform.select<TextStyle>({
+    ios: { fontFamily: 'ui-rounded', fontSize: 12, lineHeight: 16, fontWeight: '700', fontVariant: TABULAR },
+    default: { fontFamily: FACE, fontSize: 12, lineHeight: 18, fontWeight: '600', fontVariant: TABULAR },
+  }),
+  /** A preset share on its chip: `25%`, `Max`. */
+  chip: { fontFamily: FACE, fontSize: 14, lineHeight: 18, fontWeight: '500', fontVariant: TABULAR },
+  /**
+   * The keypad's digits. Regular rather than bold, the weight a phone's own keypad uses: twelve heavy keys
+   * would outshout the figure they write.
+   */
+  keypad: { fontFamily: FACE, fontSize: 28, lineHeight: 34, fontWeight: '400', fontVariant: TABULAR },
+} as const satisfies Record<string, TextStyle>;
+
+/** The interface roles at this device's density (`./density`). */
+export const interfaceType = scaleTextRoles(interfaceTypeBase);

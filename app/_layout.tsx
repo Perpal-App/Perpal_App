@@ -1,69 +1,66 @@
-import { PortalHost } from '@rn-primitives/portal'
-import { useFonts } from 'expo-font'
-import { Stack } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
-import 'react-native-reanimated'
-import { AppProviders } from '@/components/app-providers'
-import { useCallback } from 'react'
-import * as SplashScreen from 'expo-splash-screen'
-import { View } from 'react-native'
-import { useTrackLocations } from '@/hooks/use-track-locations'
-import { AppSplashController } from '@/components/app-splash-controller'
-import { useAuth } from '@/components/auth/auth-provider'
+import { hide } from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import {
+  SafeAreaProvider,
+  initialWindowMetrics,
+} from 'react-native-safe-area-context';
 
-SplashScreen.preventAutoHideAsync()
+import { readAppConfig } from '@/config/appConfig';
+import { AppToastHost } from '@/components/feedback/AppToastHost';
+import { ConfirmQuestionHost } from '@/components/ui/ConfirmQuestion';
+import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScreen';
+import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
+import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
+import { MobileWalletSessionProvider } from '@/integrations/mwa/MobileWalletSessionProvider';
+import { ClientTelemetryBridge } from '@/integrations/observability/ClientTelemetryBridge';
+import { warmHomeEvents } from '@/integrations/market-data/homeEvents';
+import { PhoenixAccountMonitors } from '@/integrations/perps/phoenix/PhoenixAccountMonitors';
+import { AuthNavigationGate } from '@/navigation/AuthNavigationGate';
+import { colors } from '@/theme/tokens';
+import { TradingSessionProvider } from '@/wallet/trading/TradingSessionProvider';
 
+/**
+ * Root shell. The safe-area provider owns device metrics, Privy owns encrypted
+ * session persistence. AuthNavigationGate waits for restoration and authorizes every route.
+ *
+ * Config is checked before anything else mounts. A build missing its cluster,
+ * venue, or gateway must not reach auth, because a partially configured app could
+ * otherwise dial the wrong network.
+ */
 export default function RootLayout() {
-  // Use this hook to track the locations for analytics or debugging.
-  // Delete if you don't need it.
-  useTrackLocations((pathname, params) => {
-    console.log(`Track ${pathname}`, { params })
-  })
-  const [loaded] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  })
-
-  const onLayoutRootView = useCallback(async () => {
-    console.log('onLayoutRootView')
-    if (loaded) {
-      console.log('loaded')
-      // This tells the splash screen to hide immediately! If we call this after
-      // `setAppIsReady`, then we may see a blank screen while the app is
-      // loading its initial state and rendering its first pixels. So instead,
-      // we hide the splash screen once we know the root view has already
-      // performed layout.
-      await SplashScreen.hideAsync()
-    }
-  }, [loaded])
-
-  if (!loaded) {
-    // Async font loading only occurs in development.
-    return null
-  }
+  const config = readAppConfig();
+  const calendarUrl = config.ok ? config.value.api.marketBriefingUrl : '';
+  useEffect(() => { if (calendarUrl !== '') void warmHomeEvents(calendarUrl); }, [calendarUrl]);
 
   return (
-    <View style={{ flex: 1 }} onLayout={onLayoutRootView}>
-      <AppProviders>
-        <AppSplashController />
-        <RootNavigator />
-        <StatusBar style="auto" />
-      </AppProviders>
-      <PortalHost />
-    </View>
-  )
+    <GestureHandlerRootView onLayout={hide} style={styles.root}>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <StatusBar style="dark" />
+        {config.ok ? (
+          <MobileWalletSessionProvider>
+            <PrivyBoundary>
+              <WalletProvisioningProvider>
+                <TradingSessionProvider>
+                  <ClientTelemetryBridge />
+                  <PhoenixAccountMonitors />
+                  <AuthNavigationGate />
+                  <ConfirmQuestionHost />
+                  <AppToastHost />
+                </TradingSessionProvider>
+              </WalletProvisioningProvider>
+            </PrivyBoundary>
+          </MobileWalletSessionProvider>
+        ) : (
+          <ConfigErrorScreen issues={config.issues} />
+        )}
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
 }
 
-function RootNavigator() {
-  const { isAuthenticated } = useAuth()
-  return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={isAuthenticated}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="+not-found" />
-      </Stack.Protected>
-      <Stack.Protected guard={!isAuthenticated}>
-        <Stack.Screen name="sign-in" />
-      </Stack.Protected>
-    </Stack>
-  )
-}
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.launchBackdrop },
+});

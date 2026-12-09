@@ -1,3 +1,2 @@
-import { install } from 'react-native-quick-crypto'
-
-install()
+// Initialize Perpal's native crypto and encoding before Expo Router loads.
+import './src/polyfills';

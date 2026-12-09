@@ -1,0 +1,83 @@
+#:schema node_modules/wrangler/config-schema.json
+
+# Android mainnet prototype gateway. The public market route has no wallet
+# requirement; RPC writes remain signed, rate-limited, and idempotent.
+name = "perpal-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+preview_urls = false
+
+[env.mainnet]
+name = "perpal-gateway-mainnet"
+workers_dev = true
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat", "enable_request_signal"]
+
+[env.mainnet.vars]
+SOLANA_CLUSTER = "mainnet"
+PERPS_PROVIDERS = "phoenix"
+CORS_ALLOWED_ORIGINS = ""
+PYTH_HERMES_ORIGIN = "https://hermes.pyth.network"
+PYTH_HISTORY_ORIGIN = "https://benchmarks.pyth.network"
+PYTH_MARKET_FEEDS = "BTC:e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43,ETH:ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace,SOL:ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"
+FEAR_GREED_URL = "https://api.alternative.me/fng/?limit=31&format=json"
+COINDESK_NEWS_FEED_URL = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+MARKETWATCH_NEWS_FEED_URL = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+FED_MONETARY_NEWS_FEED_URL = "https://www.federalreserve.gov/feeds/press_monetary.xml"
+USD_ECONOMIC_CALENDAR_URL = "https://api.fxmacrodata.com/v1/calendar/usd"
+JUPITER_API_ORIGIN = "https://api.jup.ag"
+COINGECKO_API_ORIGIN = "https://pro-api.coingecko.com"
+PHOENIX_API_ORIGIN = "https://perp-api.phoenix.trade"
+PHOENIX_PROGRAM_ID = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+PHOENIX_EMBER_PROGRAM_ID = "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+# Fallback brand marks for CoinGecko DEX records that only include a name.
+POOL_PROVIDER_LOGOS = '{"raydium":"https://raw.githubusercontent.com/raydium-io/media-assets/master/logo.svg","stonkfun":"https://stonkfun.xyz/stonkfun-logo.png","orca":"https://dd.dexscreener.com/ds-data/dexes/orca.png","meteora":"https://dd.dexscreener.com/ds-data/dexes/meteora.png","pumpswap":"https://dd.dexscreener.com/ds-data/dexes/pumpswap.png","pump-fun":"https://dd.dexscreener.com/ds-data/dexes/pumpfun.png"}'
+EXPO_PUSH_ORIGIN = "https://exp.host"
+SWAP_ASSET_MINTS = "USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,SOL:So11111111111111111111111111111111111111112"
+STABLECOIN_MINTS = "USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,USDT:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+
+[[env.mainnet.durable_objects.bindings]]
+name = "REQUEST_STATE"
+class_name = "GatewayRequestState"
+
+[[env.mainnet.durable_objects.bindings]]
+name = "PRICE_ALERTS"
+class_name = "PriceAlertsState"
+
+[[env.mainnet.migrations]]
+tag = "request-state-v1"
+new_sqlite_classes = ["GatewayRequestState"]
+
+[[env.mainnet.migrations]]
+tag = "price-alerts-v1"
+new_sqlite_classes = ["PriceAlertsState"]
+
+[env.mainnet.triggers]
+crons = ["* * * * *"]
+
+[[env.mainnet.ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "2102"
+
+[env.mainnet.ratelimits.simple]
+limit = 120
+period = 60
+
+[[env.mainnet.ratelimits]]
+name = "GLOBAL_RATE_LIMITER"
+namespace_id = "2104"
+
+[env.mainnet.ratelimits.simple]
+limit = 3000
+period = 60
+
+[[env.mainnet.analytics_engine_datasets]]
+binding = "TELEMETRY"
+dataset = "perpal_gateway_mainnet"
+
+# Secrets (set manually, never committed):
+#   npx wrangler secret put HELIUS_API_KEY --env mainnet
+#   npx wrangler secret put ALCHEMY_API_KEY --env mainnet
+#   npx wrangler secret put PYTH_API_KEY --env mainnet
+#   npx wrangler secret put JUPITER_API_KEY --env mainnet
+#   npx wrangler secret put COINGECKO_API_KEY --env mainnet (CoinGecko Analyst or other Pro plan)
+#   npx wrangler secret put EXPO_PUSH_ACCESS_TOKEN --env mainnet (if Expo Push Security is enabled)
