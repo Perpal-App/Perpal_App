@@ -15,7 +15,7 @@ export async function fetchPhoenixPositionPage(
   apiOrigin: string,
   account: string,
   signal: AbortSignal,
-  page: { readonly limit: number; readonly cursor?: string; readonly status?: 'closed' },
+  page: { readonly limit: number; readonly cursor?: string; readonly status?: 'open' | 'closed' },
 ) {
   const result = await get(
     phoenixClient(apiOrigin).api,
@@ -35,18 +35,11 @@ export async function fetchRecentPhoenixPositions(
   signal: AbortSignal,
 ): Promise<readonly PositionSummary[]> {
   const limit = PHOENIX_POSITION_HISTORY_LIMIT;
-  const page = await fetchPhoenixPositionPage(apiOrigin, account, signal, { limit: limit * 2 });
-  const positions = page.data.filter(isFilledPhoenixPosition);
-  // Phoenix lists open positions first. Read recent closes separately if the open ones fill the page.
-  if (!page.hasMore || positions.filter((position) => position.status === 'closed').length >= limit) {
-    return positions;
-  }
-  const closed = await fetchPhoenixPositionPage(apiOrigin, account, signal, { limit, status: 'closed' });
-  const combined = new Map(positions.map((position) => [position.positionId, position]));
-  for (const position of closed.data) {
-    if (position.status === 'closed' && isFilledPhoenixPosition(position)) {
-      combined.set(position.positionId, position);
-    }
-  }
+  const [open, closed] = await Promise.all([
+    fetchPhoenixPositionPage(apiOrigin, account, signal, { limit, status: 'open' }),
+    fetchPhoenixPositionPage(apiOrigin, account, signal, { limit, status: 'closed' }),
+  ]);
+  const combined = new Map([...open.data, ...closed.data].filter(isFilledPhoenixPosition)
+    .map((position) => [position.positionId, position]));
   return [...combined.values()];
 }

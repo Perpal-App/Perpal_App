@@ -5,6 +5,7 @@ import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRec
 import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage';
 import { confirmSignature } from '@/integrations/solana/transactionConfirmation';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 import { captureInAppNotificationScope, publishInAppNotification } from '@/storage/inAppNotifications';
 
 import { phoenixClient } from './phoenixClient';
@@ -105,6 +106,7 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
       if (timing !== undefined) {
         logTradeTiming(timing, 'intent_to_fill_confirmed', timing.intentStartedAtMs, 'ok');
       }
+      publishConfirmedPortfolioActivity(input.account, 'perps');
       publishInAppNotification({
         correlations: [
           { namespace: 'phoenix-order', value: input.clientOrderId },

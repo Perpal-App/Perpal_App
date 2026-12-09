@@ -48,6 +48,7 @@ import {
   type InAppNotificationScopeToken,
 } from '@/storage/inAppNotifications';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 
 const REFRESH_INTERVAL_MS = 5_000;
 const ACTIVITY_RETRY_MS = 2_000;
@@ -195,6 +196,7 @@ export function PhoenixAccountLifecycleMonitor({ account, legacy = false }: { re
           const newTrades = unseenTrades(activity.trades, checkpoint.tradeKeys);
           const newBalances = unseenBalances(activity.balances, checkpoint.balanceKeys);
 
+          if (newTrades.length > 0) publishConfirmedPortfolioActivity(account, 'perps');
           for (const trade of chronological(newTrades)) publishTrade(trade, notificationScope);
           for (const balance of chronological(newBalances)) {
             publishBalance(balance, notificationScope);

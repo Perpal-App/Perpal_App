@@ -22,6 +22,7 @@ export type PortfolioDigest = {
   readonly performanceUsdUnits: string | null;
   readonly moneyInUsdUnits: string | null;
   readonly moneyOutUsdUnits: string | null;
+  readonly completedSwaps?: number | null;
   readonly completedPerps?: {
     readonly count: number;
     readonly netPnlUsdUnits: string | null;
@@ -42,6 +43,7 @@ export function parsePortfolioDigest(value: unknown): PortfolioDigest {
       (report.closingUsdUnits !== undefined && !isUsdOrNull(report.closingUsdUnits)) ||
       !isUsdOrNull(report.performanceUsdUnits) || !isUsdOrNull(report.moneyInUsdUnits) ||
       !isUsdOrNull(report.moneyOutUsdUnits) ||
+      (report.completedSwaps != null && (!Number.isSafeInteger(report.completedSwaps) || report.completedSwaps < 0)) ||
       (report.usesCoinGeckoPrices !== undefined && typeof report.usesCoinGeckoPrices !== 'boolean') ||
       !validCompletedPerps(report.completedPerps) ||
       !Array.isArray(report.drivers) || report.drivers.length > 3 || !report.drivers.every(isDriver)) {

@@ -1,4 +1,4 @@
-import { DIGEST_HOUR_MS } from '../../../src/integrations/solana/portfolioDigestProtocol';
+import { DIGEST_HOUR_MS, DIGEST_WINDOW_MS } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { quoteUnits } from './portfolioDigestPrices';
 import { fetchDigestJson, record } from './portfolioDigestSolana';
 
@@ -19,6 +19,7 @@ type PhoenixRead = {
   readonly origin: string;
   readonly startAtMs: number;
   readonly endAtMs: number;
+  readonly activityEndAtMs: number;
   readonly signal: AbortSignal;
   readonly readFirstActivity?: () => Promise<number | null>;
 };
@@ -26,10 +27,11 @@ type PhoenixRead = {
 const UNINITIALIZED_EQUITY = { start: 0n, end: 0n, deposits: 0n, withdrawals: 0n } as const;
 
 export async function readPhoenixDigest(input: PhoenixRead): Promise<PhoenixDigest> {
-  const { origin, signal, wallet, startAtMs, endAtMs, readFirstActivity } = input;
+  const { origin, signal, wallet, startAtMs, endAtMs, activityEndAtMs, readFirstActivity } = input;
   const get = (path: string) => fetchDigestJson(new URL(path, origin), signal);
   const [completed, equity] = await Promise.all([
-    readCompletedPhoenixPositions(get, wallet.owner, startAtMs, endAtMs).catch(() => null),
+    readCompletedPhoenixPositions(get, wallet.owner, Math.max(startAtMs, activityEndAtMs - DIGEST_WINDOW_MS), activityEndAtMs)
+      .catch(() => null),
     readEquity(get, wallet, startAtMs, endAtMs, readFirstActivity).catch(() => null),
   ]);
   return { completed: completed ?? (equity === UNINITIALIZED_EQUITY ? { count: 0, netPnl: 0n } : null), equity };

@@ -7,6 +7,7 @@ import { SWAP_PRICE_MOVED } from '@/integrations/solana/jupiterSwapFailure';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 import { swapNotice } from '@/features/portfolio/hooks/swapNoticeSummary';
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -131,6 +132,7 @@ export function useWalletSwapRecovery({
           return;
         }
         if (status === 'confirmed') {
+          publishConfirmedPortfolioActivity(owner, 'swap');
           const relay = inFlightRelay.current;
           inFlightRelay.current = null;
           if (relay !== null) {

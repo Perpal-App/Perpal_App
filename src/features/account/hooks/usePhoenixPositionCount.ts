@@ -1,9 +1,10 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 
 import { fetchPhoenixPositionCount } from '@/integrations/perps/phoenix/phoenixPositionCount';
 import { phoenixRetryDelay } from '@/integrations/perps/phoenix/phoenixApi';
 import { readTradeCount, saveTradeCount } from '@/storage/profileStats';
+import { readConfirmedPortfolioActivity, subscribeConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 
 /**
  * The account's filled trades, shown at once: the count last read (this session, or saved from the last
@@ -11,6 +12,8 @@ import { readTradeCount, saveTradeCount } from '@/storage/profileStats';
  * waits on the venue to show a number. Kept fresh every 30 seconds while Profile is in front.
  */
 export function usePhoenixPositionCount(apiOrigin: string, account: string | null): number | null {
+  const revision = useSyncExternalStore(subscribeConfirmedPortfolioActivity,
+    () => readConfirmedPortfolioActivity(account, 'perps'));
   const [last, setLast] = useState<{ readonly account: string; readonly count: number } | null>(() => {
     const saved = account === null ? null : readTradeCount(account);
     return account === null || saved === null ? null : { account, count: saved };
@@ -23,6 +26,7 @@ export function usePhoenixPositionCount(apiOrigin: string, account: string | nul
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let followUp = Date.now() - revision < 12_000;
     const refresh = async () => {
       let delay = 30_000;
       try {
@@ -30,6 +34,10 @@ export function usePhoenixPositionCount(apiOrigin: string, account: string | nul
         if (!abort.signal.aborted) {
           saveTradeCount(account, count);
           setLast((current) => (current?.account === account && current.count === count ? current : { account, count }));
+        }
+        if (followUp) {
+          followUp = false;
+          delay = 3_000;
         }
         failures = 0;
       } catch (cause) {
@@ -42,7 +50,7 @@ export function usePhoenixPositionCount(apiOrigin: string, account: string | nul
       abort.abort();
       clearTimeout(timer);
     };
-  }, [apiOrigin, account]));
+  }, [apiOrigin, account, revision]));
 
   return last?.account === account ? last.count : null;
 }

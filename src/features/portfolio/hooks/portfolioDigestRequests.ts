@@ -12,6 +12,7 @@ const MAX_CACHE_AGE_MS = 24 * 60 * 60_000;
 const HANDOFF_MS = 500;
 
 export type DigestRequest = {
+  readonly activityRevision?: number;
   readonly address: string | null;
   readonly config: AppConfig;
   readonly mainWalletAddress: string;
@@ -20,6 +21,7 @@ export type DigestRequest = {
 };
 
 type PendingRead = {
+  readonly activityRevision: number;
   readonly scope: string;
   readonly controller: AbortController;
   readonly promise: Promise<PortfolioDigest>;
@@ -27,7 +29,11 @@ type PendingRead = {
   cancellation: ReturnType<typeof setTimeout> | undefined;
 };
 
-const reports = new WeakMap<GatewayRequestSigner, { readonly scope: string; readonly report: PortfolioDigest }>();
+const reports = new WeakMap<GatewayRequestSigner, {
+  readonly activityRevision: number;
+  readonly scope: string;
+  readonly report: PortfolioDigest;
+}>();
 const pending = new WeakMap<GatewayRequestSigner, PendingRead>();
 
 export function readCachedPortfolioDigest(request: DigestRequest | null): PortfolioDigest | null {
@@ -38,16 +44,19 @@ export function readCachedPortfolioDigest(request: DigestRequest | null): Portfo
 
 export function hasFreshPortfolioDigest(request: DigestRequest): boolean {
   const cached = readCachedPortfolioDigest(request);
-  return cached !== null && Date.now() - cached.updatedAtMs < REUSE_MS;
+  return cached !== null && Date.now() - cached.updatedAtMs < REUSE_MS &&
+    (reports.get(request.signer)?.activityRevision ?? 0) >= (request.activityRevision ?? 0);
 }
 
 export function retainPortfolioDigest(request: DigestRequest) {
   const { scope, signer } = request;
+  const activityRevision = request.activityRevision ?? 0;
   let read = pending.get(signer);
-  if (read?.scope !== scope || read.controller.signal.aborted) {
+  if (read?.scope !== scope || read.activityRevision !== activityRevision || read.controller.signal.aborted) {
     read?.controller.abort();
     const controller = new AbortController();
     const next: PendingRead = {
+      activityRevision,
       scope,
       controller,
       promise: fetchPortfolioDigest(request, controller.signal),
@@ -78,6 +87,7 @@ export function retainPortfolioDigest(request: DigestRequest) {
 
 async function fetchPortfolioDigest(request: DigestRequest, signal: AbortSignal): Promise<PortfolioDigest> {
   const { address, config, mainWalletAddress, scope, signer } = request;
+  const activityRevision = request.activityRevision ?? 0;
   const client = phoenixClient(config.perps.phoenixApiOrigin);
   const owners = address === null || address === mainWalletAddress ? [mainWalletAddress] : [mainWalletAddress, address];
   const wallets = await Promise.all(owners.map(async (owner) => ({
@@ -85,11 +95,12 @@ async function fetchPortfolioDigest(request: DigestRequest, signal: AbortSignal)
     trader: await client.pda.getTraderAddress({ authority: owner as Authority, traderPdaIndex: 0, subaccountIndex: 0 }),
   })));
   const payload = await postSignedGatewayRequest<unknown>({
-    body: { wallets }, cluster: config.cluster, operation: PORTFOLIO_DIGEST_OPERATION, signer,
+    body: { wallets, ...(Date.now() - activityRevision < 120_000 && activityRevision > 0 ? { activityRevision } : {}) },
+    cluster: config.cluster, operation: PORTFOLIO_DIGEST_OPERATION, signer,
     url: new URL(PORTFOLIO_DIGEST_PATH, config.api.origin).toString(), timeoutMs: 20_000, signal,
   });
   if (signal.aborted) throw new Error('Portfolio digest request was cancelled.');
   const report = parsePortfolioDigest(payload);
-  if (report.performanceUsdUnits !== null) reports.set(signer, { scope, report });
+  if (report.performanceUsdUnits !== null) reports.set(signer, { activityRevision, scope, report });
   return report;
 }

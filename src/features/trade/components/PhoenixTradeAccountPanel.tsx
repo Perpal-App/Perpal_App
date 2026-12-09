@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { OpenOrderCard, PendingOrderCard } from '@/features/trade/components/OpenOrderCard';
 import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useSteadyFlag } from '@/components/feedback/useSteadyFlag';
@@ -7,7 +8,6 @@ import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { Loader } from '@/components/feedback/Loader';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { FilterChips, type FilterChip } from '@/components/ui/FilterChips';
-import { formatAmountWithCommas, parseAmount } from '@/domain/money/amount';
 import {
   ActivityDetailsDialog,
   ActivityRow,
@@ -31,7 +31,7 @@ import { useAppActive } from '@/navigation/useAppActive';
 import {
   readInAppNotifications, subscribeInAppNotifications, type InAppNotification,
 } from '@/storage/inAppNotifications';
-import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
+import { motion, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import { dp } from '@/theme/density';
 
@@ -79,13 +79,18 @@ export function PhoenixTradeAccountPanel({
     (item.trade !== undefined || item.title === 'Order status pending' || item.title === 'Close status pending')
   ), [account, localActivity]);
   const history = useMemo(() => {
-    const rows = new Map<string, ActivityItem>();
+    const open = new Map<string, ActivityItem>();
+    const closed = new Map<string, ActivityItem>();
     for (const position of [...(previousHistory?.positions ?? []), ...(currentHistory?.positions ?? [])]) {
-      const item = positionHistoryItem(position);
-      if (item !== null) rows.set(item.id, item);
+      const opening = positionHistoryItem(position, 'open');
+      if (opening !== null) open.set(opening.id, opening);
+      const closing = positionHistoryItem(position, 'close');
+      if (closing !== null) closed.set(closing.id, closing);
     }
-    return [...rows.values()].sort((left, right) => right.createdAtMs - left.createdAtMs || left.id.localeCompare(right.id))
-      .slice(0, PHOENIX_POSITION_HISTORY_LIMIT);
+    const newestFirst = (left: ActivityItem, right: ActivityItem) =>
+      right.createdAtMs - left.createdAtMs || left.id.localeCompare(right.id);
+    return [...open.values(), ...[...closed.values()].sort(newestFirst).slice(0, PHOENIX_POSITION_HISTORY_LIMIT)]
+      .sort(newestFirst);
   }, [currentHistory?.positions, previousHistory?.positions]);
   const historyLoading = currentHistory === null || (previousAccount !== null && previousHistory === null);
   const historyUnavailable = currentHistory?.positions == null ||
@@ -218,29 +223,11 @@ function OpenOrders({ orders, pending }: {
       </View>
     );
   }
+  // One card per order, as the positions are, those still confirming first.
   return (
-    <View style={styles.panel}>
-      {pending.map((order, index) => (
-        <View key={order.id} style={[styles.historyRow, index > 0 && styles.divided]}>
-          <View style={styles.historyText}>
-            <Text style={styles.itemTitle}>{order.trade?.symbol ?? 'Order'} · Confirming</Text>
-            {order.amount === undefined ? null : <Text selectable style={styles.detail}>{order.amount}</Text>}
-          </View>
-        </View>
-      ))}
-      {orders.map((order, index) => (
-        <View key={`${order.subaccountIndex}:${phoenixOrderKey(order)}:${order.side}`} style={[styles.historyRow, (index > 0 || pending.length > 0) && styles.divided]}>
-          <View style={styles.historyText}>
-            <Text style={styles.itemTitle}>{order.symbol} · {order.side === 'bid' ? 'Buy' : 'Sell'} {order.orderType.split('_').join(' ')}</Text>
-            <Text selectable style={styles.detail}>
-              {decimal(order.filledAmount)} / {decimal(order.initialAmount)} filled{order.reduceOnly ? ' · Reduce only' : ''}
-            </Text>
-          </View>
-          <View style={styles.historyValue}>
-            <Text selectable style={styles.detail}>${decimal(order.price)}</Text>
-          </View>
-        </View>
-      ))}
+    <View style={[styles.panel, styles.list]}>
+      {pending.map((order) => <PendingOrderCard amount={order.amount} key={order.id} symbol={order.trade?.symbol ?? 'Order'} />)}
+      {orders.map((order) => <OpenOrderCard key={`${order.subaccountIndex}:${phoenixOrderKey(order)}:${order.side}`} order={order} />)}
     </View>
   );
 }
@@ -250,9 +237,10 @@ function TradeHistory({ history, unavailable }: { readonly history: readonly Act
   // The trade tapped and where, so its details grow out of the row and close back into it.
   const [opened, setOpened] = useState<{ readonly item: ActivityItem; readonly origin: { readonly x: number; readonly y: number } } | null>(null);
   const open = useCallback((item: ActivityItem, origin: { readonly x: number; readonly y: number }) => setOpened({ item, origin }), []);
+  const detailItem = opened === null ? null : history.find(({ id }) => id === opened.item.id) ?? opened.item;
   return (
     <View style={styles.panel}>
-      <ActivityDetailsDialog item={opened?.item ?? null} onClose={() => setOpened(null)} origin={opened?.origin ?? null} />
+      <ActivityDetailsDialog item={detailItem} onClose={() => setOpened(null)} origin={opened?.origin ?? null} />
       {history.length === 0 ? (
         <EmptyResult icon="clock" style={styles.empty} title={unavailable ? 'Trade history unavailable' : 'No trades yet'} />
       ) : (
@@ -282,9 +270,6 @@ function useTradeAccountData(apiOrigin: string, account: string | null) {
   return { ...portfolio, refresh };
 }
 
-function decimal(value: string): string {
-  try { return formatAmountWithCommas(parseAmount(value, 10)); } catch { return value; }
-}
 
 const styles = StyleSheet.create({
   section: { gap: spacing.sm },
@@ -297,12 +282,4 @@ const styles = StyleSheet.create({
   list: { gap: spacing.sm },
   // History rows apart, as on the History screen.
   rows: { gap: spacing.xs },
-  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  historyRow: { minHeight: dp(64), paddingHorizontal: spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingVertical: spacing.sm },
-  historyText: { flex: 1, minWidth: 0, gap: dp(2) },
-  historyValue: { alignItems: 'flex-end', gap: dp(2) },
-  // 16.8:1 on the page.
-  itemTitle: { ...interfaceType.cardTitle, color: colors.textPrimary },
-  // 5.9:1 on the page.
-  detail: { ...interfaceType.figureCaption, color: colors.textSecondary },
 });

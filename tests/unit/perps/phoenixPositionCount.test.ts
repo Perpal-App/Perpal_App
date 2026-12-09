@@ -21,7 +21,7 @@ it('counts filled position lifecycles once across pages, including the open-to-c
   expect([...ids]).toEqual(['btc', 'sol']);
 });
 
-it('recovers recent closes when open positions take up the first page', async () => {
+it('queries both lifecycle states and prefers a verified close for a position on both pages', async () => {
   const open = {
     userPubkey: 'owner', traderPdaIndex: 0,
     status: 'open', positionId: 'btc', entrySize: '0.0001', closeKey: null,
@@ -37,5 +37,8 @@ it('recovers recent closes when open positions take up the first page', async ()
   await expect(fetchRecentPhoenixPositions('https://phoenix.example', 'owner', signal)).resolves.toEqual([closed, sol]);
   expect(get).toHaveBeenLastCalledWith(expect.anything(), '/v1/users/owner/positions', expect.anything(), {
     params: { traderPdaIndex: 0, limit: 12, status: 'closed' }, signal,
+  });
+  expect(get).toHaveBeenNthCalledWith(1, expect.anything(), '/v1/users/owner/positions', expect.anything(), {
+    params: { traderPdaIndex: 0, limit: 12, status: 'open' }, signal,
   });
 });

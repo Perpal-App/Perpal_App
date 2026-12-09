@@ -1,6 +1,6 @@
 import type { AppConfig } from '@/config/appConfig';
 import {
-  readCachedPortfolioDigest, retainPortfolioDigest, type DigestRequest,
+  hasFreshPortfolioDigest, readCachedPortfolioDigest, retainPortfolioDigest, type DigestRequest,
 } from '@/features/portfolio/hooks/portfolioDigestRequests';
 import { postSignedGatewayRequest } from '@/integrations/api/gatewayClient';
 import { DIGEST_WINDOW_MS, type PortfolioDigest } from '@/integrations/solana/portfolioDigestProtocol';
@@ -44,6 +44,22 @@ it('hands the Portfolio prefetch to Analysis without sending a second request', 
     expect(postSignedGatewayRequest).toHaveBeenCalledTimes(1);
     expect(readCachedPortfolioDigest(input)).toEqual(report);
     expect(readCachedPortfolioDigest({ ...input, scope: 'other-session' })).toBeNull();
+
+    const afterSwap = { ...input, activityRevision: Date.now() };
+    expect(hasFreshPortfolioDigest(afterSwap)).toBe(false);
+    expect(readCachedPortfolioDigest(afterSwap)).toEqual(report);
+    const updated = { ...report, updatedAtMs: Date.now(), completedSwaps: 1 };
+    jest.mocked(postSignedGatewayRequest).mockResolvedValueOnce(updated);
+    const refresh = retainPortfolioDigest(afterSwap);
+    try {
+      await expect(refresh.promise).resolves.toEqual(updated);
+      expect(postSignedGatewayRequest).toHaveBeenLastCalledWith(expect.objectContaining({
+        body: { wallets: [{ owner: 'wallet', trader: 'trader' }], activityRevision: afterSwap.activityRevision },
+      }));
+      expect(hasFreshPortfolioDigest(afterSwap)).toBe(true);
+    } finally {
+      refresh.release();
+    }
   } finally {
     screen.release();
   }

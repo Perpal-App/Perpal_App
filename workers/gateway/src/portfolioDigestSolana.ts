@@ -69,6 +69,7 @@ export type DigestLedger = {
   readonly start: DigestHoldings;
   readonly end: DigestHoldings;
   readonly entries: readonly DigestLedgerEntry[];
+  readonly swapTimes?: readonly number[];
 };
 
 export function record(value: unknown): Wire {
@@ -206,6 +207,7 @@ export async function readDigestLedger(input: {
   const start = combineSnapshots(snapshots);
   const end = new Map(start);
   const entries: DigestLedgerEntry[] = [];
+  const swapTimes: number[] = [];
   const verifiedStarts = await Promise.all(owners.map(async (owner) => {
     let cursor: string | undefined;
     let oldestAtMs: number | undefined;
@@ -227,6 +229,7 @@ export async function readDigestLedger(input: {
         const slot = integer(tx.slot);
         if (atMs < startAtMs) continue;
         const decoded = decodeTransaction(tx, snapshots, input);
+        if (decoded.entry.kind === 'swap' && slot <= oldest) swapTimes.push(atMs);
         for (const bucket of decoded.buckets) {
           const snapshot = snapshots.get(bucket.owner)?.get(bucket.program);
           if (snapshot === undefined) throw new Error('Unknown wallet balance source.');
@@ -262,7 +265,7 @@ export async function readDigestLedger(input: {
     end.get(mint)?.units !== amount.units || end.get(mint)?.decimals !== amount.decimals)) {
     throw new Error('Wallet balance deltas do not reconcile.');
   }
-  return { start, end, entries: verifiedEntries, startAtMs: verifiedStart };
+  return { start, end, entries: verifiedEntries, startAtMs: verifiedStart, swapTimes };
 }
 
 function combineSnapshots(snapshots: WalletSnapshots): DigestHoldings {

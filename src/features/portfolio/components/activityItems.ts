@@ -1,5 +1,6 @@
 import type { PositionSummary } from '@ellipsis-labs/rise';
 
+import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
 import type {
   PhoenixActivity,
   PhoenixBalanceActivity,
@@ -204,10 +205,11 @@ function correlationKey(
   return `${namespace}:${privateIdentifier(namespace, value)}`;
 }
 
-/** A verified position lifecycle, represented once whether open or closed. */
-export function positionHistoryItem(position: PositionSummary): ActivityItem | null {
+/** A verified opening or completed close, using the venue’s quote currency. */
+export function positionHistoryItem(position: PositionSummary, event: 'open' | 'close'): ActivityItem | null {
   if (position.side === 'unknown' || position.status === 'unknown') return null;
-  const closed = position.status === 'closed';
+  const closed = event === 'close';
+  if (closed && position.status !== 'closed') return null;
   const time = closed ? position.closedAt : position.openedAt;
   const createdAtMs = time === null ? NaN : Date.parse(time);
   if (!Number.isFinite(createdAtMs)) return null;
@@ -215,28 +217,34 @@ export function positionHistoryItem(position: PositionSummary): ActivityItem | n
   const symbol = position.marketSymbol.replace(/-PERP$/u, '');
   const amount = closed ? position.exitSize : position.entrySize;
   const price = closed ? position.avgExitPrice : position.avgEntryPrice;
-  const size = position.complete && /^\d+(?:\.\d+)?$/u.test(amount)
-    ? `${trimDecimal(amount)} ${symbol}` : null;
+  const notional = position.complete ? positionNotional(amount, price) : null;
   const priceText = position.complete && price !== null && /^\d+(?:\.\d+)?$/u.test(price) ? usd(price) : null;
   const pnl = closed && position.complete && /^-?\d+(?:\.\d+)?$/u.test(position.netPnl)
-    ? signedUsd(position.netPnl) : null;
+    ? `${signedUsd(position.netPnl).replace('$', '')} USDC` : null;
   return {
     createdAtMs,
-    detail: size !== null && priceText !== null ? `${size} at ${priceText}` : size,
+    detail: null,
     facts: [
       { label: 'Type', value: 'Perps position' },
       { label: 'Market', value: symbol },
       { label: 'Side', value: position.side === 'long' ? 'Long' : 'Short' },
-      ...(size === null ? [] : [{ label: 'Size', value: size }]),
+      ...(notional === null ? [] : [{ label: closed ? 'Exit value' : 'Entry value', value: notional }]),
       ...(priceText === null ? [] : [{ label: closed ? 'Avg. exit price' : 'Avg. entry price', value: priceText }]),
-      ...(pnl === null ? [] : [{ label: 'Net PnL', value: pnl }]),
+      ...(pnl === null ? [] : [{ label: 'Net P&L', value: pnl }]),
     ],
-    id: `position:${position.positionId}`,
+    id: `position:${position.positionId}:${event}`,
     kind: 'trade',
     outcome: 'success',
     title: `${closed ? 'Closed' : 'Opened'} ${symbol} ${position.side}`,
-    value: closed ? pnl : size,
+    value: closed ? pnl : notional,
   };
+}
+
+function positionNotional(size: string, price: string | null): string | null {
+  if (price === null || !/^\d{1,24}(?:\.\d{1,18})?$/u.test(size) ||
+      !/^\d{1,24}(?:\.\d{1,18})?$/u.test(price)) return null;
+  const value = parseAmount(size, 18).baseUnits * parseAmount(price, 18).baseUnits / 10n ** 30n;
+  return `${trimDecimal(formatAmount(amountFromBaseUnits(value, 6)))} USDC`;
 }
 
 /** A venue fill as a wallet history row. */

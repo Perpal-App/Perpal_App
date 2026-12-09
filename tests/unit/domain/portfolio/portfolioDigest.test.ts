@@ -174,6 +174,7 @@ it.each(['wallet', 'another-wallet'])('classifies a SOL swap with a temporary ac
       startAtMs, endAtMs, signal: new AbortController().signal,
     });
     expect(ledger.entries[0]).toMatchObject({ kind: destination === owner ? 'swap' : 'unknown', fee: 5000n });
+    expect(ledger.swapTimes).toEqual(destination === owner ? [transaction.blockTime * 1000] : []);
     expect(ledger.start.get(NATIVE_SOL_MINT)?.units).toBe(1_000_000_000n);
     expect(ledger.end.get(mint)?.units).toBe(50_000_000n);
     if (destination === owner) {
@@ -183,6 +184,16 @@ it.each(['wallet', 'another-wallet'])('classifies a SOL swap with a temporary ac
       });
       expect(report.performanceUsdUnits).toBe('-500');
       expect(report.moneyOutUsdUnits).toBe('0');
+
+      const swapAtMs = transaction.blockTime * 1000;
+      const earlierCutoff = await readDigestLedger({
+        owners: [owner], provider: { id: 'helius', url: 'https://archive.test' },
+        phoenixProgram: 'phoenix', emberProgram: 'ember', collateralMint: mint,
+        startAtMs, endAtMs: swapAtMs, signal: new AbortController().signal,
+      });
+      expect(earlierCutoff.swapTimes).toEqual([swapAtMs]);
+      expect(earlierCutoff.entries).toEqual([]);
+      expect(earlierCutoff.end.get(NATIVE_SOL_MINT)?.units).toBe(1_000_000_000n);
     }
   } finally {
     fetch.mockRestore();
@@ -222,16 +233,25 @@ it.each([true, false])('uses zero opening equity only when finalized trader acti
           timestamp: startAtMs / 1000 + 7200, traderPdaIndex: 0, traderSubaccountIndex: 0 },
       ],
       hasMore: false,
+    } : path.endsWith('/positions') ? {
+      data: [{
+        userPubkey: wallet.owner, traderPdaIndex: 0, positionId: 'recent-close',
+        status: 'closed', closedAt: new Date(endAtMs + 1_000).toISOString(),
+        closeKey: { slot: 10, slotIndex: 0, eventIndex: 0 }, entrySize: '0.01', complete: true, netPnl: '0.25',
+      }],
+      hasMore: false,
     } : { data: [], hasMore: false };
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   });
   try {
     const report = await readPhoenixDigest({
-      origin: 'https://phoenix.test', wallet, startAtMs, endAtMs, signal: new AbortController().signal,
+      origin: 'https://phoenix.test', wallet, startAtMs, endAtMs, activityEndAtMs: endAtMs + 2_000,
+      signal: new AbortController().signal,
       readFirstActivity: async () => newTrader ? startAtMs + DIGEST_HOUR_MS : startAtMs - DIGEST_HOUR_MS,
     });
     expect(report.equity).toEqual(newTrader
       ? { start: 0n, end: 34_000_000n, deposits: 451_665n, withdrawals: 150_000n } : null);
+    expect(report.completed).toEqual({ count: 1, netPnl: 250_000n });
   } finally {
     fetch.mockRestore();
   }

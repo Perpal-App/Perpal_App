@@ -36,9 +36,10 @@ export async function handlePortfolioDigest(input: {
     return reject(503, 'digest_unconfigured');
   }
   const started = performance.now();
-  const endAtMs = Math.floor((Date.now() - 120_000) / DIGEST_HOUR_MS) * DIGEST_HOUR_MS;
+  const activityEndAtMs = Date.now();
+  const endAtMs = Math.floor((activityEndAtMs - 120_000) / DIGEST_HOUR_MS) * DIGEST_HOUR_MS;
   const startAtMs = endAtMs - DIGEST_WINDOW_MS;
-  const cacheKey = `digest:v4:${endAtMs}:${input.bodyHash}`;
+  const cacheKey = `digest:v5:${endAtMs}:${input.bodyHash}`;
   const lockKey = 'digest:in-flight';
   try {
     const cached = await input.state.get(cacheKey);
@@ -51,10 +52,14 @@ export async function handlePortfolioDigest(input: {
   try {
     const report = await loadReport({
       env: input.env, signal: input.signal, traceId: input.traceId,
-      wallets, provider, phoenixOrigin, phoenixProgram, emberProgram, collateralMint, startAtMs, endAtMs,
+      wallets, provider, phoenixOrigin, phoenixProgram, emberProgram, collateralMint, startAtMs, endAtMs, activityEndAtMs,
     });
     const body = digestBody(report);
-    if (report.coverage === 'complete') await input.state.put(cacheKey, body, 120).catch(() => undefined);
+    if (report.coverage === 'complete') {
+      // Recently confirmed activity may still be reaching the archive. Reuse briefly through that window.
+      const ttl = typeof (input.payload as { activityRevision?: unknown }).activityRevision === 'number' ? 8 : 120;
+      await input.state.put(cacheKey, body, ttl).catch(() => undefined);
+    }
     return { response: privateResponse(body), outcome: report.coverage, upstreamMs: performance.now() - started };
   } catch {
     return reject(502, 'digest_unavailable');
@@ -75,12 +80,13 @@ async function loadReport(input: {
   readonly collateralMint: string;
   readonly startAtMs: number;
   readonly endAtMs: number;
+  readonly activityEndAtMs: number;
 }) {
   const { wallets, provider, phoenixOrigin, phoenixProgram, emberProgram, collateralMint, startAtMs, endAtMs } = input;
   const window = { startAtMs, endAtMs, signal: AbortSignal.any([input.signal, AbortSignal.timeout(17_000)]) };
   const initialPhoenix = new AbortController();
   const phoenixFor = (from: number, signal: AbortSignal) => Promise.all(wallets.map((wallet) => readPhoenixDigest({
-    startAtMs: from, endAtMs, signal, wallet, origin: phoenixOrigin,
+    startAtMs: from, endAtMs, activityEndAtMs: input.activityEndAtMs, signal, wallet, origin: phoenixOrigin,
     ...(provider === undefined ? {} : { readFirstActivity: () => readDigestTraderFirstActivity(provider, wallet.trader, signal) }),
   }).catch(() => ({ completed: null, equity: null }))));
   const phoenixRequest = phoenixFor(startAtMs, AbortSignal.any([window.signal, initialPhoenix.signal]));
@@ -109,10 +115,15 @@ async function loadReport(input: {
     verifiedStart === startAtMs ? phoenixRequest : phoenixFor(verifiedStart, window.signal),
   ]);
   const prices: DigestPrices = new Map([...commonPrices, ...additionalPrices]);
-  const report = assembleDigest({
+  const baseReport = assembleDigest({
     startAtMs: verifiedStart, endAtMs, updatedAtMs: Date.now(), collateralMint, ledger,
     prices, phoenix,
   });
+  const activityStartAtMs = Math.max(verifiedStart, input.activityEndAtMs - DIGEST_WINDOW_MS);
+  const report: PortfolioDigest = {
+    ...baseReport,
+    completedSwaps: ledger?.swapTimes?.filter((time) => time >= activityStartAtMs && time < input.activityEndAtMs).length ?? null,
+  };
   if (ledger !== null && report.coverage !== 'complete') {
     const missingMarks = (holdings: typeof ledger.start, atMs: number) =>
       [...holdings].filter(([mint, quantity]) => digestValue(prices, mint, quantity, atMs) === null).length;
@@ -140,8 +151,11 @@ function privateResponse(body: string): Response {
 }
 
 function parseWallets(value: unknown): readonly DigestWallet[] | null {
-  const body = value as { wallets?: unknown } | null;
-  if (body === null || typeof body !== 'object' || Object.keys(body).length !== 1 ||
+  const body = value as { wallets?: unknown; activityRevision?: unknown } | null;
+  if (body === null || typeof body !== 'object' ||
+      Object.keys(body).some((key) => key !== 'wallets' && key !== 'activityRevision') ||
+      (body.activityRevision !== undefined && (!Number.isSafeInteger(body.activityRevision) ||
+        Math.abs(Date.now() - Number(body.activityRevision)) > 180_000)) ||
       !Array.isArray(body.wallets) || body.wallets.length < 1 || body.wallets.length > 2) return null;
   const wallets: DigestWallet[] = [];
   for (const item of body.wallets) {
