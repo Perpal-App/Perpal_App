@@ -30,10 +30,19 @@ export function readOrRecordProfileJoin(account: string, signedInAt = Date.now()
 
 /** The account's filled-trade count as last read, so Profile shows it at once; `null` if never read. */
 export function readTradeCount(account: string): number | null {
-  const value = stats().getNumber(tradesKey(account));
-  return value === undefined || !Number.isSafeInteger(value) || value < 0 ? null : value;
+  try {
+    const value = stats().getNumber(tradesKey(account));
+    return value === undefined || !Number.isSafeInteger(value) || value < 0 ? null : value;
+  } catch {
+    return null;
+  }
 }
 
 export function saveTradeCount(account: string, count: number): void {
-  if (Number.isSafeInteger(count) && count >= 0) stats().set(tradesKey(account), count);
+  if (!Number.isSafeInteger(count) || count < 0) return;
+  try {
+    stats().set(tradesKey(account), count);
+  } catch {
+    // The current count is still available for this session.
+  }
 }

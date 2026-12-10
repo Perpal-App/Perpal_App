@@ -7,12 +7,11 @@ import { Linking, StyleSheet } from 'react-native';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { RiseInView } from '@/components/motion/RiseInView';
-import { readAppConfig } from '@/config/appConfig';
 import { LESSON_PROGRESS_PLACEHOLDER } from '@/domain/lessons/lessonProgress';
 import { ProfileBackdrop } from '@/features/account/components/ProfileBackdrop';
 import { ProfileHeader } from '@/features/account/components/ProfileHeader';
 import { ProfileSignoff } from '@/features/account/components/ProfileSignoff';
-import { usePhoenixPositionCount } from '@/features/account/hooks/usePhoenixPositionCount';
+import { usePhoenixPositionCount } from '@/features/account/components/ProfileTradeCountProvider';
 import { useManagePhoenixOneTap } from '@/features/trade/hooks/useManagePhoenixOneTap';
 import { TradingWalletRecoveryDialog } from '@/features/account/components/TradingWalletDialogs';
 import { EditNameDialog } from '@/features/account/components/EditNameDialog';
@@ -42,12 +41,7 @@ export function AccountScreen() {
   const wallet = useWalletProvisioning();
   const session = useTradingSession();
   const manageOneTap = useManagePhoenixOneTap(session);
-  const config = readAppConfig();
-  const trades = usePhoenixPositionCount(
-    config.ok ? config.value.perps.phoenixApiOrigin : '',
-    // The main wallet as soon as it is known, not once the whole session is ready: the count is public.
-    session.mainWalletAddress,
-  );
+  const trades = usePhoenixPositionCount();
   const signOutInFlight = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);

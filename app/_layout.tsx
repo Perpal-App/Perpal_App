@@ -11,6 +11,7 @@ import {
 import { readAppConfig } from '@/config/appConfig';
 import { AppToastHost } from '@/components/feedback/AppToastHost';
 import { ConfirmQuestionHost } from '@/components/ui/ConfirmQuestion';
+import { ProfileTradeCountProvider } from '@/features/account/public';
 import { ConfigErrorScreen } from '@/features/diagnostics/screens/ConfigErrorScreen';
 import { PrivyBoundary } from '@/integrations/privy/PrivyBoundary';
 import { WalletProvisioningProvider } from '@/integrations/privy/useWalletProvisioning';
@@ -48,7 +49,9 @@ export default function RootLayout() {
                   <ProfileJoinRecorder />
                   <ClientTelemetryBridge />
                   <PhoenixAccountMonitors />
-                  <AuthNavigationGate />
+                  <ProfileTradeCountProvider>
+                    <AuthNavigationGate />
+                  </ProfileTradeCountProvider>
                   <ConfirmQuestionHost />
                   <AppToastHost />
                 </TradingSessionProvider>
