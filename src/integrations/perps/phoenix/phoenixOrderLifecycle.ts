@@ -35,7 +35,7 @@ import { fetchPhoenixExecutionBook, phoenixMarketPriceLimit, readPhoenixExecutio
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import {
   assertReviewedClosePosition, assertReviewedMarketDepth, assertReviewedOpenPosition, isPhoenixPreflightCurrent,
-  quotePhoenixOrderTransaction, verifyPhoenixSignedOrder, type PhoenixRentAccount,
+  quotePhoenixOrderTransaction, refreshReviewedPhoenixBlockhash, verifyPhoenixSignedOrder, type PhoenixRentAccount,
 } from './phoenixOrderPreflight';
 import { buildPhoenixProtectionInstructions, phoenixProtectionPrices, readPhoenixProtection } from './phoenixProtectionInstructions';
 import { assertPhoenixPositionAuthority, readPhoenixCrossTrader, supportsPhoenixOneTap } from './phoenixPositionAuthority';
@@ -93,7 +93,7 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
     phoenixBlockhashLifetime({ ...input, rpcUrl: config.value.api.rpcUrl }),
   ]);
   const quote = await quotePhoenixOrderTransaction({ ...input, rpcUrl: config.value.api.rpcUrl }, order.instructions,
-    input.plan.expiresAtMs, order.rentAccounts, !input.plan.reduceOnly, lifetime.blockhash);
+    input.plan.expiresAtMs, order.rentAccounts, input.plan.reduceOnly ? 0n : 'estimate', lifetime.blockhash);
   return {
     ...quote, ...lifetime, account: input.account, payer: input.feePayer, origin: input.apiOrigin, revision,
     plan: { ...input.plan, risk: order.risk, networkFeeLamports: quote.feeLamports, setupRentLamports: quote.rentLamports,
@@ -364,8 +364,11 @@ export async function submitPhoenixCommand(
     try {
       const preparationStartedAt = performance.now();
       const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
-      const prepared = order?.prepared;
+      const candidate = order?.prepared;
+      const prepared = candidate?.plan === order?.plan && candidate?.account === input.account &&
+        candidate.payer === input.feePayer && candidate.origin === input.apiOrigin ? candidate : undefined;
       const opening = order?.plan.action === 'open' ? order.plan : null;
+      const readMarketMark = order?.readMarketMark;
       const readRevision = () => phoenixTraderRevision(input.apiOrigin, input.account);
       const revision = order === undefined ? null : readRevision();
       const delegatedOrder = order !== undefined && input.positionAuthority !== undefined;
@@ -373,10 +376,8 @@ export async function submitPhoenixCommand(
       const delegate = input.positionAuthority ?? (input.refundSigner === undefined
         ? undefined : base58.encode(input.refundSigner.publicKey));
       const fresh = (forceFresh: boolean) => Promise.all([prepare(forceFresh), phoenixBlockhashLifetime(rpc)]);
-      const usable = prepared !== undefined && order?.plan === prepared.plan &&
-        prepared.revision !== null &&
-        prepared.account === input.account && prepared.payer === input.feePayer && singleAuthority &&
-        order.readMarketMark !== undefined && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark());
+      const usable = prepared !== undefined && prepared.revision !== null && singleAuthority &&
+        readMarketMark !== undefined && isPhoenixPreparedOrderCurrent(prepared, readMarketMark());
       const preparation = usable ? Promise.resolve(null) : fresh(opening !== null);
       const signer = input.publicSigner();
       // These are read-only, but recovery can settle a stored signature and must finish under this lock.
@@ -387,12 +388,13 @@ export async function submitPhoenixCommand(
         throw new Error('A previous Phoenix action is still settling.');
       }
       const [built, publicSigner] = await Promise.all([preparation, signer]);
-      const reuse = usable && recovery !== 'confirmed' && isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!());
-      const transaction = reuse ? prepared : await (async () => {
+      const reuse = usable && recovery !== 'confirmed' && isPhoenixPreparedOrderCurrent(prepared, readMarketMark());
+      const transaction = reuse ? await refreshReviewedPhoenixBlockhash(prepared, rpc) : await (async () => {
         const [{ instructions, rentAccounts }, lifetime] = built !== null && recovery !== 'confirmed'
           ? built : await fresh(opening !== null || recovery === 'confirmed');
-        const includePriority = order !== undefined && !order.plan.reduceOnly && reviewedFeeLamports === undefined;
-        const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, rentAccounts ?? [], includePriority, lifetime.blockhash);
+        const priority = prepared?.priorityMicroLamports ??
+          (order !== undefined && !order.plan.reduceOnly && reviewedFeeLamports === undefined ? 'estimate' : 0n);
+        const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, rentAccounts ?? [], priority, lifetime.blockhash);
         return { ...quote, ...lifetime };
       })();
       const { unsignedTransaction, feeLamports, rentLamports, instructions, blockhash, lastValidBlockHeight } = transaction;
@@ -424,7 +426,7 @@ export async function submitPhoenixCommand(
         unsignedTransaction,
         verifyTransaction: (tx) => {
           if (Date.now() >= expiresAtMs) throw new Error('The quote expired. Review it again.');
-          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, order.readMarketMark!(), expiresAtMs)) {
+          if (reuse && !isPhoenixPreparedOrderCurrent(prepared, readMarketMark(), expiresAtMs)) {
             throw new Error('The quote changed. Review it again.');
           }
           if (order?.plan.marketPriceLimit !== undefined) {
@@ -454,6 +456,7 @@ export async function submitPhoenixCommand(
             signature,
             signedTransactionBase64,
             ...(singleAuthority ? { lastValidBlockHeight } : {}),
+            ...(order !== undefined && singleAuthority ? { skipBroadcastPreflight: true } : {}),
             ...(delegate === undefined ? {} : { phoenixDelegate: delegate }),
             ...(input.delegation === undefined ? {} : { phoenixDelegation: input.delegation }),
             ...(order === undefined ? {} : { orderMarket: order.plan.symbol }),

@@ -96,7 +96,7 @@ it('returns at acknowledgement on the live path and skips duplicate preflight', 
     waitForConfirmation: false,
     skipBroadcastPreflight: true as const,
   };
-  rpc.mockResolvedValueOnce({ value: true });
+  rpc.mockResolvedValueOnce({ value: true }).mockResolvedValueOnce({ value: { err: null } });
   rpc.mockImplementationOnce(async () => input.onSigned.mock.calls[0]?.[0]);
 
   await expect(signAndSubmitPhoenixTransaction(input)).resolves.toMatchObject({ status: 'submitted' });
@@ -105,7 +105,22 @@ it('returns at acknowledgement on the live path and skips duplicate preflight', 
     method: 'sendTransaction',
     params: [expect.any(String), { encoding: 'base64', preflightCommitment: 'confirmed', skipPreflight: true }],
   }));
-  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(['isBlockhashValid', 'simulateTransaction', 'sendTransaction']);
+  expect(rpc.mock.calls[1]?.[0].params).toEqual([input.onSigned.mock.calls[0]?.[1], {
+    commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: false, sigVerify: true,
+  }]);
+});
+
+it.each([
+  ['BlockhashNotFound', 'blockhash_expired'],
+  ['InsufficientFundsForFee', 'insufficient_sol'],
+])('surfaces %s after wallet approval and before checkpointing or submitting', async (err, code) => {
+  const input = { ...request(transaction(7n)), skipBroadcastPreflight: true as const };
+  rpc.mockResolvedValueOnce({ value: true }).mockResolvedValueOnce({ value: { err } });
+  await expect(signAndSubmitPhoenixTransaction(input)).rejects.toMatchObject({ code });
+  expect(input.publicSigner.signTransaction).toHaveBeenCalledTimes(1);
+  expect(input.onSigned).not.toHaveBeenCalled();
+  expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(['isBlockhashValid', 'simulateTransaction']);
 });
 
 it('hands an acknowledgement timeout to recovery with the original signed transaction', async () => {
@@ -126,7 +141,7 @@ it('hands an acknowledgement timeout to recovery with the original signed transa
 
 it('keeps an already preflighted order recoverable when a broadcast node rejects the request', async () => {
   const input = { ...request(transaction(7n)), skipBroadcastPreflight: true as const, onSubmissionRejected: jest.fn() };
-  rpc.mockResolvedValueOnce({ value: true })
+  rpc.mockResolvedValueOnce({ value: true }).mockResolvedValueOnce({ value: { err: null } })
     .mockRejectedValueOnce(new SolanaRpcError('RPC unhealthy', 'rpc_-32005'));
   await expect(signAndSubmitPhoenixTransaction(input)).resolves.toMatchObject({ status: 'unknown' });
   expect(input.onSubmissionRejected).not.toHaveBeenCalled();
@@ -144,21 +159,22 @@ it('rejects a different amount and an aborted approval before prompting the wall
   expect(aborted.publicSigner.signTransaction).not.toHaveBeenCalled();
 });
 
-it('rebroadcasts the original bytes with a separate idempotent relay attempt', async () => {
+it.each([false, true])('rebroadcasts original bytes and only skips proven preflight (%s)', async (preflighted) => {
   const tx = transaction(7n);
   tx.sign(main);
   const signature = base58.encode(tx.signature!);
   const signedTransactionBase64 = base64.encode(tx.serialize());
   readPending.mockResolvedValue({ owner, provider: 'phoenix', kind: 'phoenix-order',
     amountBaseUnits: '0', expiresAtMs: 1, updatedAtMs: 0, version: 1,
-    signature, signedTransactionBase64, idempotencyKey, lastValidBlockHeight: 22 });
+    signature, signedTransactionBase64, idempotencyKey, lastValidBlockHeight: 22, orderMarket: 'BTC',
+    ...(preflighted ? { skipBroadcastPreflight: true as const } : {}) });
   rpc.mockResolvedValueOnce({ value: [null] }).mockResolvedValueOnce({ blockHeight: 22, absoluteSlot: 37 })
     .mockResolvedValueOnce(signature);
   await expect(reconcilePendingTradeAction({ owner, provider: 'phoenix', rpcUrl,
     signer: request(tx).requestSigner })).resolves.toBe('pending');
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'sendTransaction',
     idempotencyKey: expect.stringMatching(new RegExp(`^phoenix_${signature}_[0-9]+$`)),
-    params: [signedTransactionBase64, { encoding: 'base64', preflightCommitment: 'confirmed', skipPreflight: true }],
+    params: [signedTransactionBase64, { encoding: 'base64', preflightCommitment: 'confirmed', skipPreflight: preflighted }],
     timeoutMs: 2_500 }));
   expect(removePendingTradeAction).not.toHaveBeenCalled();
 });
@@ -220,7 +236,7 @@ it.each(['open', 'close'] as const)('uses the device delegate for a reviewed %s 
     },
     tradeTiming: { action, provider: 'phoenix' as const, traceId: idempotencyKey, intentStartedAtMs: performance.now() },
   };
-  rpc.mockResolvedValueOnce({ value: true });
+  rpc.mockResolvedValueOnce({ value: true }).mockResolvedValueOnce({ value: { err: null } });
   rpc.mockImplementationOnce(async ({ params, signer }) => {
     expect(signer).toBe(input.requestSigner);
     const [signature, bytes] = input.onSigned.mock.calls[0] ?? [];

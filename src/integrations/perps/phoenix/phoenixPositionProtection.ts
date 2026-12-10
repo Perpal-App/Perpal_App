@@ -44,7 +44,7 @@ export async function quotePhoenixPositionProtection(
   const { instructions, rentAddress, stopLossLimit } = await buildPhoenixProtectionInstructions({ ...context, state, prices: next });
   const expires = Date.now() + 30_000;
   const quote = await quotePhoenixOrderTransaction({ ...input, feePayer: input.account }, instructions, expires,
-    rentAddress === null ? [] : [{ address: rentAddress }], false, blockhash);
+    rentAddress === null ? [] : [{ address: rentAddress }], 0n, blockhash);
   return { prices: next, feeLamports: quote.feeLamports, rentLamports: quote.rentLamports, stopLossLimit, expires };
 }
 

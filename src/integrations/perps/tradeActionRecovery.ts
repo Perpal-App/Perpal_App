@@ -237,7 +237,7 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
           ...withdrawalRpcOptions,
             ...(phoenixOrder && record.lastValidBlockHeight !== undefined ? {
               providerMaxRetries: null,
-              skipBroadcastPreflight: true as const,
+              ...(record.skipBroadcastPreflight === true ? { skipBroadcastPreflight: true as const } : {}),
               timeoutMs: PHOENIX_RELAY_TIMEOUT_MS,
               ...(input.signal === undefined ? {} : { signal: input.signal }),
             } : {}),

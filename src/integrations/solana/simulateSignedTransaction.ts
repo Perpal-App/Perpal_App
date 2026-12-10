@@ -22,6 +22,13 @@ export async function assertSignedTransactionSimulation(input: {
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
+  if (preview.value.err === 'BlockhashNotFound') {
+    throw new TransactionSigningError('The transaction needs a fresh blockhash. Review it again.', 'blockhash_expired');
+  }
+  if (preview.value.err === 'InsufficientFundsForFee' ||
+      (preview.value.err !== null && typeof preview.value.err === 'object' && 'InsufficientFundsForRent' in preview.value.err)) {
+    throw new TransactionSigningError('Add SOL for fees and rent.', 'insufficient_sol');
+  }
   if (preview.value.err !== null) {
     throw new TransactionSigningError('The final transaction check failed.', 'simulation_failed');
   }

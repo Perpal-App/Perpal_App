@@ -12,7 +12,7 @@ import { hasPhoenixOrderDepth, readPhoenixExecutionBook, type PhoenixOrderBook }
 import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
   budgetPhoenixInstructions, PHOENIX_MAX_COMPUTE_UNITS, PHOENIX_NETWORK_FEE_CAP_LAMPORTS,
-  PhoenixTransactionSimulationError, quotePhoenixTransaction,
+  phoenixBlockhashLifetime, PhoenixTransactionSimulationError, quotePhoenixTransaction,
   unsignedBytes, verifyPhoenixInstructions, type PhoenixRpc,
 } from './phoenixTransactions';
 
@@ -118,16 +118,17 @@ export async function quotePhoenixOrderTransaction(
   instructions: readonly TransactionInstruction[],
   expiresAtMs: number,
   rentAccounts: readonly PhoenixRentAccount[],
-  prepareWithPriority: boolean,
+  priority: 'estimate' | bigint,
   recentBlockhash: string,
 ) {
   if (Date.now() >= expiresAtMs || input.signal?.aborted) throw new Error('The quote expired. Review it again.');
   const allowedSigners = [input.account, input.feePayer];
   if (input.refundSigner !== undefined) allowedSigners.push(new PublicKey(input.refundSigner.publicKey).toBase58());
   verifyPhoenixInstructions(instructions, allowedSigners);
-  const priority = prepareWithPriority && (input.account === input.feePayer || input.feePayer === input.positionAuthority)
-    ? await readPriorityFee(input, instructions) : 0n;
-  const quotedInstructions = budgetPhoenixInstructions(instructions, priority);
+  const priorityMicroLamports = priority !== 'estimate' ? priority
+    : input.account === input.feePayer || input.feePayer === input.positionAuthority
+      ? await readPriorityFee(input, instructions) : 0n;
+  const quotedInstructions = budgetPhoenixInstructions(instructions, priorityMicroLamports);
   const transaction = new Transaction({
     feePayer: new PublicKey(input.feePayer), recentBlockhash,
   }).add(...quotedInstructions);
@@ -135,7 +136,7 @@ export async function quotePhoenixOrderTransaction(
   try {
     unsignedTransaction = unsignedBytes(transaction);
   } catch (cause) {
-    if (prepareWithPriority && cause instanceof Error && /too large|overruns/i.test(cause.message)) {
+    if (priority !== 0n && cause instanceof Error && /too large|overruns/i.test(cause.message)) {
       throw new Error('Order exceeds Solana limits.');
     }
     throw cause;
@@ -143,7 +144,7 @@ export async function quotePhoenixOrderTransaction(
   const { feeLamports, accountLamports } = await quotePhoenixTransaction(
     transaction, input, rentAccounts.map(({ address }) => address),
   ).catch((cause: unknown) => {
-    if (prepareWithPriority && cause instanceof PhoenixTransactionSimulationError && cause.exceedsComputeBudget) {
+    if (priority !== 0n && cause instanceof PhoenixTransactionSimulationError && cause.exceedsComputeBudget) {
       throw new Error('Order exceeds Solana limits.');
     }
     throw cause;
@@ -158,7 +159,17 @@ export async function quotePhoenixOrderTransaction(
   if (feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS || Date.now() >= expiresAtMs || input.signal?.aborted) {
     throw new Error('The Solana fee or quote changed. Review the order again.');
   }
-  return { unsignedTransaction, feeLamports, rentLamports, instructions: quotedInstructions };
+  return { unsignedTransaction, feeLamports, rentLamports, priorityMicroLamports, instructions: quotedInstructions };
+}
+
+export async function refreshReviewedPhoenixBlockhash<T extends { readonly unsignedTransaction: Uint8Array }>(
+  reviewed: T,
+  rpc: PhoenixRpc,
+) {
+  const lifetime = await phoenixBlockhashLifetime(rpc);
+  const transaction = Transaction.from(reviewed.unsignedTransaction);
+  transaction.recentBlockhash = lifetime.blockhash;
+  return { ...reviewed, ...lifetime, unsignedTransaction: unsignedBytes(transaction) };
 }
 
 const SINGLE_SIGNATURE_FEE = 5_000n;

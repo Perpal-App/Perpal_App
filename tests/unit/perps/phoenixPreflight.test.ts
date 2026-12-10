@@ -1,13 +1,13 @@
 /** @jest-environment-options {"customExportConditions":["node","node-addons"]} */
 import { base64 } from '@scure/base';
-import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
+import { ComputeBudgetProgram, Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 
 import { signedSolanaRpc, signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
 import { signAndSubmitLegacyTransaction } from '@/integrations/solana/signedLegacyTransaction';
 import { quotePhoenixIsolatedRent } from '@/integrations/perps/phoenix/phoenixIsolatedMargin';
 import { toPhoenixSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
-  assertReviewedMarketDepth, isPhoenixPreflightCurrent, phoenixPriorityMicroLamports, verifyPhoenixSignedOrder,
+  assertReviewedMarketDepth, isPhoenixPreflightCurrent, phoenixPriorityMicroLamports, refreshReviewedPhoenixBlockhash, verifyPhoenixSignedOrder,
 } from '@/integrations/perps/phoenix/phoenixOrderPreflight';
 import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { decodePhoenixOrderBook, phoenixMarketPriceLimit, rememberPhoenixOrderBook } from '@/integrations/perps/phoenix/phoenixPublicMarket';
@@ -68,6 +68,19 @@ it('uses a recent priority fee median and caps the total under the reviewed netw
   expect(phoenixPriorityMicroLamports([])).toBe(0n);
   const capped = phoenixPriorityMicroLamports([1_000_000]);
   expect((capped * 1_400_000n + 999_999n) / 1_000_000n + 5_000n).toBeLessThanOrEqual(10_000n);
+});
+
+it('refreshes a reviewed order blockhash without changing its instructions or priority fee', async () => {
+  const tx = transaction();
+  tx.instructions.unshift(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 400n }));
+  const blockhash = owner.toBase58();
+  jest.mocked(signedSolanaRpc).mockResolvedValueOnce({ value: { blockhash, lastValidBlockHeight: 125 } });
+  const refreshed = await refreshReviewedPhoenixBlockhash({ unsignedTransaction: unsignedBytes(tx), priorityMicroLamports: 400n }, rpc);
+  const updated = Transaction.from(refreshed.unsignedTransaction);
+  expect(refreshed).toMatchObject({ blockhash, lastValidBlockHeight: 125, priorityMicroLamports: 400n });
+  expect(updated.instructions).toEqual(tx.instructions);
+  expect(updated.recentBlockhash).toBe(blockhash);
+  expect(tx.recentBlockhash).toBe(to.toBase58());
 });
 
 it('discards a prebuilt order when collateral state, market, price bound, or expiry changes', () => {

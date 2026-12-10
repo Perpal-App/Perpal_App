@@ -62,7 +62,7 @@ export async function signAndSubmitLegacyTransaction(input: {
   readonly signal?: AbortSignal;
   readonly submissionTimeoutMs?: number;
   readonly waitForConfirmation?: boolean;
-  /** The caller simulated the exact verified message with this blockhash. */
+  /** Simulate the exact signed message here so the broadcast node can skip duplicate preflight. */
   readonly skipBroadcastPreflight?: true;
   readonly tradeTiming?: TradeTimingContext;
   readonly validateBeforeSigning?: () => Promise<void>;
@@ -163,11 +163,20 @@ export async function signAndSubmitLegacyTransaction(input: {
     signed.serialize({ requireAllSignatures: true, verifySignatures: true }),
   );
   if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
-  if (guarded && input.guardedFeeLimitLamports !== undefined) {
-    await assertSignedTransactionSimulation({
-      ...rpc, signedTransactionBase64, timeoutMs: 5_000,
-      feeLimit: { messageBase64: base64.encode(returned.serialize()), lamports: input.guardedFeeLimitLamports },
-    });
+  if (guarded || input.skipBroadcastPreflight === true) {
+    const started = performance.now();
+    let outcome: 'ok' | 'error' = 'error';
+    try {
+      await assertSignedTransactionSimulation({
+        ...rpc, signedTransactionBase64, timeoutMs: 5_000,
+        ...(input.guardedFeeLimitLamports === undefined ? {} : {
+          feeLimit: { messageBase64: base64.encode(returned.serialize()), lamports: input.guardedFeeLimitLamports },
+        }),
+      });
+      outcome = 'ok';
+    } finally {
+      if (input.tradeTiming !== undefined) logTradeTiming(input.tradeTiming, 'signed_preflight', started, outcome);
+    }
   }
   if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
