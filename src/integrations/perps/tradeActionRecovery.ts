@@ -1,4 +1,6 @@
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 import { base64 } from '@scure/base';
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { signedSolanaRpc, SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
@@ -66,6 +68,7 @@ type TradeActionRecoveryInput = {
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
   readonly onRecord?: (record: PendingTradeAction) => void;
+  readonly onConfirmedSlot?: (slot: number) => void;
   readonly isSwapRelayActive?: () => boolean;
   readonly observePhoenixOrder?: boolean;
 };
@@ -102,6 +105,11 @@ async function reconcileStoredTradeAction(input: TradeActionRecoveryInput): Prom
     rpcUrl: input.rpcUrl,
     signature: record.signature,
     signer: input.signer,
+    onConfirmedSlot: (slot: number) => {
+      requestWalletBalanceRefresh(record.owner, slot);
+      if (withdrawal) publishConfirmedPortfolioActivity(record.owner, 'wallet');
+      input.onConfirmedSlot?.(slot);
+    },
     ...(walletSwap ? {
       operation: 'wallet_swap',
       requireConfirmedFailure: true,

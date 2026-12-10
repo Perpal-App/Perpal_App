@@ -131,7 +131,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
       if (!signal.aborted) {
         showAppToast(receipt === null
           ? { outcome: 'info', message: 'No USDC was transferred.' }
-          : { outcome: 'success', message: 'USDC transferred to Main wallet' });
+          : { outcome: 'success', message: 'USDC moved to wallet' });
       }
     } catch (cause) {
       stopTransferring?.();
@@ -143,13 +143,11 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
       showAppToast(cause instanceof PhoenixReleasePendingError
         ? { outcome: 'info', message: 'USDC transfer confirming…' }
         : { outcome: 'error', message: toastReason(cause, 'USDC transfer failed. Retry.') });
+      requestWalletBalanceRefresh(account);
+      onSettled();
     } finally {
       if (request.current === abort) request.current = null;
       question.dismiss();
-      if (!signal.aborted && stopTransferring !== undefined) {
-        requestWalletBalanceRefresh(account);
-        onSettled();
-      }
     }
   };
 

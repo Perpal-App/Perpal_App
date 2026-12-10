@@ -10,6 +10,7 @@ import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithd
 import { ReceivePanel } from '@/features/portfolio/components/ReceivePanel';
 import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
+import { useSendBalanceSettlement } from '@/features/portfolio/hooks/useSendBalanceSettlement';
 import { useWalletSwapRecovery, type WalletSwapRecovery } from '@/features/portfolio/hooks/useWalletSwapRecovery';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
 import {
@@ -52,6 +53,8 @@ export function ActionCardHost() {
   // Keep watching a submitted swap while the card is closed.
   const swapRecovery = useWalletSwapRecovery({ onBalancesChanged: refreshMain, owner: mainWalletAddress, rpcUrl, signer });
   useWalletSwapRecovery({ onBalancesChanged: refreshLegacy, owner: legacyOwner, rpcUrl, signer });
+  useSendBalanceSettlement(mainWalletAddress, legacyOwner, rpcUrl, signer);
+  useSendBalanceSettlement(legacyOwner, mainWalletAddress, rpcUrl, signer);
 
   return (
     <ActionCard

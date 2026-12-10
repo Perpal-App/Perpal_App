@@ -1,6 +1,7 @@
 import type { TokenPriceBatch } from '@/integrations/market-data/tokenPrices';
 import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
 import type { WalletBalance, WalletBalances } from '@/features/account/hooks/useWalletBalances';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 
 /** A handful of wallets at most: the main and trading wallets, and the previous pair after a switch. */
 const CACHE_LIMIT = 4;
@@ -15,16 +16,32 @@ const CACHE_LIMIT = 4;
  * different wallet never sees another's figures.
  */
 const walletCache = new Map<string, { readonly wallet: WalletBalance; readonly atMs: number }>();
+const confirmationSlots = new Map<string, number>();
 const refreshListeners = new Set<(address: string) => void>();
 export const sharedWalletData: { pricing: TokenPriceBatch | null; metadata: TokenMetadataMap } = {
   pricing: null,
   metadata: new Map(),
 };
 
-export function requestWalletBalanceRefresh(address: string): void {
+export function requestWalletBalanceRefresh(address: string, confirmedSlot?: number): void {
+  if (confirmedSlot !== undefined) {
+    if (confirmedSlot <= confirmedWalletBalanceSlot(address)) return;
+    confirmationSlots.delete(address);
+    confirmationSlots.set(address, confirmedSlot);
+    const oldest = confirmationSlots.keys().next().value;
+    if (confirmationSlots.size > CACHE_LIMIT && oldest !== undefined) confirmationSlots.delete(oldest);
+  }
   const cached = walletCache.get(address);
   if (cached !== undefined) walletCache.set(address, { ...cached, atMs: 0 });
   for (const listener of refreshListeners) listener(address);
+}
+
+export function minimumWalletBalanceSlot(address: string): number {
+  return Math.max(confirmedWalletBalanceSlot(address), walletCache.get(address)?.wallet.slot ?? 0);
+}
+
+export function confirmedWalletBalanceSlot(address: string): number {
+  return confirmationSlots.get(address) ?? 0;
 }
 
 export function subscribeWalletBalanceRefresh(listener: (address: string) => void): () => void {
@@ -32,15 +49,30 @@ export function subscribeWalletBalanceRefresh(listener: (address: string) => voi
   return () => { refreshListeners.delete(listener); };
 }
 
-export function rememberWallet(address: string | null, wallet: WalletBalance | null, atMs: number): void {
-  if (address === null || wallet === null) return;
+export function rememberWallet(wallet: WalletBalance | null): WalletBalance | null {
+  if (wallet === null) return null;
+  const address = wallet.ownerAddress;
+  const previous = walletCache.get(address)?.wallet ?? null;
+  if (wallet.slot < minimumWalletBalanceSlot(address) ||
+      (previous?.slot === wallet.slot && previous.observedAtMs > wallet.observedAtMs)) return previous;
   walletCache.delete(address);
-  walletCache.set(address, { wallet, atMs });
+  walletCache.set(address, { wallet, atMs: wallet.observedAtMs });
   while (walletCache.size > CACHE_LIMIT) {
     const oldest = walletCache.keys().next().value;
     if (oldest === undefined) break;
     walletCache.delete(oldest);
   }
+  if (previous !== null && wallet.slot > previous.slot &&
+      (wallet.solLamports !== previous.solLamports || holdingsChanged(previous, wallet))) {
+    publishConfirmedPortfolioActivity(address, 'wallet');
+  }
+  return wallet;
+}
+
+function holdingsChanged(previous: WalletBalance, next: WalletBalance): boolean {
+  if (previous.holdings.length !== next.holdings.length) return true;
+  const amounts = new Map(previous.holdings.map(({ mint, baseUnits }) => [mint, baseUnits]));
+  return next.holdings.some(({ mint, baseUnits }) => amounts.get(mint) !== baseUnits);
 }
 
 /** The cached balances for this pair of wallets, only when every requested wallet has a read. */

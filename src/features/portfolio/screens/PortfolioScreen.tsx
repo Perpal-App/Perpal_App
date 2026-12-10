@@ -74,6 +74,8 @@ export function PortfolioScreen() {
     <PhoenixProtectionHost>
       <PhoenixPortfolioContent
         balances={walletBalances.balances}
+        balancesUpdating={walletBalances.waitingForConfirmedBalance || portfolio.waitingForConfirmedBalance ||
+          legacy.waitingForConfirmedBalance}
         onPhoenixRefresh={portfolio.refresh}
         onLegacyRefresh={legacy.refresh}
         snapshot={portfolio.snapshot}

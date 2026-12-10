@@ -1,4 +1,4 @@
-type ActivityKind = 'perps' | 'swap';
+type ActivityKind = 'perps' | 'swap' | 'wallet';
 
 export type ConfirmedPhoenixPositionEvent = {
   readonly action: 'open' | 'close';

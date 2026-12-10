@@ -32,6 +32,7 @@ export type PublicMultiAuthorityLegacySigner = WalletTransactionAuthority<Transa
  * The first signer pays the fee and the second authorizes the operation.
  */
 export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
+  readonly onConfirmedSlot?: (slot: number) => void;
   readonly guardedFeeLimitLamports?: bigint;
   readonly confirmationWindowMs?: number;
   readonly feePayerAddress: string;
@@ -182,6 +183,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
       rpcUrl: input.rpcUrl,
       signature: expectedSignature,
       signer: input.requestSigner,
+      ...(input.onConfirmedSlot === undefined ? {} : { onConfirmedSlot: input.onConfirmedSlot }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     }),
   };

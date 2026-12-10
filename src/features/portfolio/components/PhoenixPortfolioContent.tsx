@@ -39,7 +39,6 @@ import {
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
 import { showAppProgressToast, showAppToast } from '@/storage/appToast';
-import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { resumePhoenixCollateralWithdrawalToWallet } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { colors, interfaceType, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
@@ -48,6 +47,7 @@ import { dp } from '@/theme/density';
 
 type Props = {
   readonly balances: WalletBalances | null;
+  readonly balancesUpdating?: boolean;
   readonly onPhoenixRefresh: () => void;
   readonly snapshot: PhoenixPortfolioSnapshot | null;
   readonly legacySnapshot: PhoenixPortfolioSnapshot | null;
@@ -56,6 +56,7 @@ type Props = {
 
 export function PhoenixPortfolioContent({
   balances,
+  balancesUpdating = false,
   onPhoenixRefresh,
   onLegacyRefresh,
   snapshot,
@@ -68,7 +69,7 @@ export function PhoenixPortfolioContent({
   const pendingRelease = usePendingPhoenixRelease(session.mainWalletAddress);
   const pendingLegacyRelease = usePendingPhoenixRelease(session.address);
   const legacyWallet = balances?.tradingWallet;
-  useResumeSavedReturn(pendingRelease, onPhoenixRefresh);
+  useResumeSavedReturn(pendingRelease);
   const transferCollateral = useReturnPhoenixCollateral(onPhoenixRefresh);
   const showLegacyReturn = pendingLegacyRelease || hasWithdrawableCollateral(legacySnapshot) ||
     (legacyWallet?.solLamports ?? 0n) > 0n || legacyWallet?.holdings.some((token) => token.baseUnits > 0n) === true;
@@ -230,9 +231,9 @@ export function PhoenixPortfolioContent({
       </Animated.View>
       <Animated.View {...(reduceMotion ? {} : { entering: riseEntering(motion.rise.stagger) })}>
         <PortfolioSummaryCard
-          balances={balances}
-          portfolio={snapshot}
-          legacyPortfolio={hasLegacyAccount ? legacySnapshot : undefined}
+          balances={balancesUpdating ? null : balances}
+          portfolio={balancesUpdating ? null : snapshot}
+          legacyPortfolio={hasLegacyAccount && !balancesUpdating ? legacySnapshot : undefined}
           onTransfer={transferCollateral}
           transferPending={pendingRelease}
         />
@@ -249,7 +250,7 @@ export function PhoenixPortfolioContent({
       ) : null}
       <Animated.View {...(reduceMotion ? {} : { entering: riseEntering(motion.rise.stagger * 2), layout: CARD_RESIZE })} style={styles.sections}>
       <PortfolioSections
-        assets={<AssetList balances={balances} legacySnapshot={legacySnapshot}
+        assets={<AssetList balances={balancesUpdating ? null : balances} legacySnapshot={legacySnapshot}
           transferPending={pendingRelease} snapshot={snapshot} />}
         onSectionChange={setSection}
         positionCount={positionCount}
@@ -270,7 +271,7 @@ export function PhoenixPortfolioContent({
  * A return to the wallet that was signed but interrupted (the app closed while it landed) is checked again
  * on its own: this only reads the saved transaction's outcome and never signs another.
  */
-function useResumeSavedReturn(pending: boolean, onSettled: () => void) {
+function useResumeSavedReturn(pending: boolean) {
   const config = readAppConfig();
   const session = useTradingSession();
   const account = session.mainWalletAddress;
@@ -278,8 +279,6 @@ function useResumeSavedReturn(pending: boolean, onSettled: () => void) {
   const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : '';
   const mint = config.ok ? config.value.perps.usdcMint : '';
   const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
-  const settled = useRef(onSettled);
-  settled.current = onSettled;
   useEffect(() => {
     if (!pending || account === null || signer === null || apiOrigin.length === 0) return;
     const abort = new AbortController();
@@ -289,9 +288,7 @@ function useResumeSavedReturn(pending: boolean, onSettled: () => void) {
       try {
         await resumePhoenixCollateralWithdrawalToWallet({ account, apiOrigin, mint, rpcUrl, signal: abort.signal, signer });
         if (abort.signal.aborted) return;
-        showAppToast({ outcome: 'success', message: 'USDC transferred to Main wallet' });
-        requestWalletBalanceRefresh(account);
-        settled.current();
+        showAppToast({ outcome: 'success', message: 'USDC moved to wallet' });
       } catch {
         if (!abort.signal.aborted && performance.now() < deadline) timer = setTimeout(() => void poll(), 2_000);
       }

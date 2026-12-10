@@ -194,14 +194,20 @@ export class PhoenixTransactionSimulationError extends Error {
   }
 }
 
+type SimulatedAccount = {
+  readonly lamports: number;
+  readonly owner: string;
+  readonly data: readonly [string, 'base64'];
+};
+
 export async function quotePhoenixTransaction(
   transaction: Transaction,
   input: PhoenixRpc,
   accounts: readonly string[] = [],
-): Promise<{ readonly feeLamports: bigint; readonly accountLamports: readonly (bigint | null)[] }> {
+) {
   type Simulation = {
     readonly err: unknown;
-    readonly accounts?: readonly (null | { readonly lamports: number })[];
+    readonly accounts?: readonly (SimulatedAccount | null)[];
     readonly logs?: unknown;
   };
   const [fee, simulation] = await signedSolanaRpcBatch<{ readonly value: number | Simulation | null }>({
@@ -241,7 +247,7 @@ export async function quotePhoenixTransaction(
   }
   const accountLamports = (simulated.accounts ?? []).map((account) =>
     account === null ? null : BigInt(account.lamports));
-  return { feeLamports, accountLamports };
+  return { feeLamports, accountLamports, accounts: simulated.accounts ?? [] };
 }
 
 function rpc<T>(input: PhoenixRpc, method: string, params: readonly unknown[]): Promise<T> {

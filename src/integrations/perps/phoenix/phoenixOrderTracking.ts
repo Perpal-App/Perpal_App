@@ -6,6 +6,7 @@ import { readPendingTradeAction } from '@/integrations/perps/tradeActionStorage'
 import { confirmSignature } from '@/integrations/solana/transactionConfirmation';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
+import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { captureInAppNotificationScope, publishInAppNotification } from '@/storage/inAppNotifications';
 
 import { phoenixClient } from './phoenixClient';
@@ -83,7 +84,10 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
       const status = await confirmSignature({
         ...rpc, fastConfirmation: true, confirmationWindowMs: 20_000,
         failureMessage: 'The Phoenix order failed.', operation: 'phoenix_order',
-        onConfirmedSlot: (confirmedSlot) => { slot = confirmedSlot; },
+        onConfirmedSlot: (confirmedSlot) => {
+          slot = confirmedSlot;
+          requestWalletBalanceRefresh(input.account, confirmedSlot);
+        },
       });
       if (status !== 'confirmed' || signal.aborted || captureInAppNotificationScope() !== scopeToken) return;
       if (timing !== undefined) {
@@ -127,7 +131,10 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
         title: `${input.symbol} fill confirmed`,
         toast: phoenixFillToast(input),
       });
-      void refreshPhoenixPortfolioSnapshot({ account: input.account, apiOrigin: input.apiOrigin, forceNetwork: true })
+      void refreshPhoenixPortfolioSnapshot({
+        account: input.account, apiOrigin: input.apiOrigin, forceNetwork: true,
+        ...(slot === undefined ? {} : { minimumSlot: slot }),
+      })
         .catch(() => undefined);
     } catch {
       // The durable transaction recovery loop owns submission errors and expiry.
@@ -147,6 +154,7 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
   readonly clientOrderId: string;
   readonly signature: string;
   readonly status: 'confirmed' | 'failed' | 'expired' | 'pending' | 'rejected';
+  readonly confirmedSlot?: number;
   readonly symbol?: string;
   readonly delegation?: 'enable' | 'revoke';
 } | null> {
@@ -158,9 +166,11 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
     ...input, signature: pending.signature, clientOrderId: pending.idempotencyKey, symbol: pending.orderMarket,
   });
   return withPhoenixAction(input.account, async () => {
+    let confirmedSlot: number | undefined;
     const result: { order?: { clientOrderId: string; signature: string; symbol?: string; delegation?: 'enable' | 'revoke' } } = {};
     const status = await reconcilePendingTradeAction({
       ...input, owner: input.account, provider: 'phoenix',
+      onConfirmedSlot: (slot) => { confirmedSlot = slot; },
       onRecord: (record) => {
         if (record.kind === 'phoenix-order') {
           result.order = {
@@ -181,6 +191,6 @@ export async function recoverPhoenixSubmission(input: PhoenixRpc & {
     return result.order !== undefined &&
       (status === 'confirmed' || status === 'failed' || status === 'expired' || status === 'rejected' ||
         (status === 'pending' && result.order.symbol !== undefined))
-      ? { ...result.order, status } : null;
+      ? { ...result.order, status, ...(confirmedSlot === undefined ? {} : { confirmedSlot }) } : null;
   });
 }

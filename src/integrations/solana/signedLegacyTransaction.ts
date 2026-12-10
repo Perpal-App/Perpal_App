@@ -49,6 +49,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     signedTransactionBase64: string,
   ) => Promise<void>;
   readonly onSubmissionRejected?: () => Promise<void>;
+  readonly onConfirmedSlot?: (slot: number) => void;
   /** Null delegates rebroadcast to the node for the transaction's full blockhash lifetime. */
   readonly providerMaxRetries?: number | null;
   /**
@@ -269,6 +270,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     rpcUrl: input.rpcUrl,
     signature: expectedSignature,
     signer: input.signer,
+    ...(input.onConfirmedSlot === undefined ? {} : { onConfirmedSlot: input.onConfirmedSlot }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     ...(input.confirmationWindowMs === undefined ? {} : { confirmationWindowMs: input.confirmationWindowMs }),
   });

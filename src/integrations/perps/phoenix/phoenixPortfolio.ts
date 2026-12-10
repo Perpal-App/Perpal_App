@@ -66,6 +66,7 @@ export type PhoenixPortfolioSnapshot = {
   };
   readonly positions: readonly PhoenixPosition[];
   readonly orders: readonly PhoenixOpenOrder[];
+  readonly sourceSlot?: number;
   /** Local receipt time for this complete account/positions/orders snapshot. */
   readonly fetchedAtMs: number;
 };
@@ -101,7 +102,7 @@ export async function fetchPhoenixPortfolio(
     const snapshot = state.snapshot;
     const main = snapshot.subaccounts.find((row) => row.subaccountIndex === 0);
     if (main === undefined && snapshot.capabilities.state === 'uninitialized') {
-      const result = emptyPortfolio();
+      const result = { ...emptyPortfolio(), sourceSlot: state.slot };
       onAccount?.(result);
       return result;
     }
@@ -224,6 +225,7 @@ export async function fetchPhoenixPortfolio(
       },
       stopOrdersCount: snapshot.subaccounts.reduce((count, row) => count + row.triggers.length, 0),
       fetchedAtMs: Date.now(),
+      sourceSlot: state.slot,
       positions,
       orders,
     };

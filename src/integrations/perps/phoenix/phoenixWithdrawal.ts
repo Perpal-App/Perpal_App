@@ -1,11 +1,12 @@
-import { decodeGlobalConfiguration, decodeWithdrawQueueHeader } from '@ellipsis-labs/rise';
+import { decodeGlobalConfiguration, decodeTrader, decodeWithdrawQueueHeader } from '@ellipsis-labs/rise';
 import { base64 } from '@scure/base';
-import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from '@solana/spl-token';
+import { AccountLayout, getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from '@solana/spl-token';
 import { PublicKey, Transaction } from '@solana/web3.js';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { parseAmount } from '@/domain/money/amount';
+import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import { storedLegacyTransactionIsCurrent } from '@/integrations/solana/signedLegacyTransaction';
 import {
@@ -14,9 +15,12 @@ import {
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
 import { readSwapSubmissionAccounts, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import { readSubmittedTransactionStatus } from '@/integrations/solana/transactionConfirmation';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 
 import { getPhoenixWithdrawalInstructions } from './phoenixCollateralInstructions';
 import { fetchFreshPhoenixPortfolio } from './phoenixPortfolio';
+import { refreshPhoenixPortfolioSnapshot } from './phoenixPortfolioStore';
+import { readPhoenixCrossTrader } from './phoenixPositionAuthority';
 import {
   assertReviewedInstructions, budgetPhoenixInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, quotePhoenixTransaction, unsignedBytes,
   verifiedPhoenixClient, type PhoenixRpc,
@@ -88,7 +92,9 @@ async function readWithdrawalTerms(
     throw new Error('Phoenix withdrawal settings could not be verified.');
   }
   const state = decodeWithdrawQueueHeader(base64.decode(queue.data[0]));
-  return { feeBaseUnits: BigInt(state.withdrawalFee), queued: state.totalQueuedAmount > 0n };
+  const queued = state.totalQueuedAmount > 0n;
+  // This atomic route only supports immediate release. Verify its real debit and credit in simulation.
+  return { feeBaseUnits: queued ? BigInt(state.withdrawalFee) : 0n, queued };
 }
 
 export async function ensurePhoenixCollateralInWallet(
@@ -140,11 +146,12 @@ export async function ensurePhoenixCollateralInWallet(
     }
     if (terms.queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
 
-    const [instructions, blockhash] = await Promise.all([
+    const [instructions, blockhash, trader] = await Promise.all([
       getPhoenixWithdrawalInstructions({
         apiOrigin: input.apiOrigin, owner: input.account, payer: input.feePayer, mint: input.mint, amount,
       }),
       phoenixBlockhash(input),
+      readPhoenixCrossTrader(input),
     ]);
     if (!instructions.some((instruction) => instruction.keys.some(
       ({ pubkey, isWritable }) => isWritable && pubkey.toBase58() === exchange.keys.withdrawQueue,
@@ -153,7 +160,21 @@ export async function ensurePhoenixCollateralInWallet(
     const transaction = new Transaction({
       feePayer: new PublicKey(input.feePayer), recentBlockhash: blockhash,
     }).add(...reviewedInstructions);
-    const quote = await quotePhoenixTransaction(transaction, input);
+    if (trader === null) throw new Error('Trading account unavailable.');
+    const quote = await quotePhoenixTransaction(transaction, input, [trader.key, usdc.address]);
+    const [postTrader, postUsdc] = quote.accounts;
+    if (postTrader?.owner !== exchange.client.pda.getProgramAddress() || postTrader?.data?.[1] !== 'base64' ||
+        postUsdc?.owner !== program || postUsdc.data?.[1] !== 'base64') {
+      throw new Error('Couldn’t verify the transfer.');
+    }
+    const nextTrader = decodeTrader(base64.decode(postTrader.data[0]));
+    const nextUsdc = AccountLayout.decode(base64.decode(postUsdc.data[0]));
+    if (nextTrader.authority !== input.account || nextTrader.key !== trader.key ||
+        nextUsdc.mint.toBase58() !== input.mint || nextUsdc.owner.toBase58() !== input.account ||
+        trader.state.quoteLotCollateral - nextTrader.state.quoteLotCollateral !== input.reviewedGross ||
+        nextUsdc.amount - usdc.amountBaseUnits !== amount) {
+      throw new Error('Transfer quote changed.');
+    }
     if (quote.feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS) {
       throw new Error('Phoenix network fee changed. Review the release again.');
     }
@@ -161,6 +182,9 @@ export async function ensurePhoenixCollateralInWallet(
     const idempotencyKey = Crypto.randomUUID();
     const result = await signAndSubmitPhoenixTransaction({
       operation: 'phoenix_release',
+      ...(input.feePayer === input.account ? {} : {
+        onConfirmedSlot: (slot: number) => requestWalletBalanceRefresh(input.feePayer, slot),
+      }),
       guardedFeeLimitLamports: quote.feeLamports,
       feePayerAddress: input.feePayer,
       idempotencyKey,
@@ -225,17 +249,23 @@ async function settle(input: WithdrawalInput, pending: PendingRelease): Promise<
 async function verifyReleaseCredit(
   input: WithdrawalInput, signature: string, createsDestination: boolean, expected: bigint, fee: bigint,
 ): Promise<PhoenixReleaseReceipt> {
-  const credited = await readReleaseCredit(input, signature, createsDestination);
-  if (credited === null) throw new PhoenixReleasePendingError();
-  if (credited !== expected) throw new Error('Phoenix USDC credit differs from the reviewed release.');
+  const credit = await readReleaseCredit(input, signature, createsDestination);
+  if (credit === null) throw new PhoenixReleasePendingError();
+  if (credit.amount !== expected) throw new Error('Phoenix USDC credit differs from the reviewed release.');
   await clear(input.account);
-  return { creditedBaseUnits: credited, feeBaseUnits: fee, requestedBaseUnits: credited + fee };
+  requestWalletBalanceRefresh(input.account, credit.slot);
+  publishConfirmedPortfolioActivity(input.account, 'wallet');
+  void refreshPhoenixPortfolioSnapshot({
+    account: input.account, apiOrigin: input.apiOrigin, forceNetwork: true, minimumSlot: credit.slot,
+  }).catch(() => undefined);
+  return { creditedBaseUnits: credit.amount, feeBaseUnits: fee, requestedBaseUnits: credit.amount + fee };
 }
 
 type TokenBalance = { accountIndex: number; mint: string; uiTokenAmount: { amount: string } };
 
-async function readReleaseCredit(input: WithdrawalInput, signature: string, createsDestination: boolean): Promise<bigint | null> {
+async function readReleaseCredit(input: WithdrawalInput, signature: string, createsDestination: boolean) {
   const tx = await signedSolanaRpc<null | {
+    slot: number;
     transaction: { message: { accountKeys: readonly string[] } };
     meta: {
       err: unknown;
@@ -249,14 +279,16 @@ async function readReleaseCredit(input: WithdrawalInput, signature: string, crea
     signer: input.signer,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
-  if (tx === null || tx.meta === null || tx.meta.err !== null) return null;
+  if (tx === null || !Number.isSafeInteger(tx.slot) || tx.slot <= 0 || tx.meta === null || tx.meta.err !== null) return null;
   const token = getAssociatedTokenAddressSync(new PublicKey(input.mint), new PublicKey(input.account));
   const index = tx.transaction.message.accountKeys.indexOf(token.toBase58());
   if (index < 0) return null;
   const matches = ({ accountIndex, mint }: TokenBalance) => accountIndex === index && mint === input.mint;
   const pre = tx.meta.preTokenBalances?.find(matches)?.uiTokenAmount.amount;
   const post = tx.meta.postTokenBalances?.find(matches)?.uiTokenAmount.amount;
-  return post === undefined || (pre === undefined && !createsDestination) ? null : BigInt(post) - BigInt(pre ?? '0');
+  return post === undefined || (pre === undefined && !createsDestination)
+    ? null
+    : { amount: BigInt(post) - BigInt(pre ?? '0'), slot: tx.slot };
 }
 
 export async function hasPendingPhoenixWithdrawal(account: string): Promise<boolean> {

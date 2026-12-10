@@ -1,4 +1,6 @@
 import { parseAmount } from '@/domain/money/amount';
+import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   fetchFreshPhoenixAccount,
@@ -97,6 +99,7 @@ async function reconcilePhoenixDepositSettlement(input: {
       rpcUrl: input.rpcUrl,
       signature: record.signature,
       signer: input.signer,
+      onConfirmedSlot: (slot) => requestWalletBalanceRefresh(input.account, slot),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     if (chain === 'failed') {
@@ -116,12 +119,12 @@ async function reconcilePhoenixDepositSettlement(input: {
     input.account,
     input.signal,
   );
-  publishPhoenixAccountSnapshot({
+  const published = publishPhoenixAccountSnapshot({
     account: input.account,
     apiOrigin: input.apiOrigin,
     snapshot: accountSnapshot,
   });
-  if (!creditReflected(record, accountSnapshot)) return 'indexing';
+  if (published === null || !creditReflected(record, published)) return 'indexing';
 
   await finishCredit(record, input.account, input.apiOrigin);
   return 'credited';
@@ -156,6 +159,7 @@ async function finishCredit(
   apiOrigin: string,
 ): Promise<void> {
   await removePendingTradeAction(account, 'phoenix');
+  publishConfirmedPortfolioActivity(account, 'wallet');
   if (__DEV__) {
     console.info('[Perpal Phoenix deposit]', JSON.stringify({
       durationMs: Math.max(0, Date.now() - record.updatedAtMs),

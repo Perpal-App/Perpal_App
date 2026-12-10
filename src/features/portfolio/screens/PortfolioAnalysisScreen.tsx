@@ -76,6 +76,7 @@ export function PortfolioAnalysisScreen() {
     tradingAddress: sessionReady ? session.address : null,
     mainAddress: mainWallet.address,
     signer: sessionReady ? session.signer : null,
+    watchMainWallet: focused,
   });
   const breakdown = useMemo(() => {
     const holdings = listHoldings(wallet.balances, main.snapshot, legacy.snapshot);

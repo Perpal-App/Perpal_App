@@ -45,8 +45,10 @@ export function useSolanaWalletActivity({
     mainAddress, phoenixProgramId, rpcUrl, tradingAddress, usdcMint, usdtMint,
   }), [mainAddress, phoenixProgramId, rpcUrl, tradingAddress, usdcMint, usdtMint]);
   const [current, setCurrent] = useState<{ readonly scope: Scope; readonly state: State } | null>(null);
-  const swapRevision = useSyncExternalStore(subscribeConfirmedPortfolioActivity,
-    () => readConfirmedPortfolioActivity(mainAddress, 'swap'));
+  const activityRevision = useSyncExternalStore(subscribeConfirmedPortfolioActivity, () => Math.max(
+    readConfirmedPortfolioActivity(mainAddress, 'swap'), readConfirmedPortfolioActivity(tradingAddress, 'swap'),
+    readConfirmedPortfolioActivity(mainAddress, 'wallet'), readConfirmedPortfolioActivity(tradingAddress, 'wallet'),
+  ));
   // The scope owns the request. A replacement transport for the same wallet does not restart it.
   const signerRef = useRef(signer);
   signerRef.current = signer;
@@ -117,7 +119,7 @@ export function useSolanaWalletActivity({
     const resume = () => {
       if (!active || timer !== undefined || controller !== null) return;
       const cached = readSolanaWalletActivity(scope);
-      const remaining = cached === null || cached.incomplete || cached.updatedAtMs < swapRevision
+      const remaining = cached === null || cached.incomplete || cached.updatedAtMs < activityRevision
         ? 0 : cached.updatedAtMs + REFRESH_AFTER_MS - Date.now();
       if (remaining > 0) {
         if (keepFresh) schedule(remaining);
@@ -135,7 +137,7 @@ export function useSolanaWalletActivity({
       stop();
       subscription.remove();
     };
-  }, [keepFresh, scope, signerReady, swapRevision]));
+  }, [activityRevision, keepFresh, scope, signerReady]));
 
   return scope === null ? LOADING : current?.scope === scope ? current.state : cachedState(scope);
 }

@@ -17,6 +17,7 @@ function useDigestRequest(): DigestRequest | null {
   const { address, generation, mainWalletAddress, signer, status } = useTradingSession();
   const activityRevision = useSyncExternalStore(subscribeConfirmedPortfolioActivity, () => Math.max(
     readConfirmedPortfolioActivity(mainWalletAddress, 'perps'), readConfirmedPortfolioActivity(mainWalletAddress, 'swap'),
+    readConfirmedPortfolioActivity(mainWalletAddress, 'wallet'), readConfirmedPortfolioActivity(address, 'wallet'),
     readConfirmedPortfolioActivity(address, 'perps'), readConfirmedPortfolioActivity(address, 'swap'),
   ));
   return useMemo(() => status === 'ready' && signer !== null && mainWalletAddress !== null && config.ok

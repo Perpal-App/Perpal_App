@@ -9,6 +9,7 @@ export type PhoenixPortfolioStoreSnapshot = {
   readonly data: PhoenixPortfolioSnapshot | null;
   readonly status: 'error' | 'loading' | 'ready' | 'stale';
   readonly updatedAtMs: number;
+  readonly waitingForConfirmedBalance?: boolean;
 };
 
 const EMPTY: PhoenixPortfolioStoreSnapshot = {
@@ -19,6 +20,7 @@ const EMPTY: PhoenixPortfolioStoreSnapshot = {
 const snapshots = new Map<string, PhoenixPortfolioStoreSnapshot>();
 const listeners = new Map<string, Set<() => void>>();
 const generations = new Map<string, number>();
+const minimumSlots = new Map<string, number>();
 
 /** One account snapshot shared by Home, Portfolio, market tickets, and background settlement. */
 export function readPhoenixPortfolioSnapshot(
@@ -49,6 +51,7 @@ export function publishPhoenixPortfolioSnapshot(input: {
   readonly snapshot: PhoenixPortfolioSnapshot;
 }): void {
   const id = key(input.apiOrigin, input.account);
+  if (!isCurrentSlot(id, input.snapshot.sourceSlot)) return;
   // Direct authoritative publications supersede every refresh that started before them.
   generations.set(id, (generations.get(id) ?? 0) + 1);
   write(id, {
@@ -63,8 +66,9 @@ export function publishPhoenixAccountSnapshot(input: {
   readonly account: string;
   readonly apiOrigin: string;
   readonly snapshot: PhoenixAccountSnapshot;
-}): PhoenixPortfolioSnapshot {
+}): PhoenixPortfolioSnapshot | null {
   const id = key(input.apiOrigin, input.account);
+  if (!isCurrentSlot(id, input.snapshot.sourceSlot)) return null;
   return writeAccountSnapshot(id, input.snapshot, true);
 }
 
@@ -79,14 +83,23 @@ export async function refreshPhoenixPortfolioSnapshot(input: {
   readonly account: string;
   readonly apiOrigin: string;
   readonly forceNetwork?: boolean;
+  readonly minimumSlot?: number;
   readonly signal?: AbortSignal;
 }): Promise<PhoenixPortfolioSnapshot> {
   const id = key(input.apiOrigin, input.account);
+  if (input.minimumSlot !== undefined && input.minimumSlot > (minimumSlots.get(id) ?? 0)) {
+    minimumSlots.set(id, input.minimumSlot);
+  }
   const currentGeneration = generations.get(id) ?? 0;
   const generation = input.forceNetwork === true ? currentGeneration + 1 : currentGeneration;
   if (input.forceNetwork === true || !generations.has(id)) generations.set(id, generation);
   const previous = snapshots.get(id) ?? EMPTY;
-  if (previous.data === null) write(id, { ...previous, status: 'loading' });
+  if (previous.data === null) write(id, {
+    ...previous, status: 'loading', waitingForConfirmedBalance: minimumSlots.has(id),
+  });
+  else if (!isCurrentSlot(id, previous.data.sourceSlot) && previous.waitingForConfirmedBalance !== true) {
+    write(id, { ...previous, status: 'stale', waitingForConfirmedBalance: true });
+  }
 
   try {
     const loader = input.forceNetwork === true
@@ -97,13 +110,15 @@ export async function refreshPhoenixPortfolioSnapshot(input: {
       input.account,
       input.signal,
       (accountSnapshot) => {
-        if (input.signal?.aborted !== true && generations.get(id) === generation) {
+        if (input.signal?.aborted !== true && generations.get(id) === generation &&
+            isCurrentSlot(id, accountSnapshot.sourceSlot)) {
           // Same refresh generation: publish useful account figures now, then allow the complete result
           // to replace only the retained position/order arrays when they finish.
           writeAccountSnapshot(id, accountSnapshot, false);
         }
       },
     );
+    if (!isCurrentSlot(id, snapshot.sourceSlot)) throw new Error('Phoenix is still updating the account.');
     if (input.signal?.aborted !== true && generations.get(id) === generation) {
       publishPhoenixPortfolioSnapshot({
         account: input.account,
@@ -128,7 +143,13 @@ export function clearPhoenixPortfolioSnapshot(apiOrigin: string, account: string
   const id = key(apiOrigin, account);
   generations.set(id, (generations.get(id) ?? 0) + 1);
   snapshots.delete(id);
+  minimumSlots.delete(id);
   emit(id);
+}
+
+function isCurrentSlot(id: string, slot: number | undefined): boolean {
+  const latest = Math.max(minimumSlots.get(id) ?? 0, snapshots.get(id)?.data?.sourceSlot ?? 0);
+  return (slot ?? 0) >= latest;
 }
 
 function writeAccountSnapshot(

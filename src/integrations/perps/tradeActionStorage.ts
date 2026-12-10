@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { PerpsProviderId } from '@/config/appConfig';
 
 const PREFIX = 'perpal.trade-action.v1.';
+const pendingActionListeners = new Set<(owner: string, provider: TradeActionScope) => void>();
 
 export type TradeActionScope = PerpsProviderId | 'wallet' | 'wallet-withdrawal';
 
@@ -67,11 +68,17 @@ export async function writePendingTradeAction(
     await key(record.owner, record.provider),
     JSON.stringify(record),
   );
+  for (const listener of pendingActionListeners) listener(record.owner, record.provider);
   console.info('[Perpal recovery]', JSON.stringify({
     event: 'checkpoint',
     operation: 'trade_preparation',
     phase: `${record.provider}_${record.kind}_signed`,
   }));
+}
+
+export function subscribePendingTradeActions(listener: (owner: string, provider: TradeActionScope) => void): () => void {
+  pendingActionListeners.add(listener);
+  return () => { pendingActionListeners.delete(listener); };
 }
 
 export async function removePendingTradeAction(

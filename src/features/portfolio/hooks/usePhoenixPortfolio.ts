@@ -55,5 +55,6 @@ export function usePhoenixPortfolio(apiOrigin: string, walletAddress: string | n
     refresh,
     snapshot: state.data,
     status: walletAddress === null ? 'idle' as const : state.status,
+    waitingForConfirmedBalance: state.waitingForConfirmedBalance === true,
   };
 }

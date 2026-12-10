@@ -35,6 +35,8 @@ import {
   type WithdrawalRpcInput,
 } from '@/integrations/solana/directWithdrawalRpc';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawalError';
+import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
+import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 import { directWithdrawalRecipient } from '@/integrations/solana/directWithdrawalRecipient';
 import { resolveNativeWithdrawalAmount } from '@/integrations/solana/nativeWithdrawalAmount';
 
@@ -297,6 +299,13 @@ export async function submitDirectWithdrawal(input: {
     const submission = {
       confirmationWindowMs: SEND_CONFIRMATION_WINDOW_MS,
       idempotencyKey: input.plan.idempotencyKey,
+      onConfirmedSlot: (slot: number) => {
+        const { owner, feePayer, destinationAddress } = input.plan;
+        for (const address of new Set([owner, feePayer, destinationAddress])) {
+          requestWalletBalanceRefresh(address, slot);
+          publishConfirmedPortfolioActivity(address, 'wallet');
+        }
+      },
       onSigned: (signature: string, signedTransactionBase64: string) => {
         assertCurrentReview(input.plan);
         return writePendingTradeAction({

@@ -23,6 +23,8 @@ import {
 } from '@/integrations/solana/tokenMetadata';
 import {
   cachedBalances,
+  confirmedWalletBalanceSlot,
+  minimumWalletBalanceSlot,
   rememberWallet,
   sharedWalletData as shared,
   subscribeWalletBalanceRefresh,
@@ -46,6 +48,7 @@ export type WalletBalance = {
   readonly holdings: readonly TokenHolding[];
   readonly observedAtMs: number;
   readonly ownerAddress: string;
+  readonly slot: number;
   readonly solLamports: bigint;
   /** Spendable balance in the wallet's canonical token account. Full holdings remain in `holdings`. */
   readonly usdcBaseUnits: bigint;
@@ -125,8 +128,11 @@ export function useWalletBalances(input: {
       let active = true;
       let foreground = AppState.currentState === null || AppState.currentState === 'active';
       let controller: AbortController | null = null;
+      let enrichment: AbortController | null = null;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let startupFailures = 0;
+      const forced = forceRefresh.current;
+      forceRefresh.current = false;
 
       const load = async () => {
         if (!foreground || controller !== null) return;
@@ -137,30 +143,14 @@ export function useWalletBalances(input: {
 
         try {
           const previous = balancesRef.current;
-          const previousTrading = previous?.tradingWallet ?? null;
-          const reuseTrading = input.watchMainWallet && previousTrading !== null &&
-            Date.now() - previousTrading.observedAtMs < REFRESH_INTERVAL_MS;
+          const read = (owner: string | null) => owner === null
+            ? Promise.resolve(null)
+            : readWalletBalance(owner, signer, config.value.api.rpcUrl, config.value.perps.usdcMint,
+              config.value.perps.usdtMint, request.signal);
+          const mainRead = read(input.mainAddress);
           const [mainResult, tradingResult] = await Promise.allSettled([
-            input.mainAddress === null
-              ? Promise.resolve(null)
-              : readWalletBalance(
-                  input.mainAddress,
-                  signer,
-                  config.value.api.rpcUrl,
-                  config.value.perps.usdcMint,
-                  config.value.perps.usdtMint,
-                  request.signal,
-                ),
-            input.tradingAddress === null || reuseTrading
-              ? Promise.resolve(input.tradingAddress === null ? null : previousTrading)
-              : readWalletBalance(
-                  input.tradingAddress,
-                  signer,
-                  config.value.api.rpcUrl,
-                  config.value.perps.usdcMint,
-                  config.value.perps.usdtMint,
-                  request.signal,
-                ),
+            mainRead,
+            input.tradingAddress === input.mainAddress ? mainRead : read(input.tradingAddress),
           ]);
           if (!isCurrent()) return;
           const mainWallet = resolvedWallet(mainResult, previous?.mainWallet ?? null);
@@ -168,24 +158,30 @@ export function useWalletBalances(input: {
           if (mainWallet === null && tradingWallet === null) {
             throw firstRejected(mainResult, tradingResult);
           }
-          const publish = () => {
-            if (!isCurrent()) return;
+          const publish = (main: RawWalletBalance | null, trading: RawWalletBalance | null) => {
             const pricing = currentPricing(pricingRef.current);
             const raw = {
-              mainWallet: walletWithPricing(mainWallet, pricing),
-              tradingWallet: walletWithPricing(tradingWallet, pricing),
+              mainWallet: rememberWallet(walletWithPricing(main, pricing)),
+              tradingWallet: rememberWallet(walletWithPricing(trading, pricing)),
               tokenMetadata: metadataRef.current,
             };
             balancesRef.current = raw;
-            rememberWallet(input.mainAddress, raw.mainWallet, balanceUpdatedAtMs.current);
-            rememberWallet(input.tradingAddress, raw.tradingWallet, balanceUpdatedAtMs.current);
             setBalances(raw);
           };
           startupFailures = 0;
           hasBalances.current = true;
           balanceUpdatedAtMs.current = Date.now();
-          publish();
+          publish(mainWallet, tradingWallet);
           setStatus('ready');
+
+          if (enrichment !== null) return;
+          const enrichmentRequest = new AbortController();
+          enrichment = enrichmentRequest;
+          const enrichCurrent = () => active && !enrichmentRequest.signal.aborted;
+          const publishLatest = () => {
+            const latest = balancesRef.current;
+            if (enrichCurrent() && latest !== null) publish(latest.mainWallet, latest.tradingWallet);
+          };
 
           // Warm SOL and stablecoin prices before there's a balance. A fresh batch only counts for
           // mints it was asked to price, including those Jupiter couldn't price at the time.
@@ -200,34 +196,36 @@ export function useWalletBalances(input: {
           const pricedRecently = cachedPricing !== null &&
             Date.now() - cachedPricing.timestampMs < PRICE_REFRESH_INTERVAL_MS &&
             mints.every((mint) => cachedPricing.requestedMints.has(mint));
-          await Promise.all([
-            pricedRecently ? Promise.resolve() : fetchTokenPrices(mints, config.value.api.tokenPricesUrl, request.signal)
+          void Promise.all([
+            pricedRecently ? Promise.resolve() : fetchTokenPrices(mints, config.value.api.tokenPricesUrl, enrichmentRequest.signal)
               .then((pricing) => {
-                if (!isCurrent()) return;
+                if (!enrichCurrent()) return;
                 pricingRef.current = pricing;
                 shared.pricing = pricing;
-                publish();
+                publishLatest();
               })
               .catch((cause) => {
-                if (isCurrent()) logWalletBalanceFailure(cause, 1, 'pricing');
+                if (enrichCurrent()) logWalletBalanceFailure(cause, 1, 'pricing');
               }),
             fetchTokenMetadata(
               mints,
               config.value.api.rpcUrl,
               signer,
-              request.signal,
+              enrichmentRequest.signal,
             ).then((metadata) => {
-              if (!isCurrent()) return;
+              if (!enrichCurrent()) return;
               const previousMetadata = metadataRef.current;
               if (metadata.size === previousMetadata.size &&
                 [...metadata].every(([mint, value]) => previousMetadata.get(mint) === value)) return;
               metadataRef.current = metadata;
               shared.metadata = metadata;
-              publish();
+              publishLatest();
             }).catch((cause) => {
-              if (isCurrent()) logWalletBalanceFailure(cause, 1, 'metadata');
+              if (enrichCurrent()) logWalletBalanceFailure(cause, 1, 'metadata');
             }),
-          ]);
+          ]).finally(() => {
+            if (enrichment === enrichmentRequest) enrichment = null;
+          });
         } catch (cause) {
           if (isCurrent() && !hasBalances.current) {
             startupFailures += 1;
@@ -246,8 +244,6 @@ export function useWalletBalances(input: {
       };
 
       const ageMs = Date.now() - balanceUpdatedAtMs.current;
-      const forced = forceRefresh.current;
-      forceRefresh.current = false;
       if (!input.watchMainWallet && !forced && hasBalances.current && ageMs < FOCUS_REUSE_MS) {
         timer = setTimeout(() => void load(), Math.max(0, REFRESH_INTERVAL_MS - ageMs));
       } else {
@@ -262,18 +258,25 @@ export function useWalletBalances(input: {
         else {
           controller?.abort();
           controller = null;
+          enrichment?.abort();
+          enrichment = null;
         }
       });
       return () => {
         active = false;
         controller?.abort();
+        enrichment?.abort();
         if (timer !== undefined) clearTimeout(timer);
         appState.remove();
       };
     }, [input.tradingAddress, input.mainAddress, input.signer, input.watchMainWallet, refreshRevision]),
   );
 
-  return { balances, refresh, status };
+  const waitingForConfirmedBalance = [
+    { address: input.mainAddress, wallet: balances?.mainWallet },
+    { address: input.tradingAddress, wallet: balances?.tradingWallet },
+  ].some(({ address, wallet }) => address !== null && (wallet?.slot ?? 0) < confirmedWalletBalanceSlot(address));
+  return { balances, refresh, status, waitingForConfirmedBalance };
 }
 
 function logWalletBalanceFailure(
@@ -327,18 +330,20 @@ async function readWalletBalance(
   // One signed gateway envelope per wallet instead of three independently hashed, signed and posted
   // requests. The gateway preserves one result/error per entry, so a malformed balance still fails this
   // wallet without coupling it to the other wallet's parallel batch.
+  const minContextSlot = minimumWalletBalanceSlot(owner);
+  const context = { commitment: 'confirmed', ...(minContextSlot === 0 ? {} : { minContextSlot }) };
   const results = await signedSolanaRpcBatch<unknown>({
     requests: [
       {
         method: 'getBalance',
-        params: [owner, { commitment: 'confirmed' }],
+        params: [owner, context],
       },
       {
         method: 'getTokenAccountsByOwner',
         params: [
           owner,
           { programId: TOKEN_PROGRAM_ID.toBase58() },
-          { commitment: 'confirmed', encoding: 'jsonParsed' },
+          { ...context, encoding: 'jsonParsed' },
         ],
       },
       {
@@ -346,7 +351,7 @@ async function readWalletBalance(
         params: [
           owner,
           { programId: TOKEN_2022_PROGRAM_ID.toBase58() },
-          { commitment: 'confirmed', encoding: 'jsonParsed' },
+          { ...context, encoding: 'jsonParsed' },
         ],
       },
     ],
@@ -354,20 +359,30 @@ async function readWalletBalance(
     signal,
     signer,
   });
-  const sol = object(batchValue(results[0])).value;
+  const solResult = batchValue(results[0]);
+  const tokenResult = batchValue(results[1]);
+  const token2022Result = batchValue(results[2]);
+  const slots = [solResult, tokenResult, token2022Result].map((result) => object(object(result).context).slot);
+  if (slots.some((slot) => typeof slot !== 'number' || !Number.isSafeInteger(slot) || slot <= 0)) {
+    throw new Error('Wallet balance slot unavailable.');
+  }
+  const slot = Math.min(...slots.map(Number));
+  if (slot < minimumWalletBalanceSlot(owner)) throw new Error('Wallet balances are still updating.');
+  const sol = object(solResult).value;
   if (!Number.isSafeInteger(sol) || Number(sol) < 0) {
     throw new Error('SOL balance is invalid.');
   }
 
   const tokenAccounts = [
-    ...tokenHoldings(batchValue(results[1]), owner),
-    ...tokenHoldings(batchValue(results[2]), owner),
+    ...tokenHoldings(tokenResult, owner),
+    ...tokenHoldings(token2022Result, owner),
   ];
   const holdings = mergeHoldings(tokenAccounts);
   return {
     holdings,
     observedAtMs: Date.now(),
     ownerAddress: owner,
+    slot,
     solLamports: BigInt(Number(sol)),
     usdcBaseUnits: associatedTokenAmount(tokenAccounts, owner, usdcMint),
     usdtBaseUnits: associatedTokenAmount(tokenAccounts, owner, usdtMint),

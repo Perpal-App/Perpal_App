@@ -22,6 +22,7 @@ export function usePhoenixOrderSettlement(input: {
     if (account === null || signer === null || !apiOrigin || !rpcUrl) return;
     let active: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let liveTimer: ReturnType<typeof setTimeout> | undefined;
     let releaseTrader: (() => void) | undefined;
     const scopeToken = captureInAppNotificationScope();
 
@@ -29,6 +30,8 @@ export function usePhoenixOrderSettlement(input: {
       active?.abort();
       active = undefined;
       clearTimeout(timer);
+      clearTimeout(liveTimer);
+      liveTimer = undefined;
       releaseTrader?.();
       releaseTrader = undefined;
     };
@@ -36,7 +39,24 @@ export function usePhoenixOrderSettlement(input: {
       if (active !== undefined) return;
       active = new AbortController();
       const { signal } = active;
-      releaseTrader = retainPhoenixTrader(apiOrigin, account);
+      let wantedSlot = 0;
+      const readLiveUpdate = () => {
+        if (liveTimer !== undefined || signal.aborted) return;
+        liveTimer = setTimeout(() => {
+          const slot = wantedSlot;
+          void refreshPhoenixPortfolioSnapshot({
+            account, apiOrigin, signal, minimumSlot: slot,
+          }).catch(() => undefined).finally(() => {
+            if (signal.aborted) return;
+            liveTimer = undefined;
+            if (wantedSlot > slot) readLiveUpdate();
+          });
+        }, 500);
+      };
+      releaseTrader = retainPhoenixTrader(apiOrigin, account, (slot) => {
+        wantedSlot = slot;
+        readLiveUpdate();
+      });
       const recover = async () => {
         try {
           const result = await recoverPhoenixSubmission({ account, apiOrigin, rpcUrl, signer, signal });
@@ -64,7 +84,10 @@ export function usePhoenixOrderSettlement(input: {
           const confirmed = result.status === 'confirmed';
           if (confirmed) {
             onConfirmed(account);
-            void refreshPhoenixPortfolioSnapshot({ account, apiOrigin, signal, forceNetwork: true })
+            void refreshPhoenixPortfolioSnapshot({
+              account, apiOrigin, signal, forceNetwork: true,
+              ...(result.confirmedSlot === undefined ? {} : { minimumSlot: result.confirmedSlot }),
+            })
               .catch(() => undefined);
           }
           if (current === 'confirmed' || current === 'filled') return;
