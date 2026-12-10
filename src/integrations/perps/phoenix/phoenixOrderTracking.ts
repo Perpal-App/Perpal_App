@@ -21,6 +21,7 @@ export type PhoenixTrackedOrder = {
   /** What the order does, when known, so the fill toast can describe the position. */
   readonly action?: 'open' | 'close' | 'update';
   readonly side?: 'long' | 'short';
+  readonly subaccountIndex?: number;
 };
 
 /** The fill's one-line toast: the position opened or closed, or plainly filled when that is not known. */
@@ -78,9 +79,11 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
       };
       const liveFill = stream().catch(() => false);
       const rpc = { ...input, signal };
+      let slot: number | undefined;
       const status = await confirmSignature({
         ...rpc, fastConfirmation: true, confirmationWindowMs: 20_000,
         failureMessage: 'The Phoenix order failed.', operation: 'phoenix_order',
+        onConfirmedSlot: (confirmedSlot) => { slot = confirmedSlot; },
       });
       if (status !== 'confirmed' || signal.aborted || captureInAppNotificationScope() !== scopeToken) return;
       if (timing !== undefined) {
@@ -106,7 +109,10 @@ export function watchPhoenixOrder(input: Omit<PhoenixRpc, 'signal'> & PhoenixTra
       if (timing !== undefined) {
         logTradeTiming(timing, 'intent_to_fill_confirmed', timing.intentStartedAtMs, 'ok');
       }
-      publishConfirmedPortfolioActivity(input.account, 'perps');
+      const { action, side, subaccountIndex, symbol } = input;
+      publishConfirmedPortfolioActivity(input.account, 'perps',
+        slot !== undefined && subaccountIndex !== undefined && side !== undefined && (action === 'open' || action === 'close')
+          ? { action, side, subaccountIndex, symbol, slot, observedAtMs: Date.now() } : undefined);
       publishInAppNotification({
         correlations: [
           { namespace: 'phoenix-order', value: input.clientOrderId },

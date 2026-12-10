@@ -12,6 +12,7 @@ import type { LivePositionFacts } from '@/features/trade/hooks/useLivePositions'
 import { readPhoenixVenueSnapshot } from '@/features/trade/hooks/usePhoenixMarkets';
 import { logTradeError } from '@/integrations/observability/tradeError';
 import { logTradeTiming } from '@/integrations/observability/tradeTiming';
+import { isPhoenixRateLimited } from '@/integrations/perps/phoenix/phoenixApi';
 import {
   fetchPhoenixMarket, fetchPhoenixPrice, isPhoenixPriceCurrent, selectCurrentPhoenixSnapshot,
   type PhoenixMarketSnapshot,
@@ -109,7 +110,10 @@ export function usePhoenixPositionClose(input: {
       }
     });
     try {
-      const prepared = await prepareClose({ account, apiOrigin, position: shown, signal: abort.signal, chartQuote });
+      const prepared = await retryCloseRead(
+        () => prepareClose({ account, apiOrigin, position: shown, signal: abort.signal, chartQuote }),
+        abort.signal, chartQuote === undefined ? Infinity : chartQuote.publishedAtMs + 30_000,
+      );
       if (abort.signal.aborted) return;
       if (prepared === null) {
         showAppToast({ outcome: 'info', message: `${shown.symbol} is already closed.` });
@@ -133,10 +137,10 @@ export function usePhoenixPositionClose(input: {
         : legacy ? session.feePayerSigner : session.phoenixSigner;
       const readMarketMark = () => selectCurrentPhoenixSnapshot(shown.symbol, readCloseMark(apiOrigin, shown.symbol), snapshot) ?? snapshot;
       const execution = !legacy && config.ok && phoenixTraderRevision(apiOrigin, account) !== null
-        ? preparePhoenixOrderExecution({
+        ? retryCloseRead(() => preparePhoenixOrderExecution({
             account, apiOrigin, feePayer, ...authority, plan: prepared.plan, readMarketMark, signal: abort.signal, signer,
             portfolio,
-          }) : null;
+          }), abort.signal, prepared.plan.expiresAtMs) : null;
       void execution?.catch(() => undefined);
       logTradeTiming({ action: 'close', provider: 'phoenix', intentStartedAtMs: tappedAtMs, traceId: prepared.plan.traceId },
         'prepare_order', tappedAtMs, 'ok');
@@ -293,7 +297,7 @@ async function prepareClose(input: {
   const mark = readCloseMark(apiOrigin, position.symbol);
   const [market, snapshot, portfolio, orderBook] = await Promise.all([
     cachedMarket ?? fetchPhoenixMarket(apiOrigin, position.symbol, signal),
-    mark !== null && Date.now() - mark.pricePublishedAtMs < 8_000
+    mark !== null && Date.now() - mark.pricePublishedAtMs < 5_000
       ? mark : fetchPhoenixPrice(apiOrigin, position.symbol, signal),
     current ?? refreshPhoenixPortfolioSnapshot({ account, apiOrigin, forceNetwork: true, signal }),
     fetchPhoenixExecutionBook(apiOrigin, position.symbol, signal),
@@ -332,5 +336,28 @@ async function prepareClose(input: {
 function readCloseMark(apiOrigin: string, symbol: string): PhoenixMarketSnapshot | null {
   const mark = readPhoenixVenueSnapshot(apiOrigin).snapshots.find((row) => row.venueRef === symbol);
   return mark !== undefined && isPhoenixPriceCurrent(mark) ? mark : null;
+}
+
+/** A single short provider cooldown applies only to read-only work, before any wallet request. */
+async function retryCloseRead<T>(read: () => Promise<T>, signal: AbortSignal, expiresAtMs: number): Promise<T> {
+  try {
+    return await read();
+  } catch (cause) {
+    if (!isPhoenixRateLimited(cause) || signal.aborted) throw cause;
+    const delay = Math.max(750, (cause.retryAfterSeconds ?? 1) * 1_000);
+    if (!Number.isFinite(delay) || delay > 8_000 || Date.now() + delay + 2_000 >= expiresAtMs) throw cause;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, delay);
+      signal.addEventListener('abort', done, { once: true });
+      if (signal.aborted) done();
+    });
+    if (signal.aborted || Date.now() >= expiresAtMs) throw cause;
+    return read();
+  }
 }
 

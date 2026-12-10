@@ -143,7 +143,8 @@ export function mergeActivity(
       // While the chain read is still paging in, a local event older than what it has reached yet is
       // about to be replaced by its chain row; showing it in between is a row that changes under the
       // reader. Held back until the read has finished or reached it.
-      .filter((item) => !(isChainBacked(item) && coverage !== null && !coverage.walletReady && !walletReaches(item.createdAtMs)))
+      .filter((item) => !(isChainBacked(item) && IN_FLIGHT.has(item.status) && coverage !== null &&
+        !coverage.walletReady && !walletReaches(item.createdAtMs)))
       .map((item) => localItem(item, didNotLand(item))),
   ];
 

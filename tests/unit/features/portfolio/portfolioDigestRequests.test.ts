@@ -48,7 +48,8 @@ it('hands the Portfolio prefetch to Analysis without sending a second request', 
     const afterSwap = { ...input, activityRevision: Date.now() };
     expect(hasFreshPortfolioDigest(afterSwap)).toBe(false);
     expect(readCachedPortfolioDigest(afterSwap)).toEqual(report);
-    const updated = { ...report, updatedAtMs: Date.now(), completedSwaps: 1 };
+    const observedAtMs = afterSwap.activityRevision + 30_000;
+    const updated = { ...report, updatedAtMs: observedAtMs, activityEndAtMs: observedAtMs, completedSwaps: 1 };
     jest.mocked(postSignedGatewayRequest).mockResolvedValueOnce(updated);
     const refresh = retainPortfolioDigest(afterSwap);
     try {

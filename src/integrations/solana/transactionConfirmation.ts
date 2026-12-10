@@ -75,6 +75,7 @@ export async function readSubmittedTransactionStatus(input: {
   /** Keep tracking swap failures seen only on a processed fork. */
   readonly requireConfirmedFailure?: boolean;
   readonly minimumContextSlot?: number;
+  readonly onConfirmedSlot?: (slot: number) => void;
   readonly onFailure?: (diagnostic: TransactionFailureDiagnostic) => void;
   readonly recentOnly?: boolean;
   readonly timeoutMs?: number;
@@ -82,7 +83,7 @@ export async function readSubmittedTransactionStatus(input: {
   const result = await signedSolanaRpc<{
     readonly context: { readonly slot: number };
     readonly value: readonly (
-      | { readonly err: unknown; readonly confirmationStatus?: string }
+      | { readonly err: unknown; readonly confirmationStatus?: string; readonly slot?: number }
       | null
     )[];
   }>({
@@ -112,6 +113,9 @@ export async function readSubmittedTransactionStatus(input: {
     }));
     return 'failed';
   }
+  if (confirmed && typeof status.slot === 'number' && Number.isSafeInteger(status.slot) && status.slot > 0) {
+    input.onConfirmedSlot?.(status.slot);
+  }
   return confirmed ? 'confirmed' : 'processed';
 }
 
@@ -132,6 +136,7 @@ export async function confirmSignature(input: {
   readonly failureMessage: string;
   readonly instructionNames?: readonly string[];
   readonly operation?: string;
+  readonly onConfirmedSlot?: (slot: number) => void;
   readonly rpcUrl: string;
   readonly signature: string;
   readonly signal?: AbortSignal;
@@ -160,6 +165,7 @@ export async function confirmSignature(input: {
           ? {}
           : { instructionNames: input.instructionNames }),
         ...(input.operation === undefined ? {} : { operation: input.operation }),
+        ...(input.onConfirmedSlot === undefined ? {} : { onConfirmedSlot: input.onConfirmedSlot }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       });
 

@@ -8,6 +8,7 @@ import {
 } from '@/integrations/solana/portfolioDigestProtocol';
 
 export const DIGEST_REUSE_MS = 2 * 60_000;
+const ACTIVITY_INDEX_WINDOW_MS = 30_000;
 const MAX_CACHE_AGE_MS = 24 * 60 * 60_000;
 const HANDOFF_MS = 1_500;
 const COVERAGE_ORDER = { unavailable: 0, partial_spot: 1, spot_only: 2, complete: 3 } as const;
@@ -47,7 +48,9 @@ export function hasFreshPortfolioDigest(request: DigestRequest): boolean {
   const cached = readCachedPortfolioDigest(request);
   return cached !== null && (cached.coverage === 'complete' || cached.coverage === 'spot_only') &&
     cached.performanceUsdUnits !== null && Date.now() - cached.updatedAtMs < DIGEST_REUSE_MS &&
-    (reports.get(request.signer)?.activityRevision ?? 0) >= (request.activityRevision ?? 0);
+    (reports.get(request.signer)?.activityRevision ?? 0) >= (request.activityRevision ?? 0) &&
+    ((request.activityRevision ?? 0) === 0 || (cached.activityEndAtMs ?? cached.updatedAtMs) >=
+      (request.activityRevision ?? 0) + ACTIVITY_INDEX_WINDOW_MS);
 }
 
 export function preferPortfolioDigest(cached: PortfolioDigest | null, next: PortfolioDigest | null): PortfolioDigest | null {
@@ -64,6 +67,7 @@ export function preferPortfolioDigest(cached: PortfolioDigest | null, next: Port
   const completedSwaps = next.completedSwaps ?? cached.completedSwaps;
   return {
     ...valuation,
+    ...(next.activityEndAtMs === undefined ? {} : { activityEndAtMs: next.activityEndAtMs }),
     ...(completedPerps == null ? {} : { completedPerps }),
     ...(completedSwaps == null ? {} : { completedSwaps }),
   };

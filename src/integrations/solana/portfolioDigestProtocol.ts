@@ -16,6 +16,7 @@ export type PortfolioDigest = {
   readonly startAtMs: number;
   readonly endAtMs: number;
   readonly updatedAtMs: number;
+  readonly activityEndAtMs?: number;
   readonly coverage: DigestCoverage;
   readonly openingUsdUnits?: string | null;
   readonly closingUsdUnits?: string | null;
@@ -38,6 +39,8 @@ export function parsePortfolioDigest(value: unknown): PortfolioDigest {
       (report.endAtMs ?? 0) <= (report.startAtMs ?? 0) ||
       (report.endAtMs ?? 0) - (report.startAtMs ?? 0) > DIGEST_WINDOW_MS ||
       (report.updatedAtMs ?? 0) < (report.endAtMs ?? 0) ||
+      (report.activityEndAtMs !== undefined && (!Number.isSafeInteger(report.activityEndAtMs) ||
+        report.activityEndAtMs < (report.endAtMs ?? 0) || report.activityEndAtMs > (report.updatedAtMs ?? 0))) ||
       !['complete', 'spot_only', 'partial_spot', 'unavailable'].some((coverage) => coverage === report.coverage) ||
       (report.openingUsdUnits !== undefined && !isUsdOrNull(report.openingUsdUnits)) ||
       (report.closingUsdUnits !== undefined && !isUsdOrNull(report.closingUsdUnits)) ||

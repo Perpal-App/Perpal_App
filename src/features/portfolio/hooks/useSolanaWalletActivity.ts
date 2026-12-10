@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { startTransition, useCallback, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
@@ -10,6 +10,7 @@ import {
   waitForWalletActivityIdle,
   type SolanaWalletActivity,
 } from '@/integrations/solana/solanaWalletActivity';
+import { readConfirmedPortfolioActivity, subscribeConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 
 type State = {
   readonly data: readonly SolanaWalletActivity[];
@@ -44,6 +45,8 @@ export function useSolanaWalletActivity({
     mainAddress, phoenixProgramId, rpcUrl, tradingAddress, usdcMint, usdtMint,
   }), [mainAddress, phoenixProgramId, rpcUrl, tradingAddress, usdcMint, usdtMint]);
   const [current, setCurrent] = useState<{ readonly scope: Scope; readonly state: State } | null>(null);
+  const swapRevision = useSyncExternalStore(subscribeConfirmedPortfolioActivity,
+    () => readConfirmedPortfolioActivity(mainAddress, 'swap'));
   // The scope owns the request. A replacement transport for the same wallet does not restart it.
   const signerRef = useRef(signer);
   signerRef.current = signer;
@@ -114,7 +117,8 @@ export function useSolanaWalletActivity({
     const resume = () => {
       if (!active || timer !== undefined || controller !== null) return;
       const cached = readSolanaWalletActivity(scope);
-      const remaining = cached === null || cached.incomplete ? 0 : cached.updatedAtMs + REFRESH_AFTER_MS - Date.now();
+      const remaining = cached === null || cached.incomplete || cached.updatedAtMs < swapRevision
+        ? 0 : cached.updatedAtMs + REFRESH_AFTER_MS - Date.now();
       if (remaining > 0) {
         if (keepFresh) schedule(remaining);
       } else void refresh();
@@ -131,7 +135,7 @@ export function useSolanaWalletActivity({
       stop();
       subscription.remove();
     };
-  }, [keepFresh, scope, signerReady]));
+  }, [keepFresh, scope, signerReady, swapRevision]));
 
   return scope === null ? LOADING : current?.scope === scope ? current.state : cachedState(scope);
 }

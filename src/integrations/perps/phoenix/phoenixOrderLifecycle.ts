@@ -466,7 +466,8 @@ export async function submitPhoenixCommand(
               ...rpc, signature, clientOrderId: order.plan.clientOrderId, symbol: order.plan.symbol, timing: order.timing,
               action: order.plan.positionChange?.kind === 'close' ? 'close'
                 : order.plan.positionChange === null ? order.plan.action : 'update',
-              side: order.plan.side,
+              side: order.plan.positionChange?.kind === 'close' ? order.plan.positionChange.previous.side : order.plan.side,
+              subaccountIndex: order.plan.isolated?.subaccountIndex ?? 0,
             });
           }
         },

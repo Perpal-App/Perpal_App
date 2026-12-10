@@ -28,6 +28,7 @@ import { usePhoenixAccountSnapshot } from '@/features/trade/hooks/usePhoenixAcco
 import { usePhoenixPositionHistory } from '@/features/trade/hooks/usePhoenixPositionHistory';
 import { positionKey, type PositionCloser } from '@/features/trade/hooks/usePhoenixPositionClose';
 import { useAppActive } from '@/navigation/useAppActive';
+import { readConfirmedPhoenixPositions, subscribeConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 import {
   readInAppNotifications, subscribeInAppNotifications, type InAppNotification,
 } from '@/storage/inAppNotifications';
@@ -72,6 +73,8 @@ export function PhoenixTradeAccountPanel({
   const accountData = useTradeAccountData(apiOrigin, account);
   const currentHistory = usePhoenixPositionHistory(apiOrigin, account, active);
   const previousHistory = usePhoenixPositionHistory(apiOrigin, previousAccount, active);
+  const confirmedPositions = useSyncExternalStore(subscribeConfirmedPortfolioActivity,
+    () => readConfirmedPhoenixPositions(account));
   const localActivity = useSyncExternalStore(subscribeInAppNotifications, readInAppNotifications, readInAppNotifications);
   const pending = useMemo(() => account === null ? [] : localActivity.filter((item) =>
     item.kind === 'trade' && item.status === 'submitted' &&
@@ -87,11 +90,31 @@ export function PhoenixTradeAccountPanel({
       const closing = positionHistoryItem(position, 'close');
       if (closing !== null) closed.set(closing.id, closing);
     }
+    for (const event of confirmedPositions) {
+      const symbol = event.symbol.replace(/-PERP$/u, '');
+      const indexed = currentHistory?.positions?.some((position) =>
+        position.marketSymbol.replace(/-PERP$/u, '') === symbol && position.side === event.side &&
+        position.subaccountIndex === event.subaccountIndex &&
+        (event.action === 'open' ? position.openKey : position.closeKey)?.slot === event.slot);
+      if (indexed) continue;
+      const id = `position-confirmed:${event.slot}:${event.subaccountIndex}:${symbol}:${event.side}:${event.action}`;
+      const rows = event.action === 'open' ? open : closed;
+      rows.set(id, {
+        createdAtMs: event.observedAtMs,
+        detail: null,
+        facts: [{ label: 'Market', value: symbol }, { label: 'Side', value: event.side === 'long' ? 'Long' : 'Short' }],
+        id,
+        kind: 'trade',
+        outcome: 'success',
+        title: `${event.action === 'open' ? 'Opened' : 'Closed'} ${symbol} ${event.side}`,
+        value: null,
+      });
+    }
     const newestFirst = (left: ActivityItem, right: ActivityItem) =>
       right.createdAtMs - left.createdAtMs || left.id.localeCompare(right.id);
     return [...open.values(), ...[...closed.values()].sort(newestFirst).slice(0, PHOENIX_POSITION_HISTORY_LIMIT)]
       .sort(newestFirst);
-  }, [currentHistory?.positions, previousHistory?.positions]);
+  }, [confirmedPositions, currentHistory?.positions, previousHistory?.positions]);
   const historyLoading = currentHistory === null || (previousAccount !== null && previousHistory === null);
   const historyUnavailable = currentHistory?.positions == null ||
     (previousAccount !== null && previousHistory?.positions == null);

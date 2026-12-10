@@ -1,8 +1,9 @@
+import { base58 } from '@scure/base';
 import type { ProviderEndpoint } from './providerRouter';
 import { readJsonBody } from './http';
 import { DIGEST_HOUR_MS } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
-import { JUPITER_SWAP_PROGRAM_ID } from '../../../src/integrations/solana/programIds';
+import { isReadOnlyLighthouseAssertion, JUPITER_SWAP_PROGRAM_ID, LIGHTHOUSE_PROGRAM_ID } from '../../../src/integrations/solana/programIds';
 
 const SYSTEM = '11111111111111111111111111111111';
 const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -327,7 +328,7 @@ function decodeTransaction(
   }
 
   const fee = typeof accounts[0] === 'string' && snapshots.has(accounts[0]) ? magnitude(meta.fee) : 0n;
-  const instructions = array(message.instructions).map(record);
+  const instructions = array(message.instructions).map(record).filter((ix) => !isLighthouseGuard(ix));
   const inner = array(meta.innerInstructions ?? []).flatMap((row) => array(record(row).instructions).map(record));
   const economic = new Map(ledger.holdings);
   add(economic, NATIVE_SOL_MINT, fee, 9);
@@ -378,6 +379,16 @@ function decodeTransaction(
     }
   }
   return { entry: { atMs: integer(tx.blockTime) * 1000, effects: ledger.holdings, external, kind, fee, rent }, buckets: ledger.buckets };
+}
+
+function isLighthouseGuard(ix: Wire): boolean {
+  if (ix.programId !== LIGHTHOUSE_PROGRAM_ID || !Array.isArray(ix.accounts) || ix.accounts.length !== 1 ||
+      typeof ix.data !== 'string' || ix.data.length > 1_700) return false;
+  try {
+    return isReadOnlyLighthouseAssertion(base58.decode(ix.data));
+  } catch {
+    return false;
+  }
 }
 
 function append(ledger: MutableLedger, owner: string, program: string, mint: string, units: bigint, decimals: number): void {

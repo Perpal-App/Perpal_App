@@ -1,5 +1,6 @@
+import { base58 } from '@scure/base';
 import { DIGEST_HOUR_MS, DIGEST_WINDOW_MS } from '@/integrations/solana/portfolioDigestProtocol';
-import { JUPITER_SWAP_PROGRAM_ID } from '@/integrations/solana/programIds';
+import { JUPITER_SWAP_PROGRAM_ID, LIGHTHOUSE_PROGRAM_ID } from '@/integrations/solana/programIds';
 import { phoenixEquityAt, readCompletedPhoenixPositions, readPhoenixDigest } from '../../../../workers/gateway/src/portfolioDigestPhoenix';
 import type { DigestPrices } from '../../../../workers/gateway/src/portfolioDigestPrices';
 import { assembleDigest } from '../../../../workers/gateway/src/portfolioDigestReport';
@@ -211,6 +212,7 @@ it.each(['wallet', 'another-wallet'])('classifies a SOL swap with a temporary ac
           parsed(tokenProgram, 'syncNative', { account: wrapped }),
           { programId: JUPITER_SWAP_PROGRAM_ID },
           parsed(tokenProgram, 'closeAccount', { account: wrapped, destination, owner }),
+          { programId: LIGHTHOUSE_PROGRAM_ID, accounts: [owner], data: base58.encode(Uint8Array.of(6, 0, 0)) },
         ],
       },
     },

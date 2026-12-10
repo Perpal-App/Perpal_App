@@ -100,11 +100,9 @@ export function GlobalActivityTracker({
   // idle slot (which a busy history load kept pushing back), and typing or scrolling still wins over it.
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
-    // Nothing is shown until the chain read has answered once (cached, a first page, or a final
-    // status): before that the only wallet rows are local notes about to be replaced by their chain
-    // rows, and showing them meant every row changing under the reader. The skeleton holds until then.
+    // A confirmed local event or a venue row can render before independent wallet history loads.
     const walletAnswered = wallet.data.length > 0 || wallet.status !== 'loading';
-    if (walletAnswered) {
+    if (walletAnswered || remote.data !== null || local.some(({ status }) => status === 'confirmed' || status === 'settled')) {
       const startedAt = performance.now();
       const items = mergeActivity(remote.data, local, wallet.data, {
         nowMs: Date.now(),

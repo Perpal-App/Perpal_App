@@ -1,6 +1,6 @@
 import { ComputeBudgetProgram, VersionedMessage } from '@solana/web3.js';
 
-import { LIGHTHOUSE_PROGRAM_ID } from './programIds';
+import { isReadOnlyLighthouseAssertion, LIGHTHOUSE_PROGRAM_ID } from './programIds';
 import { TransactionSigningError } from './transactionSigningError';
 
 export type WalletTransactionAuthority<T> = {
@@ -9,8 +9,6 @@ export type WalletTransactionAuthority<T> = {
   readonly signTransaction: (transaction: T, allowLighthouseGuards?: boolean) => Promise<T>;
 };
 
-// Single-target read-only assertions of the immutable mainnet Lighthouse program.
-const lighthouseAssertions = new Set([2, 3, 5, 6, 7, 8, 9, 10]);
 const computeBudgetProgram = ComputeBudgetProgram.programId.toBase58();
 
 type WalletInstruction = {
@@ -45,7 +43,7 @@ export function assertReviewedWalletMessage(
     if (sameInstruction(before.instructions[reviewedIndex], instruction)) {
       reviewedIndex += 1;
     } else if (instruction.program === LIGHTHOUSE_PROGRAM_ID &&
-      instruction.data.length >= 3 && opcode !== undefined && lighthouseAssertions.has(opcode) &&
+      isReadOnlyLighthouseAssertion(instruction.data) &&
       instruction.accounts.length === 1 && instruction.accounts[0] !== undefined &&
       before.privileges.has(instruction.accounts[0])) {
       guards.push({ index, opcode });
