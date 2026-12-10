@@ -19,7 +19,11 @@ export function signAndSubmitPhoenixTransaction(
     ...input,
     ...orderConfirmation,
     ...(input.operation === 'phoenix_order' ? { providerMaxRetries: null } : {}),
-    ...(input.operation === 'phoenix_release' ? { fastConfirmation: true } as const : {}),
+    ...(input.operation === 'phoenix_release' ? {
+      fastConfirmation: true,
+      providerMaxRetries: null,
+      skipBroadcastPreflight: true,
+    } as const : {}),
     owner: input.feePayerAddress,
     signer: input.requestSigner,
     transactionAuthority: input.publicSigner,

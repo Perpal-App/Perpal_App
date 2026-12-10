@@ -21,7 +21,7 @@ import {
   type PortfolioSection,
 } from '@/features/portfolio/components/PortfolioSections';
 import { PortfolioSummaryCard } from '@/features/portfolio/components/PortfolioSummaryCard';
-import { usePendingPhoenixRelease } from '@/features/portfolio/hooks/usePendingPhoenixRelease';
+import { usePendingPhoenixRelease, useResumeSavedReturn } from '@/features/portfolio/hooks/usePendingPhoenixRelease';
 import { useReturnPhoenixCollateral } from '@/features/portfolio/hooks/useReturnPhoenixCollateral';
 import {
   cancelPhoenixOrder,
@@ -38,8 +38,7 @@ import {
   captureInAppNotificationScope,
   publishInAppNotification,
 } from '@/storage/inAppNotifications';
-import { showAppProgressToast, showAppToast } from '@/storage/appToast';
-import { resumePhoenixCollateralWithdrawalToWallet } from '@/integrations/perps/phoenix/phoenixWithdrawal';
+import { showAppProgressToast } from '@/storage/appToast';
 import { colors, interfaceType, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import { dp } from '@/theme/density';
@@ -265,37 +264,6 @@ export function PhoenixPortfolioContent({
       </Animated.View>
     </AppScreen>
   );
-}
-
-/**
- * A return to the wallet that was signed but interrupted (the app closed while it landed) is checked again
- * on its own: this only reads the saved transaction's outcome and never signs another.
- */
-function useResumeSavedReturn(pending: boolean) {
-  const config = readAppConfig();
-  const session = useTradingSession();
-  const account = session.mainWalletAddress;
-  const signer = session.signer;
-  const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : '';
-  const mint = config.ok ? config.value.perps.usdcMint : '';
-  const rpcUrl = config.ok ? config.value.api.rpcUrl : '';
-  useEffect(() => {
-    if (!pending || account === null || signer === null || apiOrigin.length === 0) return;
-    const abort = new AbortController();
-    const deadline = performance.now() + 90_000;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        await resumePhoenixCollateralWithdrawalToWallet({ account, apiOrigin, mint, rpcUrl, signal: abort.signal, signer });
-        if (abort.signal.aborted) return;
-        showAppToast({ outcome: 'success', message: 'USDC moved to wallet' });
-      } catch {
-        if (!abort.signal.aborted && performance.now() < deadline) timer = setTimeout(() => void poll(), 2_000);
-      }
-    };
-    void poll();
-    return () => { abort.abort(); clearTimeout(timer); };
-  }, [account, apiOrigin, mint, pending, rpcUrl, signer]);
 }
 
 function hasWithdrawableCollateral(snapshot: PhoenixPortfolioSnapshot | null): boolean {

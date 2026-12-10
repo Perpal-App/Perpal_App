@@ -7,9 +7,12 @@ import * as SecureStore from 'expo-secure-store';
 
 import { parseAmount } from '@/domain/money/amount';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
-import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
-import { storedLegacyTransactionIsCurrent } from '@/integrations/solana/signedLegacyTransaction';
+import { signedSolanaRpc, SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
 import {
+  storedLegacyTransactionIsCurrent, submitSignedLegacyTransaction, TransactionSigningError,
+} from '@/integrations/solana/signedLegacyTransaction';
+import {
+  submitSignedMultiAuthorityLegacyTransaction,
   type PublicMultiAuthorityLegacySigner,
 } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
@@ -22,11 +25,12 @@ import { fetchFreshPhoenixPortfolio } from './phoenixPortfolio';
 import { refreshPhoenixPortfolioSnapshot } from './phoenixPortfolioStore';
 import { readPhoenixCrossTrader } from './phoenixPositionAuthority';
 import {
-  assertReviewedInstructions, budgetPhoenixInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, quotePhoenixTransaction, unsignedBytes,
+  assertReviewedInstructions, budgetPhoenixInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhashLifetime, quotePhoenixTransaction, unsignedBytes,
   verifiedPhoenixClient, type PhoenixRpc,
 } from './phoenixTransactions';
 
 const PREFIX = 'perpal.phoenix.release.v1.';
+const RELEASE_RELAY_INTERVAL_MS = 10_000;
 const active = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
 
@@ -43,6 +47,8 @@ export class PhoenixReleasePendingError extends Error {
   }
 }
 
+export class PhoenixReleaseOutcomeError extends Error {}
+
 type WithdrawalInput = PhoenixRpc & {
   readonly account: string;
   readonly apiOrigin: string;
@@ -53,6 +59,7 @@ type PendingRelease = {
   readonly amount: string;
   readonly createsDestination?: boolean;
   readonly fee: string;
+  readonly lastValidBlockHeight?: number;
   readonly signature: string;
   readonly transaction: string;
 };
@@ -110,6 +117,7 @@ export async function ensurePhoenixCollateralInWallet(
 ): Promise<PhoenixReleaseReceipt | null> {
   if (active.has(input.account)) throw new PhoenixReleasePendingError();
   active.add(input.account);
+  let saved = false;
   try {
     if (input.reviewedUntilMs !== undefined && Date.now() >= input.reviewedUntilMs) throw new Error('Review the return again.');
     const pending = await read(input.account);
@@ -146,11 +154,11 @@ export async function ensurePhoenixCollateralInWallet(
     }
     if (terms.queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
 
-    const [instructions, blockhash, trader] = await Promise.all([
+    const [instructions, lifetime, trader] = await Promise.all([
       getPhoenixWithdrawalInstructions({
         apiOrigin: input.apiOrigin, owner: input.account, payer: input.feePayer, mint: input.mint, amount,
       }),
-      phoenixBlockhash(input),
+      phoenixBlockhashLifetime(input),
       readPhoenixCrossTrader(input),
     ]);
     if (!instructions.some((instruction) => instruction.keys.some(
@@ -158,7 +166,7 @@ export async function ensurePhoenixCollateralInWallet(
     ))) throw new Error('The Phoenix transaction uses a different withdrawal queue.');
     const reviewedInstructions = budgetPhoenixInstructions(instructions);
     const transaction = new Transaction({
-      feePayer: new PublicKey(input.feePayer), recentBlockhash: blockhash,
+      feePayer: new PublicKey(input.feePayer), recentBlockhash: lifetime.blockhash,
     }).add(...reviewedInstructions);
     if (trader === null) throw new Error('Trading account unavailable.');
     const quote = await quotePhoenixTransaction(transaction, input, [trader.key, usdc.address]);
@@ -182,6 +190,7 @@ export async function ensurePhoenixCollateralInWallet(
     const idempotencyKey = Crypto.randomUUID();
     const result = await signAndSubmitPhoenixTransaction({
       operation: 'phoenix_release',
+      confirmationWindowMs: 8_000,
       ...(input.feePayer === input.account ? {} : {
         onConfirmedSlot: (slot: number) => requestWalletBalanceRefresh(input.feePayer, slot),
       }),
@@ -195,17 +204,26 @@ export async function ensurePhoenixCollateralInWallet(
       tradingOwnerAddress: input.account,
       unsignedTransaction: unsignedBytes(transaction),
       verifyTransaction: (tx) => assertReviewedInstructions(tx, input.feePayer, reviewedInstructions),
-      onSigned: (signature, signedTransactionBase64) => {
+      onSigned: async (signature, signedTransactionBase64, signedBlockHeight) => {
         if (input.reviewedUntilMs !== undefined && Date.now() >= input.reviewedUntilMs) throw new Error('Review the return again.');
-        return write(input.account, {
+        const lastValidBlockHeight = input.account === input.feePayer ? lifetime.lastValidBlockHeight : signedBlockHeight;
+        await write(input.account, {
           amount: amount.toString(), createsDestination: !usdc.exists, fee: fee.toString(),
+          ...(lastValidBlockHeight === undefined ? {} : { lastValidBlockHeight }),
           signature, transaction: signedTransactionBase64,
         });
+        saved = true;
       },
-      onSubmissionRejected: () => clear(input.account),
     });
     if (result.status !== 'confirmed') throw new PhoenixReleasePendingError();
     return await verifyReleaseCredit(input, result.signature, !usdc.exists, amount, fee);
+  } catch (cause) {
+    if (!saved || cause instanceof PhoenixReleaseOutcomeError) throw cause;
+    if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') {
+      await clear(input.account);
+      throw new PhoenixReleaseOutcomeError('USDC transfer failed on-chain.');
+    }
+    throw new PhoenixReleasePendingError();
   } finally {
     active.delete(input.account);
   }
@@ -216,7 +234,7 @@ export async function resumePhoenixCollateralWithdrawalToWallet(input: Withdrawa
   active.add(input.account);
   try {
     const pending = await read(input.account);
-    if (pending === null) throw new Error('No Phoenix release is waiting to resume.');
+    if (pending === null) throw new Error('No USDC transfer pending.');
     return await settle(input, pending);
   } finally {
     active.delete(input.account);
@@ -224,26 +242,76 @@ export async function resumePhoenixCollateralWithdrawalToWallet(input: Withdrawa
 }
 
 async function settle(input: WithdrawalInput, pending: PendingRelease): Promise<PhoenixReleaseReceipt> {
-  const status = await readSubmittedTransactionStatus({
+  const statusRequest = {
     rpcUrl: input.rpcUrl, signer: input.signer, signature: pending.signature,
+    operation: 'phoenix_release',
     requireConfirmedFailure: true,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
+  };
+  let status = await readSubmittedTransactionStatus(statusRequest);
+  if (status === 'not-found') {
+    const expirySlot = await releaseExpirySlot(input, pending);
+    if (expirySlot === null) {
+      await relaySavedRelease(input, pending);
+      throw new PhoenixReleasePendingError();
+    }
+    // The signature could have landed between the first status read and the expiry check.
+    status = await readSubmittedTransactionStatus({ ...statusRequest, minimumContextSlot: expirySlot });
+  }
   if (status === 'confirmed') {
     return verifyReleaseCredit(input, pending.signature, pending.createsDestination === true,
       BigInt(pending.amount), BigInt(pending.fee));
   }
   if (status === 'failed') {
     await clear(input.account);
-    throw new Error('Phoenix release failed on Solana. The network fee may apply.');
+    throw new PhoenixReleaseOutcomeError('USDC transfer failed on-chain.');
   }
-  if (status !== 'processed' && !await storedLegacyTransactionIsCurrent({
-    rpcUrl: input.rpcUrl, signer: input.signer, signedTransactionBase64: pending.transaction,
-  })) {
+  if (status === 'not-found') {
     await clear(input.account);
-    throw new Error('The Phoenix release expired. Review a new withdrawal.');
+    throw new PhoenixReleaseOutcomeError('USDC transfer expired.');
   }
   throw new PhoenixReleasePendingError();
+}
+
+async function releaseExpirySlot(input: WithdrawalInput, pending: PendingRelease): Promise<number | null> {
+  // Older records kept the signed blockhash but did not store its last valid block height.
+  if (pending.lastValidBlockHeight === undefined && await storedLegacyTransactionIsCurrent({
+    ...input, signedTransactionBase64: pending.transaction,
+  })) return null;
+  const { blockHeight, absoluteSlot } = await signedSolanaRpc<{ blockHeight: number; absoluteSlot: number }>({
+    ...input, method: 'getEpochInfo', params: [{ commitment: 'finalized' }],
+  });
+  if (!Number.isSafeInteger(blockHeight) || blockHeight < 0 || !Number.isSafeInteger(absoluteSlot) || absoluteSlot <= 0) {
+    throw new PhoenixReleasePendingError();
+  }
+  return pending.lastValidBlockHeight === undefined || blockHeight > pending.lastValidBlockHeight ? absoluteSlot : null;
+}
+
+async function relaySavedRelease(input: WithdrawalInput, pending: PendingRelease): Promise<void> {
+  if (input.signal?.aborted) return;
+  // The gateway caches each relay attempt. Reuse the same key within each interval and only relay the
+  // original signed bytes, which can execute once on-chain regardless of how many providers receive them.
+  const interval = Math.floor(Date.now() / RELEASE_RELAY_INTERVAL_MS);
+  const idempotencyKey = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,
+    `phoenix_release:${pending.signature}:${interval}`);
+  if (input.signal?.aborted) return;
+  const submission = {
+    ...input, expectedSignature: pending.signature, idempotencyKey, owner: input.account,
+    signedTransactionBase64: pending.transaction, timeoutMs: 5_000, waitForConfirmation: false,
+  };
+  try {
+    if (Transaction.from(base64.decode(pending.transaction)).signatures.length > 1) {
+      await submitSignedMultiAuthorityLegacyTransaction({ ...submission, requestSigner: input.signer });
+    } else {
+      await submitSignedLegacyTransaction({
+        ...submission,
+        ...(pending.lastValidBlockHeight === undefined ? {} : { providerMaxRetries: null, skipBroadcastPreflight: true }),
+      });
+    }
+  } catch (cause) {
+    if (!(cause instanceof SolanaRpcError)) throw cause;
+    // The relay's response cannot determine the outcome of a signature already sent to Solana.
+  }
 }
 
 async function verifyReleaseCredit(
@@ -251,13 +319,13 @@ async function verifyReleaseCredit(
 ): Promise<PhoenixReleaseReceipt> {
   const credit = await readReleaseCredit(input, signature, createsDestination);
   if (credit === null) throw new PhoenixReleasePendingError();
-  if (credit.amount !== expected) throw new Error('Phoenix USDC credit differs from the reviewed release.');
   await clear(input.account);
   requestWalletBalanceRefresh(input.account, credit.slot);
   publishConfirmedPortfolioActivity(input.account, 'wallet');
   void refreshPhoenixPortfolioSnapshot({
     account: input.account, apiOrigin: input.apiOrigin, forceNetwork: true, minimumSlot: credit.slot,
   }).catch(() => undefined);
+  if (credit.amount !== expected) throw new PhoenixReleaseOutcomeError('USDC credit differed.');
   return { creditedBaseUnits: credit.amount, feeBaseUnits: fee, requestedBaseUnits: credit.amount + fee };
 }
 
@@ -323,7 +391,12 @@ async function read(account: string): Promise<PendingRelease | null> {
       typeof row.signature !== 'string' || typeof row.transaction !== 'string') {
     throw new Error('The saved Phoenix release is invalid.');
   }
-  return { amount: row.amount, createsDestination: row.createsDestination === true, fee: row.fee, signature: row.signature, transaction: row.transaction };
+  return {
+    amount: row.amount, createsDestination: row.createsDestination === true, fee: row.fee,
+    ...(typeof row.lastValidBlockHeight === 'number' && Number.isSafeInteger(row.lastValidBlockHeight) &&
+        row.lastValidBlockHeight > 0 ? { lastValidBlockHeight: row.lastValidBlockHeight } : {}),
+    signature: row.signature, transaction: row.transaction,
+  };
 }
 
 async function write(account: string, release: PendingRelease): Promise<void> {

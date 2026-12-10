@@ -38,7 +38,9 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   readonly feePayerAddress: string;
   readonly idempotencyKey: string;
   readonly operation?: 'withdrawal' | 'phoenix_order' | 'phoenix_release' | 'phoenix_collateral';
-  readonly onSigned?: (signature: string, signedTransactionBase64: string) => Promise<void>;
+  readonly onSigned?: (
+    signature: string, signedTransactionBase64: string, lastValidBlockHeight?: number,
+  ) => Promise<void>;
   readonly onSubmissionRejected?: () => Promise<void>;
   readonly publicSigner: PublicMultiAuthorityLegacySigner;
   readonly requestSigner: GatewayRequestSigner;
@@ -71,7 +73,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   // The review does not have to race a blockhash. Install a fresh one beside the signatures, then let
   // the operation owner reconstruct the reviewed instructions before either authority signs.
   const [latest] = await Promise.all([
-    signedSolanaRpc<{ readonly value: { readonly blockhash: string } }>({
+    signedSolanaRpc<{ readonly value: { readonly blockhash: string; readonly lastValidBlockHeight: number } }>({
       method: 'getLatestBlockhash',
       params: [{ commitment: 'confirmed' }],
       rpcUrl: input.rpcUrl,
@@ -139,7 +141,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     } : {}),
   });
 
-  await input.onSigned?.(expectedSignature, signedTransactionBase64);
+  await input.onSigned?.(expectedSignature, signedTransactionBase64, latest.value.lastValidBlockHeight);
 
   try {
     const submitted = await sendSignedTransaction({
