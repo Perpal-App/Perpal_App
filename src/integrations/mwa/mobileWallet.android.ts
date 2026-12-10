@@ -75,7 +75,7 @@ export async function signMobileWalletTransaction(
         updatedGrant = { ...grant, token: null };
         return renew();
       }).catch((cause: unknown) => {
-        if (wasCancelled(cause)) throw cause;
+        if (wasCancelled(cause) || walletTransportFailed(cause)) throw cause;
         throw new Error('Wallet access unavailable.');
       });
       if (!result.accounts.some(({ address }) =>
@@ -94,7 +94,7 @@ export async function signMobileWalletTransaction(
         }
         return base64nopad.decode(normalizeMobileWalletBase64(signed));
       } catch (cause) {
-        if (wasCancelled(cause)) throw cause;
+        if (wasCancelled(cause) || walletTransportFailed(cause)) throw cause;
         if (authorizationFailed(cause)) {
           updatedGrant = { ...current, token: null };
           throw new Error('Wallet access expired. Retry.');
@@ -119,6 +119,17 @@ function wasCancelled(cause: unknown) {
   const code = errorCode(cause);
   return code === SolanaMobileWalletAdapterProtocolErrorCode.ERROR_NOT_SIGNED ||
     code === SolanaMobileWalletAdapterErrorCode.ERROR_ASSOCIATION_CANCELLED;
+}
+
+function walletTransportFailed(cause: unknown) {
+  switch (errorCode(cause)) {
+    case SolanaMobileWalletAdapterErrorCode.ERROR_SESSION_TIMEOUT:
+    case SolanaMobileWalletAdapterErrorCode.ERROR_SESSION_CLOSED:
+    case SolanaMobileWalletAdapterErrorCode.ERROR_ILLEGAL_TRANSPORT_STATE:
+      return true;
+    default:
+      return false;
+  }
 }
 
 function errorCode(cause: unknown) {

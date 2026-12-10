@@ -152,24 +152,83 @@ replace(bridge, '    private fun cleanup() {', `    private fun finishHeadlessTa
 
     private fun cleanup() {`);
 
-// For Perpal's single-approval flows, close as soon as the final RPC result is
-// captured natively. An authorization without a SIWS result can still sign a message.
-replace(bridge, '                promise.resolve(convertJsonToMap(result))', `                val response = convertJsonToMap(result)
-                val approved = when (method) {
-                    "sign_transactions", "sign_messages" -> true
-                    "authorize" -> params?.hasKey("sign_in_payload") == true &&
-                        result.optJSONObject("sign_in_result") != null
-                    else -> false
+// Wait on IO so a wallet prompt cannot block React Native's native-module thread.
+// Close terminal requests natively, including declines, transport failures and timeouts.
+replace(bridge, `    override fun invoke(method: String, params: ReadableMap?, promise: Promise): Unit =
+        sessionState?.let {
+            Log.d(TAG, "invoke \`\u0024method\` with params \u0024params")
+            try {
+                val result = it.client
+                    .methodCall(method, convertMapToJson(params), CLIENT_TIMEOUT_MS)
+                    .get() as JSONObject
+                promise.resolve(convertJsonToMap(result))
+            } catch (e: ExecutionException) {
+                val cause = e.cause
+                if (cause is JsonRpc20Client.JsonRpc20RemoteException) {
+                    val userInfo = Arguments.createMap()
+                    userInfo.putInt("jsonRpcErrorCode", cause.code)
+                    promise.reject("JSON_RPC_ERROR", cause, userInfo)
+                } else if (cause is TimeoutException) {
+                    promise.reject("Timed out waiting for response", e)
+                } else {
+                    throw e
                 }
-                if (it.closeAfterApproval && approved) {
-                    try {
-                        it.localAssociation.close()
-                        Log.d(TAG, "Wallet approval received, closing association")
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Wallet association close failed: \u0024{e.javaClass.simpleName}")
+            } catch (e: Throwable) {
+                Log.e(TAG, "Failed to invoke \`\u0024method\` with params \u0024params", e)
+                promise.reject(e)
+            }
+        } ?: throw NullPointerException(
+            "Tried to invoke \`\u0024method\` without an active session"
+        )`, `    override fun invoke(method: String, params: ReadableMap?, promise: Promise) {
+        val state = sessionState
+        if (state == null) {
+            promise.reject("ERROR_SESSION_CLOSED", "Wallet connection closed.")
+            return
+        }
+        val signing = method == "sign_transactions" || method == "sign_messages"
+        launch {
+            Log.d(TAG, "Wallet RPC started: \u0024method")
+            try {
+                val result = state.client
+                    .methodCall(method, convertMapToJson(params), CLIENT_TIMEOUT_MS)
+                    .get(CLIENT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS) as JSONObject
+                val response = convertJsonToMap(result)
+                val signedIn = method == "authorize" && params?.hasKey("sign_in_payload") == true &&
+                    result.optJSONObject("sign_in_result") != null
+                Log.d(TAG, "Wallet RPC completed: \u0024method")
+                if (state.closeAfterApproval && (signing || signedIn)) {
+                    closeWalletAssociation(state)
+                }
+                promise.resolve(response)
+            } catch (error: Exception) {
+                val cause = if (error is ExecutionException) error.cause ?: error else error
+                if (cause is JsonRpc20Client.JsonRpc20RemoteException) {
+                    Log.d(TAG, "Wallet RPC rejected: \u0024method (\u0024{cause.code})")
+                    if (state.closeAfterApproval && signing) closeWalletAssociation(state)
+                    val userInfo = Arguments.createMap()
+                    userInfo.putInt("jsonRpcErrorCode", cause.code)
+                    promise.reject("JSON_RPC_ERROR", "Wallet rejected the request.", userInfo)
+                } else {
+                    Log.w(TAG, "Wallet RPC interrupted: \u0024method (\u0024{cause.javaClass.simpleName})")
+                    closeWalletAssociation(state)
+                    when (cause) {
+                        is TimeoutException -> promise.reject("ERROR_SESSION_TIMEOUT", "Wallet approval timed out.")
+                        is java.util.concurrent.CancellationException ->
+                            promise.reject("ERROR_SESSION_CLOSED", "Wallet connection closed.")
+                        else -> promise.reject("ERROR_ILLEGAL_TRANSPORT_STATE", "Wallet connection interrupted.")
                     }
                 }
-                promise.resolve(response)`);
+            }
+        }
+    }
+
+    private fun closeWalletAssociation(state: SessionState) {
+        try {
+            state.localAssociation.close()
+        } catch (e: Exception) {
+            Log.w(TAG, "Wallet association close failed: \u0024{e.javaClass.simpleName}")
+        }
+    }`);
 
 // The SDK closes the MWA session in transact's finally block. Surface the wallet's
 // result while native teardown completes, keeping the mutex until the socket closes.
@@ -203,12 +262,5 @@ replace(bridge, `                try {
                     cleanup()
                 }`);
 
-// Socket errors must reject the JS request so transact can release the association.
-replace(bridge, '                } else {\n                    throw e\n                }',
-  '                } else {\n                    promise.reject(e)\n                }');
-
-// These arguments can contain wallet authorization tokens and serialized transactions.
+// The original arguments can contain wallet authorization tokens.
 replace(bridge, 'Log.d(TAG, "startSession with config $config")', 'Log.d(TAG, "startSession")');
-replace(bridge, 'Log.d(TAG, "invoke `$method` with params $params")', 'Log.d(TAG, "invoke `$method`")');
-replace(bridge, 'Log.e(TAG, "Failed to invoke `$method` with params $params", e)',
-  'Log.e(TAG, "Wallet request failed: ${e.javaClass.simpleName}")');

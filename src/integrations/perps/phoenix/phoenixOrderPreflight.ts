@@ -126,8 +126,11 @@ export async function quotePhoenixOrderTransaction(
   verifyPhoenixInstructions(instructions, allowedSigners);
   const priority = prepareWithPriority && (input.account === input.feePayer || input.feePayer === input.positionAuthority)
     ? await readPriorityFee(input, instructions) : 0n;
-  const quotedInstructions = priority === 0n ? instructions
-    : [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priority }), ...instructions];
+  // A wallet can add its own priority price to an unsigned single-signer message.
+  const explicitPrice = priority > 0n || (input.account === input.feePayer && input.refundSigner === undefined);
+  const quotedInstructions = explicitPrice
+    ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priority }), ...instructions]
+    : instructions;
   const transaction = new Transaction({
     feePayer: new PublicKey(input.feePayer), recentBlockhash,
   }).add(...quotedInstructions);

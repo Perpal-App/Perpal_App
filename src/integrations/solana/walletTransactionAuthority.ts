@@ -4,6 +4,7 @@ import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import type { LegacyTransactionAuthority } from '@/integrations/solana/signedLegacyTransaction';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import type { VersionedTransactionAuthority } from '@/integrations/solana/signedVersionedTransaction';
+import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 type VersionedWalletProvider = {
   request(input: {
@@ -49,16 +50,16 @@ export function createWalletVersionedTransactionAuthority(input: {
         method: 'signTransaction',
         params: { transaction },
       });
+      assertWalletMessage(signedTransaction.message.serialize(), message);
       const signature = signedTransaction.signatures[0];
 
       if (
-        !equalBytes(signedTransaction.message.serialize(), message) ||
         signedTransaction.signatures.length !== requiredSigners.length ||
         signature === undefined ||
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)
       ) {
-        throw new Error('The wallet returned an invalid transaction signature.');
+        throw new TransactionSigningError('Invalid wallet signature.', 'signature_invalid');
       }
 
       return signedTransaction;
@@ -88,19 +89,19 @@ export function createWalletLegacyTransactionAuthority(input: {
         method: 'signTransaction',
         params: { transaction },
       });
+      assertWalletMessage(signedTransaction.serializeMessage(), message);
       const signature = signedTransaction.signatures.find(
         (entry) => entry.publicKey.equals(publicKey),
       )?.signature;
 
       if (
-        !equalBytes(signedTransaction.serializeMessage(), message) ||
         signedTransaction.signatures.length !== 1 ||
         signature === null ||
         signature === undefined ||
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)
       ) {
-        throw new Error('The wallet returned an invalid transaction signature.');
+        throw new TransactionSigningError('Invalid wallet signature.', 'signature_invalid');
       }
 
       return signedTransaction;
@@ -142,10 +143,10 @@ export function createWalletMultiAuthorityLegacySigner(input: {
         method: 'signTransaction',
         params: { transaction },
       });
+      assertWalletMessage(signedTransaction.serializeMessage(), message);
       const [signedPublic, signedCoSigner] = signedTransaction.signatures;
       const signature = signedPublic?.signature;
       if (
-        !equalBytes(signedTransaction.serializeMessage(), message) ||
         signedTransaction.signatures.length !== 2 ||
         !signedTransaction.feePayer?.equals(publicKey) ||
         !signedPublic?.publicKey.equals(publicKey) ||
@@ -156,7 +157,7 @@ export function createWalletMultiAuthorityLegacySigner(input: {
         signature.length !== 64 ||
         !ed25519.verify(signature, message, publicKeyBytes)
       ) {
-        throw new Error('Privy returned an invalid fee-payer signature.');
+        throw new TransactionSigningError('Invalid wallet signature.', 'signature_invalid');
       }
 
       return signedTransaction;
@@ -164,8 +165,8 @@ export function createWalletMultiAuthorityLegacySigner(input: {
   };
 }
 
-function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
-  return left.length === right.length && left.every(
-    (byte, index) => byte === right[index],
-  );
+function assertWalletMessage(returned: Uint8Array, reviewed: Uint8Array): void {
+  if (returned.length !== reviewed.length || returned.some((byte, index) => byte !== reviewed[index])) {
+    throw new TransactionSigningError('Wallet changed transaction.', 'wallet_message_changed');
+  }
 }

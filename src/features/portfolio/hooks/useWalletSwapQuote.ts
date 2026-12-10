@@ -29,7 +29,7 @@ type Held = { readonly request: Request; readonly state: QuoteState };
 type WalletSwapQuoteValue = bigint | 'loading' | QuoteProblem | null;
 
 const quoteProblemMessage: Record<QuoteProblem, string> = {
-  no_route: 'No route. Change amount.',
+  no_route: 'No route yet. Retrying.',
   rejected: 'Try another amount or pair.',
   rate_limited: 'Quotes busy. Retrying.',
   timeout: 'Quote timed out. Retrying.',
@@ -132,7 +132,7 @@ export function useWalletSwapQuote(
       } catch (cause) {
         if (controller.signal.aborted) return;
         const problem = classifyQuoteProblem(cause);
-        if (problem === 'no_route' || problem === 'rejected') {
+        if (problem === 'rejected') {
           setQuote({ request, state: problem });
           return;
         }

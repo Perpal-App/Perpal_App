@@ -367,9 +367,12 @@ function buildTransaction(
   owner: PublicKey,
   computeUnits: number,
 ): VersionedTransaction {
+  const hasPrice = build.instructions.some(({ programId }) => programId.equals(ComputeBudgetProgram.programId));
   const message = new TransactionMessage({
     instructions: [
       ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnits }),
+      // Keep the reviewed fee in the signed message when Jupiter supplies no priority price.
+      ...(hasPrice ? [] : [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0n })]),
       ...build.instructions,
     ],
     payerKey: owner,

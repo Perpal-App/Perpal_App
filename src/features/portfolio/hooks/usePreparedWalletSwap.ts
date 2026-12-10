@@ -176,10 +176,11 @@ export function usePreparedWalletSwap({
 function isTransientPreparationFailure(error: unknown): boolean {
   if (error instanceof GatewayError) {
     return error.status === 429 || (error.status >= 500 && error.code !== 'swap_unavailable') ||
-      error.code === 'network_error' || error.code === 'request_timeout';
+      error.code === 'network_error' || error.code === 'request_timeout' || error.code === 'swap_route_unavailable';
   }
   if (error instanceof SolanaRpcError) {
     return ['network_error', 'rate_limited', 'request_timeout', 'rpc_unavailable', 'rpc_-32005'].includes(error.code);
   }
-  return error instanceof StablecoinSwapError && (error.code === 'quote_stale' || error.code === SWAP_PRICE_MOVED);
+  return error instanceof StablecoinSwapError &&
+    (error.code === 'quote_stale' || error.code === SWAP_PRICE_MOVED || error.code === 'swap_route_unavailable');
 }

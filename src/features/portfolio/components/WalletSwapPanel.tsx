@@ -401,7 +401,7 @@ export function WalletSwapPanel({
 function userMessage(cause: unknown, fallback = 'Swap failed. Try again.'): string {
   if (cause instanceof Error && 'code' in cause) {
     if (cause.code === 'quote_stale') return 'Quote changed. Try again.';
-    if (cause.code === 'swap_route_unavailable') return 'No route. Change amount.';
+    if (cause.code === 'swap_route_unavailable') return 'No route yet. Retrying.';
     if (cause.code === 'swap_build_failed') return 'Jupiter quote unavailable.';
     if (cause.code === 'rate_limited') return 'Quotes busy. Retrying.';
     if (cause.code === 'request_timeout' || cause.code === 'swap_build_timeout') return 'Quote timed out. Retrying.';
@@ -413,7 +413,6 @@ function userMessage(cause: unknown, fallback = 'Swap failed. Try again.'): stri
 }
 
 function logSwapFailure(cause: unknown): void {
-  if (!__DEV__) return;
   const error = cause as { readonly code?: unknown; readonly status?: unknown };
   console.info('[Perpal wallet swap failed]', {
     phase: 'submission',
