@@ -388,6 +388,14 @@ export const gradients = {
     ],
     locations: [0, 0.42, 0.68, 0.88],
   },
+  /**
+   * The page colour (`colors.background`, #F4F4F5) under the status bar, fading out just below it: the
+   * feather on the screen's top edge, so content scrolling up softens away instead of meeting a hard line.
+   */
+  topEdge: {
+    colors: ['rgba(244, 244, 245, 0.9)', 'rgba(244, 244, 245, 0.62)', 'rgba(244, 244, 245, 0)'],
+    locations: [0, 0.6, 1],
+  },
 } as const;
 
 export const layout = {

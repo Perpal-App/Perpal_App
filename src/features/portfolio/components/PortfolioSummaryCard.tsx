@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -14,7 +15,7 @@ import type { WalletBalances } from '@/features/account/hooks/useWalletBalances'
 import { BalanceFigure } from '@/features/portfolio/components/BalanceFigure';
 import { WalletNoteArt } from '@/features/portfolio/components/WalletNoteArt';
 import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
-import { openActionCard, openPortfolioAnalysis } from '@/storage/actionCard';
+import { openActionCard } from '@/storage/actionCard';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
@@ -50,6 +51,7 @@ export function PortfolioSummaryCard({
   readonly portfolio: PhoenixPortfolioSnapshot | null;
   readonly transferPending: boolean;
 }) {
+  const router = useRouter();
   const [hidden, setHidden] = useState(false);
   const transferButton = useRef<View>(null);
   const reduceMotion = useReducedMotion();
@@ -77,7 +79,8 @@ export function PortfolioSummaryCard({
           accessibilityLabel="Portfolio analysis"
           accessibilityRole="button"
           hitSlop={KEY_HIT_SLOP}
-          onPress={() => openPortfolioAnalysis(hidden)}
+          // Its own screen, pushed with the app's forward zoom; a hidden balance stays hidden there.
+          onPress={() => router.push({ pathname: '/portfolio-analysis', params: hidden ? { hidden: '1' } : {} })}
           pressedScale={0.92}
           style={styles.key}
         >

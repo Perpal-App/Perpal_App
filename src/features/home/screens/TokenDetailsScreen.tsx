@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
+import { CoinGeckoBadge } from '@/components/ui/CoinGeckoCredit';
 import { readAppConfig } from '@/config/appConfig';
 import { amountFromBaseUnits, formatCompactTokenPrice, formatCompactUsd, parseAmount } from '@/domain/money/amount';
 import { TokenBanner } from '@/features/home/components/TokenBanner';
@@ -120,6 +120,8 @@ export function TokenDetailsScreen() {
             <Text accessibilityLiveRegion="polite" style={styles.message}>That isn’t a valid Solana token address.</Text>
           ) : (
             <TokenProfileHeader
+              // The whole screen is CoinGecko's (chart, profile, snapshot, pools, news): one credit, at its head.
+              aside={<CoinGeckoBadge prefix="Powered by" />}
               imageUrl={token?.imageUrl ?? null}
               mint={mint}
               name={token?.name ?? null}
@@ -128,7 +130,6 @@ export function TokenDetailsScreen() {
               symbol={token?.symbol ?? null}
             />
           )}
-          {(history.value?.series.length ?? 0) >= 2 ? <CoinGeckoCredit label="Price history by CoinGecko" /> : null}
         </View>
         {market === null ? null : <TokenMarketSnapshot market={market} />}
         {mint === null ? null : data !== null ? <TokenFacts data={data} />
@@ -156,7 +157,6 @@ function TokenMarketSnapshot({ market }: { readonly market: SwapTokenMarketConte
         stats={stats}
         title="Market snapshot"
       />
-      <CoinGeckoCredit label="Data provided by CoinGecko" />
     </View>
   );
 }
@@ -233,7 +233,6 @@ function TokenFacts({ data }: { readonly data: SwapTokenMarketCheck }) {
             sells={pool?.sells1h ?? null}
           />
         </DetailGroup>
-        <CoinGeckoCredit label="On-chain data provided by GeckoTerminal" provider="GeckoTerminal" />
       </View>
     </>
   );

@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import type { ReactNode } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
@@ -26,7 +27,9 @@ export type TokenStat = { readonly value: string; readonly label: string };
  * key copies the mint address, which is never printed); the name and categories; its own description;
  * its links; and its key numbers in one line, each a bold figure with a grey word.
  */
-export function TokenProfileHeader({ imageUrl, mint, name, profile, stats, symbol }: {
+export function TokenProfileHeader({ aside, imageUrl, mint, name, profile, stats, symbol }: {
+  /** Set at the right of the avatar, just below the banner (the price history's credit). */
+  readonly aside?: ReactNode;
   readonly imageUrl: string | null;
   readonly mint: string;
   readonly name: string | null;
@@ -48,8 +51,12 @@ export function TokenProfileHeader({ imageUrl, mint, name, profile, stats, symbo
   const open = (url: string) => void Linking.openURL(url).catch(() => showAppToast({ outcome: 'error', message: 'Couldn’t open the link.' }));
   return (
     <View style={styles.root}>
-      <View style={styles.avatar}>
-        <TokenLogo size={AVATAR} url={imageUrl} />
+      {/* The avatar, and at the right, in the strip below the banner, what credits the banner's chart. */}
+      <View style={styles.avatarRow}>
+        <View style={styles.avatar}>
+          <TokenLogo size={AVATAR} url={imageUrl} />
+        </View>
+        {aside === undefined ? null : <View style={styles.aside}>{aside}</View>}
       </View>
       <View style={styles.nameLine}>
         <FitText accessibilityRole="header" containerStyle={styles.symbolBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} style={styles.symbol}>
@@ -124,6 +131,17 @@ function hostOf(url: string): string {
 const styles = StyleSheet.create({
   // Pulled up so the avatar sits half over the banner; the rest of the column runs 16 in.
   root: { marginTop: -OVERLAP, paddingHorizontal: spacing.md, gap: spacing.xs },
+  avatarRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
+  // The space right of the avatar below the banner's foot: the aside centred in it, at the right edge,
+  // and allowed to shrink (never under the avatar), so a long credit fits rather than wrapping.
+  aside: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: OVERLAP,
+    marginBottom: spacing.xxs,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
   // The logo on a ring in the page colour, so it cuts cleanly into the banner.
   avatar: {
     alignSelf: 'flex-start',

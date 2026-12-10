@@ -7,7 +7,6 @@ import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBala
 import { MarketMoodPanel } from '@/features/home/public';
 import { PriceAlertsPanel } from '@/features/price-alerts/public';
 import { DirectWithdrawPanel } from '@/features/portfolio/components/DirectWithdrawPanel';
-import { PortfolioAnalysisPanel } from '@/features/portfolio/components/PortfolioAnalysisPanel';
 import { ReceivePanel } from '@/features/portfolio/components/ReceivePanel';
 import { WalletSwapPanel } from '@/features/portfolio/components/WalletSwapPanel';
 import { usePhoenixPortfolio } from '@/features/portfolio/hooks/usePhoenixPortfolio';
@@ -28,7 +27,6 @@ const TITLES: Record<ActionCardKind, string> = {
   swap: 'Swap',
   withdraw: 'Send',
   'return-legacy': 'Return previous funds',
-  analysis: 'Portfolio analysis',
   'market-mood': 'Fear & Greed',
   'price-alerts': 'Price alerts',
 };
@@ -70,8 +68,6 @@ export function ActionCardHost() {
           />
         )
         : <ActionCardBody
-            closing={request === null}
-            hideAnalysisBalance={shown.kind === 'analysis' && shown.hideBalance === true}
             kind={shown.kind}
             swapRecovery={swapRecovery}
             token={shown.kind === 'swap' ? shown.token : undefined}
@@ -81,10 +77,7 @@ export function ActionCardHost() {
 }
 
 /** Mounted only while a card is shown, so balances load only for an open card. */
-function ActionCardBody({ closing, hideAnalysisBalance, kind, swapRecovery, token }: {
-  /** The card is on its way out (its content is kept through the exit). */
-  readonly closing: boolean;
-  readonly hideAnalysisBalance: boolean;
+function ActionCardBody({ kind, swapRecovery, token }: {
   readonly kind: ActionCardKind;
   readonly swapRecovery: WalletSwapRecovery;
   readonly token: SwapToken | undefined;
@@ -104,7 +97,6 @@ function ActionCardBody({ closing, hideAnalysisBalance, kind, swapRecovery, toke
   });
 
   if (kind === 'receive') return <ReceivePanel />;
-  if (kind === 'analysis') return <PortfolioAnalysisPanel balances={wallet.balances} closing={closing} hidden={hideAnalysisBalance} />;
   if (kind === 'swap') {
     return <WalletSwapPanel balances={wallet.balances} initialToken={token} key={token?.mint ?? 'swap'} recovery={swapRecovery} />;
   }

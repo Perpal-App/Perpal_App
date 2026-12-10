@@ -122,7 +122,8 @@ export function MarketNewsScreen() {
           ListEmptyComponent={active === 'events' ? <EventsPanel data={data} focusedEvent={event ?? ''} /> : status === 'error' || !config.ok
             ? <Text style={styles.note}>News is temporarily unavailable.</Text>
             : <SkeletonText role="label" width="85%" />}
-          ListHeaderComponent={articles.some(hasCoinGeckoNewsData) ? <CoinGeckoCredit label="Market data by CoinGecko" /> : null}
+          // At the list's foot, centred, after the last story, where a credit is read and never pushes news down.
+          ListFooterComponent={articles.some(hasCoinGeckoNewsData) ? <CoinGeckoCredit /> : null}
           maxToRenderPerBatch={8}
           renderItem={renderItem}
           showsVerticalScrollIndicator={false}

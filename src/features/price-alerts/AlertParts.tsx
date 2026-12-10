@@ -1,22 +1,23 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
-import { SkeletonText } from '@/components/feedback/Skeleton';
+import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { LineIcon, type LineIconName } from '@/assets/svg/line/LineIcon';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
 import { useSearchTokens } from '@/features/home/tokenSearch';
-import { TokenLogo, TokenPickerSkeletonRow } from '@/features/portfolio/public';
+import { TokenLogo } from '@/features/portfolio/public';
 import { MarketLogo, usePhoenixMarkets } from '@/features/trade/public';
 import {
   REFERENCE_ASSETS, alertAssetKey, alertAssetName, alertAssetSymbol, type AlertAsset,
 } from '@/integrations/price-alerts/protocol';
 import { isSwapMint } from '@/integrations/solana/swapExitQuoteProtocol';
 import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
-import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import { dp, textCap } from '@/theme/density';
 import { FitText } from '@/components/ui/FitText';
@@ -24,6 +25,10 @@ import { FitText } from '@/components/ui/FitText';
 const LOGO = dp(36);
 const KEY = dp(36);
 const KEY_ICON = dp(20);
+/** The asset key's remove key: a compact 28 white disc with a filled bin, 48 to touch with its slop. */
+const REMOVE_KEY = dp(28);
+const REMOVE_ICON = dp(15);
+const REMOVE_SLOP = Math.max(0, (48 - REMOVE_KEY) / 2);
 
 /** An action on a row: what it does (read aloud and used as its name), its line icon, and its handler. */
 export type AlertRowAction = {
@@ -111,8 +116,8 @@ export function Notice({ text }: { readonly text: string }) {
 
 /**
  * The asset an alert is for, at the top of the setup: a grey key with its logo, ticker over name, and its
- * price now at the right (cents from $1 up). Pressing it changes the asset, as its chevron says; with no
- * `onChange` (editing an alert) it is a plain key without one. `price` is null while it loads.
+ * price now at the right (cents from $1 up), and a round delete key that takes the token off and goes
+ * back to the picker; with no `onChange` (editing an alert) it has no key. `price` is null while it loads.
  */
 export function AssetKey({ asset, disabled, logos, onChange, price }: {
   readonly asset: AlertAsset;
@@ -135,24 +140,28 @@ export function AssetKey({ asset, disabled, logos, onChange, price }: {
           {price === 'unavailable' ? '—' : price}
         </FitText>
       )}
-      {onChange === undefined ? null : <Ionicons color={colors.textMuted} name="chevron-forward" size={dp(18)} />}
     </>
   );
   const label = `${alertAssetName(asset)}, ${price === null ? 'checking price' : price === 'unavailable' ? 'price unavailable' : `now ${price}`}`;
-  if (onChange === undefined) return <View accessibilityLabel={label} accessible style={styles.row}>{content}</View>;
   return (
-    <PressableScale
-      accessibilityHint="Choose another token"
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onChange}
-      pressedScale={0.985}
-      style={styles.row}
-    >
-      {content}
-    </PressableScale>
+    <View style={styles.row}>
+      <View accessibilityLabel={label} accessible style={styles.assetInfo}>{content}</View>
+      {/* Takes the token off and goes back to the picker; editing an alert keeps its token, so no key then. */}
+      {onChange === undefined ? null : (
+        <PressableScale
+          accessibilityLabel={`Remove ${alertAssetSymbol(asset)}`}
+          accessibilityRole="button"
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          hitSlop={REMOVE_SLOP}
+          onPress={onChange}
+          pressedScale={0.88}
+          style={[styles.removeKey, disabled && styles.disabled]}
+        >
+          <Ionicons color={colors.negative} name="trash" size={REMOVE_ICON} />
+        </PressableScale>
+      )}
+    </View>
   );
 }
 
@@ -173,8 +182,8 @@ export function AssetRow({ asset, detail, logos, onPress }: {
     >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><AssetMark asset={asset} logos={logos} /></View>
       <View style={styles.copy}>
-        <Text numberOfLines={1} style={styles.rowTitle}>{alertAssetSymbol(asset)}</Text>
-        <Text numberOfLines={1} style={styles.rowDetail}>{detail ?? alertAssetName(asset)}</Text>
+        <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.rowTitle}>{alertAssetSymbol(asset)}</Text>
+        <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.rowDetail}>{detail ?? alertAssetName(asset)}</Text>
       </View>
       <Ionicons color={colors.textMuted} name="chevron-forward" size={dp(18)} />
     </PressableScale>
@@ -275,10 +284,19 @@ export function Pill({ disabled = false, label, onPress, tone }: {
 }
 
 const SOL_FIRST: readonly AlertAsset[] = REFERENCE_ASSETS;
+/** The picker always holds this many rows of room, so the card keeps one shape while results come and go. */
+const SLOTS = 3;
+/** A key's height: its 36 mark or its two lines, 12 above and below. */
+const ROW = dp(66);
+const SLOT_IN = FadeIn.duration(motion.valueFadeMs);
+const SLOT_OUT = FadeOut.duration(motion.swapCheck.exitMs);
 
 /**
- * The asset picker: the search field, then the matches as grey keys with their logos. While a lookup runs
- * the keys' shapes hold the place (no status words); `No matching tokens` only once the answer is in.
+ * The asset picker: the search field, a line saying what the list is, then the matches as grey keys with
+ * their logos, in three fixed slots. The slots never change: a match fades into its slot as the old one
+ * fades out (opacity only, no layout), a slot still waiting holds a key-shaped placeholder, and when
+ * nothing matches the words sit over the empty slots. So typing, results arriving and clearing the field
+ * never move the card or anything in it.
  */
 export function AlertAssetPicker({ logos, onSelect, popular }: {
   readonly logos: ReadonlyMap<string, string>;
@@ -295,24 +313,42 @@ export function AlertAssetPicker({ logos, onSelect, popular }: {
   const { tokens, pending, failed } = useSearchTokens(config.ok ? config.value.api.origin : null, search, mint, signer);
   const assets = new Map(matching.map((asset) => [alertAssetKey(asset), asset]));
   for (const token of tokens as readonly SwapToken[]) if (!assets.has(token.mint)) assets.set(token.mint, { kind: 'token', token });
-  const list = [...assets.values()].slice(0, 6);
+  const list = [...assets.values()].slice(0, SLOTS);
+  const nothing = !pending && list.length === 0;
   return (
     <View style={styles.stack}>
       <SearchField autoCapitalize="none" flush onChangeText={setQuery} placeholder="Name, symbol or mint" value={query} />
-      {search === '' ? <Text style={styles.section}>Popular</Text> : null}
-      {list.map((asset) => (
-        <AssetRow
-          asset={asset}
-          detail={search === '' || asset.kind !== 'token' ? undefined : `${alertAssetName(asset)} · ${asset.token.mint.slice(0, 4)}…${asset.token.mint.slice(-4)}`}
-          key={alertAssetKey(asset)}
-          logos={logos}
-          onPress={() => onSelect(asset)}
-        />
-      ))}
-      {pending && list.length < 6 ? [0, 1].map((at) => <TokenPickerSkeletonRow key={at} />) : null}
-      {!pending && list.length === 0 ? (
-        <Text accessibilityLiveRegion="polite" style={styles.empty}>{failed ? 'Token search unavailable.' : 'No matching tokens.'}</Text>
-      ) : null}
+      <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.section}>{search === '' ? 'Popular' : 'Results'}</Text>
+      <View style={styles.slots}>
+        {Array.from({ length: SLOTS }, (_, at) => {
+          const asset = list[at];
+          return (
+            <View key={at} style={styles.slot}>
+              {asset !== undefined ? (
+                <Animated.View entering={SLOT_IN} exiting={SLOT_OUT} key={alertAssetKey(asset)}>
+                  <AssetRow
+                    asset={asset}
+                    detail={search === '' || asset.kind !== 'token' ? undefined : `${alertAssetName(asset)} · ${asset.token.mint.slice(0, 4)}…${asset.token.mint.slice(-4)}`}
+                    logos={logos}
+                    onPress={() => onSelect(asset)}
+                  />
+                </Animated.View>
+              ) : pending ? (
+                <Animated.View entering={SLOT_IN} exiting={SLOT_OUT} key="pending">
+                  <Skeleton height={ROW} radius={radii.lg - spacing.xxs} />
+                </Animated.View>
+              ) : null}
+            </View>
+          );
+        })}
+        {nothing ? (
+          <Animated.View entering={SLOT_IN} exiting={SLOT_OUT} pointerEvents="none" style={styles.emptyOverlay}>
+            <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={textCap(1.3)} style={styles.empty}>
+              {failed ? 'Token search unavailable.' : 'No matching tokens.'}
+            </Text>
+          </Animated.View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -349,6 +385,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
   },
   copy: { flex: 1, minWidth: 0, gap: dp(2) },
+  // A white disc on the grey key, the filled bin in the loss red (5.8:1 on white).
+  removeKey: {
+    width: REMOVE_KEY,
+    height: REMOVE_KEY,
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: REMOVE_KEY / 2,
+    backgroundColor: light.sheet,
+  },
+  // The asset's mark, words and price, taking the row's room left of its remove key.
+  assetInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // Poppins SemiBold 16 (14.8:1 on the key); the line under it in the secondary ink (6.3:1).
   rowTitle: { ...typography.optionTitle, color: colors.textPrimary },
   rowDetail: { ...typography.newsMeta, color: colors.textSecondary },
@@ -372,4 +420,8 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xxs },
   noticeText: { ...typography.newsMeta, flex: 1, color: colors.textSecondary },
   empty: { ...typography.bodyCompact, paddingVertical: spacing.sm, textAlign: 'center', color: colors.textSecondary },
+  // Three slots of one row each, 8 apart; a slot holds its height whether it shows a key or nothing.
+  slots: { gap: spacing.xs },
+  slot: { minHeight: ROW, justifyContent: 'center' },
+  emptyOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 });

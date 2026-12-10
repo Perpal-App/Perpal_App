@@ -38,9 +38,12 @@ import { isSwapTokenDecimals, type SwapToken } from '@/integrations/solana/stabl
 import { openActionCard, openPriceAlerts, type ActionCardKind } from '@/storage/actionCard';
 import { showAppToast } from '@/storage/appToast';
 import { readMarketBookmarks, setSpotBookmark, subscribeMarketBookmarks, toggleMarketBookmark } from '@/storage/marketBookmarks';
-import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 import { dp } from '@/theme/density';
+import { usePushLanded } from '@/navigation/usePushLanded';
+import Animated, { FadeIn } from 'react-native-reanimated';
+const LIST_IN = FadeIn.duration(motion.valueFadeMs);
 
 const SOL: SwapToken = { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null };
 
@@ -56,6 +59,10 @@ type Item =
   | { readonly type: 'events'; readonly key: string; readonly events: ReturnType<typeof splitEvents>; readonly markNext: boolean };
 
 const NO_ITEMS: readonly Item[] = [];
+/** The suggestions shown before anything is typed: a short list of each, so they fit a screen. */
+const IDLE_TOKENS = 5;
+const IDLE_PERPS = 4;
+const IDLE_PLACES: readonly string[] = ['swap', 'price-alerts', 'news', 'events'];
 
 /**
  * Search across Perpal, and every result shown the way the app already shows it: perps as the Trade list's
@@ -91,7 +98,10 @@ export function SearchScreen() {
   const leaving = useRef(false);
   const { category, mint } = intent;
   const screenFocused = useIsFocused();
-  const feed = useTrendingSwapFeed(api?.origin ?? null, category.tokens ?? 'trending', screenFocused && category.tokens !== null && mint === null);
+  const landed = usePushLanded();
+  // Read for a token category, and for the trending suggestions shown before anything is typed.
+  const feed = useTrendingSwapFeed(api?.origin ?? null, category.tokens ?? 'trending',
+    screenFocused && mint === null && (category.tokens !== null || intent.text === ''));
   // The same turning suggestions as Home's bar, the coins with their own logos once the catalog has them.
   const btcLogo = venue.markets.find((market) => market.baseAsset === 'BTC')?.iconUrl ?? '';
   const ethLogo = venue.markets.find((market) => market.baseAsset === 'ETH')?.iconUrl ?? '';
@@ -188,7 +198,34 @@ export function SearchScreen() {
   ], [go, leaveForCard, showAlerts]);
 
   const items = useMemo<readonly Item[]>(() => {
-    if (intent !== deferred || (intent.mint === null && intent.text === '')) return NO_ITEMS;
+    if (intent !== deferred) return NO_ITEMS;
+    // Before anything is typed: what people open most, ready to tap (the field stays empty): the coins
+    // trending now, the busiest perps, and a few places in the app. Each section appears once its data has.
+    if (intent.mint === null && intent.text === '') {
+      const idle: Item[] = [];
+      const trending = feed.tokens.slice(0, IDLE_TOKENS);
+      if (trending.length > 0) {
+        idle.push({ type: 'heading', key: 'heading:Trending now', title: 'Trending now' },
+          ...trending.map((token) => tokenItem(trendingTokenMarket(token), token.jupiterVerified === true)));
+      }
+      const byRef = new Map(venue.snapshots.map((snapshot) => [snapshot.venueRef, snapshot]));
+      const busiest = [...venue.markets]
+        .sort((a, b) => compareVolume(byRef.get(b.venueRef)?.volume24h.baseUnits, byRef.get(a.venueRef)?.volume24h.baseUnits))
+        .slice(0, IDLE_PERPS);
+      if (busiest.length > 0) {
+        idle.push({ type: 'heading', key: 'heading:Top perps', title: 'Top perps' }, ...busiest.map((market, index) => {
+          const snapshot = byRef.get(market.venueRef) ?? null;
+          return {
+            type: 'perp' as const, key: `perp:${market.venueRef}`, index,
+            entry: { market, venue: snapshot, detailText: snapshot === null ? '' : `Funding ${formatPhoenixRatePercent(snapshot.fundingRate)}` },
+          };
+        }));
+      }
+      const shortcuts = places.filter((place) => IDLE_PLACES.includes(place.key));
+      idle.push({ type: 'heading', key: 'heading:Shortcuts', title: 'Shortcuts' },
+        ...shortcuts.map((place) => ({ type: 'place' as const, key: `place:${place.key}`, place })));
+      return idle;
+    }
     const { mint, category, match, matchTopic } = deferred;
     if (mint !== null) return exact === undefined ? NO_ITEMS : [
       { type: 'heading', key: 'heading:Tokens', title: 'Tokens', credit: 'asOfMs' in exact ? 'Data provided by CoinGecko' : undefined },
@@ -268,7 +305,7 @@ export function SearchScreen() {
         if (item.credit !== undefined) return (
           <View style={[styles.creditedHeading, { paddingHorizontal: gutter }]}>
             <Text accessibilityRole="header" style={styles.headingLabel}>{item.title}</Text>
-            <CoinGeckoCredit label={item.credit} />
+            <CoinGeckoCredit align="end" />
           </View>
         );
         return <Text accessibilityRole="header" style={[styles.heading, { paddingHorizontal: gutter }]}>{item.title}</Text>;
@@ -346,18 +383,13 @@ export function SearchScreen() {
     <AppScreen scroll={false}>
       <View style={[styles.top, { paddingHorizontal: gutter }]}>
         <NewsScreenHeader fallback="/home" title="Search" />
-        <SearchField
-          autoCapitalize="none"
-          autoFocus
-          flush
-          hints={hints}
-          onChangeText={change}
-          placeholder="Perps, tokens, news, events"
-          prominent
-          value={query}
-        />
+        {/* The keyboard and the results wait for the push to land: raising the keyboard and building a
+            screenful of rows during it is what made opening Search stutter. Then the field takes focus
+            (remounted once, focused) and the list fades in. */}
+        <SearchField autoCapitalize="none" autoFocus={landed} flush hints={hints} key={landed ? 'focus' : 'rest'}
+          onChangeText={change} placeholder="Perps, tokens, news, events" prominent value={query} />
       </View>
-      <FlatList
+      {landed ? <Animated.View entering={LIST_IN} style={styles.results}><FlatList
         contentContainerStyle={[styles.content, items.length === 0 && styles.contentEmpty]}
         data={items}
         initialNumToRender={10}
@@ -365,19 +397,16 @@ export function SearchScreen() {
         keyboardShouldPersistTaps="handled"
         keyExtractor={keyOf}
         // Looking: the token cards' own shapes, held until they land. Nothing to say while it looks.
-        ListEmptyComponent={!typed ? <IdleMark /> : loading || sourcesLoading ? <LoadingRows gutter={gutter} /> : (
-          <EmptyResult
-            icon="search"
-            style={styles.empty}
-            title={emptyTitle}
-          />
-        )}
+        ListEmptyComponent={!typed ? null : loading || sourcesLoading ? <LoadingRows gutter={gutter} />
+          : <EmptyResult icon="search" style={styles.empty} title={emptyTitle} />}
+        // While the trending coins are on their way, their cards' shapes hold the top of the suggestions.
+        ListHeaderComponent={!typed && feed.loading && feed.tokens.length === 0 ? <LoadingRows count={3} gutter={gutter} /> : null}
         ListFooterComponent={typed && items.length > 0 && loading ? <LoadingRows count={2} gutter={gutter} /> : null}
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
         style={styles.results}
         windowSize={7}
-      />
+      /></Animated.View> : null}
     </AppScreen>
   );
 }
@@ -398,14 +427,6 @@ function eventRank(event: MajorFinanceEvent, intent: ReturnType<typeof globalSea
     ? Math.max(rank, 1) : rank;
 }
 
-/** Before anything is typed: the search mark alone, the bar's turning hints say what can be found. */
-function IdleMark() {
-  return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.idle}>
-      <Icon3D name="search" size={dp(72)} />
-    </View>
-  );
-}
 
 /** Token cards' shapes while a lookup runs, so the results land where they were held. */
 function LoadingRows({ count = 4, gutter }: { readonly count?: number; readonly gutter: number }) {
@@ -446,14 +467,14 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center', paddingBottom: spacing.xl },
   // Poppins SemiBold 15, 16.9:1 on the page; 16 above a section, 8 to its first result.
   heading: { ...typography.moodLabel, paddingTop: spacing.md, paddingBottom: spacing.xs, color: colors.textPrimary },
-  creditedHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs },
+  // The section's name at the left and its credit at the right, on one line.
+  creditedHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs, paddingTop: spacing.xs },
   headingLabel: { ...typography.moodLabel, color: colors.textPrimary },
   cell: { marginBottom: spacing.xs },
   events: { paddingTop: spacing.md },
   // With nothing listed, the list takes the room under the field and the empty state sits in its middle.
   contentEmpty: { flexGrow: 1 },
   empty: { flexGrow: 1, justifyContent: 'center', paddingTop: 0, paddingBottom: spacing.xxl },
-  idle: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: spacing.xxl },
   // The cards carry their own 8 under them.
   loading: { paddingTop: spacing.md },
   // Flat white, as Home's rows: the 24 corner, 56 tall, 12 between its parts.

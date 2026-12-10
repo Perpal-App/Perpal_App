@@ -31,7 +31,7 @@ export function TokenProfileNews({ coinId, origin }: { readonly coinId: string; 
     <View style={styles.section}>
       <View style={styles.titleLine}>
         <Text accessibilityRole="header" style={styles.title}>Related news</Text>
-        {news !== null && news.length > 0 ? <CoinGeckoCredit label="Via CoinGecko" /> : null}
+        {news !== null && news.length > 0 ? <CoinGeckoCredit align="end" /> : null}
       </View>
       {news !== null && news.length > 0 ? news.map((article) => (
         <NewsArticleCard article={article} key={article.url} />
@@ -53,7 +53,8 @@ export function TokenProfileNews({ coinId, origin }: { readonly coinId: string; 
 
 const styles = StyleSheet.create({
   section: { gap: spacing.xs },
-  titleLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.xxs },
+  // "Related news" at the left, its credit at the right, on one line.
+  titleLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs, paddingHorizontal: spacing.xxs },
   title: { ...typography.moodLabel, color: colors.textPrimary },
   // The groups' white card: the 24 corner, 16 in, the mark beside its two lines.
   empty: {

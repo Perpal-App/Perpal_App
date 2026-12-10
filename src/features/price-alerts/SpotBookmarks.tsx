@@ -110,7 +110,7 @@ export function SpotBookmarks({ assets, gutter }: { readonly assets: readonly Al
           </View>
         );
       })}
-      {hasFreshPrices ? <CoinGeckoCredit label="Price data by CoinGecko" /> : null}
+      {hasFreshPrices ? <CoinGeckoCredit /> : null}
     </View>
   );
 }

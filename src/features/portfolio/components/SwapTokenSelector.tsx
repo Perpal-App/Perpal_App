@@ -169,7 +169,7 @@ export function SwapTokenPicker({
                 </View>
               )}
             </View>
-            {section.memeDiscovery ? <CoinGeckoCredit label="Memecoin discovery by CoinGecko" /> : null}
+            {section.memeDiscovery ? <CoinGeckoCredit align="start" /> : null}
           </View>
         )}
         renderItem={({ item: token }) => (

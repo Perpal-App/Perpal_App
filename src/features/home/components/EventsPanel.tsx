@@ -51,7 +51,8 @@ export function EventsPanel({ data, focusedEvent }: Pick<MarketBriefingState, 'd
       {charted ? (
         <View style={styles.chartCard}>
           <EventsChart events={pins} series={series} />
-          <CoinGeckoCredit label="Price data by CoinGecko" />
+          {/* The chart's price is CoinGecko's: credited at the card's foot, centred under its legend. */}
+          <CoinGeckoCredit />
         </View>
       ) : null}
       {ahead.length === 0 && past.length === 0 ? (

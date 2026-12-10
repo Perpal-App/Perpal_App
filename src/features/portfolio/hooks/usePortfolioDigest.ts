@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { readAppConfig } from '@/config/appConfig';
 import { GatewayError } from '@/integrations/api/gatewayClient';
 import {
-  hasFreshPortfolioDigest, preferPortfolioDigest, readCachedPortfolioDigest, retainPortfolioDigest, type DigestRequest,
+  DIGEST_REUSE_MS, hasFreshPortfolioDigest, readCachedPortfolioDigest, retainPortfolioDigest, type DigestRequest,
 } from '@/features/portfolio/hooks/portfolioDigestRequests';
 import type { PortfolioDigest } from '@/integrations/solana/portfolioDigestProtocol';
 import { useAppActive } from '@/navigation/useAppActive';
@@ -47,76 +47,67 @@ export function usePortfolioDigestPreload(enabled: boolean): void {
 export function usePortfolioDigest(active: boolean) {
   const input = useDigestRequest();
   const appActive = useAppActive();
-  const scope = input?.scope ?? null;
-  const [attempt, setAttempt] = useState(0);
-  const [request, setRequest] = useState<{
-    readonly scope: string;
-    readonly attempt: number;
-    readonly activityRevision: number;
-    readonly report: PortfolioDigest | null;
-  } | null>(null);
-  const cached = readCachedPortfolioDigest(input);
-  const completed = request?.scope === scope && request?.attempt === attempt &&
-    request.activityRevision === input?.activityRevision;
-  const fresh = request?.scope === scope ? request.report : null;
-  const failed = completed && fresh?.performanceUsdUnits == null;
-  const report = preferPortfolioDigest(cached, fresh);
+  const [settled, setSettled] = useState<DigestRequest | null>(null);
+  const report = readCachedPortfolioDigest(input);
 
   useEffect(() => {
     if (!active || !appActive || input === null) return;
     const activityRevision = input.activityRevision ?? 0;
-    const recent = Date.now() - activityRevision < 40_000;
-    if (!recent && attempt === 0 && hasFreshPortfolioDigest(input)) return;
+    const recent = activityRevision > 0 && Date.now() - activityRevision < 40_000;
     let disposed = false;
     let release: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let followUps = 0;
+    let consecutiveIncomplete = 0;
     const refresh = async () => {
       const read = retainPortfolioDigest(input);
       release = read.release;
-      let delay = recent && followUps < MAX_FOLLOW_UPS ? 10_000 * 2 ** followUps : null;
+      const archiveDelay = recent && followUps < MAX_FOLLOW_UPS ? 10_000 * 2 ** followUps : DIGEST_REUSE_MS;
+      let delay = archiveDelay;
       try {
-        const report = await read.promise;
-        if (!disposed) setRequest({ scope: input.scope, attempt, activityRevision, report });
-        if ((report.coverage === 'partial_spot' || report.coverage === 'unavailable') && followUps === 0) {
-          delay = 3_000;
+        const result: PortfolioDigest = await read.promise;
+        if (result.coverage === 'partial_spot' || result.coverage === 'unavailable') {
+          delay = Math.min(archiveDelay, refreshBackoff(consecutiveIncomplete++));
+        } else {
+          consecutiveIncomplete = 0;
         }
       } catch (cause) {
-        delay = retryDelay(cause, followUps);
-        if (!disposed && delay === null) {
-          setRequest({ scope: input.scope, attempt, activityRevision, report: null });
-        }
+        delay = retryDelay(cause, consecutiveIncomplete++);
       } finally {
         if (disposed) return;
-        release();
+        release?.();
         release = undefined;
-        if (delay !== null) {
-          followUps += 1;
-          timer = setTimeout(() => void refresh(), delay);
-        }
+        // Re-read the cache after every archived response, including subsequent partial responses.
+        setSettled({ ...input });
+        followUps += 1;
+        timer = setTimeout(() => void refresh(), delay);
       }
     };
-    void refresh();
+    const cached = readCachedPortfolioDigest(input);
+    if (!recent && cached !== null && hasFreshPortfolioDigest(input)) {
+      timer = setTimeout(() => void refresh(), Math.max(0, cached.updatedAtMs + DIGEST_REUSE_MS - Date.now()));
+    } else void refresh();
     return () => {
       disposed = true;
       release?.();
       clearTimeout(timer);
     };
-  }, [active, appActive, attempt, input]);
+  }, [active, appActive, input]);
 
   return {
     report,
-    loading: active && scope !== null && !completed && (cached === null || attempt > 0),
-    failed,
-    retry: () => setAttempt((value) => value + 1),
+    loading: active && input !== null && report === null &&
+      (settled?.scope !== input.scope || settled.signer !== input.signer || settled.activityRevision !== input.activityRevision),
   };
 }
 
-function retryDelay(cause: unknown, followUps: number): number | null {
-  if (!(cause instanceof GatewayError) || cause.code === 'request_cancelled' ||
-      (cause.status !== 0 && cause.status !== 429 && cause.status < 500) ||
-      (cause.retryAfterMs !== null && cause.retryAfterMs > 10_000)) return null;
-  const busy = cause.code === 'digest_refreshing';
-  if (followUps >= MAX_FOLLOW_UPS + (busy ? 1 : 0)) return null;
-  return Math.max(cause.retryAfterMs ?? 0, (busy ? 3_000 : 2_000) * 2 ** followUps);
+function refreshBackoff(attempt: number): number {
+  return 3_000 * 2 ** Math.min(attempt, 4);
+}
+
+function retryDelay(cause: unknown, attempt: number): number {
+  if (!(cause instanceof GatewayError) || (cause.status !== 0 && cause.status !== 429 && cause.status < 500)) {
+    return DIGEST_REUSE_MS;
+  }
+  return Math.max(cause.retryAfterMs ?? 0, refreshBackoff(attempt));
 }

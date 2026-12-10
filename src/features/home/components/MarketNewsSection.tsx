@@ -3,12 +3,10 @@ import { memo } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { SkeletonText } from '@/components/feedback/Skeleton';
-import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { LoopCarousel } from '@/features/home/components/LoopCarousel';
 import { NewsSlide } from '@/features/home/components/NewsSlide';
 import type { MarketBriefingState } from '@/features/home/hooks/useMarketBriefing';
-import { hasCoinGeckoNewsData } from '@/integrations/market-data/marketBriefing';
 import { colors, interfaceType, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
@@ -59,11 +57,6 @@ export const MarketNewsSection = memo(function MarketNewsSection({ data, gutter,
           <SkeletonText role="label" width="85%" />
         </View>
       )}
-      {stories.some(hasCoinGeckoNewsData) ? (
-        <View style={{ paddingHorizontal: gutter }}>
-          <CoinGeckoCredit label="Market data by CoinGecko" />
-        </View>
-      ) : null}
     </View>
   );
 });

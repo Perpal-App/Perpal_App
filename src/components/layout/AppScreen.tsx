@@ -9,8 +9,13 @@ import {
 import Animated from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { TopEdgeBlur } from '@/components/layout/TopEdgeBlur';
 import { usePageScrollHandler } from '@/navigation/tabs/pageScrollState';
 import { colors } from '@/theme/tokens';
+import { dp } from '@/theme/density';
+
+/** How far the top edge's blur reaches below the status bar, where it fades out. */
+const TOP_EDGE = dp(16);
 
 type AppScreenProps = {
   children: ReactNode;
@@ -80,12 +85,17 @@ export function AppScreen({
 }: AppScreenProps) {
   const insets = useSafeAreaInsets();
   const onScroll = usePageScrollHandler();
+  // A plain scrolling screen runs its content up under the status bar, where the top edge's blur softens
+  // it away. The top inset is still applied, as the scroll content's top padding, so nothing starts under
+  // the bar. A screen with its own backdrop keeps the inset as the edge of its scroll area instead.
+  const softTop = scroll && background === undefined;
+  const edges = [...(softTop ? [] : ['top' as const]), 'right' as const, ...(bleedBottom ? [] : ['bottom' as const]), 'left' as const];
 
   return (
     <BottomInsetContext.Provider value={bleedBottom ? insets.bottom : 0}>
       <SafeAreaView
         style={styles.safeArea}
-        edges={bleedBottom ? ['top', 'right', 'left'] : ['top', 'right', 'bottom', 'left']}
+        edges={edges}
       >
         {background ? (
           <View
@@ -105,7 +115,9 @@ export function AppScreen({
           {scroll ? (
             <Animated.ScrollView
               bounces={false}
-              contentContainerStyle={[styles.content, contentContainerStyle]}
+              // With a soft top, the inset is the outer container's padding and the screen's own content
+              // style goes on an inner view, so a screen's `paddingTop` adds to the inset, never replaces it.
+              contentContainerStyle={softTop ? [styles.content, { paddingTop: insets.top }] : [styles.content, contentContainerStyle]}
               contentInsetAdjustmentBehavior="never"
               keyboardShouldPersistTaps="handled"
               // Scrolling down minimizes the floating tab bar. Outside the tab shell
@@ -116,7 +128,7 @@ export function AppScreen({
               showsVerticalScrollIndicator={false}
               style={styles.scroll}
             >
-              {children}
+              {softTop ? <View style={[styles.content, contentContainerStyle]}>{children}</View> : children}
             </Animated.ScrollView>
           ) : (
             children
@@ -130,6 +142,8 @@ export function AppScreen({
             </View>
           ) : null}
         </KeyboardAvoidingView>
+        {/* Over the status bar and a little below it, above the content scrolling under. */}
+        {softTop ? <TopEdgeBlur height={insets.top + TOP_EDGE} /> : null}
       </SafeAreaView>
     </BottomInsetContext.Provider>
   );

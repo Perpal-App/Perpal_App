@@ -2,10 +2,11 @@ import { NATIVE_MINT } from '@solana/spl-token';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Keyboard, Linking, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
+import { CoinGeckoBadge, CoinGeckoCredit } from '@/components/ui/CoinGeckoCredit';
 import { CardField, RollingAmountInput } from '@/features/portfolio/fields';
 import { DirectionSwitch } from '@/features/price-alerts/DirectionSwitch';
 import { TargetHint } from '@/features/price-alerts/TargetHint';
@@ -20,7 +21,7 @@ import {
 import { closeActionCard } from '@/storage/actionCard';
 import { showAppToast, toastReason } from '@/storage/appToast';
 import { setSpotBookmark } from '@/storage/marketBookmarks';
-import { colors, spacing, typography } from '@/theme/tokens';
+import { colors, motion, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 import { alertTargetDecimals, setupAlertPrice, targetDistance, usdAlertPrice } from './alertDisplay';
@@ -33,6 +34,8 @@ const SOL: AlertAsset = {
   kind: 'token', token: { mint: NATIVE_MINT.toBase58(), symbol: 'SOL', name: 'Solana', decimals: 9, imageUrl: null },
 };
 const POPULAR: readonly AlertAsset[] = [SOL, ...REFERENCE_ASSETS];
+/** The picker or the form arriving: the segment pane's short fade, so the swap reads as one movement. */
+const PANE_IN = FadeIn.duration(motion.segment.pane.duration);
 type QuoteState = { readonly key: string; readonly value: AlertQuote | null };
 
 export function PriceAlertsPanel({ initialAsset, initialMode }: {
@@ -229,7 +232,7 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
             title={shortTitle(alert)}
           />
         ))}
-        {triggered.length > 0 ? <CoinGeckoCredit label="Price data by CoinGecko" /> : null}
+        {triggered.length > 0 ? <CoinGeckoCredit /> : null}
       </View>
     );
   }
@@ -251,8 +254,14 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
         }}
         title={editing === null ? 'Price alert' : 'Edit alert'}
       />
-      {asset === null ? <AlertAssetPicker logos={logos} onSelect={(next) => reset(next)} popular={POPULAR} /> : (
-        <>
+      {/* The picker and the form fade into one another as an asset is chosen or changed; the card's own
+          frame glides to the new height on the shared resize curve, so nothing jumps. */}
+      {asset === null ? (
+        <Animated.View entering={PANE_IN} key="picker">
+          <AlertAssetPicker logos={logos} onSelect={(next) => reset(next)} popular={POPULAR} />
+        </Animated.View>
+      ) : (
+        <Animated.View entering={PANE_IN} key="setup" style={styles.stack}>
           {/* The asset as a grey key: its logo, ticker over its name, and its price now at the right. The
               key itself changes the asset (the chevron says so); while editing an alert it stays put. */}
           <AssetKey
@@ -272,11 +281,12 @@ export function PriceAlertsPanel({ initialAsset, initialMode }: {
             </View>
             <TargetHint direction={direction} move={targetMove} reached={alreadyReached} />
           </CardField>
-          {price === null ? null : <CoinGeckoCredit label="Price data by CoinGecko" />}
-        </>
+        </Animated.View>
       )}
       {status}
       {asset === null ? null : <ChunkyButton label={editing === null ? 'Set alert' : 'Save alert'} loading={busy} onPress={save} />}
+      {/* Every price here, the picker's and the alert's, is CoinGecko's: credited at the card's foot, always. */}
+      <CoinGeckoBadge plain prefix="Powered by" />
     </View>
   );
 }
