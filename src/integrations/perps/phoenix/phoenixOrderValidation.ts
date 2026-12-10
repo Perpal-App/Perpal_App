@@ -15,6 +15,13 @@ export class PhoenixOrderValidationError extends Error {
   }
 }
 
+export class PhoenixCommandPendingError extends Error {
+  constructor(message: string, readonly traceId: string) {
+    super(message);
+    this.name = 'PhoenixCommandPendingError';
+  }
+}
+
 export class PhoenixInsufficientSolError extends PhoenixOrderValidationError {
   constructor() {
     super('Add SOL for fees and rent.');

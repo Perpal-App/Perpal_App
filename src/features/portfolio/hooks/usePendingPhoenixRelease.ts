@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 
 import { readAppConfig } from '@/config/appConfig';
 import {
-  hasPendingPhoenixWithdrawal, PhoenixReleaseOutcomeError,
+  hasPendingPhoenixWithdrawal, isPhoenixWithdrawalActive, PhoenixReleaseOutcomeError,
   resumePhoenixCollateralWithdrawalToWallet, subscribePhoenixWithdrawal,
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { showAppToast } from '@/storage/appToast';
@@ -54,7 +54,7 @@ export function useResumeSavedReturn(pending: boolean) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       clearTimeout(timer);
-      if (!foreground || polling || settled || abort.signal.aborted) return;
+      if (!foreground || polling || settled || abort.signal.aborted || isPhoenixWithdrawalActive(account)) return;
       polling = true;
       try {
         await resumePhoenixCollateralWithdrawalToWallet({ account, apiOrigin, mint, rpcUrl, signal: abort.signal, signer });
@@ -80,11 +80,13 @@ export function useResumeSavedReturn(pending: boolean) {
         void poll();
       } else clearTimeout(timer);
     });
+    const unsubscribe = subscribePhoenixWithdrawal(account, () => { void poll(); });
     void poll();
     return () => {
       abort.abort();
       clearTimeout(timer);
       subscription.remove();
+      unsubscribe();
     };
   }, [account, apiOrigin, mint, pending, rpcUrl, signer]);
 }

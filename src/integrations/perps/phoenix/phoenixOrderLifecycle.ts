@@ -14,6 +14,7 @@ import {
   removePendingTradeAction,
   writePendingTradeAction,
 } from '@/integrations/perps/tradeActionStorage';
+import { hasFreshTransactionPreflight } from '@/integrations/solana/signedLegacyTransaction';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import { readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
@@ -29,7 +30,7 @@ import {
 import type { PhoenixOrderPlan } from './phoenixOrder';
 import type { PhoenixOrderStatus } from './phoenixOrderReconciliation';
 import { projectPhoenixOpeningRisk, readPhoenixCrossMarks } from './phoenixOrderRisk';
-import { estimatePhoenixOrderFee, formatDecimal, parseDecimal } from './phoenixOrderValidation';
+import { estimatePhoenixOrderFee, formatDecimal, parseDecimal, PhoenixCommandPendingError } from './phoenixOrderValidation';
 import { fetchFreshPhoenixPortfolio, phoenixPortfolioFees, type PhoenixPortfolioSnapshot } from './phoenixPortfolio';
 import { fetchPhoenixExecutionBook, phoenixMarketPriceLimit, readPhoenixExecutionBook } from './phoenixPublicMarket';
 import { signAndSubmitPhoenixTransaction } from './phoenixTransactionSigner';
@@ -38,7 +39,7 @@ import {
   quotePhoenixOrderTransaction, refreshReviewedPhoenixBlockhash, verifyPhoenixSignedOrder, type PhoenixRentAccount,
 } from './phoenixOrderPreflight';
 import { buildPhoenixProtectionInstructions, phoenixProtectionPrices, readPhoenixProtection } from './phoenixProtectionInstructions';
-import { assertPhoenixPositionAuthority, readPhoenixCrossTrader, supportsPhoenixOneTap } from './phoenixPositionAuthority';
+import { supportsPhoenixOneTap, verifyOrderDelegate } from './phoenixPositionAuthority';
 import { watchPhoenixOrder } from './phoenixOrderTracking';
 import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
@@ -70,12 +71,7 @@ export type PhoenixCancellationResult = {
   readonly traceId: string;
 };
 
-export class PhoenixCommandPendingError extends Error {
-  constructor(message: string, readonly traceId: string) {
-    super(message);
-    this.name = 'PhoenixCommandPendingError';
-  }
-}
+export { PhoenixCommandPendingError } from './phoenixOrderValidation';
 
 type OrderDraft = Omit<OrderInput, 'publicSigner'> & { readonly plan: PhoenixOrderPlan };
 type MarketMarkReader = { readonly readMarketMark?: () => PhoenixMarketSnapshot };
@@ -88,6 +84,7 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
   const config = readAppConfig();
   if (!config.ok) throw new Error('Trading configuration is unavailable.');
   const revision = phoenixTraderRevision(input.apiOrigin, input.account);
+  const verifiedUnsignedAtMs = performance.now();
   const [order, lifetime] = await Promise.all([
     orderInstructions(input, input.plan.reduceOnly ? input.portfolio : undefined),
     phoenixBlockhashLifetime({ ...input, rpcUrl: config.value.api.rpcUrl }),
@@ -95,7 +92,7 @@ export async function preparePhoenixOrderExecution(input: OrderDraft & MarketMar
   const quote = await quotePhoenixOrderTransaction({ ...input, rpcUrl: config.value.api.rpcUrl }, order.instructions,
     input.plan.expiresAtMs, order.rentAccounts, input.plan.reduceOnly ? 0n : 'estimate', lifetime.blockhash);
   return {
-    ...quote, ...lifetime, account: input.account, payer: input.feePayer, origin: input.apiOrigin, revision,
+    ...quote, ...lifetime, account: input.account, payer: input.feePayer, origin: input.apiOrigin, revision, verifiedUnsignedAtMs,
     plan: { ...input.plan, risk: order.risk, networkFeeLamports: quote.feeLamports, setupRentLamports: quote.rentLamports,
       ...(order.stopLossLimit === null ? {} : { stopLossLimit: order.stopLossLimit }) },
     validUntilMs: Math.min(Date.now() + 8_000, input.plan.expiresAtMs),
@@ -306,12 +303,6 @@ async function orderInstructions(input: OrderDraft & MarketMarkReader, previewPo
   return { instructions, rentAccounts, risk, stopLossLimit };
 }
 
-async function verifyOrderDelegate(input: OrderDraft, delegate: string) {
-  const config = readAppConfig();
-  if (!config.ok) throw new Error('Trading configuration is unavailable.');
-  assertPhoenixPositionAuthority(await readPhoenixCrossTrader({ ...input, rpcUrl: config.value.api.rpcUrl }), delegate);
-}
-
 export async function cancelPhoenixOrder(input: OrderInput & {
   readonly clientOrderId: string | null;
   readonly orderId: string;
@@ -363,7 +354,7 @@ export async function submitPhoenixCommand(
   return withPhoenixAction(input.account, async () => {
     try {
       const preparationStartedAt = performance.now();
-      const rpc = { ...input, rpcUrl: config.value.api.rpcUrl };
+      const rpc = { ...input, rpcUrl: config.value.api.rpcUrl, traceId };
       const candidate = order?.prepared;
       const prepared = candidate?.plan === order?.plan && candidate?.account === input.account &&
         candidate.payer === input.feePayer && candidate.origin === input.apiOrigin ? candidate : undefined;
@@ -375,7 +366,11 @@ export async function submitPhoenixCommand(
       const singleAuthority = delegatedOrder || (input.account === input.feePayer && input.refundSigner === undefined);
       const delegate = input.positionAuthority ?? (input.refundSigner === undefined
         ? undefined : base58.encode(input.refundSigner.publicKey));
-      const fresh = (forceFresh: boolean) => Promise.all([prepare(forceFresh), phoenixBlockhashLifetime(rpc)]);
+      const fresh = (forceFresh: boolean) => {
+        const startedAtMs = performance.now();
+        return Promise.all([prepare(forceFresh), phoenixBlockhashLifetime(rpc)])
+          .then(([draft, lifetime]) => [draft, lifetime, startedAtMs] as const);
+      };
       const usable = prepared !== undefined && prepared.revision !== null && singleAuthority &&
         readMarketMark !== undefined && isPhoenixPreparedOrderCurrent(prepared, readMarketMark());
       const preparation = usable ? Promise.resolve(null) : fresh(opening !== null);
@@ -389,15 +384,20 @@ export async function submitPhoenixCommand(
       }
       const [built, publicSigner] = await Promise.all([preparation, signer]);
       const reuse = usable && recovery !== 'confirmed' && isPhoenixPreparedOrderCurrent(prepared, readMarketMark());
-      const transaction = reuse ? await refreshReviewedPhoenixBlockhash(prepared, rpc) : await (async () => {
-        const [{ instructions, rentAccounts }, lifetime] = built !== null && recovery !== 'confirmed'
+      const transaction = reuse ? (
+        hasFreshTransactionPreflight(prepared.verifiedUnsignedAtMs) ? prepared : {
+          ...await refreshReviewedPhoenixBlockhash(prepared, rpc), verifiedUnsignedAtMs: null,
+        }
+      ) : await (async () => {
+        const [{ instructions, rentAccounts }, lifetime, verifiedUnsignedAtMs] = built !== null && recovery !== 'confirmed'
           ? built : await fresh(opening !== null || recovery === 'confirmed');
         const priority = prepared?.priorityMicroLamports ??
           (order !== undefined && !order.plan.reduceOnly && reviewedFeeLamports === undefined ? 'estimate' : 0n);
         const quote = await quotePhoenixOrderTransaction(rpc, instructions, expiresAtMs, rentAccounts ?? [], priority, lifetime.blockhash);
-        return { ...quote, ...lifetime };
+        return { ...quote, ...lifetime, verifiedUnsignedAtMs };
       })();
-      const { unsignedTransaction, feeLamports, rentLamports, instructions, blockhash, lastValidBlockHeight } = transaction;
+      const { unsignedTransaction, feeLamports, rentLamports, instructions, blockhash, lastValidBlockHeight,
+        verifiedUnsignedAtMs } = transaction;
       if (order?.plan.setupRentLamports !== undefined && rentLamports > order.plan.setupRentLamports) {
         throw new Error('Account rent changed. Review again.');
       }
@@ -420,6 +420,7 @@ export async function submitPhoenixCommand(
         rpcUrl: rpc.rpcUrl,
         ...(order === undefined ? {} : { tradeTiming: order.timing, waitForConfirmation: false }),
         ...(order !== undefined && singleAuthority ? { skipBroadcastPreflight: true } : {}),
+        ...(singleAuthority && verifiedUnsignedAtMs !== null ? { verifiedUnsignedAtMs } : {}),
         ...(delegatedOrder ? { delegatedOrder: true } : {}),
         localSigner: input.refundSigner,
         ...(input.signal === undefined ? {} : { signal: input.signal }),

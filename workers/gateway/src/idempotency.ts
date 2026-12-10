@@ -1,94 +1,55 @@
 import type { DispatchResult } from './rpcDispatch';
-import { sha256Hex } from './requestAuth';
-import type { RequestState } from './requestState';
 
-const PENDING_TTL_SECONDS = 120;
-const RESULT_TTL_SECONDS = 6 * 60 * 60;
+export const PENDING_TTL_SECONDS = 120;
+export const RESULT_TTL_SECONDS = 6 * 60 * 60;
 const KEY_PATTERN = /^[A-Za-z0-9_-]{16,128}$/u;
 
+export function isIdempotencyKey(key: string | null): key is string {
+  return key !== null && KEY_PATTERN.test(key);
+}
+
 export type IdempotencyRecord =
-  | { readonly state: 'pending'; readonly bodyHash: string }
+  | { readonly state: 'pending'; readonly bodyHash: string; readonly lease?: string; readonly leaseUntilMs?: number }
+  | { readonly state: 'uncertain'; readonly bodyHash: string }
   | {
       readonly state: 'done';
       readonly bodyHash: string;
       readonly responseBody: string;
       readonly provider: string;
       readonly routing: DispatchResult['routing'];
+      readonly writeOutcome?: 'accepted' | 'rejected';
     };
 
+export type IdempotencyResult = Extract<IdempotencyRecord, { state: 'done' }>;
 export type IdempotencyStart =
-  | { readonly status: 'new'; readonly storageKey: string }
-  | { readonly status: 'replay'; readonly record: Extract<IdempotencyRecord, { state: 'done' }> }
-  | { readonly status: 'conflict' }
-  | { readonly status: 'in-flight' }
-  | { readonly status: 'invalid-key' };
+  | { readonly status: 'new'; readonly storageKey: string; readonly lease: string }
+  | { readonly status: 'replay'; readonly record: IdempotencyResult }
+  | { readonly status: 'conflict' | 'in-flight' | 'invalid-key' };
 
-function parseRecord(value: string | null): IdempotencyRecord | null {
-  if (value === null) {
-    return null;
+export function parseIdempotencyRecord(value: string | null): IdempotencyRecord | null {
+  if (value === null) return null;
+  const row = JSON.parse(value) as IdempotencyRecord;
+  if (typeof row.bodyHash !== 'string' || !['pending', 'uncertain', 'done'].includes(row.state)) {
+    throw new Error('Invalid idempotency record.');
   }
-
-  try {
-    const parsed = JSON.parse(value) as IdempotencyRecord;
-    return parsed.state === 'pending' || parsed.state === 'done' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function beginIdempotentRequest({
-  bodyHash,
-  key,
-  state,
-}: {
-  readonly bodyHash: string;
-  readonly key: string | null;
-  readonly state: RequestState;
-}): Promise<IdempotencyStart> {
-  if (key === null || !KEY_PATTERN.test(key)) {
-    return { status: 'invalid-key' };
-  }
-
-  const storageKey = `idempotency:${await sha256Hex(key)}`;
-  const existing = parseRecord(await state.get(storageKey));
-
-  if (existing !== null) {
-    if (existing.bodyHash !== bodyHash) {
-      return { status: 'conflict' };
+  if (row.state === 'done' && row.writeOutcome === undefined) {
+    const previous = JSON.parse(row.responseBody) as { result?: unknown; error?: unknown } | null;
+    if (typeof previous?.result !== 'string' || previous.error !== undefined) {
+      // Before outcomes were tracked, every provider response was persisted as a final result.
+      return { state: 'uncertain', bodyHash: row.bodyHash };
     }
-
-    return existing.state === 'done'
-      ? { status: 'replay', record: existing }
-      : { status: 'in-flight' };
   }
-
-  const reserved = await state.reserve(
-    storageKey,
-    JSON.stringify({ state: 'pending', bodyHash }),
-    PENDING_TTL_SECONDS,
-  );
-
-  return reserved
-    ? { status: 'new', storageKey }
-    : { status: 'in-flight' };
+  return row;
 }
 
-export async function finishIdempotentRequest(
-  state: RequestState,
-  storageKey: string,
-  bodyHash: string,
-  responseBody: string,
-  result: DispatchResult,
-): Promise<void> {
-  await state.put(
-    storageKey,
-    JSON.stringify({
-      state: 'done',
-      bodyHash,
-      responseBody,
-      provider: result.provider.id,
-      routing: result.routing,
-    } satisfies IdempotencyRecord),
-    RESULT_TTL_SECONDS,
-  );
+export function existingWriteOutcome(
+  record: IdempotencyRecord | null, bodyHash: string, now: number,
+): Exclude<IdempotencyStart, { status: 'new' }> | null {
+  if (record === null) return null;
+  if (record.bodyHash !== bodyHash) return { status: 'conflict' };
+  if (record.state === 'done') return { status: 'replay', record };
+  if (record.state === 'pending' && (record.leaseUntilMs === undefined || record.leaseUntilMs > now)) {
+    return { status: 'in-flight' };
+  }
+  return null;
 }

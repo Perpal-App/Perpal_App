@@ -22,17 +22,19 @@ type PhoenixRead = {
   readonly activityEndAtMs: number;
   readonly signal: AbortSignal;
   readonly readFirstActivity?: () => Promise<number | null>;
+  readonly read?: (path: string) => Promise<unknown>;
+  readonly historyStartAtMs?: number;
 };
 
 const UNINITIALIZED_EQUITY = { start: 0n, end: 0n, deposits: 0n, withdrawals: 0n } as const;
 
 export async function readPhoenixDigest(input: PhoenixRead): Promise<PhoenixDigest> {
   const { origin, signal, wallet, startAtMs, endAtMs, activityEndAtMs, readFirstActivity } = input;
-  const get = (path: string) => fetchDigestJson(new URL(path, origin), signal);
+  const get = input.read ?? ((path: string) => fetchDigestJson(new URL(path, origin), signal));
   const [completed, equity] = await Promise.all([
     readCompletedPhoenixPositions(get, wallet.owner, Math.max(startAtMs, activityEndAtMs - DIGEST_WINDOW_MS), activityEndAtMs)
       .catch(() => null),
-    readEquity(get, wallet, startAtMs, endAtMs, readFirstActivity).catch(() => null),
+    readEquity(get, wallet, startAtMs, endAtMs, input.historyStartAtMs ?? startAtMs, readFirstActivity).catch(() => null),
   ]);
   return { completed: completed ?? (equity === UNINITIALIZED_EQUITY ? { count: 0, netPnl: 0n } : null), equity };
 }
@@ -42,6 +44,7 @@ async function readEquity(
   wallet: DigestWallet,
   startAtMs: number,
   endAtMs: number,
+  historyStartAtMs: number,
   readFirstActivity?: () => Promise<number | null>,
 ): Promise<PhoenixDigest['equity']> {
   const state = record(await get(`/v1/trader/state/${wallet.owner}?traderPdaIndex=0`));
@@ -60,7 +63,7 @@ async function readEquity(
 
   const [current, history, collateral] = await Promise.all([
     get(`/v1/view/trader/${wallet.trader}`),
-    get(`/v1/traders/${wallet.trader}/portfolio-values?resolution=1h&startTime=${startAtMs - DIGEST_HOUR_MS}&endTime=${endAtMs}&limit=180`),
+    get(`/v1/traders/${wallet.trader}/portfolio-values?resolution=1h&startTime=${historyStartAtMs - DIGEST_HOUR_MS}&endTime=${endAtMs}&limit=180`),
     readCollateralHistory(get, wallet.owner, startAtMs, endAtMs),
   ]);
   const identity = record(current);

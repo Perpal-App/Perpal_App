@@ -50,6 +50,7 @@ function queuedPushText(job: Outbox): { readonly title: string; readonly body: s
 export class PriceAlertsState extends DurableObject<WorkerEnv> {
   private readonly sql: SqlStorage;
   private checking = false;
+  private delivering = false;
   private readonly previewRequests = new Map<string, Promise<AlertQuote | null>>();
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
@@ -209,25 +210,34 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
     if (this.checking) return;
     this.checking = true;
     const now = Date.now();
+    // Drain already-triggered jobs while the next price batch loads.
+    const delivery = this.deliverDue();
+    void delivery.catch(() => undefined);
     try {
-      const keys = this.sql.exec<{ asset_key: string }>(`
-        SELECT DISTINCT alerts.asset_key FROM alerts LEFT JOIN samples USING (asset_key)
-        WHERE alerts.trigger IS NULL ORDER BY COALESCE(samples.checked_ms, 0), alerts.asset_key LIMIT ?
-      `, POLL_BATCH).toArray().map((row) => row.asset_key);
-      for (const key of keys) {
-        this.sql.exec(`
-          INSERT INTO samples VALUES (?, ?, NULL)
-          ON CONFLICT (asset_key) DO UPDATE SET checked_ms = excluded.checked_ms
-        `, key, now);
-      }
       try {
-        const quotes = await loadAlertPrices(this.env, keys);
-        for (const [key, quote] of await this.loadTradeFallback(keys.filter((key) => !quotes.has(key)), now)) {
-          quotes.set(key, quote);
+        const unresolved: string[] = [];
+        for (let page = 0; page < 2 && Date.now() - now < 12_000; page++) {
+          const keys = this.sql.exec<{ asset_key: string }>(`
+            SELECT DISTINCT alerts.asset_key FROM alerts LEFT JOIN samples USING (asset_key)
+            WHERE alerts.trigger IS NULL AND COALESCE(samples.checked_ms, 0) < ?
+            ORDER BY COALESCE(samples.checked_ms, 0), alerts.asset_key LIMIT ?
+          `, now, POLL_BATCH).toArray().map((row) => row.asset_key);
+          if (keys.length === 0) break;
+          for (const key of keys) {
+            this.sql.exec(`
+              INSERT INTO samples VALUES (?, ?, NULL)
+              ON CONFLICT (asset_key) DO UPDATE SET checked_ms = excluded.checked_ms
+            `, key, now);
+          }
+          const quotes = await loadAlertPrices(this.env, keys);
+          unresolved.push(...keys.filter((key) => !quotes.has(key)));
+          for (const [key, quote] of quotes) this.recordSample(key, quote);
+          if (keys.length < POLL_BATCH || quotes.size === 0) break;
         }
-        for (const [key, quote] of quotes) this.recordSample(key, quote);
+        for (const [key, quote] of await this.loadTradeFallback(unresolved, now)) this.recordSample(key, quote);
       } finally {
-        await this.deliver(Date.now());
+        await delivery.catch(() => undefined);
+        await this.deliverDue();
         this.sql.exec('DELETE FROM alert_requests WHERE created_ms < ?', now - DAY);
         this.sql.exec(`DELETE FROM samples WHERE NOT EXISTS (
           SELECT 1 FROM alerts WHERE alerts.asset_key = samples.asset_key AND trigger IS NULL
@@ -240,13 +250,21 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
     }
   }
 
+  override async alarm(): Promise<void> {
+    await this.deliverDue();
+  }
+
   private loadTradeFallback(keys: readonly string[], now: number): Promise<Map<string, AlertQuote>> {
     const mints = keys.filter(isSwapMint);
     if (mints.length === 0) return Promise.resolve(new Map());
-    const rows = this.sql.exec<{ asset_key: string; checked_ms: number }>(
-      `SELECT asset_key, checked_ms FROM trade_fallback_reads WHERE asset_key IN (${mints.map(() => '?').join(',')})`, ...mints,
-    ).toArray();
-    const checked = new Map(rows.map((row) => [row.asset_key, row.checked_ms]));
+    const checked = new Map<string, number>();
+    for (let offset = 0; offset < mints.length; offset += POLL_BATCH) {
+      const keys = mints.slice(offset, offset + POLL_BATCH);
+      const rows = this.sql.exec<{ asset_key: string; checked_ms: number }>(
+        `SELECT asset_key, checked_ms FROM trade_fallback_reads WHERE asset_key IN (${keys.map(() => '?').join(',')})`, ...keys,
+      );
+      for (const row of rows) checked.set(row.asset_key, row.checked_ms);
+    }
     const batch = mints.sort((a, b) => (checked.get(a) ?? 0) - (checked.get(b) ?? 0)).slice(0, TRADE_FALLBACK_BATCH);
     for (const key of batch) this.sql.exec('INSERT OR REPLACE INTO trade_fallback_reads VALUES (?, ?)', key, now);
     return loadLastTradePrices(this.env, batch);
@@ -289,8 +307,23 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
     });
   }
 
-  private async deliver(now: number) {
-    if (!priceAlertPushConfigured(this.env)) return;
+  private async deliverDue() {
+    if (this.delivering || !priceAlertPushConfigured(this.env)) return;
+    this.delivering = true;
+    try {
+      const started = performance.now();
+      for (let page = 0; page < 2 && performance.now() - started < 9_000; page++) {
+        if (await this.deliver(Date.now()) < PUSH_BATCH) return;
+      }
+      const now = Date.now();
+      const due = this.sql.exec('SELECT 1 FROM push_jobs WHERE due_ms <= ? LIMIT 1', now).toArray().length > 0;
+      if (due) await this.ctx.storage.setAlarm(now + 1_000);
+    } finally {
+      this.delivering = false;
+    }
+  }
+
+  private async deliver(now: number): Promise<number> {
     this.sql.exec(`DELETE FROM push_jobs WHERE NOT EXISTS (
       SELECT 1 FROM devices WHERE devices.token = push_jobs.token AND devices.owner = push_jobs.owner
     )`);
@@ -338,5 +371,6 @@ export class PriceAlertsState extends DurableObject<WorkerEnv> {
         console.warn('[Price alerts]', { event: 'push_delivery_unavailable', ticketed, count: batch.length });
       }
     }
+    return jobs.length;
   }
 }

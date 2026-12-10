@@ -1,4 +1,5 @@
 import type { TokenPriceBatch } from '@/integrations/market-data/tokenPrices';
+import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
 import type { WalletBalance, WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
@@ -18,10 +19,54 @@ const CACHE_LIMIT = 4;
 const walletCache = new Map<string, { readonly wallet: WalletBalance; readonly atMs: number }>();
 const confirmationSlots = new Map<string, number>();
 const refreshListeners = new Set<(address: string) => void>();
+type RawBalance = Omit<WalletBalance, 'valuation'>;
+type WalletRead = {
+  readonly controller: AbortController;
+  readonly pending: Promise<RawBalance>;
+  observers: number;
+};
+const walletReads = new WeakMap<GatewayRequestSigner, Map<string, WalletRead>>();
 export const sharedWalletData: { pricing: TokenPriceBatch | null; metadata: TokenMetadataMap } = {
   pricing: null,
   metadata: new Map(),
 };
+
+export async function joinWalletBalanceRead(
+  signer: GatewayRequestSigner,
+  key: string,
+  signal: AbortSignal,
+  load: (signal: AbortSignal) => Promise<RawBalance>,
+): Promise<RawBalance> {
+  if (signal.aborted) throw new Error('Wallet balance read cancelled.');
+  const reads = walletReads.get(signer) ?? new Map<string, WalletRead>();
+  walletReads.set(signer, reads);
+  let read = reads.get(key);
+  if (read === undefined) {
+    const controller = new AbortController();
+    const pending = load(controller.signal);
+    read = { controller, pending, observers: 0 };
+    reads.set(key, read);
+    const finish = () => { if (reads.get(key)?.pending === pending) reads.delete(key); };
+    void pending.then(finish, finish);
+  }
+  read.observers++;
+  let cancel = () => {};
+  try {
+    const cancelled = new Promise<never>((_, reject) => {
+      cancel = () => reject(new Error('Wallet balance read cancelled.'));
+      signal.addEventListener('abort', cancel, { once: true });
+      if (signal.aborted) cancel();
+    });
+    return await Promise.race([read.pending, cancelled]);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    read.observers--;
+    if (signal.aborted && read.observers === 0 && reads.get(key) === read) {
+      reads.delete(key);
+      read.controller.abort();
+    }
+  }
+}
 
 export function requestWalletBalanceRefresh(address: string, confirmedSlot?: number): void {
   if (confirmedSlot !== undefined) {

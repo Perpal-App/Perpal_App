@@ -2,7 +2,9 @@ import { PublicKey, Transaction, type TransactionInstruction } from '@solana/web
 
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 
-import { fetchPhoenixPrice, isPhoenixPriceCurrent, type PhoenixMarketSnapshot } from './phoenixMarketData';
+import { phoenixClient } from './phoenixClient';
+import { fetchPhoenixMarketConfig, fetchPhoenixPrice, isPhoenixPriceCurrent, phoenixFormatLots,
+  type PhoenixMarketSnapshot } from './phoenixMarketData';
 import { assertPhoenixOpeningDestination } from './phoenixIsolatedMargin';
 import type { PhoenixOrderPlan } from './phoenixOrder';
 import { assertPhoenixEntryPosition } from './phoenixPositionEntry';
@@ -65,6 +67,29 @@ export function assertReviewedClosePosition(plan: ReviewedPosition, portfolio: P
   }
 }
 
+async function verifyCurrentClosePosition(origin: string, account: string, plan: ReviewedPosition, signal?: AbortSignal) {
+  const [state, market] = await Promise.all([
+    phoenixClient(origin).api.traders().getTraderStateSnapshot(account, { traderPdaIndex: 0 }),
+    fetchPhoenixMarketConfig(origin, plan.symbol).catch(() => null),
+  ]);
+  if (signal?.aborted || state.authority !== account || state.traderPdaIndex !== 0) {
+    throw new Error('Phoenix close verification is unavailable.');
+  }
+  if (market === null || market.symbol !== plan.symbol) {
+    assertReviewedClosePosition(plan, await fetchFreshPhoenixPortfolio(origin, account, signal));
+    return;
+  }
+  const row = state.snapshot.subaccounts.find(({ subaccountIndex }) =>
+    subaccountIndex === (plan.isolated?.subaccountIndex ?? 0));
+  const position = row?.positions.find(({ symbol }) => symbol === plan.symbol);
+  const lots = BigInt(position?.basePositionLots ?? '0');
+  if (lots === 0n || (lots < 0n ? 'short' : 'long') !== plan.side ||
+      position?.positionSequenceNumber !== plan.positionSequenceNumber ||
+      parseDecimal(phoenixFormatLots(lots < 0n ? -lots : lots, market.baseLotsDecimals), 10) !== parseDecimal(plan.amount, 10)) {
+    throw new Error('Your position changed. Review the close again.');
+  }
+}
+
 export function assertReviewedMarketDepth(plan: Pick<PhoenixOrderPlan, 'amount' | 'marketPriceLimit' | 'signedSide' | 'symbol'>, book: PhoenixOrderBook): void {
   if (plan.marketPriceLimit === undefined || plan.symbol !== book.symbol || !hasPhoenixOrderDepth(
     book, plan.signedSide, parseDecimal(plan.amount, 10), parseDecimal(plan.marketPriceLimit, 10),
@@ -88,18 +113,19 @@ export async function verifyPhoenixSignedOrder(input: {
   }
   const needsMark = plan.orderType === 'market' && (plan.marketPriceLimit === undefined || plan.takeProfit != null || plan.stopLoss != null);
   const live = needsMark ? input.readMarketMark?.() : undefined;
-  const [mark, portfolio] = await Promise.all([
+  const verifyAccount = async () => {
+    if (revision !== null && revision === input.revision) return;
+    if (plan.reduceOnly) await verifyCurrentClosePosition(apiOrigin, account, plan, signal);
+    else assertReviewedOpenPosition(plan, await fetchFreshPhoenixPortfolio(apiOrigin, account, signal));
+  };
+  const [mark] = await Promise.all([
     !needsMark ? null : live !== undefined && isPhoenixPriceCurrent(live) ? live : fetchPhoenixPrice(apiOrigin, plan.symbol, signal),
-    revision !== null && revision === input.revision ? null : fetchFreshPhoenixPortfolio(apiOrigin, account, signal),
+    verifyAccount(),
   ]);
   const now = Date.now();
   if (signal?.aborted || now >= plan.expiresAtMs) throw new Error('The quote expired. Review it again.');
   if (revision !== null && revision !== phoenixTraderRevision(apiOrigin, account)) {
     throw new Error('Account changed. Review the order again.');
-  }
-  if (portfolio !== null) {
-    if (plan.reduceOnly) assertReviewedClosePosition(plan, portfolio);
-    else assertReviewedOpenPosition(plan, portfolio);
   }
   if (mark !== null && !isReviewedPriceCurrent(plan, mark, now)) {
     throw new Error('The mark price moved beyond the reviewed limit. Review the order again.');

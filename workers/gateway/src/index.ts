@@ -17,10 +17,6 @@ import {
   AllProvidersUnavailableError,
   getProviderRouter,
 } from './providerRouter';
-import {
-  beginIdempotentRequest,
-  finishIdempotentRequest,
-} from './idempotency';
 import { authenticateRequest } from './requestAuth';
 import { dispatchRpc } from './rpcDispatch';
 import type { MethodClass } from './rpcAllowlist';
@@ -65,6 +61,7 @@ export default {
     const started = performance.now();
     const receivedAtMs = Date.now();
     const traceId = crypto.randomUUID();
+    const clientTraceId = request.headers.get(gatewayHeaders.clientTraceId);
     const url = new URL(request.url);
     let allowedOrigins: readonly string[] = [];
 
@@ -85,11 +82,14 @@ export default {
       response.headers.set('x-perpal-trace-id', traceId);
       logGatewayRequest({
         traceId,
+        ...(clientTraceId !== null && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(clientTraceId)
+          ? { clientTraceId } : {}),
         route: url.pathname,
         operation,
         outcome,
         status: response.status,
         durationMs: Math.round(total),
+        serverTiming: serverTiming(timings),
       });
       return response;
     };
@@ -277,7 +277,9 @@ export default {
       nowMs: Date.now(),
       operation,
       request,
-      ...(cancelable ? { signal: request.signal, timings: authStages } : {}),
+      timings: authStages,
+      ...(cancelable || methodClass !== null && methodClass !== 'write' ? { signal: request.signal } : {}),
+      ...(methodClass === 'write' ? { idempotent: true } : {}),
       security: {
         state: env.REQUEST_STATE,
         rateLimiter: env.RATE_LIMITER,
@@ -318,6 +320,7 @@ export default {
       if (actionOperation === PORTFOLIO_DIGEST_OPERATION) {
         const result = await handlePortfolioDigest({
           config, env, payload: bodyResult.payload, signal: request.signal, traceId, state: auth.state, bodyHash: auth.bodyHash,
+          waitUntil: (promise) => context.waitUntil(promise),
         });
         return complete(result.response, result.outcome, operation, {
           auth: authDuration, ...authStages,
@@ -330,7 +333,7 @@ export default {
             key: request.headers.get(gatewayHeaders.idempotencyKey),
           }), upstreamMs: undefined }
         : await handleSignedAction({ operation: actionOperation, config, payload: bodyResult.payload,
-            requestStartedAt: started, signal: request.signal, traceId,
+            signal: request.signal, traceId,
             ...(actionOperation === WALLET_SWAP_QUOTE_OPERATION
               ? { quoteClockOffsetMs: Number(request.headers.get(gatewayHeaders.timestamp)) - receivedAtMs }
               : {}) });
@@ -349,82 +352,31 @@ export default {
       );
     }
 
-    let idempotencyStorageKey: string | null = null;
-
+    const idempotency = auth.idempotency;
+    const requestTimings = { auth: authDuration, ...authStages };
     if (methodClass === 'write') {
-      try {
-        const idempotency = await beginIdempotentRequest({
-          bodyHash: auth.bodyHash,
-          key: request.headers.get(gatewayHeaders.idempotencyKey),
-          state: auth.state,
-        });
-
-        if (idempotency.status === 'invalid-key') {
-          return complete(
-            errorResponse(
-              400,
-              'idempotency_key_required',
-              'A valid idempotency key is required for state-changing requests.',
-              traceId,
-            ),
-            'rejected',
-            operation,
-            { auth: authDuration },
-          );
-        }
-
-        if (idempotency.status === 'conflict') {
-          return complete(
-            errorResponse(
-              409,
-              'idempotency_conflict',
-              'Idempotency key was already used for another request.',
-              traceId,
-            ),
-            'rejected',
-            operation,
-          );
-        }
-
-        if (idempotency.status === 'in-flight') {
-          return complete(
-            errorResponse(409, 'request_in_flight', 'Request is already in flight.', traceId),
-            'rejected',
-            operation,
-          );
-        }
-
-        if (idempotency.status === 'replay') {
-          const response = new Response(idempotency.record.responseBody, {
-              status: 200,
-              headers: {
-                ...JSON_HEADERS,
-                'x-perpal-idempotency': 'replayed',
-                'x-perpal-provider': idempotency.record.provider,
-                'x-perpal-routing': idempotency.record.routing,
-              },
-            });
-          return complete(
-            response,
-            'replayed',
-            operation,
-            { auth: authDuration },
-          );
-        }
-
-        idempotencyStorageKey = idempotency.storageKey;
-      } catch {
-        return complete(
-          errorResponse(503, 'state_unavailable', 'Request state is unavailable.', traceId),
-          'error',
-          operation,
-        );
+      if (idempotency?.status === 'replay') {
+        const record = idempotency.record;
+        return complete(new Response(record.responseBody, { headers: {
+          ...JSON_HEADERS, 'x-perpal-idempotency': 'replayed',
+          'x-perpal-provider': record.provider, 'x-perpal-routing': record.routing,
+        } }), 'replayed', operation, requestTimings);
+      }
+      if (idempotency?.status !== 'new') {
+        const status = idempotency?.status;
+        const code = status === 'conflict' ? 'idempotency_conflict'
+          : status === 'in-flight' ? 'request_in_flight' : 'idempotency_key_required';
+        const message = status === 'conflict' ? 'Idempotency key was already used for another request.'
+          : status === 'in-flight' ? 'Request is already in flight.'
+            : 'A valid idempotency key is required for state-changing requests.';
+        return complete(errorResponse(status === 'conflict' || status === 'in-flight' ? 409 : 400,
+          code, message, traceId), 'rejected', operation, requestTimings);
       }
     }
 
     const upstreamStarted = performance.now();
     const activeRouter = getProviderRouter(config.providers);
-    let providerReplied = false;
+    let upstreamMs: number | undefined;
 
     try {
       const result = await dispatchRpc(
@@ -432,43 +384,38 @@ export default {
         bodyResult.body,
         methodClass,
         batchRequests,
+        request.signal,
       );
-      providerReplied = true;
-      const responseBody = await result.response.text();
-
-      if (idempotencyStorageKey !== null) {
-        await finishIdempotentRequest(
-          auth.state,
-          idempotencyStorageKey,
-          auth.bodyHash,
-          responseBody,
-          result,
-        );
+      upstreamMs = performance.now() - upstreamStarted;
+      const persistStarted = performance.now();
+      if (idempotency?.status === 'new') {
+        await auth.state.finishWrite(idempotency.storageKey, idempotency.lease, auth.bodyHash, {
+          state: 'done', bodyHash: auth.bodyHash, responseBody: await result.response.clone().text(),
+          provider: result.provider.id, routing: result.routing,
+          ...(result.writeOutcome === undefined ? {} : { writeOutcome: result.writeOutcome }),
+        });
       }
 
-      const response = new Response(responseBody, {
+      const response = new Response(result.response.body, {
         status: 200,
         headers: {
           ...JSON_HEADERS,
           'x-perpal-provider': result.provider.id,
           'x-perpal-routing': result.routing,
-          ...(idempotencyStorageKey !== null
+          ...(idempotency?.status === 'new'
             ? { 'x-perpal-idempotency': 'stored' }
             : {}),
         },
       });
 
-      return complete(response, 'ok', operation, {
-        auth: authDuration,
-        upstream: performance.now() - upstreamStarted,
+      return complete(response, result.writeOutcome === 'rejected' ? 'rejected' : 'ok', operation, {
+        ...requestTimings, upstream: upstreamMs,
+        ...(idempotency?.status === 'new' ? { 'write-result': performance.now() - persistStarted } : {}),
       });
     } catch (cause) {
-      if (idempotencyStorageKey !== null && !providerReplied) {
-        try {
-          await auth.state.delete(idempotencyStorageKey);
-        } catch {
-          // Pending reservation expires after two minutes; never mask the RPC error.
-        }
+      if (idempotency?.status === 'new' && upstreamMs === undefined) {
+        // Keep the intent bound to the key even if every provider lost its acknowledgement.
+        await auth.state.finishWrite(idempotency.storageKey, idempotency.lease, auth.bodyHash).catch(() => undefined);
       }
 
       return complete(
@@ -487,8 +434,8 @@ export default {
         'error',
         operation,
         {
-          auth: authDuration,
-          upstream: performance.now() - upstreamStarted,
+          ...requestTimings,
+          upstream: upstreamMs ?? performance.now() - upstreamStarted,
         },
       );
     }

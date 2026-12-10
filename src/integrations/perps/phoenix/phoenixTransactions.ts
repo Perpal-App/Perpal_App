@@ -40,6 +40,7 @@ export type PhoenixRpc = {
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner;
   readonly signal?: AbortSignal;
+  readonly traceId?: string;
 };
 
 type RiseInstruction = {
@@ -204,20 +205,22 @@ export async function quotePhoenixTransaction(
   transaction: Transaction,
   input: PhoenixRpc,
   accounts: readonly string[] = [],
+  minimumSlot?: number,
 ) {
   type Simulation = {
     readonly err: unknown;
     readonly accounts?: readonly (SimulatedAccount | null)[];
     readonly logs?: unknown;
   };
+  const context = { commitment: 'confirmed', ...(minimumSlot === undefined ? {} : { minContextSlot: minimumSlot }) };
   const [fee, simulation] = await signedSolanaRpcBatch<{ readonly value: number | Simulation | null }>({
     ...input,
     requests: [
-      { method: 'getFeeForMessage', params: [base64.encode(transaction.serializeMessage()), { commitment: 'confirmed' }] },
+      { method: 'getFeeForMessage', params: [base64.encode(transaction.serializeMessage()), context] },
       { method: 'simulateTransaction', params: [
         base64.encode(unsignedBytes(transaction)),
         {
-          sigVerify: false, encoding: 'base64', commitment: 'confirmed',
+          sigVerify: false, encoding: 'base64', ...context,
           ...(accounts.length > 0 ? { accounts: { encoding: 'base64', addresses: accounts } } : {}),
         },
       ] },
@@ -256,6 +259,7 @@ function rpc<T>(input: PhoenixRpc, method: string, params: readonly unknown[]): 
     params: [...params],
     signer: input.signer,
     rpcUrl: input.rpcUrl,
+    ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
     ...(input.signal ? { signal: input.signal } : {}),
   });
 }

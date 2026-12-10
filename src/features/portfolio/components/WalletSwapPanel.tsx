@@ -123,10 +123,6 @@ export function WalletSwapPanel({
   }, [swapInProgress]);
   const insufficientSource = amountMode === 'exact' && amountExceedsBalance;
   const nativeMax = amountMode === 'max' && from.mint === solMint;
-  // A typed amount only needs a Jupiter market quote. SOL Max has no exact amount until fees and rent are reserved.
-  const estimate = useWalletSwapQuote(
-    recentQuotes, origin, from.mint, to.mint, controlsLocked || nativeMax ? null : enteredBaseUnits, session.signer,
-  );
   const prepared = usePreparedWalletSwap({
     amount: enteredBaseUnits,
     enabled: !controlsLocked && !insufficientSource && sourceBalance !== null && solBalance !== null && solBalance > 0n,
@@ -141,6 +137,11 @@ export function WalletSwapPanel({
     to,
   });
   const { plan } = prepared;
+  // A verified plan already supplies the receive amount for this intent.
+  const estimate = useWalletSwapQuote(
+    recentQuotes, origin, from.mint, to.mint, controlsLocked || nativeMax || plan !== null ? null : enteredBaseUnits,
+    session.signer,
+  );
   const fundingCode = prepared.error instanceof Error && 'code' in prepared.error ? prepared.error.code : null;
   const lacksSource = insufficientSource || fundingCode === 'insufficient_balance';
   const lacksSol = solBalance === 0n || fundingCode === 'insufficient_sol';

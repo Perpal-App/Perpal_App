@@ -117,18 +117,24 @@ export async function fetchSolanaWalletActivity(input: WalletActivityScope & {
   const items: SolanaWalletActivity[] = [];
   const totals = { cacheHitCount: 0, deferredCount: 0, failureCount: 0, fetchCount: 0, missingCount: 0, rateLimitCount: 0 };
   let recentMs = 0;
-  for (const page of chunks(entries, DETAIL_BATCH_SIZE)) {
-    const result = await loadWalletActivity(page, input, generation, readDetails);
-    assertCurrent(input.signal, generation);
-    totals.cacheHitCount += result.cacheHitCount;
-    totals.deferredCount += result.deferredCount;
-    totals.failureCount += result.failureCount;
-    totals.fetchCount += result.fetchCount;
-    totals.missingCount += result.missingCount;
-    totals.rateLimitCount += result.rateLimitCount;
-    items.push(...result.items);
-    if (recentMs === 0) recentMs = performance.now() - startedAt;
-    if (result.items.length > 0) input.onRecent([...items]);
+  const pages = chunks(entries, DETAIL_BATCH_SIZE);
+  for (let offset = 0; offset < pages.length; offset += offset === 0 ? 1 : 2) {
+    const reads = pages.slice(offset, offset + (offset === 0 ? 1 : 2)).map((page) =>
+      loadWalletActivity(page, input, generation, readDetails));
+    // Read older pages two at a time while still publishing them newest first.
+    const ordered = await Promise.all(reads);
+    for (const result of ordered) {
+      assertCurrent(input.signal, generation);
+      totals.cacheHitCount += result.cacheHitCount;
+      totals.deferredCount += result.deferredCount;
+      totals.failureCount += result.failureCount;
+      totals.fetchCount += result.fetchCount;
+      totals.missingCount += result.missingCount;
+      totals.rateLimitCount += result.rateLimitCount;
+      items.push(...result.items);
+      if (recentMs === 0) recentMs = performance.now() - startedAt;
+      if (result.items.length > 0) input.onRecent([...items]);
+    }
   }
   const failureCount = totals.failureCount;
   const incomplete = fulfilled.length !== addresses.length || failureCount > 0;
@@ -224,6 +230,18 @@ function createHistoryDetailReader(
   const { rpcUrl, signer, signal } = input;
   let nextRequestAt = 0;
   let failedBatches = 0;
+  let pacing = Promise.resolve();
+  const claimSlot = () => {
+    const turn = pacing.then(async () => {
+      while (nextRequestAt > performance.now() && !signal.aborted) {
+        await waitForDetailSlot(Math.max(0, nextRequestAt - performance.now()), signal);
+      }
+      assertCurrent(signal, generation);
+      nextRequestAt = performance.now() + DETAIL_BATCH_INTERVAL_MS;
+    });
+    pacing = turn.catch(() => undefined);
+    return turn;
+  };
 
   return async (signatures: readonly string[]) => {
     const values = new Map<string, ParsedWalletTransaction>();
@@ -240,10 +258,8 @@ function createHistoryDetailReader(
 
     for (const batch of chunks(needed, DETAIL_BATCH_SIZE)) {
       if (failedBatches >= DETAIL_BATCH_FAILURE_LIMIT) break;
-      const remaining = nextRequestAt - performance.now();
-      if (remaining > 0) await waitForDetailSlot(remaining, signal);
-      assertCurrent(signal, generation);
-      nextRequestAt = performance.now() + DETAIL_BATCH_INTERVAL_MS;
+      await claimSlot();
+      if (failedBatches >= DETAIL_BATCH_FAILURE_LIMIT) break;
       fetchCount += batch.length;
 
       try {

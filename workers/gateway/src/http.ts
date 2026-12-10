@@ -9,6 +9,7 @@ const ALLOWED_REQUEST_HEADERS = [
   gatewayHeaders.publicKey,
   gatewayHeaders.signature,
   gatewayHeaders.timestamp,
+  gatewayHeaders.clientTraceId,
 ].join(', ');
 
 export type BodyReadResult =
@@ -27,6 +28,7 @@ export function corsHeaders(request: Request, allowedOrigins: readonly string[])
     headers['access-control-allow-origin'] = origin;
     headers['access-control-allow-methods'] = 'GET, POST, OPTIONS';
     headers['access-control-allow-headers'] = ALLOWED_REQUEST_HEADERS;
+    headers['access-control-expose-headers'] = 'server-timing, x-perpal-trace-id';
     headers['access-control-max-age'] = '86400';
   }
 
@@ -53,9 +55,25 @@ export async function readJsonBody(
     return { ok: false, code: 'invalid_content_type', status: 415 };
   }
 
+  const read = await readBoundedText(request, maxBytes);
+  if (!read.ok) return read;
+  try {
+    return { ok: true, body: read.body, payload: JSON.parse(read.body) as unknown };
+  } catch {
+    return { ok: false, code: 'invalid_json', status: 400 };
+  }
+}
+
+export async function readBoundedText(
+  request: Pick<Request, 'body' | 'headers'>,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<{ readonly ok: true; readonly body: string } | Extract<BodyReadResult, { ok: false }>> {
+  signal?.throwIfAborted();
   const declaredLength = Number(request.headers.get('content-length'));
 
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    void request.body?.cancel().catch(() => undefined);
     return { ok: false, code: 'payload_too_large', status: 413 };
   }
 
@@ -64,40 +82,29 @@ export async function readJsonBody(
   }
 
   const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal?.addEventListener('abort', cancel, { once: true });
+  const chunks: string[] = [];
+  const decoder = new TextDecoder();
   let byteLength = 0;
 
-  while (true) {
-    const part = await reader.read();
-
-    if (part.done) {
-      break;
-    }
-
-    byteLength += part.value.byteLength;
-
-    if (byteLength > maxBytes) {
-      await reader.cancel();
-      return { ok: false, code: 'payload_too_large', status: 413 };
-    }
-
-    chunks.push(part.value);
-  }
-
-  const bytes = new Uint8Array(byteLength);
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  const body = new TextDecoder().decode(bytes);
-
   try {
-    return { ok: true, body, payload: JSON.parse(body) as unknown };
-  } catch {
-    return { ok: false, code: 'invalid_json', status: 400 };
+    while (true) {
+      const part = await reader.read();
+      signal?.throwIfAborted();
+      if (part.done) break;
+      byteLength += part.value.byteLength;
+      if (byteLength > maxBytes) {
+        cancel();
+        return { ok: false, code: 'payload_too_large', status: 413 };
+      }
+      chunks.push(decoder.decode(part.value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return { ok: true, body: chunks.join('') };
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    reader.releaseLock();
   }
 }
 

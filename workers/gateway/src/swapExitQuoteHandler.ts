@@ -11,9 +11,15 @@ import { readJsonBody } from './http';
 import { isJupiterNoRoute } from './jupiterNoRoute';
 import { jupiterRateLimitResponse, observeJupiterRateLimit } from './jupiterRateLimit';
 
+import { PublicReadCache } from './publicReadCache';
+
+const quoteReads = new PublicReadCache<{
+  readonly ok: boolean; readonly status: number; readonly observedAtMs: number;
+  readonly body: Awaited<ReturnType<typeof readJsonBody>> | null;
+}>();
+
 const UPSTREAM_TIMEOUT_MS = 4_000;
 const MAX_QUOTE_BYTES = 64 * 1024;
-const SELECTION_WINDOW_MS = 120;
 // Public indicative quotes only. A return to the same pair and amount can reuse them within Jupiter's expiry.
 const QUOTE_REUSE_MS = 3_000;
 const MAX_CACHED_QUOTES = 128;
@@ -24,7 +30,6 @@ export async function handleSwapQuoteRequest(input: {
   readonly exitEstimate: boolean;
   readonly payload: unknown;
   readonly quoteClockOffsetMs?: number;
-  readonly requestStartedAt?: number;
   readonly signal?: AbortSignal;
   readonly traceId: string;
 }): Promise<{
@@ -66,27 +71,18 @@ export async function handleSwapQuoteRequest(input: {
   const signal = input.signal === undefined ? deadline : AbortSignal.any([deadline, input.signal]);
   try {
     signal.throwIfAborted();
-    if (pair !== null && input.requestStartedAt !== undefined) {
-      // Authorization consumes most of this window. Give superseded selections time to disconnect before spending a quote.
-      const remainingMs = input.requestStartedAt + SELECTION_WINDOW_MS - performance.now();
-      if (remainingMs > 0) await waitForSelection(remainingMs, signal);
-      const paused = jupiterRateLimitResponse(url.origin, input.traceId);
-      const latest = recentQuotes.get(cacheKey);
-      const now = Date.now();
-      if (latest !== undefined && latest.quote.expiresAtMs > now + 500 &&
-        (now < latest.reuseUntilMs || paused !== null)) {
-        return { response: quoteResponse(latest.quote), outcome: 'ok' };
-      }
-      if (paused !== null) return { response: paused, outcome: 'rejected' };
-    }
     upstreamStarted = performance.now();
-    const response = await fetch(url, {
-      headers: { accept: 'application/json', 'x-api-key': input.config.apiKey },
-      redirect: 'manual',
-      signal,
-    });
-    observeJupiterRateLimit(url.origin, response);
-    if (response.status === 429) {
+    const { ok, status, observedAtMs, body } = await quoteReads.get(cacheKey, async (caller) => {
+      const observedAtMs = Date.now();
+      const response = await fetch(url, {
+        headers: { accept: 'application/json', 'x-api-key': input.config.apiKey }, redirect: 'manual', signal: caller,
+      });
+      observeJupiterRateLimit(url.origin, response);
+      const body = response.ok || response.status === 400 ? await readJsonBody(response, MAX_QUOTE_BYTES) : null;
+      if (body === null) void response.body?.cancel().catch(() => undefined);
+      return { ok: response.ok, status: response.status, observedAtMs, body };
+    }, signal);
+    if (status === 429) {
       if (cached !== undefined && cached.quote.expiresAtMs > Date.now() + 500) {
         return { response: quoteResponse(cached.quote), outcome: 'ok', upstreamMs: performance.now() - upstreamStarted };
       }
@@ -97,13 +93,12 @@ export async function handleSwapQuoteRequest(input: {
         upstreamMs: performance.now() - upstreamStarted,
       };
     }
-    const body = response.ok || response.status === 400 ? await readJsonBody(response, MAX_QUOTE_BYTES) : null;
-    const quote = response.ok && body?.ok
-      ? parseSwapOrderQuote(body.payload, { from, inputBaseUnits, inputMint, outputMint }, requestedAtMs)
+    const quote = ok && body?.ok
+      ? parseSwapOrderQuote(body.payload, { from, inputBaseUnits, inputMint, outputMint }, observedAtMs)
       : null;
     const receivedAtMs = Date.now();
     if (quote !== null && quote.expiresAtMs > receivedAtMs) {
-      const reuseUntilMs = Math.min(quote.expiresAtMs - 500, requestedAtMs + QUOTE_REUSE_MS);
+      const reuseUntilMs = Math.min(quote.expiresAtMs - 500, observedAtMs + QUOTE_REUSE_MS);
       if (reuseUntilMs > receivedAtMs) {
         if (recentQuotes.size >= MAX_CACHED_QUOTES) {
           const oldest = recentQuotes.keys().next().value;
@@ -118,21 +113,21 @@ export async function handleSwapQuoteRequest(input: {
       };
     }
     if (body?.ok && (isJupiterNoRoute(body.payload) ||
-      (response.ok && hasNoOutput(body.payload, { inputMint, outputMint, inputBaseUnits })))) {
+      (ok && hasNoOutput(body.payload, { inputMint, outputMint, inputBaseUnits })))) {
       return {
         response: errorResponse(400, 'swap_route_unavailable', 'No route. Change amount.', input.traceId),
         outcome: 'rejected',
         upstreamMs: performance.now() - upstreamStarted,
       };
     }
-    if (response.status === 400) {
+    if (status === 400) {
       return {
         response: errorResponse(400, 'swap_quote_rejected', 'Try another amount or pair.', input.traceId),
         outcome: 'rejected',
         upstreamMs: performance.now() - upstreamStarted,
       };
     }
-    console.warn('[Swap quote]', { traceId: input.traceId, status: response.status });
+    console.warn('[Swap quote]', { traceId: input.traceId, status });
   } catch (cause) {
     if (input.signal?.aborted) {
       return {
@@ -173,19 +168,6 @@ function hasNoOutput(payload: unknown, request: { inputMint: string; outputMint:
   return quote.inputMint === request.inputMint && quote.outputMint === request.outputMint &&
     quote.inAmount === request.inputBaseUnits && quote.swapMode === 'ExactIn' &&
     (quote.outAmount === '0' || (Array.isArray(quote.routePlan) && quote.routePlan.length === 0));
-}
-
-async function waitForSelection(remainingMs: number, signal: AbortSignal): Promise<void> {
-  await new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, remainingMs);
-    signal.addEventListener('abort', done, { once: true });
-  });
-  signal.throwIfAborted();
 }
 
 function parsePairRequest(value: unknown) {

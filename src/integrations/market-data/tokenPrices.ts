@@ -34,13 +34,16 @@ export async function fetchTokenPrices(
     { length: Math.ceil(mints.length / PRICE_BATCH_SIZE) },
     (_, index) => mints.slice(index * PRICE_BATCH_SIZE, (index + 1) * PRICE_BATCH_SIZE),
   );
-  const batches = await Promise.all(
-    chunks.map((ids) => fetchPriceBatch(ids, tokenPricesUrl, signal)),
-  );
+  const settled = await Promise.allSettled(chunks.map((ids) => fetchPriceBatch(ids, tokenPricesUrl, signal)));
+  const batches = settled.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+  if (batches.length === 0) {
+    const failed = settled.find((item) => item.status === 'rejected');
+    throw failed?.reason ?? new TokenPricesError('Token prices are unavailable.', 0, 'token_prices_unavailable');
+  }
 
   return {
     prices: new Map(batches.flatMap((batch) => [...batch.prices.entries()])),
-    requestedMints: new Set(mints),
+    requestedMints: new Set(batches.flatMap((batch) => [...batch.requestedMints])),
     timestampMs: Math.min(...batches.map((batch) => batch.timestampMs)),
   };
 }
@@ -187,7 +190,6 @@ function invalidResponse(traceId: string | null): TokenPricesError {
 
 function isRetryable(cause: unknown): boolean {
   return cause instanceof TokenPricesError && (
-    cause.status === 502 ||
     cause.code === 'network_error' ||
     cause.code === 'request_timeout'
   );

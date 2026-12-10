@@ -7,6 +7,7 @@ import {
 
 import type { ResolvedCluster, WorkerEnv } from './env';
 import type { RequestState } from './requestState';
+import { isIdempotencyKey, type IdempotencyStart } from './idempotency';
 
 const AUTH_WINDOW_MS = 60_000;
 const NONCE_TTL_SECONDS = 120;
@@ -30,6 +31,7 @@ export type AuthenticationResult =
       readonly bodyHash: string;
       readonly actorHash: string;
       readonly state: RequestState;
+      readonly idempotency?: IdempotencyStart;
     }
   | AuthenticationFailure;
 
@@ -53,6 +55,7 @@ export async function authenticateRequest({
   security,
   signal,
   timings,
+  idempotent,
 }: {
   readonly body: string;
   readonly cluster: ResolvedCluster;
@@ -61,6 +64,7 @@ export async function authenticateRequest({
   readonly request: Request;
   readonly signal?: AbortSignal;
   readonly timings?: Record<string, number>;
+  readonly idempotent?: true;
   readonly security: {
     readonly state: NonNullable<WorkerEnv['REQUEST_STATE']>;
     readonly rateLimiter: NonNullable<WorkerEnv['RATE_LIMITER']>;
@@ -108,10 +112,12 @@ export async function authenticateRequest({
   let actorHash: string;
   let nonceHash: string;
   let importedKey: CryptoKey;
+  let writeKeyHash: string | null;
+  const writeKey = request.headers.get(gatewayHeaders.idempotencyKey);
   try {
     // These four operations are independent. Running them together removes three serial WebCrypto
     // barriers from every authenticated request without caching wallet keys across requests.
-    [bodyHash, actorHash, nonceHash, importedKey] = await Promise.all([
+    [bodyHash, actorHash, nonceHash, importedKey, writeKeyHash] = await Promise.all([
       sha256Hex(body),
       sha256Hex(publicKeyHex),
       sha256Hex(nonce),
@@ -122,6 +128,7 @@ export async function authenticateRequest({
         false,
         ['verify'],
       ),
+      idempotent && isIdempotencyKey(writeKey) ? sha256Hex(writeKey) : null,
     ]);
   } catch {
     return { ok: false, code: 'auth_invalid', status: 401 };
@@ -129,8 +136,7 @@ export async function authenticateRequest({
 
   const signingMessage = buildGatewaySigningMessage({
     bodyHash,
-    idempotencyKey:
-      request.headers.get(gatewayHeaders.idempotencyKey) ?? '',
+    idempotencyKey: writeKey ?? '',
     network: cluster,
     nonce,
     operation,
@@ -169,8 +175,12 @@ export async function authenticateRequest({
 
     const nonceStarted = performance.now();
     const state = security.state.getByName(`${cluster}:${actorHash}`);
-    const fresh = await state.reserve(`nonce:${nonceHash}`, '1', NONCE_TTL_SECONDS);
-    if (timings !== undefined) timings['auth-nonce'] = performance.now() - nonceStarted;
+    const nonceKey = `nonce:${nonceHash}`;
+    const idempotency = writeKeyHash === null ? undefined : await state.authorizeWrite({
+      nonceKey, nonceTtlSeconds: NONCE_TTL_SECONDS, bodyHash, storageKey: `idempotency:${writeKeyHash}`,
+    });
+    const fresh = idempotency === undefined ? await state.reserve(nonceKey, '1', NONCE_TTL_SECONDS) : idempotency !== null;
+    if (timings !== undefined) timings[writeKeyHash === null ? 'auth-nonce' : 'auth-write-state'] = performance.now() - nonceStarted;
 
     return fresh
       ? {
@@ -178,6 +188,7 @@ export async function authenticateRequest({
           bodyHash,
           actorHash,
           state,
+          ...(idempotent ? { idempotency: idempotency ?? { status: 'invalid-key' } } : {}),
         }
       : { ok: false, code: 'replay_detected', status: 409 };
   } catch {

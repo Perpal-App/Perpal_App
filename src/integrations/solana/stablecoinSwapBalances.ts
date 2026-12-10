@@ -28,7 +28,7 @@ type RpcAccountInfo = {
   readonly lamports: number;
   readonly owner: string;
 };
-type EncodedSwapAccount = RpcAccountInfo & { readonly data: readonly [string, string] };
+export type EncodedSwapAccount = RpcAccountInfo & { readonly data: readonly [string, string] };
 type SwapMint = { readonly mint: string; readonly decimals: number };
 
 type RpcInput = {
@@ -233,7 +233,31 @@ export async function readTokenAccountRent(input: Omit<RpcInput, 'owner'>, accou
   return BigInt(value);
 }
 
+export async function swapTokenAccountExists(input: RpcInput & { readonly mint: string }): Promise<boolean> {
+  const owner = new PublicKey(input.owner);
+  const mint = new PublicKey(input.mint);
+  const program = TOKEN_PROGRAM_ID;
+  const address = getAssociatedTokenAddressSync(mint, owner);
+  const { value } = await signedSolanaRpc<{ readonly value: EncodedSwapAccount | null }>({
+    ...input, method: 'getAccountInfo', params: [address.toBase58(), { commitment: 'confirmed', encoding: 'base64' }],
+  });
+  return decodeSwapSubmissionAccount(owner, { address, mint, program }, value).exists;
+}
+
 type SwapAccountMint = { readonly mint: string; readonly program: string };
+
+export function decodeSwapSubmissionAccount(
+  owner: PublicKey,
+  { address, mint, program }: { address: PublicKey; mint: PublicKey; program: PublicKey },
+  raw: EncodedSwapAccount | null | undefined,
+): SwapTokenAccountSnapshot {
+  if (raw === null) return { address: address.toBase58(), amountBaseUnits: 0n, exists: false, lamports: 0n };
+  if (raw === undefined || raw.executable || raw.owner !== program.toBase58() ||
+    raw.data?.[1] !== 'base64' || !Number.isSafeInteger(raw.lamports) || raw.lamports < 0) throw invalidBalance();
+  const account = unpackAccount(address, { ...raw, data: Buffer.from(raw.data[0], 'base64'), owner: program }, program);
+  if (!account.isInitialized || !account.owner.equals(owner) || !account.mint.equals(mint)) throw invalidBalance();
+  return { address: address.toBase58(), amountBaseUnits: account.amount, exists: true, lamports: BigInt(raw.lamports) };
+}
 
 /** Read both token accounts and the fee payer from the same confirmed RPC snapshot before signing. */
 export async function readSwapSubmissionAccounts(input: RpcInput & {
@@ -257,15 +281,7 @@ export async function readSwapSubmissionAccounts(input: RpcInput & {
   });
   if (!Array.isArray(value) || value.length !== 3) throw invalidBalance();
 
-  const [from, to] = accounts.map(({ address, mint, program }, index): SwapTokenAccountSnapshot => {
-    const raw = value[index];
-    if (raw === null) return { address: address.toBase58(), amountBaseUnits: 0n, exists: false, lamports: 0n };
-    if (raw === undefined || raw.executable || raw.owner !== program.toBase58() ||
-      raw.data?.[1] !== 'base64' || !Number.isSafeInteger(raw.lamports) || raw.lamports < 0) throw invalidBalance();
-    const account = unpackAccount(address, { ...raw, data: Buffer.from(raw.data[0], 'base64'), owner: program }, program);
-    if (!account.isInitialized || !account.owner.equals(owner) || !account.mint.equals(mint)) throw invalidBalance();
-    return { address: address.toBase58(), amountBaseUnits: account.amount, exists: true, lamports: BigInt(raw.lamports) };
-  });
+  const [from, to] = accounts.map((account, index) => decodeSwapSubmissionAccount(owner, account, value[index]));
   const feePayer = value[2];
   const lamports = feePayer === null ? 0 : feePayer?.lamports;
   if (from === undefined || to === undefined || lamports === undefined ||

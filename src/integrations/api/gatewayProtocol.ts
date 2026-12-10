@@ -3,6 +3,7 @@ export const GATEWAY_RPC_BATCH_OPERATION = 'rpc.batch';
 export const MAX_GATEWAY_RPC_BATCH_ENTRIES = 10;
 
 export const gatewayHeaders = {
+  clientTraceId: 'x-perpal-client-trace-id',
   idempotencyKey: 'x-perpal-idempotency-key',
   network: 'x-perpal-network',
   nonce: 'x-perpal-nonce',

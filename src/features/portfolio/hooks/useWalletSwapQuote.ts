@@ -20,6 +20,7 @@ const RETRY_BASE_MS = 400;
 const RETRY_MAX_MS = 15_000;
 const RATE_LIMIT_RETRY_MS = 2_000;
 const MAX_RECENT_PREVIEWS = 12;
+const INPUT_SETTLE_MS = 120;
 /** Consecutive failures before the quote is reported unavailable (it keeps retrying behind that). */
 const FAILURES_BEFORE_UNAVAILABLE = 3;
 type QuoteProblem = 'no_route' | 'rejected' | 'rate_limited' | 'timeout' | 'connection' | 'clock' | 'invalid' | 'unavailable';
@@ -162,6 +163,8 @@ export function useWalletSwapQuote(
     if (cached !== undefined && cached.expiresAtMs - EXPIRY_MARGIN_MS > Date.now()) {
       setQuote({ request, state: cached });
       scheduleRefresh(signer, cached.expiresAtMs);
+    } else if (selfRefresh) {
+      timer = setTimeout(() => void load(signer), INPUT_SETTLE_MS);
     } else {
       void load(signer);
     }

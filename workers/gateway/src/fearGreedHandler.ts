@@ -3,7 +3,11 @@ import {
   resolveFearGreedUrl,
   type WorkerEnv,
 } from './env';
-import { isOriginAllowed } from './http';
+import { isOriginAllowed, readBoundedText } from './http';
+
+import { PublicReadCache } from './publicReadCache';
+
+const sentimentReads = new PublicReadCache<ReturnType<typeof normalizeFearGreed>>(60_000);
 
 export const FEAR_GREED_PATH = '/v1/sentiment/fear-greed';
 
@@ -51,24 +55,19 @@ export async function handleFearGreedRequest(
   }
 
   const started = performance.now();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-
   try {
-    const response = await fetch(resolveFearGreedUrl(env), {
-      headers: { accept: 'application/json' },
-      signal: controller.signal,
-    });
-
-    if (!response.ok) throw new Error(`Sentiment provider returned HTTP ${response.status}.`);
-
-    const body = await response.text();
-
-    if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
-      throw new Error('Sentiment provider returned an oversized response.');
-    }
-
-    const normalized = normalizeFearGreed(JSON.parse(body) as unknown);
+    const url = resolveFearGreedUrl(env);
+    const normalized = await sentimentReads.get(String(url), async (caller) => {
+      const signal = AbortSignal.any([caller, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]);
+      const response = await fetch(url, { headers: { accept: 'application/json' }, signal });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new Error(`Sentiment provider returned HTTP ${response.status}.`);
+      }
+      const read = await readBoundedText(response, MAX_RESPONSE_BYTES, signal);
+      if (!read.ok) throw new Error('Sentiment provider returned an oversized response.');
+      return normalizeFearGreed(JSON.parse(read.body) as unknown);
+    }, request.signal);
     return result(
       new Response(JSON.stringify(normalized), { status: 200, headers: JSON_HEADERS }),
       'ok',
@@ -85,8 +84,6 @@ export async function handleFearGreedRequest(
       'error',
       performance.now() - started,
     );
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

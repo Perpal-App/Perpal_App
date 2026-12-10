@@ -36,6 +36,11 @@ export type LegacyTransactionAuthority = WalletTransactionAuthority<Transaction>
 
 const VERIFIED_PREFLIGHT_WINDOW_MS = 8_000;
 
+export function hasFreshTransactionPreflight(startedAtMs: number): boolean {
+  const elapsed = performance.now() - startedAtMs;
+  return elapsed >= 0 && elapsed < VERIFIED_PREFLIGHT_WINDOW_MS;
+}
+
 export async function signAndSubmitLegacyTransaction(input: {
   readonly guardedFeeLimitLamports?: bigint;
   readonly fastConfirmation?: true;
@@ -103,14 +108,12 @@ export async function signAndSubmitLegacyTransaction(input: {
   const rpc = {
     rpcUrl: input.rpcUrl,
     signer: input.signer,
+    ...(input.tradeTiming?.traceId === undefined ? {} : { traceId: input.tradeTiming.traceId }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   };
   const blockhash = transaction.recentBlockhash;
-  const hasFreshPreflight = () => {
-    if (input.verifiedUnsignedAtMs === undefined || input.refreshBlockhashBeforeSigning === true) return false;
-    const elapsed = performance.now() - input.verifiedUnsignedAtMs;
-    return elapsed >= 0 && elapsed < VERIFIED_PREFLIGHT_WINDOW_MS;
-  };
+  const hasFreshPreflight = () => input.verifiedUnsignedAtMs !== undefined &&
+    input.refreshBlockhashBeforeSigning !== true && hasFreshTransactionPreflight(input.verifiedUnsignedAtMs);
   const blockhashCheck = hasFreshPreflight() ? Promise.resolve(blockhash)
     : input.refreshBlockhashBeforeSigning === true
     ? signedSolanaRpc<{ readonly value: { readonly blockhash: string } }>({
@@ -217,6 +220,7 @@ export async function signAndSubmitLegacyTransaction(input: {
       rpcUrl: input.rpcUrl,
       signer: input.signer,
       idempotencyKey: input.idempotencyKey,
+      ...(input.tradeTiming?.traceId === undefined ? {} : { traceId: input.tradeTiming.traceId }),
       timeoutMs: input.submissionTimeoutMs ?? 12_000,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
@@ -280,6 +284,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     rpcUrl: input.rpcUrl,
     signature: expectedSignature,
     signer: input.signer,
+    ...(input.tradeTiming?.traceId === undefined ? {} : { traceId: input.tradeTiming.traceId }),
     ...(input.onConfirmedSlot === undefined ? {} : { onConfirmedSlot: input.onConfirmedSlot }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     ...(input.confirmationWindowMs === undefined ? {} : { confirmationWindowMs: input.confirmationWindowMs }),

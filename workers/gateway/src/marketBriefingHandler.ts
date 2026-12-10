@@ -8,9 +8,13 @@ import {
   type PublicMarketBriefingConfig,
   type WorkerEnv,
 } from './env';
-import { isOriginAllowed, readJsonBody } from './http';
+import { isOriginAllowed, readJsonBody, readBoundedText } from './http';
 import { parseCoinGeckoNews, parseEconomicCalendar, parsePublicMarketBriefing } from './marketBriefing';
 import { addNewsTokenMarkets } from './newsTokenMarkets';
+
+import { PublicReadCache } from './publicReadCache';
+
+const briefingReads = new PublicReadCache<{ body: string; headers: [string, string][] }>();
 
 export const MARKET_BRIEFING_PATH = '/v1/market-briefing';
 
@@ -77,7 +81,12 @@ export async function handleMarketBriefingRequest(
     }
 
     const started = performance.now();
-    const response = eventsOnly ? await fetchEvents(env) : await fetchBriefing(resolvePublicMarketBriefingConfig(env), env, traceId);
+    const shared = await briefingReads.get(cacheKey.url, async (signal) => {
+      const upstream = eventsOnly ? await fetchEvents(env, signal)
+        : await fetchBriefing(resolvePublicMarketBriefingConfig(env), env, traceId, signal);
+      return { body: await upstream.text(), headers: [...upstream.headers] };
+    }, request.signal);
+    const response = new Response(shared.body, { headers: shared.headers });
     context.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
     return result(response, 'ok', performance.now() - started);
   } catch (cause) {
@@ -100,27 +109,29 @@ export async function handleMarketBriefingRequest(
   }
 }
 
-async function fetchEvents(env: WorkerEnv): Promise<Response> {
+async function fetchEvents(env: WorkerEnv, signal: AbortSignal): Promise<Response> {
   const nowMs = Date.now();
-  const calendar = await fetchJson('FXMacroData calendar', economicCalendarWindow(resolveEconomicCalendarUrl(env), nowMs), AbortSignal.timeout(4_000));
+  const calendar = await fetchJson('FXMacroData calendar', economicCalendarWindow(resolveEconomicCalendarUrl(env), nowMs), AbortSignal.any([signal, AbortSignal.timeout(4_000)]));
   const events = parseEconomicCalendar(calendar, nowMs);
   if (events === null) throw new Error('The official calendar is unavailable.');
   return new Response(JSON.stringify({ events, fetchedAtMs: nowMs }), { headers: JSON_HEADERS });
 }
 
-async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv, traceId: string): Promise<Response> {
+async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv, traceId: string, caller: AbortSignal): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   const nowMs = Date.now();
+  const primarySignal = AbortSignal.any([caller, controller.signal]);
+  const optional = AbortSignal.any([primarySignal, AbortSignal.timeout(3_000)]);
 
   try {
     // Separate requests allow each successful source to contribute to the briefing.
     const settled = await Promise.allSettled([
-      fetchCoinGeckoNews(env, nowMs, controller.signal),
-      fetchText('CoinDesk news', config.cryptoNewsUrl, 'application/xml', controller.signal),
-      fetchText('MarketWatch news', config.marketsNewsUrl, 'application/xml', controller.signal),
-      fetchText('Federal Reserve news', config.fedNewsUrl, 'text/xml', controller.signal),
-      fetchJson('FXMacroData calendar', economicCalendarWindow(config.economicCalendarUrl, nowMs), controller.signal),
+      fetchCoinGeckoNews(env, nowMs, primarySignal),
+      fetchText('CoinDesk news', config.cryptoNewsUrl, 'application/xml', optional),
+      fetchText('MarketWatch news', config.marketsNewsUrl, 'application/xml', optional),
+      fetchText('Federal Reserve news', config.fedNewsUrl, 'text/xml', optional),
+      fetchJson('FXMacroData calendar', economicCalendarWindow(config.economicCalendarUrl, nowMs), primarySignal),
     ] as const);
     const failed = settled.flatMap((entry) => entry.status === 'rejected'
       ? [entry.reason instanceof Error ? entry.reason.message : 'unknown']
@@ -138,7 +149,7 @@ async function fetchBriefing(config: PublicMarketBriefingConfig, env: WorkerEnv,
       nowMs,
       value(primary) ?? [],
     );
-    const news = await addNewsTokenMarkets(body.news, env, controller.signal, traceId);
+    const news = await addNewsTokenMarkets(body.news, env, AbortSignal.any([primarySignal, AbortSignal.timeout(750)]), traceId);
     return new Response(JSON.stringify({ ...body, news }), {
       status: 200,
       headers: primary.status === 'fulfilled' ? JSON_HEADERS : { ...JSON_HEADERS, 'cache-control': PARTIAL_CACHE },
@@ -208,11 +219,11 @@ async function fetchText(
     throw new Error(`${label} returned HTTP ${response.status}.`);
   }
 
-  const body = await response.text();
-  if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
+  const read = await readBoundedText(response, MAX_RESPONSE_BYTES, signal);
+  if (!read.ok) {
     throw new Error(`${label} returned an oversized response.`);
   }
-  return body;
+  return read.body;
 }
 
 function result(

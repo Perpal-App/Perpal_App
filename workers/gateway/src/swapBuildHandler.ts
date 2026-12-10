@@ -1,10 +1,15 @@
 import { base58 } from '@scure/base';
 import { MAX_V0_SWAP_ACCOUNT_LOCKS } from '../../../src/integrations/solana/stablecoinSwapTypes';
+import { readBoundedText } from './http';
 
 import type { GatewayConfig } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
 import { isJupiterNoRoute } from './jupiterNoRoute';
 import { jupiterRateLimitResponse, observeJupiterRateLimit } from './jupiterRateLimit';
+
+import { PublicReadCache } from './publicReadCache';
+
+const buildReads = new PublicReadCache<{ readonly ok: boolean; readonly status: number; readonly body: string | null }>();
 
 export const SWAP_BUILD_PATH = '/v1/swap/build';
 
@@ -85,12 +90,15 @@ export async function handleSwapBuildRequest(input: {
       const limited = jupiterRateLimitResponse(url.origin, input.traceId);
       if (limited !== null) return { response: limited, outcome: 'rejected' };
       url.searchParams.set('maxAccounts', String(maxAccounts));
-      const response = await fetch(url, {
-        headers: { 'x-api-key': input.config.apiKey },
-        signal,
-      });
-      observeJupiterRateLimit(url.origin, response);
-      const body = await response.text();
+      const routeUrl = url.toString();
+      const response = await buildReads.get(routeUrl, async (caller) => {
+        const upstream = await fetch(routeUrl, { headers: { 'x-api-key': input.config.apiKey }, signal: caller });
+        observeJupiterRateLimit(url.origin, upstream);
+        const read = upstream.ok || upstream.status === 400
+          ? await readBoundedText(upstream, MAX_RESPONSE_BYTES, caller) : null;
+        if (read === null) void upstream.body?.cancel().catch(() => undefined);
+        return { ok: upstream.ok, status: upstream.status, body: read?.ok === true ? read.body : null };
+      }, signal);
       signal.throwIfAborted();
       const upstreamMs = performance.now() - started;
       if (!response.ok) {
@@ -102,7 +110,7 @@ export async function handleSwapBuildRequest(input: {
             upstreamMs,
           };
         }
-        const noRoute = response.status === 400 && isJupiterNoRoute(body);
+        const noRoute = response.status === 400 && response.body !== null && isJupiterNoRoute(response.body);
         return {
           response: errorResponse(
             noRoute ? 400 : 502,
@@ -117,8 +125,8 @@ export async function handleSwapBuildRequest(input: {
         };
       }
 
-      const shape = new TextEncoder().encode(body).byteLength <= MAX_RESPONSE_BYTES
-        ? readBuildShape(body, payload) : null;
+      const body = response.body;
+      const shape = body === null ? null : readBuildShape(body, payload);
       if (shape === null) {
         return {
           response: errorResponse(502, 'swap_build_failed', 'The token swap could not be prepared.', input.traceId),

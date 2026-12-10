@@ -43,6 +43,7 @@ export async function loadDigestPrices(input: {
   readonly startAtMs: number;
   readonly endAtMs: number;
   readonly signal: AbortSignal;
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<DigestPrices> {
   const config = resolveCoinGeckoConfig(input.env);
   const cache = await caches.open(PRICE_CACHE);
@@ -80,9 +81,11 @@ export async function loadDigestPrices(input: {
       return parseAmount(price, PRICE_DECIMALS).baseUnits === 0n ? [] : [{ atMs, price }];
     }).sort((left, right) => right.atMs - left.atMs);
     if (marks.length === 0) throw new Error('Missing market prices.');
-    await cache.put(key, new Response(JSON.stringify(marks), {
+    const cacheWrite = cache.put(key, new Response(JSON.stringify(marks), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=900' },
     })).catch(() => undefined);
+    if (input.waitUntil === undefined) await cacheWrite;
+    else input.waitUntil(cacheWrite);
     return [mint, marks] as const;
   }));
   return new Map(results.flatMap((entry) => entry.status === 'fulfilled' ? [entry.value] : []));

@@ -12,7 +12,7 @@ import {
   ensurePhoenixCollateralInWallet, fetchPhoenixWithdrawalTerms, PhoenixReleasePendingError,
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
-import { readSwapTokenAccount, readTokenAccountRent } from '@/integrations/solana/stablecoinSwapBalances';
+import { readTokenAccountRent, swapTokenAccountExists } from '@/integrations/solana/stablecoinSwapBalances';
 import { showAppProgressToast, showAppToast, toastReason } from '@/storage/appToast';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
@@ -72,7 +72,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
     };
     const readDetails = () => Promise.all([
       fetchPhoenixWithdrawalTerms(apiOrigin, rpc),
-      readSwapTokenAccount({ ...rpc, owner: account, mint, decimals: 6 }),
+      swapTokenAccountExists({ ...rpc, owner: account, mint }),
     ] as const);
 
     let stopTransferring: (() => void) | undefined;
@@ -90,7 +90,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
 
       // The cached balance said empty, but there is USDC now: back to the transfer's own figures.
       if (knownEmpty) question.update({ empty: undefined, message: undefined, busy: true });
-      const [terms, wallet] = await (details ?? readDetails());
+      const [terms, walletExists] = await (details ?? readDetails());
       if (signal.aborted) return;
       if (terms.queued) {
         await showStatus('Transfers are queued. Try again shortly.');
@@ -100,7 +100,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
         await showStatus(`Available USDC must exceed the ${formatUsdc(terms.feeBaseUnits)} transfer fee.`);
         return;
       }
-      const rent = wallet.exists ? 0n : await readTokenAccountRent(rpc);
+      const rent = walletExists ? 0n : await readTokenAccountRent(rpc);
       if (signal.aborted) return;
       const expiresAtMs = Date.now() + 45_000;
       question.update({

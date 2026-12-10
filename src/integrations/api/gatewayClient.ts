@@ -22,6 +22,8 @@ export class GatewayError extends Error {
     readonly status: number,
     readonly code: string,
     readonly retryAfterMs: number | null = null,
+    readonly traceId: string | null = null,
+    readonly serverTiming: string | null = null,
   ) {
     super(message);
     this.name = 'GatewayError';
@@ -37,6 +39,7 @@ type SignedGatewayRequest = {
   readonly idempotencyKey?: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  readonly traceId?: string;
 };
 
 type GatewayHeaderRequest = {
@@ -112,28 +115,32 @@ export async function postSignedGatewayRequest<T>({
   idempotencyKey,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   signal,
+  traceId,
 }: SignedGatewayRequest): Promise<T> {
   assertRequestActive(signal);
-  const body = JSON.stringify(bodyValue);
-  const headers = await createGatewayRequestHeaders({
-    body,
-    cluster,
-    operation,
-    signer,
-    ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-    ...(signal === undefined ? {} : { signal }),
-  });
-  assertRequestActive(signal);
-
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
+  const interrupted = () => signal?.aborted
+    ? new GatewayError('Gateway request cancelled.', 0, 'request_cancelled')
+    : new GatewayError('Gateway request timed out.', 0, 'request_timeout');
+  let stopWaitingForHeaders: (() => void) | undefined;
 
   try {
+    const body = JSON.stringify(bodyValue);
+    const remaining = new Promise<never>((_, reject) => {
+      stopWaitingForHeaders = () => reject(interrupted());
+      controller.signal.addEventListener('abort', stopWaitingForHeaders, { once: true });
+    });
+    const headers = await Promise.race([createGatewayRequestHeaders({
+      body, cluster, operation, signer, signal: controller.signal,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    }), remaining]);
+    if (controller.signal.aborted) throw interrupted();
     const response = await fetch(url, {
       method: 'POST',
-      headers,
+      headers: traceId === undefined ? headers : { ...headers, [gatewayHeaders.clientTraceId]: traceId },
       body,
       signal: controller.signal,
     });
@@ -141,6 +148,7 @@ export async function postSignedGatewayRequest<T>({
       | { error?: { code?: string; message?: string } }
       | T
       | null;
+    if (controller.signal.aborted) throw interrupted();
 
     if (!response.ok) {
       const error = payload as { error?: { code?: string; message?: string } } | null;
@@ -149,14 +157,15 @@ export async function postSignedGatewayRequest<T>({
         response.status,
         error?.error?.code ?? 'gateway_error',
         response.status === 429 ? readRetryAfterMs(response.headers.get('retry-after')) : null,
+        response.headers.get('x-perpal-trace-id'),
+        response.headers.get('server-timing'),
       );
     }
 
     return payload as T;
   } catch (cause) {
-    if (cause instanceof GatewayError) {
-      throw cause;
-    }
+    if (controller.signal.aborted) throw interrupted();
+    if (cause instanceof GatewayError) throw cause;
 
     throw new GatewayError(
       cause instanceof Error && cause.name === 'AbortError'
@@ -169,6 +178,7 @@ export async function postSignedGatewayRequest<T>({
     );
   } finally {
     clearTimeout(timeout);
+    if (stopWaitingForHeaders !== undefined) controller.signal.removeEventListener('abort', stopWaitingForHeaders);
     signal?.removeEventListener('abort', abort);
   }
 }

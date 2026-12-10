@@ -24,6 +24,7 @@ import {
 import {
   cachedBalances,
   confirmedWalletBalanceSlot,
+  joinWalletBalanceRead,
   minimumWalletBalanceSlot,
   rememberWallet,
   sharedWalletData as shared,
@@ -143,23 +144,8 @@ export function useWalletBalances(input: {
 
         try {
           const previous = balancesRef.current;
-          const read = (owner: string | null) => owner === null
-            ? Promise.resolve(null)
-            : readWalletBalance(owner, signer, config.value.api.rpcUrl, config.value.perps.usdcMint,
-              config.value.perps.usdtMint, request.signal);
-          const mainRead = read(input.mainAddress);
-          const [mainResult, tradingResult] = await Promise.allSettled([
-            mainRead,
-            input.tradingAddress === input.mainAddress ? mainRead : read(input.tradingAddress),
-          ]);
-          if (!isCurrent()) return;
-          const mainWallet = resolvedWallet(mainResult, previous?.mainWallet ?? null);
-          const tradingWallet = resolvedWallet(tradingResult, previous?.tradingWallet ?? null);
-          if (mainWallet === null && tradingWallet === null) {
-            throw firstRejected(mainResult, tradingResult);
-          }
           const publish = (main: RawWalletBalance | null, trading: RawWalletBalance | null) => {
-            const pricing = currentPricing(pricingRef.current);
+            const pricing = currentPricing(shared.pricing) ?? currentPricing(pricingRef.current);
             const raw = {
               mainWallet: rememberWallet(walletWithPricing(main, pricing)),
               tradingWallet: rememberWallet(walletWithPricing(trading, pricing)),
@@ -168,12 +154,40 @@ export function useWalletBalances(input: {
             balancesRef.current = raw;
             setBalances(raw);
           };
-          startupFailures = 0;
-          hasBalances.current = true;
-          balanceUpdatedAtMs.current = Date.now();
-          publish(mainWallet, tradingWallet);
-          setStatus('ready');
-
+          const publishReady = (main: RawWalletBalance | null, trading: RawWalletBalance | null) => {
+            publish(main, trading);
+            if (balancesRef.current?.mainWallet == null && balancesRef.current?.tradingWallet == null) return;
+            startupFailures = 0;
+            hasBalances.current = true;
+            balanceUpdatedAtMs.current = Date.now();
+            setStatus('ready');
+          };
+          const read = (owner: string | null) => {
+            if (owner === null) return Promise.resolve(null);
+            const { api: { rpcUrl }, perps: { usdcMint, usdtMint } } = config.value;
+            const minimumSlot = minimumWalletBalanceSlot(owner);
+            return joinWalletBalanceRead(signer, JSON.stringify([rpcUrl, owner, usdcMint, usdtMint, minimumSlot]),
+              request.signal, (signal) => readWalletBalance(owner, signer, rpcUrl, usdcMint, usdtMint, signal, minimumSlot));
+          };
+          const mainRead = read(input.mainAddress);
+          const sameWallet = input.tradingAddress === input.mainAddress;
+          const tradingRead = sameWallet ? mainRead : read(input.tradingAddress);
+          const [mainResult, tradingResult] = await Promise.allSettled([
+            mainRead.then((main) => {
+              if (isCurrent() && main !== null) publishReady(main, sameWallet ? main : balancesRef.current?.tradingWallet ?? null);
+              return main;
+            }),
+            tradingRead.then((trading) => {
+              if (isCurrent() && !sameWallet && trading !== null) publishReady(balancesRef.current?.mainWallet ?? null, trading);
+              return trading;
+            }),
+          ]);
+          if (!isCurrent()) return;
+          const mainWallet = resolvedWallet(mainResult, previous?.mainWallet ?? null);
+          const tradingWallet = resolvedWallet(tradingResult, previous?.tradingWallet ?? null);
+          if (mainWallet === null && tradingWallet === null) {
+            throw firstRejected(mainResult, tradingResult);
+          }
           if (enrichment !== null) return;
           const enrichmentRequest = new AbortController();
           enrichment = enrichmentRequest;
@@ -192,16 +206,21 @@ export function useWalletBalances(input: {
             config.value.perps.usdcMint,
             config.value.perps.usdtMint,
           ]);
-          const cachedPricing = currentPricing(pricingRef.current);
-          const pricedRecently = cachedPricing !== null &&
-            Date.now() - cachedPricing.timestampMs < PRICE_REFRESH_INTERVAL_MS &&
-            mints.every((mint) => cachedPricing.requestedMints.has(mint));
+          const cachedPricing = currentPricing(shared.pricing);
+          const recentPricing = cachedPricing !== null &&
+            Date.now() - cachedPricing.timestampMs < PRICE_REFRESH_INTERVAL_MS ? cachedPricing : null;
+          const unpriced = mints.filter((mint) => !recentPricing?.requestedMints.has(mint));
           void Promise.all([
-            pricedRecently ? Promise.resolve() : fetchTokenPrices(mints, config.value.api.tokenPricesUrl, enrichmentRequest.signal)
+            unpriced.length === 0 ? Promise.resolve() : fetchTokenPrices(unpriced, config.value.api.tokenPricesUrl, enrichmentRequest.signal)
               .then((pricing) => {
                 if (!enrichCurrent()) return;
-                pricingRef.current = pricing;
-                shared.pricing = pricing;
+                const merged = recentPricing === null ? pricing : {
+                  prices: new Map([...recentPricing.prices, ...pricing.prices]),
+                  requestedMints: new Set([...recentPricing.requestedMints, ...pricing.requestedMints]),
+                  timestampMs: Math.min(recentPricing.timestampMs, pricing.timestampMs),
+                };
+                pricingRef.current = merged;
+                shared.pricing = merged;
                 publishLatest();
               })
               .catch((cause) => {
@@ -326,11 +345,11 @@ async function readWalletBalance(
   usdcMint: string,
   usdtMint: string,
   signal: AbortSignal,
+  minContextSlot: number,
 ): Promise<RawWalletBalance> {
   // One signed gateway envelope per wallet instead of three independently hashed, signed and posted
   // requests. The gateway preserves one result/error per entry, so a malformed balance still fails this
   // wallet without coupling it to the other wallet's parallel batch.
-  const minContextSlot = minimumWalletBalanceSlot(owner);
   const context = { commitment: 'confirmed', ...(minContextSlot === 0 ? {} : { minContextSlot }) };
   const results = await signedSolanaRpcBatch<unknown>({
     requests: [

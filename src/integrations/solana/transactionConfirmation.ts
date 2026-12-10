@@ -79,6 +79,7 @@ export async function readSubmittedTransactionStatus(input: {
   readonly onFailure?: (diagnostic: TransactionFailureDiagnostic) => void;
   readonly recentOnly?: boolean;
   readonly timeoutMs?: number;
+  readonly traceId?: string;
 }): Promise<SubmittedTransactionStatus> {
   const result = await signedSolanaRpc<{
     readonly context: { readonly slot: number };
@@ -91,6 +92,7 @@ export async function readSubmittedTransactionStatus(input: {
     params: [[input.signature], { searchTransactionHistory: input.recentOnly !== true }],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
+    ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
@@ -141,6 +143,7 @@ export async function confirmSignature(input: {
   readonly signature: string;
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly traceId?: string;
 }): Promise<'confirmed' | 'submitted'> {
   const startedAt = performance.now();
   const deadline = startedAt + (input.confirmationWindowMs ?? CONFIRMATION_WINDOW_MS);
@@ -158,9 +161,8 @@ export async function confirmSignature(input: {
         rpcUrl: input.rpcUrl,
         signature: input.signature,
         signer: input.signer,
-        ...(input.confirmationWindowMs === undefined ? {} : {
-          timeoutMs: Math.max(1, Math.min(8_000, Math.ceil(deadline - performance.now()))),
-        }),
+        ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+        timeoutMs: Math.max(1, Math.min(8_000, Math.ceil(deadline - performance.now()))),
         ...(input.instructionNames === undefined
           ? {}
           : { instructionNames: input.instructionNames }),

@@ -2,8 +2,12 @@ import { base58 } from '@scure/base';
 
 import { ConfigurationError, resolveConfig, type WorkerEnv } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
-import { isOriginAllowed } from './http';
+import { isOriginAllowed, readBoundedText } from './http';
 import { jupiterRateLimitResponse, jupiterRetryAfterMs, observeJupiterRateLimit } from './jupiterRateLimit';
+
+import { PublicReadCache } from './publicReadCache';
+
+const priceReads = new PublicReadCache<{ prices: Readonly<Record<string, string>>; timestampMs: number }>(2_000);
 
 export const TOKEN_PRICES_PATH = '/v1/token-prices';
 
@@ -67,13 +71,13 @@ export async function handleTokenPricesRequest(
     if (config === null) throw new ConfigurationError(['JUPITER_API_KEY']);
 
     const url = new URL('/price/v3', config.origin);
-    url.searchParams.set('ids', ids.join(','));
-    const prices = await requestJupiterPrices(url, config.apiKey, ids);
+    url.searchParams.set('ids', [...ids].sort().join(','));
+    const snapshot = await priceReads.get(url.toString(), async (signal) => ({
+      prices: await requestJupiterPrices(url, config.apiKey, ids, signal), timestampMs: Date.now(),
+    }), request.signal);
     return result(
       new Response(JSON.stringify({
-        prices,
-        source: 'Jupiter Price API V3',
-        timestampMs: Date.now(),
+        ...snapshot, source: 'Jupiter Price API V3',
       }), {
         status: 200,
         headers: { ...JSON_HEADERS, 'cache-control': 'no-store' },
@@ -110,22 +114,23 @@ async function requestJupiterPrices(
   url: URL,
   apiKey: string,
   ids: readonly string[],
+  signal: AbortSignal,
 ): Promise<Readonly<Record<string, string>>> {
   let failure: unknown;
 
   for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt += 1) {
     try {
-      return await requestJupiterPricesOnce(url, apiKey, ids);
+      return await requestJupiterPricesOnce(url, apiKey, ids, signal);
     } catch (cause) {
       failure = cause;
       if (
-        attempt === UPSTREAM_ATTEMPTS ||
+        signal.aborted || attempt === UPSTREAM_ATTEMPTS ||
         cause instanceof TokenPriceRateLimit ||
         (cause instanceof TokenPriceUpstreamError && !cause.retryable)
       ) {
         throw cause;
       }
-      await new Promise((resolve) => setTimeout(resolve, UPSTREAM_RETRY_DELAY_MS));
+      await scheduler.wait(UPSTREAM_RETRY_DELAY_MS, { signal });
     }
   }
 
@@ -136,6 +141,7 @@ async function requestJupiterPricesOnce(
   url: URL,
   apiKey: string,
   ids: readonly string[],
+  signal: AbortSignal,
 ): Promise<Readonly<Record<string, string>>> {
   if (jupiterRetryAfterMs(url.origin) > 0) throw new TokenPriceRateLimit(url.origin);
   const controller = new AbortController();
@@ -144,23 +150,24 @@ async function requestJupiterPricesOnce(
   try {
     const response = await fetch(url, {
       headers: { accept: 'application/json', 'x-api-key': apiKey },
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, signal]),
     });
     observeJupiterRateLimit(url.origin, response);
+    if (!response.ok) void response.body?.cancel().catch(() => undefined);
     if (response.status === 429) throw new TokenPriceRateLimit(url.origin);
-    const body = await response.text();
     if (response.status === 401 || response.status === 403) {
       throw new TokenPriceUpstreamError('token_prices_upstream_auth_failed', false);
     }
     if (!response.ok) {
       throw new TokenPriceUpstreamError('token_prices_upstream_rejected', true);
     }
-    if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
+    const read = await readBoundedText(response, MAX_RESPONSE_BYTES, AbortSignal.any([controller.signal, signal]));
+    if (!read.ok) {
       throw new TokenPriceUpstreamError('token_prices_response_too_large', false);
     }
 
     try {
-      return parsePrices(JSON.parse(body), ids);
+      return parsePrices(JSON.parse(read.body), ids);
     } catch {
       throw new TokenPriceUpstreamError('token_prices_response_invalid', true);
     }

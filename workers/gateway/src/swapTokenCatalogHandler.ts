@@ -16,6 +16,12 @@ import { object, parseJupiterSwapTokens, parseSwapToken } from './swapTokenMetad
 import { poolList, readPoolTradeActivity, unsignedDecimal } from './swapTokenPools';
 import { enrichSwapTokenProfile, parseSwapTokenProfile } from './swapTokenProfile';
 
+import { PublicReadCache } from './publicReadCache';
+
+const catalogReads = new PublicReadCache<Awaited<ReturnType<typeof loadCoinGecko>> | Awaited<ReturnType<typeof loadJupiterList>>>();
+const tradeActivityReads = new PublicReadCache<Awaited<ReturnType<typeof readPoolTradeActivity>>>(30_000,
+  (activity) => activity !== null);
+
 const CACHE_NAME = 'perpal-swap-token-catalog-v5';
 const CONTEXT_CACHE_NAME = 'perpal-swap-token-context-v9';
 /** Jupiter's maximum per category request; the screen then drops most of them. */
@@ -75,7 +81,8 @@ export async function handleSwapTokenCatalogRequest(
     const rate = await env.GLOBAL_RATE_LIMITER.limit({ key: `mainnet:${operation}:${rateScope}` });
     if (!rate.success) return reject(429, 'rate_limited');
     const started = performance.now();
-    const result = input.kind === 'list' ? await loadJupiterList(env, input.source) : await loadCoinGecko(env, input, context);
+    const result = await catalogReads.get(cacheKey.url, () => input.kind === 'list'
+      ? loadJupiterList(env, input.source) : loadCoinGecko(env, input, context), request.signal);
     const cacheControl = input.kind === 'news' ? 'public, max-age=120, s-maxage=300' : 'public, max-age=60, s-maxage=90';
     const response = new Response(JSON.stringify(result), {
       headers: { ...JSON_HEADERS, 'cache-control': cacheControl },
@@ -305,7 +312,10 @@ async function readTokenMarketCheck(
       const list = includeRecentTrades ? poolList(object(value), mint, logoConfig) : null;
       const address = top?.pool.address;
       const activity = includeRecentTrades && isSwapMint(address)
-        ? await readPoolTradeActivity(origin, address, mint, now, (url) => fetchJson(url, headers, signal)).catch(() => null)
+        ? await tradeActivityReads.get(`${origin}:${address}:${mint}`, (caller) => {
+            const budget = AbortSignal.any([caller, AbortSignal.timeout(2_000)]);
+            return readPoolTradeActivity(origin, address, mint, now, (url) => fetchJson(url, headers, budget));
+          }, signal).catch(() => null)
         : null;
       return { top, activity, list };
     }),
@@ -317,7 +327,7 @@ async function readTokenMarketCheck(
       return {
         verified,
         holders,
-        profile: profile === null ? null : await enrichSwapTokenProfile({ context, headers, mint, origin, profile, signal }).catch(() => profile),
+        profile: profile === null ? null : await enrichSwapTokenProfile({ context, headers, mint, origin, profile, signal: AbortSignal.any([signal, AbortSignal.timeout(1_500)]) }).catch(() => profile),
       };
     }),
   ]);

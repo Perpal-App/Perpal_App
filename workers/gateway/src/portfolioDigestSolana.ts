@@ -4,6 +4,8 @@ import { readJsonBody } from './http';
 import { DIGEST_HOUR_MS } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { isSwapMint } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import { isReadOnlyLighthouseAssertion, JUPITER_SWAP_PROGRAM_ID, LIGHTHOUSE_PROGRAM_ID } from '../../../src/integrations/solana/programIds';
+import { PublicReadCache } from './publicReadCache';
+import { ArchiveRpcError } from './portfolioDigestDiagnostics';
 
 const SYSTEM = '11111111111111111111111111111111';
 const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -13,36 +15,15 @@ const ACCOUNT_MAINTENANCE = new Set([SYSTEM, TOKEN, TOKEN_2022, ATA,
   'ComputeBudget111111111111111111111111111111', 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr']);
 const DIGEST_PAGE_SIZE = 80;
 const MAX_HISTORY_PAGES = 8;
+const finalizedReads = new PublicReadCache<unknown>(2_000, () => true, 4);
 
 export const NATIVE_SOL_MINT = 'So11111111111111111111111111111111111111112';
 const TOKEN_2022_NATIVE_MINT = '9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXejP';
-
-const ARCHIVE_FAILURES = new Set([
-  'Invalid provider data.', 'Invalid provider list.', 'Invalid provider integer.', 'Invalid provider amount.',
-  'Invalid provider mint.', 'Invalid token decimals.', 'Inconsistent token decimals.', 'Invalid portfolio provider response.',
-  'Unexpected token account.', 'Wallet snapshot is behind the report.', 'Invalid transaction signature.',
-  'Unknown wallet balance source.', 'Invalid wallet history cursor.', 'Wallet history exceeded the report window budget.',
-  'Wallet history cannot be reconciled.', 'Wallet balance deltas do not reconcile.', 'Incomplete transaction balances.',
-  'Missing transaction token account.', 'Missing transaction token owner.', 'Token account ownership changed.',
-  'Missing token program.',
-]);
 
 class PortfolioProviderHttpError extends Error {
   constructor(readonly status: number, readonly retryAfterMs: number | null) {
     super('Portfolio provider request failed.');
   }
-}
-
-class ArchiveRpcError extends Error {
-  constructor(readonly method: string, readonly status: number | null, readonly rpcCode: number | null) {
-    super('Wallet archive is unavailable.');
-  }
-}
-
-export function digestArchiveFailure(cause: unknown): Record<string, unknown> {
-  if (cause instanceof ArchiveRpcError) return { method: cause.method, status: cause.status, rpcCode: cause.rpcCode };
-  const known = cause instanceof Error && ARCHIVE_FAILURES.has(cause.message);
-  return { reason: known ? cause.message : cause instanceof Error && cause.name === 'TimeoutError' ? 'timeout' : 'archive_failed' };
 }
 
 export type DigestQuantity = { readonly units: bigint; readonly decimals: number };
@@ -141,22 +122,25 @@ export async function retryDigestProviderRead<T>(read: () => Promise<T>, signal:
   }
 }
 
-function digestArchiveRpc(provider: ProviderEndpoint, signal: AbortSignal) {
+function digestArchiveRpc(provider: ProviderEndpoint, signal: AbortSignal, archiveScope?: string) {
   return async (method: string, params: readonly unknown[]) => {
-    const request = () => fetchDigestJson(provider.url, signal, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    }, 4 * 1024 * 1024);
-    const response = await retryDigestProviderRead(request, signal).catch((cause: unknown) => {
-      if (cause instanceof PortfolioProviderHttpError) throw new ArchiveRpcError(method, cause.status, null);
-      throw cause;
-    });
-    const data = record(response);
-    if (data.error !== undefined || data.result === undefined) {
-      const code = (data.error as { code?: unknown } | null | undefined)?.code;
-      throw new ArchiveRpcError(method, null, typeof code === 'number' && Number.isSafeInteger(code) ? code : null);
-    }
-    return data.result;
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+    const read = async (activeSignal: AbortSignal) => {
+      const response = await retryDigestProviderRead(() => fetchDigestJson(provider.url, activeSignal, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body,
+      }, 4 * 1024 * 1024), activeSignal).catch((cause: unknown) => {
+        if (cause instanceof PortfolioProviderHttpError) throw new ArchiveRpcError(method, cause.status, null);
+        throw cause;
+      });
+      const data = record(response);
+      if (data.error !== undefined || data.result === undefined) {
+        const code = (data.error as { code?: unknown } | null | undefined)?.code;
+        throw new ArchiveRpcError(method, null, typeof code === 'number' && Number.isSafeInteger(code) ? code : null);
+      }
+      return data.result;
+    };
+    return archiveScope !== undefined && (method === 'getBlockTime' || method === 'getTransactionsForAddress')
+      ? finalizedReads.get(`${provider.id}:${archiveScope}:${body}`, read, signal) : read(signal);
   };
 }
 
@@ -165,8 +149,9 @@ export async function readDigestTraderFirstActivity(
   provider: ProviderEndpoint,
   trader: string,
   signal: AbortSignal,
+  archiveScope?: string,
 ): Promise<number | null> {
-  const result = record(await digestArchiveRpc(provider, signal)('getTransactionsForAddress', [trader, {
+  const result = record(await digestArchiveRpc(provider, signal, archiveScope)('getTransactionsForAddress', [trader, {
     transactionDetails: 'signatures', commitment: 'finalized', sortOrder: 'asc', limit: 1,
     filters: { status: 'succeeded' },
   }]));
@@ -183,9 +168,10 @@ export async function readDigestLedger(input: {
   readonly emberProgram: string;
   readonly collateralMint: string;
   readonly signal: AbortSignal;
+  readonly archiveScope?: string;
 }): Promise<DigestLedger> {
   const { provider, owners, signal, startAtMs, endAtMs } = input;
-  const rpc = digestArchiveRpc(provider, signal);
+  const rpc = digestArchiveRpc(provider, signal, input.archiveScope);
   const snapshots: WalletSnapshots = new Map(await Promise.all(owners.map(async (owner) => {
     const groups = await Promise.all([SYSTEM, TOKEN, TOKEN_2022].map(async (program) => {
       const response = record(program === SYSTEM
@@ -209,14 +195,15 @@ export async function readDigestLedger(input: {
   const slots = [...snapshots.values()].flatMap((wallet) => [...wallet.values()].map(({ slot }) => slot));
   const oldest = Math.min(...slots);
   const newest = Math.max(...slots);
-  if (integer(await rpc('getBlockTime', [oldest])) * 1000 < endAtMs) throw new Error('Wallet snapshot is behind the report.');
-
   const seen = new Set<string>();
   const start = combineSnapshots(snapshots);
   const end = new Map(start);
   const entries: DigestLedgerEntry[] = [];
   const swapTimes: number[] = [];
-  const verifiedStarts = await Promise.all(owners.map(async (owner) => {
+  const cutoff = rpc('getBlockTime', [oldest]).then((time) => {
+    if (integer(time) * 1000 < endAtMs) throw new Error('Wallet snapshot is behind the report.');
+  });
+  const history = Promise.all(owners.map(async (owner) => {
     let cursor: string | undefined;
     let oldestAtMs: number | undefined;
     for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
@@ -259,6 +246,7 @@ export async function readDigestLedger(input: {
     return Math.max(startAtMs, (Math.floor(oldestAtMs / DIGEST_HOUR_MS) + 1) * DIGEST_HOUR_MS);
   }));
 
+  const [verifiedStarts] = await Promise.all([history, cutoff]);
   const verifiedStart = Math.max(...verifiedStarts);
   if (verifiedStart >= endAtMs) throw new Error('Wallet history exceeded the report window budget.');
   // The partial page can end mid-slot. Move the opening balance past that hour for every wallet.

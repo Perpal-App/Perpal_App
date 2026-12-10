@@ -21,6 +21,11 @@ import { isOriginAllowed, readJsonBody } from './http';
 import type { WorkerWaitUntilContext } from './marketBriefingHandler';
 import type { PublicDataResult } from './publicDataRouter';
 
+import { PublicReadCache } from './publicReadCache';
+
+const historyReads = new PublicReadCache<Extract<Awaited<ReturnType<typeof readJsonBody>>, { ok: true }> | null>(2_000,
+  (value) => value !== null);
+
 const OPERATION = 'goal_history.read';
 const CACHE_NAME = 'perpal-goal-history-v4';
 const CACHE_CONTROL = 'public, max-age=900, s-maxage=1800';
@@ -77,7 +82,7 @@ export async function handleGoalHistoryRequest(
     const started = performance.now();
     const controller = new AbortController();
     timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-    const load = async (url: URL) => {
+    const load = (url: URL) => historyReads.get(url.toString(), async (caller) => {
       stage = 'fetch';
       const upstream = await fetch(url, {
         headers: {
@@ -85,9 +90,10 @@ export async function handleGoalHistoryRequest(
           ...(config.apiKey === null ? {} : { [config.keyHeader]: config.apiKey }),
         },
         redirect: 'manual',
-        signal: controller.signal,
+        signal: AbortSignal.any([caller, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
       });
       if (!upstream.ok) {
+        void upstream.body?.cancel().catch(() => undefined);
         console.warn('[Goal history]', { traceId, stage, status: upstream.status });
         return null;
       }
@@ -99,7 +105,7 @@ export async function handleGoalHistoryRequest(
       }
       stage = 'samples';
       return body;
-    };
+    }, AbortSignal.any([request.signal, controller.signal]));
 
     let history: GoalHistory | null;
     if (chartMint !== null) {

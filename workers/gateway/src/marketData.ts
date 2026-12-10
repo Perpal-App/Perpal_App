@@ -1,6 +1,7 @@
 export const MARKET_DATA_PATH = '/v1/markets';
 export const MARKET_HISTORY_PATH = `${MARKET_DATA_PATH}/history`;
 export const MARKET_STREAM_PATH = `${MARKET_DATA_PATH}/stream`;
+import { readBoundedText } from './http';
 
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const MAX_HISTORY_RESPONSE_BYTES = 512 * 1024;
@@ -115,8 +116,8 @@ export async function fetchMainnetMarketHistory(
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`Pyth Benchmarks returned HTTP ${response.status}.`);
-    const body = await response.text();
-    if (new TextEncoder().encode(body).byteLength > MAX_HISTORY_RESPONSE_BYTES) {
+    const read = await readBoundedText(response, MAX_HISTORY_RESPONSE_BYTES, controller.signal);
+    if (!read.ok) {
       throw new Error('Pyth Benchmarks returned an oversized response.');
     }
     return {
@@ -125,7 +126,7 @@ export async function fetchMainnetMarketHistory(
       timeframe: input.timeframe,
       fetchedAtMs: Date.now(),
       candles: parsePythHistory(
-        JSON.parse(body) as unknown,
+        JSON.parse(read.body) as unknown,
         input.timeframe === '3m' || input.timeframe === '8h'
           ? definition.intervalSeconds
           : null,
@@ -210,13 +211,12 @@ export async function fetchMainnetMarkets(
       throw new Error(`Pyth Hermes returned HTTP ${response.status}.`);
     }
 
-    const body = await response.text();
-
-    if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
+    const read = await readBoundedText(response, MAX_RESPONSE_BYTES, controller.signal);
+    if (!read.ok) {
       throw new Error('Pyth Hermes returned an oversized response.');
     }
 
-    return marketResponse(JSON.parse(body) as unknown, config.feedIds);
+    return marketResponse(JSON.parse(read.body) as unknown, config.feedIds);
   } finally {
     clearTimeout(timeout);
   }
@@ -226,15 +226,18 @@ export async function streamMainnetMarkets(
   config: MarketDataConfig,
   signal: AbortSignal,
 ): Promise<Response> {
+  const connection = new AbortController();
+  const timeout = setTimeout(() => connection.abort(), UPSTREAM_TIMEOUT_MS);
   const upstream = await fetch(
     pythUrl('/v2/updates/price/stream', config).toString(),
     {
       headers: { ...pythHeaders(config), accept: 'text/event-stream' },
-      signal,
+      signal: AbortSignal.any([signal, connection.signal]),
     },
-  );
+  ).finally(() => clearTimeout(timeout));
 
   if (!upstream.ok || upstream.body === null) {
+    void upstream.body?.cancel().catch(() => undefined);
     throw new Error(`Pyth Hermes stream returned HTTP ${upstream.status}.`);
   }
 
@@ -263,11 +266,21 @@ export async function streamMainnetMarkets(
         const boundary = buffer.lastIndexOf('\n\n');
 
         if (boundary < 0) {
+          if (buffer.length > MAX_RESPONSE_BYTES) {
+            connection.abort();
+            controller.error(new Error('Pyth stream frame exceeded the buffer limit.'));
+            return;
+          }
           continue;
         }
 
         const frames = buffer.slice(0, boundary).split('\n\n');
         buffer = buffer.slice(boundary + 2);
+        if (buffer.length > MAX_RESPONSE_BYTES || frames.some((frame) => frame.length > MAX_RESPONSE_BYTES)) {
+          connection.abort();
+          controller.error(new Error('Pyth stream frame exceeded the buffer limit.'));
+          return;
+        }
 
         for (const frame of frames) {
           const update = parsePythStreamFrame(frame, config.feedIds);

@@ -4,6 +4,7 @@ import {
   type RouterOptions,
 } from '../../../workers/gateway/src/providerRouter';
 import { dispatchRpc } from '../../../workers/gateway/src/rpcDispatch';
+import { base58, base64 } from '@scure/base';
 
 const ENDPOINTS: readonly ProviderEndpoint[] = [
   { id: 'helius', url: 'https://helius.example' },
@@ -17,7 +18,13 @@ const OPTIONS: RouterOptions = {
   timeoutMs: 1_000,
 };
 
-const okResponse = { ok: true, status: 200 } as Response;
+const signatureBytes = new Uint8Array(64).fill(7);
+const signature = base58.encode(signatureBytes);
+const writeBody = JSON.stringify({
+  jsonrpc: '2.0', id: 1, method: 'sendTransaction',
+  params: [base64.encode(Uint8Array.of(1, ...signatureBytes, 0)), { encoding: 'base64' }],
+});
+const accepted = JSON.stringify({ jsonrpc: '2.0', id: 1, result: signature });
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
@@ -28,21 +35,21 @@ afterEach(() => {
 describe('dispatchRpc', () => {
   it('broadcasts identical write bytes to every healthy provider', async () => {
     const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>(
-      async () => okResponse,
+      async () => new Response(accepted),
     );
     globalThis.fetch = fetchMock as typeof fetch;
 
     const result = await dispatchRpc(
       new ProviderRouter(ENDPOINTS, OPTIONS),
-      '{"method":"sendTransaction"}',
+      writeBody,
       'write',
     );
 
     expect(result.routing).toBe('broadcast');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map((call) => call[1]?.body)).toEqual([
-      '{"method":"sendTransaction"}',
-      '{"method":"sendTransaction"}',
+      writeBody,
+      writeBody,
     ]);
   });
 
@@ -51,7 +58,6 @@ describe('dispatchRpc', () => {
     const second = new Promise<Response>((resolve) => {
       finishSecond = resolve;
     });
-    const accepted = JSON.stringify({ jsonrpc: '2.0', id: 1, result: 'test-signature' });
     const fetchMock = jest
       .fn<Promise<Response>, Parameters<typeof fetch>>()
       .mockResolvedValueOnce(new Response(accepted))
@@ -60,7 +66,7 @@ describe('dispatchRpc', () => {
     try {
       const result = await dispatchRpc(
         new ProviderRouter(ENDPOINTS, OPTIONS),
-        '{"jsonrpc":"2.0","id":1,"method":"sendTransaction"}',
+        writeBody,
         'write',
       );
       expect(result.provider.id).toBe('helius');
@@ -76,18 +82,48 @@ describe('dispatchRpc', () => {
     const fetchMock = jest
       .fn<Promise<Response>, Parameters<typeof fetch>>()
       .mockRejectedValueOnce(new Error('primary unavailable'))
-      .mockResolvedValueOnce(okResponse);
+      .mockResolvedValueOnce(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: [] })));
     globalThis.fetch = fetchMock as typeof fetch;
 
     const result = await dispatchRpc(
       new ProviderRouter(ENDPOINTS, OPTIONS),
-      '{"method":"getProgramAccounts"}',
+      '{"jsonrpc":"2.0","id":1,"method":"getProgramAccounts"}',
       'heavy-read',
     );
 
     expect(result.routing).toBe('failover');
     expect(result.provider.id).toBe('alchemy');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the second provider when the first replies with a temporary RPC error', async () => {
+    const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32005 } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: 100 })));
+    globalThis.fetch = fetchMock as typeof fetch;
+    const result = await dispatchRpc(new ProviderRouter(ENDPOINTS, OPTIONS),
+      '{"jsonrpc":"2.0","id":1,"method":"getSlot"}', 'read');
+    expect(result.provider.id).toBe('alchemy');
+    await expect(result.response.json()).resolves.toMatchObject({ result: 100 });
+  });
+
+  it('keeps searching when a provider acknowledges a different signature', async () => {
+    const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: 'different' })))
+      .mockResolvedValueOnce(new Response(accepted));
+    globalThis.fetch = fetchMock as typeof fetch;
+    await expect(dispatchRpc(new ProviderRouter(ENDPOINTS, OPTIONS), writeBody, 'write')).resolves.toMatchObject({
+      provider: { id: 'alchemy' }, writeOutcome: 'accepted',
+    });
+  });
+
+  it('cancels a response body that stalls after successful headers', async () => {
+    const cancel = jest.fn();
+    globalThis.fetch = jest.fn(async () => new Response(new ReadableStream({ cancel }))) as typeof fetch;
+    const router = new ProviderRouter(ENDPOINTS.slice(0, 1), { ...OPTIONS, timeoutMs: 25 });
+    await expect(dispatchRpc(router, '{"jsonrpc":"2.0","id":1,"method":"getSlot"}', 'read')).rejects.toBeDefined();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(router.snapshot()[0]?.inFlight).toBe(0);
   });
 
   it('fans out a rejected batch and restores request order', async () => {
