@@ -156,7 +156,7 @@ export function WalletSwapPanel({
   const quoteToasts = useRef({ draft: '', messages: new Set<string>() });
   const quoteDraft = [owner, from.mint, to.mint, amountMode, enteredBaseUnits].join(':');
   const preparationError = fundingBlocked || prepared.error === null ? null
-    : userMessage(prepared.error, 'Couldn’t prepare swap.');
+    : userMessage(prepared.error, prepared.retrying ? 'Still refreshing quote.' : 'Couldn’t prepare swap.');
   const indicativeError = origin !== null && session.signer !== null &&
     from.mint !== to.mint && isPositiveU64String(enteredBaseUnits?.toString())
     ? walletSwapQuoteError(estimate) : null;
@@ -226,11 +226,6 @@ export function WalletSwapPanel({
   );
   useActionCardLock(submitting);
 
-  const invalidate = () => {
-    setAmountMode('exact');
-    prepared.refresh();
-  };
-
   const swapSides = () => {
     if (submitInFlight.current || controlsLocked) return;
     const previous = previousDirection.current;
@@ -257,7 +252,7 @@ export function WalletSwapPanel({
 
   const fillMaximum = () => {
     if (submitInFlight.current || controlsLocked || sourceBalance === null || sourceBalance <= 0n) return;
-    invalidate();
+    prepared.refresh();
     setAmount(formatSwapAmount(sourceBalance, from));
     setAmountMode('max');
   };

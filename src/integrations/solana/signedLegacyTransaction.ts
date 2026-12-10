@@ -12,6 +12,8 @@ import {
   signedSolanaRpc,
   SolanaRpcError,
 } from '@/integrations/api/signedSolanaRpc';
+import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -30,12 +32,10 @@ export {
 export { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 /** Transaction authority is separate from the signer that authenticates gateway RPC calls. */
-export type LegacyTransactionAuthority = {
-  readonly publicKey: Uint8Array;
-  readonly signTransaction: (transaction: Transaction) => Promise<Transaction>;
-};
+export type LegacyTransactionAuthority = WalletTransactionAuthority<Transaction>;
 
 export async function signAndSubmitLegacyTransaction(input: {
+  readonly guardedFeeLimitLamports?: bigint;
   readonly fastConfirmation?: true;
   readonly confirmationWindowMs?: number;
   readonly idempotencyKey: string;
@@ -127,10 +127,11 @@ export async function signAndSubmitLegacyTransaction(input: {
   const message = transaction.serializeMessage();
   if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
   const walletSignStartedAtMs = performance.now();
+  const allowGuards = input.guardedFeeLimitLamports !== undefined && authority.supportsLighthouseGuards === true;
   let signed: Transaction;
   let walletSignOutcome: 'ok' | 'error' = 'error';
   try {
-    signed = await authority.signTransaction(Transaction.from(refreshedUnsigned));
+    signed = await authority.signTransaction(Transaction.from(refreshedUnsigned), allowGuards);
     walletSignOutcome = 'ok';
   } finally {
     if (input.tradeTiming !== undefined) {
@@ -138,17 +139,18 @@ export async function signAndSubmitLegacyTransaction(input: {
     }
   }
   const signedAtMs = performance.now();
+  const returned = signed.compileMessage();
+  const guarded = assertReviewedWalletMessage(message, returned, allowGuards);
   const ownerSignature = signed.signatures.find((entry) => entry.publicKey.equals(owner));
   const signature = ownerSignature?.signature;
 
   if (
-    !Buffer.from(signed.serializeMessage()).equals(Buffer.from(message)) ||
     !signed.feePayer?.equals(owner) ||
     signed.signatures.length !== 1 ||
     signature === null ||
     signature === undefined ||
     signature.length !== 64 ||
-    !ed25519.verify(signature, message, authority.publicKey)
+    !ed25519.verify(signature, returned.serialize(), authority.publicKey)
   ) {
     throw new TransactionSigningError(
       'The wallet returned an invalid transaction signature.',
@@ -160,6 +162,13 @@ export async function signAndSubmitLegacyTransaction(input: {
   const signedTransactionBase64 = base64.encode(
     signed.serialize({ requireAllSignatures: true, verifySignatures: true }),
   );
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
+  if (guarded && input.guardedFeeLimitLamports !== undefined) {
+    await assertSignedTransactionSimulation({
+      ...rpc, signedTransactionBase64, timeoutMs: 5_000,
+      feeLimit: { messageBase64: base64.encode(returned.serialize()), lamports: input.guardedFeeLimitLamports },
+    });
+  }
   if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
   const submissionStartedAtMs = performance.now();

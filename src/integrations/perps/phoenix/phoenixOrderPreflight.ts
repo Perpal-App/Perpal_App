@@ -128,8 +128,14 @@ export async function quotePhoenixOrderTransaction(
     ? await readPriorityFee(input, instructions) : 0n;
   // A wallet can add its own priority price to an unsigned single-signer message.
   const explicitPrice = priority > 0n || (input.account === input.feePayer && input.refundSigner === undefined);
+  // Pin the budget when pricing compute so wallet assertions cannot change the reviewed fee.
+  const units = Math.min(Number(MAX_COMPUTE_UNITS), instructions.length * 200_000 + 20_000);
   const quotedInstructions = explicitPrice
-    ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priority }), ...instructions]
+    ? [
+        ...(priority > 0n ? [ComputeBudgetProgram.setComputeUnitLimit({ units })] : []),
+        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priority }),
+        ...instructions,
+      ]
     : instructions;
   const transaction = new Transaction({
     feePayer: new PublicKey(input.feePayer), recentBlockhash,

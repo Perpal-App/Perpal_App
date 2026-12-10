@@ -66,7 +66,7 @@ it('validates before signing, then checkpoints before broadcasting without dupli
     return signature;
   });
   await expect(signAndSubmitVersionedTransaction({
-    idempotencyKey, owner, rpcUrl, signer, transaction: transaction(),
+    idempotencyKey, owner, rpcUrl, signer, transaction: transaction(), reviewedFeeLamports: 5_000n,
     transactionAuthority: { publicKey: wallet.publicKey.toBytes(), signTransaction },
     onSigned, validateBeforeSigning, waitForConfirmation: false, providerMaxRetries: null,
   })).resolves.toMatchObject({ status: 'submitted' });

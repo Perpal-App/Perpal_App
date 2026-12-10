@@ -29,8 +29,8 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
         }),
       };
       return coSignerAddress === undefined
-        ? createWalletLegacyTransactionAuthority({ address, provider })
-        : createWalletMultiAuthorityLegacySigner({ address, provider, coSignerAddress });
+        ? createWalletLegacyTransactionAuthority({ address, provider, supportsLighthouseGuards: true })
+        : createWalletMultiAuthorityLegacySigner({ address, provider, coSignerAddress, supportsLighthouseGuards: true });
     },
     previousWalletSigner: null,
     priceAlertSigner: wallet.signer,
@@ -43,6 +43,7 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
       if (owner !== address) throw new Error('The active wallet changed.');
       return createWalletVersionedTransactionAuthority({
         address,
+        supportsLighthouseGuards: true,
         provider: {
           request: async ({ params: { transaction } }) => ({
             signedTransaction: VersionedTransaction.deserialize(await wallet.signTransaction(transaction.serialize())),

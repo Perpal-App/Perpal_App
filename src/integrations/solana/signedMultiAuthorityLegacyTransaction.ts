@@ -8,6 +8,8 @@ import {
   signedSolanaRpc,
   SolanaRpcError,
 } from '@/integrations/api/signedSolanaRpc';
+import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -22,10 +24,7 @@ export const FAST_DEPOSIT_INSTRUCTION_NAMES = [
 ] as const;
 
 /** A public-wallet provider that signs one slot of a two-authority legacy transaction. */
-export type PublicMultiAuthorityLegacySigner = {
-  readonly publicKey: Uint8Array;
-  readonly signTransaction: (transaction: Transaction) => Promise<Transaction>;
-};
+export type PublicMultiAuthorityLegacySigner = WalletTransactionAuthority<Transaction>;
 
 /**
  * Signs one exact message with Privy M and local T, persists it, then broadcasts it.
@@ -33,6 +32,7 @@ export type PublicMultiAuthorityLegacySigner = {
  * The first signer pays the fee and the second authorizes the operation.
  */
 export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
+  readonly guardedFeeLimitLamports?: bigint;
   readonly confirmationWindowMs?: number;
   readonly feePayerAddress: string;
   readonly idempotencyKey: string;
@@ -86,15 +86,17 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     requireAllSignatures: false,
     verifySignatures: false,
   });
-  const message = transaction.serializeMessage();
+  const reviewedMessage = transaction.serializeMessage();
   if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
-  const publicSigned = await input.publicSigner.signTransaction(Transaction.from(unsigned));
+  const allowGuards = input.guardedFeeLimitLamports !== undefined &&
+    input.publicSigner.supportsLighthouseGuards === true;
+  const publicSigned = await input.publicSigner.signTransaction(Transaction.from(unsigned), allowGuards);
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
-  input.verifyTransaction(publicSigned);
-  if (!Buffer.from(publicSigned.serializeMessage()).equals(Buffer.from(message))) {
-    throw new TransactionSigningError('The fee payer returned a different transaction.', 'signature_invalid');
-  }
+  const returned = publicSigned.compileMessage();
+  const guarded = assertReviewedWalletMessage(reviewedMessage, returned, allowGuards);
+  input.verifyTransaction(guarded ? transaction : publicSigned);
 
+  const message = returned.serialize();
   const publicSignature = signatureFor(publicSigned, feePayer);
   const localBefore = publicSigned.signatures.find((entry) => entry.publicKey.equals(tradingOwner));
   if (
@@ -115,7 +117,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   }
   publicSigned.addSignature(tradingOwner, Buffer.from(localSignature));
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
-  input.verifyTransaction(publicSigned);
+  input.verifyTransaction(guarded ? transaction : publicSigned);
 
   const expectedSignature = base58.encode(publicSignature);
   const signedTransactionBase64 = base64.encode(publicSigned.serialize({
@@ -126,24 +128,15 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   // Run preflight on the exact final bytes, with both real signatures and the fresh blockhash. The plan
   // simulation used the same message shape with signature verification disabled; this closes that last
   // difference before persistence/broadcast and makes signed simulation diagnostics visible.
-  const preview = await signedSolanaRpc<{ readonly value: { readonly err: unknown } }>({
-    method: 'simulateTransaction',
-    params: [
-      signedTransactionBase64,
-      {
-        commitment: 'confirmed',
-        encoding: 'base64',
-        replaceRecentBlockhash: false,
-        sigVerify: true,
-      },
-    ],
+  await assertSignedTransactionSimulation({
+    signedTransactionBase64,
     rpcUrl: input.rpcUrl,
     signer: input.requestSigner,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(guarded && input.guardedFeeLimitLamports !== undefined ? {
+      feeLimit: { messageBase64: base64.encode(message), lamports: input.guardedFeeLimitLamports },
+    } : {}),
   });
-  if (preview.value.err !== null) {
-    throw new TransactionSigningError('The final transaction check failed.', 'simulation_failed');
-  }
 
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
 

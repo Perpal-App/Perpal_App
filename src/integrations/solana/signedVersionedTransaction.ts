@@ -4,6 +4,8 @@ import { PublicKey, VersionedTransaction } from '@solana/web3.js';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -16,12 +18,7 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
  * deliberately supplied separately so the Privy wallet can authorize the
  * transaction while the trading signer authenticates the RPC call.
  */
-export type VersionedTransactionAuthority = {
-  readonly publicKey: Uint8Array;
-  readonly signTransaction: (
-    transaction: VersionedTransaction,
-  ) => Promise<VersionedTransaction>;
-};
+export type VersionedTransactionAuthority = WalletTransactionAuthority<VersionedTransaction>;
 
 export type VersionedBlockhashLifetime = {
   readonly blockhash: string;
@@ -33,6 +30,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly owner: string;
   readonly operationLabel?: string;
   readonly rpcUrl: string;
+  readonly reviewedFeeLamports: bigint;
   /** Authenticates gateway build, simulation, submission, and status requests. */
   readonly signer: GatewayRequestSigner;
   readonly transactionAuthority: VersionedTransactionAuthority | Promise<VersionedTransactionAuthority>;
@@ -58,16 +56,17 @@ export async function signAndSubmitVersionedTransaction(input: {
   const unsigned = clone(input.transaction);
   unsigned.message.recentBlockhash = lifetime.blockhash;
   const message = unsigned.message.serialize();
-  const signed = await authority.signTransaction(unsigned);
+  const allowGuards = authority.supportsLighthouseGuards === true;
+  const signed = await authority.signTransaction(unsigned, allowGuards);
+  const guarded = assertReviewedWalletMessage(message, signed.message, allowGuards);
   const signedMessage = signed.message.serialize();
   const signature = signed.signatures[0];
 
   if (
-    !equalBytes(signedMessage, message) ||
     signed.signatures.length !== 1 ||
     signature === undefined ||
     signature.length !== 64 ||
-    !ed25519.verify(signature, message, owner.toBytes())
+    !ed25519.verify(signature, signedMessage, owner.toBytes())
   ) {
     throw new TransactionSigningError(
       'The wallet returned an invalid transaction signature.',
@@ -77,8 +76,14 @@ export async function signAndSubmitVersionedTransaction(input: {
 
   const expectedSignature = base58.encode(signature);
   const signedTransactionBase64 = base64.encode(signed.serialize());
+  if (guarded) {
+    await assertSignedTransactionSimulation({
+      ...input, signedTransactionBase64, timeoutMs: 5_000,
+      feeLimit: { messageBase64: base64.encode(signedMessage), lamports: input.reviewedFeeLamports },
+    });
+  }
   await input.onSigned(expectedSignature, signedTransactionBase64, lifetime.lastValidBlockHeight);
-  // The signed message matches the one that passed local validation and pre-sign simulation.
+  // Every submitted message passed simulation with its final instruction list.
   return sendVerifiedVersionedTransaction({
     ...input, expectedSignature, signedTransactionBase64, skipBroadcastPreflight: true,
   });
@@ -206,12 +211,6 @@ function assertTransactionAuthority(
 
 function clone(transaction: VersionedTransaction): VersionedTransaction {
   return VersionedTransaction.deserialize(transaction.serialize());
-}
-
-function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
-  return left.length === right.length && left.every(
-    (byte, index) => byte === right[index],
-  );
 }
 
 async function isBlockhashValid(

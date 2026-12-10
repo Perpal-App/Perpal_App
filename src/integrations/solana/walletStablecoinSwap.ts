@@ -140,6 +140,7 @@ export async function submitWalletStablecoinSwap(input: {
       operationLabel: 'wallet token swap',
       owner: plan.owner,
       providerMaxRetries: null,
+      reviewedFeeLamports: plan.swap.feeLamports,
       rpcUrl: input.rpcUrl,
       signer: input.requestSigner,
       submissionTimeoutMs: 5_000,

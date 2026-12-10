@@ -4,6 +4,7 @@ import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import type { LegacyTransactionAuthority } from '@/integrations/solana/signedLegacyTransaction';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import type { VersionedTransactionAuthority } from '@/integrations/solana/signedVersionedTransaction';
+import { assertReviewedWalletMessage } from '@/integrations/solana/reviewedWalletMessage';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 type VersionedWalletProvider = {
@@ -22,19 +23,20 @@ type LegacyWalletProvider = {
 
 /**
  * Adapts a wallet without trusting the returned object.
- * The exact message and the ed25519 signature are checked before it can reach
- * simulation or submission.
+ * Verify the reviewed intent and signature before simulation or submission.
  */
 export function createWalletVersionedTransactionAuthority(input: {
   readonly address: string;
   readonly provider: VersionedWalletProvider;
+  readonly supportsLighthouseGuards?: true;
 }): VersionedTransactionAuthority {
   const publicKey = new PublicKey(input.address);
   const publicKeyBytes = publicKey.toBytes();
 
   return {
     publicKey: publicKeyBytes,
-    signTransaction: async (transaction) => {
+    ...(input.supportsLighthouseGuards === true ? { supportsLighthouseGuards: true } : {}),
+    signTransaction: async (transaction, allowGuards) => {
       const message = transaction.message.serialize();
       const requiredSigners = transaction.message.staticAccountKeys.slice(
         0,
@@ -50,14 +52,15 @@ export function createWalletVersionedTransactionAuthority(input: {
         method: 'signTransaction',
         params: { transaction },
       });
-      assertWalletMessage(signedTransaction.message.serialize(), message);
+      const returned = signedTransaction.message;
+      assertReviewedWalletMessage(message, returned, allowGuards && input.supportsLighthouseGuards, true);
       const signature = signedTransaction.signatures[0];
 
       if (
         signedTransaction.signatures.length !== requiredSigners.length ||
         signature === undefined ||
         signature.length !== 64 ||
-        !ed25519.verify(signature, message, publicKeyBytes)
+        !ed25519.verify(signature, returned.serialize(), publicKeyBytes)
       ) {
         throw new TransactionSigningError('Invalid wallet signature.', 'signature_invalid');
       }
@@ -70,13 +73,15 @@ export function createWalletVersionedTransactionAuthority(input: {
 export function createWalletLegacyTransactionAuthority(input: {
   readonly address: string;
   readonly provider: LegacyWalletProvider;
+  readonly supportsLighthouseGuards?: true;
 }): LegacyTransactionAuthority {
   const publicKey = new PublicKey(input.address);
   const publicKeyBytes = publicKey.toBytes();
 
   return {
     publicKey: publicKeyBytes,
-    signTransaction: async (transaction) => {
+    ...(input.supportsLighthouseGuards === true ? { supportsLighthouseGuards: true } : {}),
+    signTransaction: async (transaction, allowGuards) => {
       const message = transaction.serializeMessage();
       if (
         transaction.signatures.length !== 1 ||
@@ -89,7 +94,8 @@ export function createWalletLegacyTransactionAuthority(input: {
         method: 'signTransaction',
         params: { transaction },
       });
-      assertWalletMessage(signedTransaction.serializeMessage(), message);
+      const returned = signedTransaction.compileMessage();
+      assertReviewedWalletMessage(message, returned, allowGuards && input.supportsLighthouseGuards, true);
       const signature = signedTransaction.signatures.find(
         (entry) => entry.publicKey.equals(publicKey),
       )?.signature;
@@ -99,7 +105,7 @@ export function createWalletLegacyTransactionAuthority(input: {
         signature === null ||
         signature === undefined ||
         signature.length !== 64 ||
-        !ed25519.verify(signature, message, publicKeyBytes)
+        !ed25519.verify(signature, returned.serialize(), publicKeyBytes)
       ) {
         throw new TransactionSigningError('Invalid wallet signature.', 'signature_invalid');
       }
@@ -119,6 +125,7 @@ export function createWalletMultiAuthorityLegacySigner(input: {
   readonly address: string;
   readonly coSignerAddress: string;
   readonly provider: LegacyWalletProvider;
+  readonly supportsLighthouseGuards?: true;
 }): PublicMultiAuthorityLegacySigner {
   const publicKey = new PublicKey(input.address);
   const coSigner = new PublicKey(input.coSignerAddress);
@@ -126,7 +133,8 @@ export function createWalletMultiAuthorityLegacySigner(input: {
 
   return {
     publicKey: publicKeyBytes,
-    signTransaction: async (transaction) => {
+    ...(input.supportsLighthouseGuards === true ? { supportsLighthouseGuards: true } : {}),
+    signTransaction: async (transaction, allowGuards) => {
       const message = transaction.serializeMessage();
       const [publicSlot, coSignerSlot] = transaction.signatures;
       if (
@@ -143,7 +151,8 @@ export function createWalletMultiAuthorityLegacySigner(input: {
         method: 'signTransaction',
         params: { transaction },
       });
-      assertWalletMessage(signedTransaction.serializeMessage(), message);
+      const returned = signedTransaction.compileMessage();
+      assertReviewedWalletMessage(message, returned, allowGuards && input.supportsLighthouseGuards, true);
       const [signedPublic, signedCoSigner] = signedTransaction.signatures;
       const signature = signedPublic?.signature;
       if (
@@ -155,7 +164,7 @@ export function createWalletMultiAuthorityLegacySigner(input: {
         signature === null ||
         signature === undefined ||
         signature.length !== 64 ||
-        !ed25519.verify(signature, message, publicKeyBytes)
+        !ed25519.verify(signature, returned.serialize(), publicKeyBytes)
       ) {
         throw new TransactionSigningError('Invalid wallet signature.', 'signature_invalid');
       }
@@ -163,10 +172,4 @@ export function createWalletMultiAuthorityLegacySigner(input: {
       return signedTransaction;
     },
   };
-}
-
-function assertWalletMessage(returned: Uint8Array, reviewed: Uint8Array): void {
-  if (returned.length !== reviewed.length || returned.some((byte, index) => byte !== reviewed[index])) {
-    throw new TransactionSigningError('Wallet changed transaction.', 'wallet_message_changed');
-  }
 }

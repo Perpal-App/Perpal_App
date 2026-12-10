@@ -3,13 +3,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GatewayError, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
 import { SWAP_PRICE_MOVED } from '@/integrations/solana/jupiterSwapFailure';
-import { StablecoinSwapError, type SwapAmountMode, type SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
+import {
+  StablecoinSwapError, StablecoinSwapInstructionValidationError, type SwapAmountMode, type SwapToken,
+} from '@/integrations/solana/stablecoinSwapTypes';
+import { StablecoinSwapLookupTableError } from '@/integrations/solana/stablecoinSwapLookupTables';
 import { isPositiveU64String } from '@/integrations/solana/swapExitQuoteProtocol';
 import {
   prepareMaximumWalletStablecoinSwap,
   prepareWalletStablecoinSwap,
   type WalletStablecoinSwapPlan,
 } from '@/integrations/solana/walletStablecoinSwap';
+import { useAppActive } from '@/navigation/useAppActive';
 
 const PREPARE_DEBOUNCE_MS = 120;
 const MIN_REFRESH_LEAD_MS = 2_000;
@@ -43,6 +47,7 @@ export function usePreparedWalletSwap({
   readonly to: SwapToken;
 }) {
   const [revision, setRevision] = useState(0);
+  const appActive = useAppActive();
   const [resolved, setResolved] = useState<{
     readonly request: object;
     readonly intent: string;
@@ -51,7 +56,7 @@ export function usePreparedWalletSwap({
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const { mint: inputMint, decimals: inputDecimals, symbol: inputSymbol } = from;
   const { mint: outputMint, decimals: outputDecimals, symbol: outputSymbol } = to;
-  const canPrepare = enabled && amount !== null && isPositiveU64String(amount.toString()) &&
+  const canPrepare = enabled && appActive && amount !== null && isPositiveU64String(amount.toString()) &&
     inputMint !== outputMint && owner !== null && signer !== null && rpcUrl !== null && swapBuildUrl !== null;
   const intent = [owner, rpcUrl, swapBuildUrl, signer?.publicKey, inputMint, inputDecimals, inputSymbol,
     outputMint, outputDecimals, outputSymbol, mode, amount, mode === 'max' ? sourceBalance : ''].join(':');
@@ -122,12 +127,16 @@ export function usePreparedWalletSwap({
       } catch (error) {
         if (controller.signal.aborted) return;
         failures += 1;
-        const recovering = isTransientPreparationFailure(error);
+        const errorCode = preparationErrorCode(error);
+        const recovering = shouldRetryPreparation(error, errorCode, failures);
         const rateLimited = error instanceof GatewayError ? error.status === 429
           : error instanceof SolanaRpcError && error.code === 'rate_limited';
         const delay = failures === 1 && !rateLimited ? TRANSIENT_RETRY_MS : retryDelay;
         const retryAfterMs = error instanceof GatewayError ? error.retryAfterMs ?? 0 : 0;
         const delayMs = Math.max(retryAfterMs, delay * (1 + Math.random() * 0.2));
+        if (failures === 1 || failures === QUIET_RETRIES + 1 || !recovering) {
+          console.info('[Perpal swap quote]', JSON.stringify({ errorCode, mode, retrying: recovering, attempt: failures }));
+        }
         if (!recovering || failures > QUIET_RETRIES || delayMs >= NOTIFY_RETRY_DELAY_MS) {
           const report = () => {
             if (controller.signal.aborted) return;
@@ -168,19 +177,31 @@ export function usePreparedWalletSwap({
     plan,
     displayedPlan,
     error: result !== null && 'error' in result ? result.error : null,
+    retrying: result?.kind === 'retrying',
     pending: canPrepare && plan === null && result?.kind !== 'error',
     refresh,
   };
 }
 
-function isTransientPreparationFailure(error: unknown): boolean {
+function shouldRetryPreparation(error: unknown, code: string, failures: number): boolean {
   if (error instanceof GatewayError) {
-    return error.status === 429 || (error.status >= 500 && error.code !== 'swap_unavailable') ||
-      error.code === 'network_error' || error.code === 'request_timeout' || error.code === 'swap_route_unavailable';
+    return error.status === 429 || (error.status >= 500 && code !== 'swap_unavailable') ||
+      ['network_error', 'request_timeout', 'swap_route_unavailable'].includes(code);
+  }
+  // Discard rejected route data and fetch a new plan. Every retry goes through the same checks.
+  if (error instanceof StablecoinSwapInstructionValidationError || error instanceof StablecoinSwapLookupTableError) return true;
+  if (error instanceof StablecoinSwapError) {
+    return ['quote_stale', SWAP_PRICE_MOVED, 'swap_route_unavailable', 'plan_invalid', 'fee_invalid', 'simulation_failed'].includes(code);
   }
   if (error instanceof SolanaRpcError) {
-    return ['network_error', 'rate_limited', 'request_timeout', 'rpc_unavailable', 'rpc_-32005'].includes(error.code);
+    if (['auth_expired', 'unauthorized', 'session_expired', 'rpc_-32602'].includes(code)) return false;
+    if (['network_error', 'rate_limited', 'request_timeout', 'rpc_unavailable', 'rpc_invalid', 'rpc_-32005'].includes(code)) return true;
   }
-  return error instanceof StablecoinSwapError &&
-    (error.code === 'quote_stale' || error.code === SWAP_PRICE_MOVED || error.code === 'swap_route_unavailable');
+  return failures <= QUIET_RETRIES;
+}
+
+function preparationErrorCode(error: unknown): string {
+  if (error instanceof Error && 'code' in error && typeof error.code === 'string' &&
+      /^[a-z][a-z0-9_-]{1,47}$/u.test(error.code)) return error.code;
+  return 'unknown';
 }
