@@ -34,6 +34,10 @@ export type Asset = {
   readonly symbol: string;
   /** Where it is held, including any share on Phoenix for combined USDC. */
   readonly source: string;
+  readonly breakdown?: {
+    readonly wallet: string;
+    readonly trading: string;
+  };
   readonly mint: string | null;
   readonly baseUnits: bigint;
   readonly amount: string;
@@ -47,7 +51,7 @@ export type Asset = {
  * token metadata read, never bundled), its symbol and where it is held, and on the right its dollar
  * value over the token amount, largest first; a token without a price sits after the priced ones.
  *
- * USDC combines main wallet holdings and Phoenix equity in one row.
+ * The combined USDC row also shows how much is held in each account.
  */
 export function AssetList({
   balances,
@@ -95,7 +99,12 @@ export function AssetList({
           {...(reduceMotion ? {} : { entering: FADE_IN, exiting: FADE_OUT, layout: CARD_RESIZE })}
         >
           <View
-            accessibilityLabel={[asset.symbol, asset.source, asset.amount, asset.usd].filter(Boolean).join(', ')}
+            accessibilityLabel={[
+              asset.symbol, asset.source, asset.amount, asset.usd,
+              ...(asset.breakdown === undefined ? [] : [
+                `Wallet ${asset.breakdown.wallet}`, `Trading ${asset.breakdown.trading}`,
+              ]),
+            ].filter(Boolean).join(', ')}
             accessible
             style={styles.card}
           >
@@ -113,6 +122,18 @@ export function AssetList({
                 <FitText containerStyle={styles.shrink} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.source}>{asset.source}</FitText>
                 <RollingText style={styles.amount} text={asset.amount} />
               </View>
+              {asset.breakdown === undefined ? null : (
+                <>
+                  <View style={styles.line}>
+                    <Text style={styles.source}>Wallet</Text>
+                    <Text style={[styles.amount, styles.shrink]}>{asset.breakdown.wallet}</Text>
+                  </View>
+                  <View style={styles.line}>
+                    <Text style={styles.source}>Trading</Text>
+                    <Text style={[styles.amount, styles.shrink]}>{asset.breakdown.trading}</Text>
+                  </View>
+                </>
+              )}
             </View>
           </View>
         </Animated.View>
@@ -295,10 +316,10 @@ function withTradingUsdc(
   const shareAmount = (value: bigint) => formatDetailedUsd(amountFromBaseUnits(value, USD_DECIMALS));
   const index = wallet.findIndex((asset) => asset.mint !== null && asset.mint === trading.mint);
   const held = index < 0 ? null : wallet[index] ?? null;
-  // Where it is, in a word or two: in a trade (how much), moving, or in the wallet, the Trading Account or both.
+  // Keep reserved margin visible alongside the wallet and trading balances.
   const share = transferPending ? 'Moving'
     : !flat && reserved > 0n ? `${shareAmount(reserved)} in trade`
-      : held === null ? 'Trading' : 'Wallet + Trading';
+      : held === null ? 'Trading' : 'Total';
   const total = trading.baseUnits + (held?.baseUnits ?? 0n);
   const usdBaseUnits = held === null ? trading.usdBaseUnits
     : held.usdBaseUnits === null || trading.usdBaseUnits === null ? null : held.usdBaseUnits + trading.usdBaseUnits;
@@ -306,6 +327,7 @@ function withTradingUsdc(
     ...(held ?? trading),
     id: held?.id ?? 'trading:usdc',
     source: share,
+    ...(held === null ? {} : { breakdown: { wallet: held.amount, trading: trading.amount } }),
     baseUnits: total,
     amount: rowAmount(total, USD_DECIMALS, held?.symbol ?? trading.symbol),
     usd: usdBaseUnits === null ? null : formatDetailedUsd(amountFromBaseUnits(usdBaseUnits, USD_DECIMALS)),
