@@ -1,6 +1,9 @@
-import { EMBER_PROGRAM_ADDRESS, USDC_MINT_ADDRESS, type Authority } from '@ellipsis-labs/rise';
+import {
+  EMBER_PROGRAM_ADDRESS, getEmberWithdrawEncoder, getWithdrawFundsEncoder, USDC_MINT_ADDRESS, type Authority,
+} from '@ellipsis-labs/rise';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { PublicKey, type TransactionInstruction } from '@solana/web3.js';
+import { Buffer } from 'buffer';
 
 import { phoenixInstruction, verifiedPhoenixClient, verifyPhoenixInstructions } from './phoenixTransactions';
 
@@ -70,9 +73,11 @@ export async function getPhoenixWithdrawalInstructions(
   const [, , , withdraw, unwrap] = instructions;
   if (instructions.length !== 5 ||
       withdraw?.programId.toBase58() !== client.pda.getProgramAddress() ||
+      !withdraw.data.equals(Buffer.from(getWithdrawFundsEncoder().encode(input.amount))) ||
       !matchesWritableAccount(withdraw, 6, new PublicKey(keys.globalVault)) ||
       !matchesWritableAccount(withdraw, 7, collateral.address) ||
-      !matchesEmberAccounts(unwrap, owner, collateral, usdc)) {
+      !matchesEmberAccounts(unwrap, owner, usdc, collateral) ||
+      unwrap?.data.equals(getEmberWithdrawEncoder().encode(input.amount)) !== true) {
     throw new Error('The Phoenix withdrawal has unexpected token accounts.');
   }
   return instructions;
@@ -83,18 +88,19 @@ function walletTokenAccount(owner: PublicKey, mintAddress: string) {
   return { mint, address: getAssociatedTokenAddressSync(mint, owner) };
 }
 
+// Ember places USDC first for both deposit and withdrawal.
 function matchesEmberAccounts(
   instruction: TransactionInstruction | undefined,
   owner: PublicKey,
-  input: ReturnType<typeof walletTokenAccount>,
-  output: ReturnType<typeof walletTokenAccount>,
+  usdc: ReturnType<typeof walletTokenAccount>,
+  collateral: ReturnType<typeof walletTokenAccount>,
 ): boolean {
   return instruction?.programId.toBase58() === EMBER_PROGRAM_ADDRESS &&
     instruction.keys[0]?.isSigner === true && instruction.keys[0].pubkey.equals(owner) &&
-    instruction.keys[2]?.pubkey.equals(input.mint) === true &&
-    matchesWritableAccount(instruction, 3, output.mint) &&
-    matchesWritableAccount(instruction, 4, input.address) &&
-    matchesWritableAccount(instruction, 5, output.address);
+    instruction.keys[2]?.pubkey.equals(usdc.mint) === true &&
+    matchesWritableAccount(instruction, 3, collateral.mint) &&
+    matchesWritableAccount(instruction, 4, usdc.address) &&
+    matchesWritableAccount(instruction, 5, collateral.address);
 }
 
 function matchesWritableAccount(
