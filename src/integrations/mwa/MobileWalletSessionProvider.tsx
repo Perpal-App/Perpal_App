@@ -57,8 +57,12 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
           const signed = await signMobileWalletTransaction(wallet.grant, transaction, async (grant) => {
             if (active.current !== wallet) throw new MobileWalletReconnectError();
             if (grant.token !== wallet.grant.token || grant.walletUri !== wallet.grant.walletUri) {
-              await saveMobileWalletGrant(grant);
               wallet.grant = grant;
+              try {
+                await saveMobileWalletGrant(grant);
+              } catch {
+                console.warn('[Perpal wallet] Could not save renewed wallet access.');
+              }
             }
           });
           if (active.current !== wallet) throw new MobileWalletReconnectError();

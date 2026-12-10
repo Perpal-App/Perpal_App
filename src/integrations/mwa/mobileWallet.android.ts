@@ -21,6 +21,11 @@ function appIdentity(origin: string) {
   return { name: 'Perpal', uri: origin, icon: '/perpal-icon.png' };
 }
 
+// The Android bridge can release the wallet as soon as it receives the final signature.
+function approvalSession(baseUri?: string): { baseUri?: string; closeAfterApproval: true } {
+  return baseUri === undefined ? { closeAfterApproval: true } : { baseUri, closeAfterApproval: true };
+}
+
 export const mobileWalletSupported = TurboModuleRegistry.get('SolanaMobileWalletAdapter') !== null;
 
 function grantFrom(result: AuthorizationResult, address: string, signInOrigin: string, walletUri?: string) {
@@ -37,16 +42,13 @@ function grantFrom(result: AuthorizationResult, address: string, signInOrigin: s
 
 export async function connectMobileWallet(): Promise<MobileWalletGrant> {
   const origin = configuredMobileWalletOrigin();
-  const { authorization, payload } = await transact(async (wallet) => {
-    const payload = createMobileWalletSignInPayload(origin);
-    // The installed MWA SDK uses signMessages in this session if the wallet lacks native SIWS.
-    const authorization = await wallet.authorize({
-      chain: mobileWalletChain,
-      identity: appIdentity(origin),
-      sign_in_payload: payload,
-    });
-    return { authorization, payload };
-  });
+  const payload = createMobileWalletSignInPayload(origin);
+  // The SDK requests a message signature in the same session if native SIWS is unavailable.
+  const authorization = await transact((wallet) => wallet.authorize({
+    chain: mobileWalletChain,
+    identity: appIdentity(origin),
+    sign_in_payload: payload,
+  }), approvalSession());
   return grantFrom(authorization, verifyMobileWalletSignIn(authorization, payload), origin);
 }
 
@@ -59,6 +61,8 @@ export async function signMobileWalletTransaction(
   const account = base64.encode(base58.decode(grant.address));
   const expectedAccount = normalizeMobileWalletBase64(account);
   const params = { chain: mobileWalletChain, identity: appIdentity(grant.signInOrigin) } as const;
+  const payload = base64.encode(transaction);
+  let updatedGrant: MobileWalletGrant | null = null;
 
   try {
     return await transact(async (wallet) => {
@@ -68,7 +72,7 @@ export async function signMobileWalletTransaction(
         : wallet.authorize({ ...params, auth_token: grant.token })).catch(async (cause: unknown) => {
         if (grant.token === null || !authorizationFailed(cause)) throw cause;
         // Renew wallet access once in this association. The Perpal sign-in is already verified.
-        await onAuthorized({ ...grant, token: null });
+        updatedGrant = { ...grant, token: null };
         return renew();
       }).catch((cause: unknown) => {
         if (wasCancelled(cause)) throw cause;
@@ -76,14 +80,14 @@ export async function signMobileWalletTransaction(
       });
       if (!result.accounts.some(({ address }) =>
         typeof address === 'string' && normalizeMobileWalletBase64(address) === expectedAccount)) {
-        await onAuthorized({ ...grant, token: null });
+        updatedGrant = { ...grant, token: null };
         throw new Error('Select the connected account.');
       }
       const current = grantFrom(result, grant.address, grant.signInOrigin, grant.walletUri);
-      await onAuthorized(current);
+      updatedGrant = current;
 
       try {
-        const { signed_payloads } = await wallet.signTransactions({ payloads: [base64.encode(transaction)] });
+        const { signed_payloads } = await wallet.signTransactions({ payloads: [payload] });
         const signed = signed_payloads[0];
         if (signed_payloads.length !== 1 || typeof signed !== 'string' || signed.length === 0) {
           throw new Error('Wallet signature unavailable.');
@@ -92,16 +96,18 @@ export async function signMobileWalletTransaction(
       } catch (cause) {
         if (wasCancelled(cause)) throw cause;
         if (authorizationFailed(cause)) {
-          await onAuthorized({ ...current, token: null });
+          updatedGrant = { ...current, token: null };
           throw new Error('Wallet access expired. Retry.');
         }
         if (errorCode(cause) === -32601) throw new Error('Wallet can’t sign separately.');
         throw new Error('Wallet signature unavailable.');
       }
-    }, grant.walletUri === undefined ? undefined : { baseUri: grant.walletUri });
+    }, approvalSession(grant.walletUri));
   } catch (cause) {
     if (wasCancelled(cause)) throw new Error('Signing cancelled.');
     throw cause;
+  } finally {
+    if (updatedGrant !== null) await onAuthorized(updatedGrant);
   }
 }
 
