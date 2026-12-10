@@ -8,7 +8,7 @@ import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
 import { readAppConfig } from '@/config/appConfig';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
-  createSolanaSimulationDiagnostic, signedSolanaRpc, signedSolanaRpcBatch,
+  createSolanaSimulationDiagnostic, signedSolanaRpc, signedSolanaRpcBatch, type SignedRpcBatchResult,
 } from '@/integrations/api/signedSolanaRpc';
 
 import { phoenixClient } from './phoenixClient';
@@ -201,31 +201,47 @@ type SimulatedAccount = {
   readonly data: readonly [string, 'base64'];
 };
 
+type Simulation = {
+  readonly err: unknown;
+  readonly accounts?: readonly (SimulatedAccount | null)[];
+  readonly logs?: unknown;
+};
+
+export type PhoenixQuoteResponse = {
+  readonly context?: { readonly slot?: number };
+  readonly value: number | Simulation | null;
+};
+
+export function phoenixQuoteRequests(
+  transaction: Transaction,
+  accounts: readonly string[] = [],
+  minimumSlot?: number,
+) {
+  const context = { commitment: 'confirmed', ...(minimumSlot === undefined ? {} : { minContextSlot: minimumSlot }) };
+  return [
+    { method: 'getFeeForMessage', params: [base64.encode(transaction.serializeMessage()), context] },
+    { method: 'simulateTransaction', params: [
+      base64.encode(unsignedBytes(transaction)),
+      {
+        sigVerify: false, encoding: 'base64', ...context,
+        ...(accounts.length > 0 ? { accounts: { encoding: 'base64', addresses: accounts } } : {}),
+      },
+    ] },
+  ] as const;
+}
+
 export async function quotePhoenixTransaction(
   transaction: Transaction,
   input: PhoenixRpc,
   accounts: readonly string[] = [],
   minimumSlot?: number,
 ) {
-  type Simulation = {
-    readonly err: unknown;
-    readonly accounts?: readonly (SimulatedAccount | null)[];
-    readonly logs?: unknown;
-  };
-  const context = { commitment: 'confirmed', ...(minimumSlot === undefined ? {} : { minContextSlot: minimumSlot }) };
-  const [fee, simulation] = await signedSolanaRpcBatch<{ readonly value: number | Simulation | null }>({
-    ...input,
-    requests: [
-      { method: 'getFeeForMessage', params: [base64.encode(transaction.serializeMessage()), context] },
-      { method: 'simulateTransaction', params: [
-        base64.encode(unsignedBytes(transaction)),
-        {
-          sigVerify: false, encoding: 'base64', ...context,
-          ...(accounts.length > 0 ? { accounts: { encoding: 'base64', addresses: accounts } } : {}),
-        },
-      ] },
-    ],
-  });
+  return decodePhoenixQuote(await signedSolanaRpcBatch<PhoenixQuoteResponse>({
+    ...input, requests: phoenixQuoteRequests(transaction, accounts, minimumSlot),
+  }));
+}
+
+export function decodePhoenixQuote([fee, simulation]: readonly SignedRpcBatchResult<PhoenixQuoteResponse>[]) {
   if (fee?.ok === false) throw fee.error;
   if (simulation?.ok === false) throw simulation.error;
   const feeLamports = verifiedNetworkFee(fee?.value?.value);

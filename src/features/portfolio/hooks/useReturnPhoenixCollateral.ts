@@ -9,7 +9,8 @@ import { readPhoenixWithdrawableBaseUnits } from '@/integrations/perps/phoenix/p
 import { readPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
 import { PHOENIX_NETWORK_FEE_CAP_TEXT, withPhoenixAction } from '@/integrations/perps/phoenix/phoenixTransactions';
 import {
-  ensurePhoenixCollateralInWallet, fetchPhoenixWithdrawalTerms, PhoenixReleasePendingError,
+  ensurePhoenixCollateralInWallet, fetchPhoenixWithdrawalTerms, PhoenixReleasePendingError, warmPhoenixWithdrawalBlockhash,
+  type PhoenixWithdrawalBlockhash,
 } from '@/integrations/perps/phoenix/phoenixWithdrawal';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
 import { readTokenAccountRent, swapTokenAccountExists } from '@/integrations/solana/stablecoinSwapBalances';
@@ -103,6 +104,8 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
       const rent = walletExists ? 0n : await readTokenAccountRent(rpc);
       if (signal.aborted) return;
       const expiresAtMs = Date.now() + 45_000;
+      let warmedBlockhash: PhoenixWithdrawalBlockhash | null = null;
+      void warmPhoenixWithdrawalBlockhash(rpc).then((ready) => { warmedBlockhash = ready; });
       question.update({
         hero: { label: 'You receive', value: formatUsdcFigure(gross - terms.feeBaseUnits), unit: 'USDC', credit: true },
         rows: [
@@ -123,7 +126,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
         return ensurePhoenixCollateralInWallet(null, {
           ...rpc, account, apiOrigin, feePayer: account, mint, publicSigner: session.phoenixSigner,
           reviewedGross: gross, reviewedFeeBaseUnits: terms.feeBaseUnits, destinationRentLamports: rent,
-          reviewedUntilMs: expiresAtMs, approvedAtMs,
+          reviewedUntilMs: expiresAtMs, approvedAtMs, warmedBlockhash,
         });
       });
       stopTransferring();
