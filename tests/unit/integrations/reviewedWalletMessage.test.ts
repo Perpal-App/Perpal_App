@@ -17,6 +17,7 @@ const lookupTable = new AddressLookupTableAccount({
   state: { addresses: [destination], deactivationSlot: 2n ** 64n - 1n, lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0 },
 });
 const price = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0n });
+const limit = ComputeBudgetProgram.setComputeUnitLimit({ units: 420_000 });
 const transfer = SystemProgram.transfer({ fromPubkey: payer, toPubkey: destination, lamports: 100n });
 const assertions = new TransactionInstruction({
   programId: new PublicKey(LIGHTHOUSE_PROGRAM_ID),
@@ -39,6 +40,22 @@ describe('reviewed wallet message', () => {
       .toThrow(expect.objectContaining({ code: 'wallet_message_changed' }));
   });
 
+  it('verifies read-only guards around a fee-pinned two-signer transaction', () => {
+    const coSigner = key(7);
+    const second = SystemProgram.transfer({ fromPubkey: coSigner, toPubkey: destination, lamports: 25n });
+    const reviewed = compile([limit, price, transfer, second], 'legacy').serialize();
+    const guarded = compile([limit, price, assertions, transfer, second, assertions], 'legacy');
+    expect(assertReviewedWalletMessage(reviewed, guarded, true)).toBe(true);
+    for (const candidate of [
+      compile([limit, price, assertions, second, transfer, assertions], 'legacy'),
+      compile([ComputeBudgetProgram.setComputeUnitLimit({ units: 421_000 }), price, assertions, transfer, second], 'legacy'),
+      compile([limit, price, assertions, transfer], 'legacy'),
+    ]) {
+      expect(() => assertReviewedWalletMessage(reviewed, candidate, true))
+        .toThrow(expect.objectContaining({ code: 'wallet_message_changed' }));
+    }
+  });
+
   it('rejects changed amounts, priority fees, blockhashes, and unrelated instructions', () => {
     const reviewed = compile([price, transfer]).serialize();
     const rejected = [
@@ -46,7 +63,7 @@ describe('reviewed wallet message', () => {
       compile([ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1n }), transfer, assertions]),
       compile([price, transfer, assertions], 0, key(5).toBase58()),
       compile([price, transfer, assertions, transfer]),
-      compile([price, assertions, transfer]),
+      compile([limit, price, transfer, assertions]),
     ];
     for (const candidate of rejected) {
       expect(() => assertReviewedWalletMessage(reviewed, candidate, true))

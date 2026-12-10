@@ -39,11 +39,12 @@ export function assertReviewedWalletMessage(
   const changedInstructions: { index: number; program: string; opcode?: number }[] = [];
   let reviewedIndex = 0;
 
+  // Phantom can assert preconditions and postconditions. The approved instructions must still match in order.
   for (const [index, instruction] of after.instructions.entries()) {
     const opcode = instruction.data[0];
     if (sameInstruction(before.instructions[reviewedIndex], instruction)) {
       reviewedIndex += 1;
-    } else if (reviewedIndex === before.instructions.length && instruction.program === LIGHTHOUSE_PROGRAM_ID &&
+    } else if (instruction.program === LIGHTHOUSE_PROGRAM_ID &&
       instruction.data.length >= 3 && opcode !== undefined && lighthouseAssertions.has(opcode) &&
       instruction.accounts.length === 1 && instruction.accounts[0] !== undefined &&
       before.privileges.has(instruction.accounts[0])) {

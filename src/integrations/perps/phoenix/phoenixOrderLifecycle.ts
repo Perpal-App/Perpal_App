@@ -409,7 +409,7 @@ export async function submitPhoenixCommand(
       const signingStartedAt = performance.now();
       const result = await signAndSubmitPhoenixTransaction({
         operation: 'phoenix_order',
-        ...(order === undefined ? {} : { guardedFeeLimitLamports: reviewedFeeLamports ?? feeLamports }),
+        guardedFeeLimitLamports: feeLamports,
         feePayerAddress: input.feePayer,
         idempotencyKey,
         tradingOwnerAddress: delegatedOrder ? input.account : delegate ?? input.account,

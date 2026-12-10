@@ -1,7 +1,7 @@
 import { EMBER_PROGRAM_ADDRESS } from '@ellipsis-labs/rise';
 import { base64 } from '@scure/base';
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token';
-import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { ComputeBudgetProgram, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
 import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
@@ -18,6 +18,7 @@ import { PhoenixInsufficientSolError } from './phoenixOrderValidation';
 export const PHOENIX_NETWORK_FEE_CAP_LAMPORTS = 10_000n;
 export const PHOENIX_NETWORK_FEE_CAP_TEXT =
   `${formatAmount(amountFromBaseUnits(PHOENIX_NETWORK_FEE_CAP_LAMPORTS, 9))} SOL`;
+export const PHOENIX_MAX_COMPUTE_UNITS = 1_400_000;
 
 const inFlight = new Set<string>();
 
@@ -138,6 +139,16 @@ export async function phoenixBlockhashLifetime(input: PhoenixRpc) {
 
 export function unsignedBytes(transaction: Transaction): Uint8Array {
   return transaction.serialize({ requireAllSignatures: false, verifySignatures: false });
+}
+
+export function budgetPhoenixInstructions(instructions: readonly TransactionInstruction[], microLamports = 0n) {
+  // Set both values before approval, including zero, so the wallet does not insert its own budget.
+  const units = Math.min(PHOENIX_MAX_COMPUTE_UNITS, instructions.length * 200_000 + 20_000);
+  return [
+    ComputeBudgetProgram.setComputeUnitLimit({ units }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
+    ...instructions,
+  ];
 }
 
 export function assertReviewedInstructions(

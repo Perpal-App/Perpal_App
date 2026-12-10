@@ -1,4 +1,4 @@
-import { ComputeBudgetProgram, PublicKey, Transaction, type TransactionInstruction } from '@solana/web3.js';
+import { PublicKey, Transaction, type TransactionInstruction } from '@solana/web3.js';
 
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 
@@ -11,7 +11,8 @@ import { fetchFreshPhoenixPortfolio, type PhoenixPortfolioSnapshot } from './pho
 import { hasPhoenixOrderDepth, readPhoenixExecutionBook, type PhoenixOrderBook } from './phoenixPublicMarket';
 import { phoenixTraderRevision } from './phoenixTraderLive';
 import {
-  PHOENIX_NETWORK_FEE_CAP_LAMPORTS, PhoenixTransactionSimulationError, quotePhoenixTransaction,
+  budgetPhoenixInstructions, PHOENIX_MAX_COMPUTE_UNITS, PHOENIX_NETWORK_FEE_CAP_LAMPORTS,
+  PhoenixTransactionSimulationError, quotePhoenixTransaction,
   unsignedBytes, verifyPhoenixInstructions, type PhoenixRpc,
 } from './phoenixTransactions';
 
@@ -126,17 +127,7 @@ export async function quotePhoenixOrderTransaction(
   verifyPhoenixInstructions(instructions, allowedSigners);
   const priority = prepareWithPriority && (input.account === input.feePayer || input.feePayer === input.positionAuthority)
     ? await readPriorityFee(input, instructions) : 0n;
-  // A wallet can add its own priority price to an unsigned single-signer message.
-  const explicitPrice = priority > 0n || (input.account === input.feePayer && input.refundSigner === undefined);
-  // Pin the budget when pricing compute so wallet assertions cannot change the reviewed fee.
-  const units = Math.min(Number(MAX_COMPUTE_UNITS), instructions.length * 200_000 + 20_000);
-  const quotedInstructions = explicitPrice
-    ? [
-        ...(priority > 0n ? [ComputeBudgetProgram.setComputeUnitLimit({ units })] : []),
-        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priority }),
-        ...instructions,
-      ]
-    : instructions;
+  const quotedInstructions = budgetPhoenixInstructions(instructions, priority);
   const transaction = new Transaction({
     feePayer: new PublicKey(input.feePayer), recentBlockhash,
   }).add(...quotedInstructions);
@@ -170,10 +161,8 @@ export async function quotePhoenixOrderTransaction(
   return { unsignedTransaction, feeLamports, rentLamports, instructions: quotedInstructions };
 }
 
-// Mainnet's per-transaction maximum limits the fee even when the default compute limit is used.
-const MAX_COMPUTE_UNITS = 1_400_000n;
 const SINGLE_SIGNATURE_FEE = 5_000n;
-const MAX_MICROLAMPORTS = (PHOENIX_NETWORK_FEE_CAP_LAMPORTS - SINGLE_SIGNATURE_FEE) * 1_000_000n / MAX_COMPUTE_UNITS;
+const MAX_MICROLAMPORTS = (PHOENIX_NETWORK_FEE_CAP_LAMPORTS - SINGLE_SIGNATURE_FEE) * 1_000_000n / BigInt(PHOENIX_MAX_COMPUTE_UNITS);
 
 export function phoenixPriorityMicroLamports(fees: readonly number[]): bigint {
   const samples = fees.filter((fee) => Number.isSafeInteger(fee) && fee >= 0).sort((a, b) => a - b);

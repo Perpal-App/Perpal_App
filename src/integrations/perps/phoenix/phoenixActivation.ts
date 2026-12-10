@@ -9,12 +9,13 @@ import { readAppConfig } from '@/config/appConfig';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
 import { reconcilePendingTradeAction } from '@/integrations/perps/tradeActionRecovery';
 import { removePendingTradeAction, writePendingTradeAction } from '@/integrations/perps/tradeActionStorage';
+import { assertReviewedWalletMessage } from '@/integrations/solana/reviewedWalletMessage';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import { confirmSignature } from '@/integrations/solana/transactionConfirmation';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 import {
-  PHOENIX_NETWORK_FEE_CAP_LAMPORTS, assertReviewedInstructions, phoenixInstruction, phoenixNetworkFee,
+  budgetPhoenixInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixInstruction, phoenixNetworkFee,
   quotePhoenixTransaction, readPhoenixTraderRent, verifiedPhoenixClient, verifyPhoenixInstructions, withPhoenixAction, type PhoenixRpc,
 } from './phoenixTransactions';
 
@@ -48,16 +49,20 @@ export function submitPhoenixActivation(input: ActivationInput & {
     const status = await reconcilePendingTradeAction({ ...input, provider: 'phoenix' });
     if (status === 'pending' || status === 'indexing') return 'submitted';
 
-    const { request, built, instructions, transaction, lastValidBlockHeight, quote } = await prepareActivation(input);
+    const { request, built, transaction, lastValidBlockHeight, quote } = await prepareActivation(input);
     if (!quote.canPay) throw new Error('Add SOL for activation.');
     if (quote.rentLamports !== input.reviewed.rentLamports || quote.feeLamports !== input.reviewed.feeLamports) {
       throw new Error('Activation cost changed.');
     }
-    const simulated = await quotePhoenixTransaction(transaction, input, built.includeRegisterTrader ? [built.traderPda] : []);
-    if (simulated.feeLamports !== quote.feeLamports ||
-        (built.includeRegisterTrader && simulated.accountLamports[0] !== quote.rentLamports)) {
-      throw new Error('Activation cost changed.');
-    }
+    const rentAccounts = built.includeRegisterTrader ? [built.traderPda] : [];
+    const checkCosts = async (candidate: Transaction) => {
+      const simulated = await quotePhoenixTransaction(candidate, input, rentAccounts);
+      if (simulated.feeLamports !== quote.feeLamports ||
+          (built.includeRegisterTrader && simulated.accountLamports[0] !== quote.rentLamports)) {
+        throw new Error('Activation cost changed.');
+      }
+    };
+    await checkCosts(transaction);
 
     const signer = await input.publicSigner(built.traderOnboarder);
     if (input.signal?.aborted) throw new Error('Activation was cancelled.');
@@ -65,8 +70,10 @@ export function submitPhoenixActivation(input: ActivationInput & {
       ...input, method: 'isBlockhashValid', params: [transaction.recentBlockhash, { commitment: 'confirmed' }],
     });
     if (!blockhash.value || input.signal?.aborted) throw new Error('Review activation again.');
-    const signed = await signer.signTransaction(transaction);
-    assertReviewedInstructions(signed, input.owner, instructions);
+    const message = transaction.serializeMessage();
+    const allowGuards = signer.supportsLighthouseGuards === true;
+    const signed = await signer.signTransaction(transaction, allowGuards);
+    const guarded = assertReviewedWalletMessage(message, signed.compileMessage(), allowGuards);
     const payer = signed.signatures[0];
     const coSigner = signed.signatures[1];
     if (signed.signatures.length !== 2 || !signed.feePayer?.equals(new PublicKey(input.owner)) ||
@@ -75,6 +82,8 @@ export function submitPhoenixActivation(input: ActivationInput & {
         !signed.verifySignatures(false) || signed.recentBlockhash !== transaction.recentBlockhash) {
       throw new Error('Activation signature invalid.');
     }
+    // Verify the wallet signature above and simulate these exact bytes before Phoenix co-signs.
+    if (guarded) await checkCosts(signed);
     if (input.signal?.aborted) throw new Error('Activation was cancelled.');
     const signature = base58.encode(payer.signature);
     const signedTransactionBase64 = base64.encode(signed.serialize({ requireAllSignatures: false }));
@@ -173,7 +182,7 @@ async function prepareActivation(input: ActivationInput) {
   if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight <= 0) {
     throw new Error('Activation quote unavailable.');
   }
-  const transaction = new Transaction({ feePayer: owner, recentBlockhash }).add(...instructions);
+  const transaction = new Transaction({ feePayer: owner, recentBlockhash }).add(...budgetPhoenixInstructions(instructions));
   const [feeLamports, rentLamports, balance, permission] = await Promise.all([
     phoenixNetworkFee(transaction, input),
     built.includeRegisterTrader ? readPhoenixTraderRent(input, MAX_POSITIONS) : 0n,
@@ -193,7 +202,7 @@ async function prepareActivation(input: ActivationInput) {
   const quote = {
     owner: input.owner, rentLamports, feeLamports, canPay: BigInt(balance.value) >= rentLamports + feeLamports,
   } satisfies PhoenixActivationQuote;
-  return { request, built, instructions, transaction, lastValidBlockHeight, quote };
+  return { request, built, transaction, lastValidBlockHeight, quote };
 }
 
 function matchesInstruction(
@@ -228,7 +237,12 @@ async function activationRequest<T>(
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload), redirect: 'error', signal: abort.signal,
     });
-    if (!response.ok) throw new Error('Phoenix activation unavailable.');
+    if (!response.ok) {
+      console.warn('[Perpal Phoenix activation]', JSON.stringify({
+        stage: path === '/v1/exchange/build-register-ixs' ? 'build' : 'submit', status: response.status,
+      }));
+      throw new Error('Phoenix activation unavailable.');
+    }
     return schema.parse(await response.json());
   } catch {
     throw new Error('Phoenix activation unavailable.');

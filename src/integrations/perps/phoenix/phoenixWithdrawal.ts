@@ -18,7 +18,7 @@ import { readSubmittedTransactionStatus } from '@/integrations/solana/transactio
 import { getPhoenixWithdrawalInstructions } from './phoenixCollateralInstructions';
 import { fetchFreshPhoenixPortfolio } from './phoenixPortfolio';
 import {
-  assertReviewedInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, quotePhoenixTransaction, unsignedBytes,
+  assertReviewedInstructions, budgetPhoenixInstructions, PHOENIX_NETWORK_FEE_CAP_LAMPORTS, phoenixBlockhash, quotePhoenixTransaction, unsignedBytes,
   verifiedPhoenixClient, type PhoenixRpc,
 } from './phoenixTransactions';
 
@@ -149,9 +149,10 @@ export async function ensurePhoenixCollateralInWallet(
     if (!instructions.some((instruction) => instruction.keys.some(
       ({ pubkey, isWritable }) => isWritable && pubkey.toBase58() === exchange.keys.withdrawQueue,
     ))) throw new Error('The Phoenix transaction uses a different withdrawal queue.');
+    const reviewedInstructions = budgetPhoenixInstructions(instructions);
     const transaction = new Transaction({
       feePayer: new PublicKey(input.feePayer), recentBlockhash: blockhash,
-    }).add(...instructions);
+    }).add(...reviewedInstructions);
     const quote = await quotePhoenixTransaction(transaction, input);
     if (quote.feeLamports > PHOENIX_NETWORK_FEE_CAP_LAMPORTS) {
       throw new Error('Phoenix network fee changed. Review the release again.');
@@ -160,6 +161,7 @@ export async function ensurePhoenixCollateralInWallet(
     const idempotencyKey = Crypto.randomUUID();
     const result = await signAndSubmitPhoenixTransaction({
       operation: 'phoenix_release',
+      guardedFeeLimitLamports: quote.feeLamports,
       feePayerAddress: input.feePayer,
       idempotencyKey,
       requestSigner: input.signer,
@@ -168,7 +170,7 @@ export async function ensurePhoenixCollateralInWallet(
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       tradingOwnerAddress: input.account,
       unsignedTransaction: unsignedBytes(transaction),
-      verifyTransaction: (tx) => assertReviewedInstructions(tx, input.feePayer, instructions),
+      verifyTransaction: (tx) => assertReviewedInstructions(tx, input.feePayer, reviewedInstructions),
       onSigned: (signature, signedTransactionBase64) => {
         if (input.reviewedUntilMs !== undefined && Date.now() >= input.reviewedUntilMs) throw new Error('Review the return again.');
         return write(input.account, {
