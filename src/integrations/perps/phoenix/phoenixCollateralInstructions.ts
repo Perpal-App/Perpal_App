@@ -77,7 +77,7 @@ export async function getPhoenixWithdrawalInstructions(
       !matchesWritableAccount(withdraw, 6, new PublicKey(keys.globalVault)) ||
       !matchesWritableAccount(withdraw, 7, collateral.address) ||
       !matchesEmberAccounts(unwrap, owner, usdc, collateral) ||
-      unwrap?.data.equals(getEmberWithdrawEncoder().encode(input.amount)) !== true) {
+      unwrap?.data.equals(Buffer.from(getEmberWithdrawEncoder().encode(input.amount))) !== true) {
     throw new Error('The Phoenix withdrawal has unexpected token accounts.');
   }
   return instructions;
