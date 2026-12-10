@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { PrivyFooter } from '@/features/auth/components/AuthFormPrimitives';
+import { AuthLegalLinks, PrivyFooter } from '@/features/auth/components/AuthFormPrimitives';
 import { AuthMethodsForm } from '@/features/auth/components/AuthMethodsForm';
 import {
   usePrivyAuth,
@@ -183,7 +183,10 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
         onSocialLogin={(provider) => void handleSocialLogin(provider)}
         pending={pending}
       />
-      <PrivyFooter />
+      <View>
+        <AuthLegalLinks onOpenError={() => setMessage('Couldn’t open the PDF.')} />
+        <PrivyFooter />
+      </View>
     </View>
   );
 }

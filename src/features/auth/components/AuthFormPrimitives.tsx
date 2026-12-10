@@ -6,11 +6,34 @@ import {
   View,
 } from 'react-native';
 
-import { light, spacing, typography } from '@/theme/tokens';
+import { layout, light, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
 const PRIVY_BRAND_URL =
   'https://privy.io/?utm_source=module&utm_medium=module&utm_campaign=registration_module';
+
+const LEGAL_DOCUMENTS = [
+  { label: 'Terms of Use', url: 'https://www.perpal.xyz/legal/terms-of-use.pdf' },
+  { label: 'Privacy Policy', url: 'https://www.perpal.xyz/legal/privacy-policy.pdf' },
+] as const;
+
+export function AuthLegalLinks({ onOpenError }: { readonly onOpenError: () => void }) {
+  return (
+    <View style={styles.legalLinks}>
+      {LEGAL_DOCUMENTS.map(({ label, url }) => (
+        <Pressable
+          accessibilityHint="Opens a PDF in your browser"
+          accessibilityRole="link"
+          key={url}
+          onPress={() => void Linking.openURL(url).catch(onOpenError)}
+          style={styles.legalLink}
+        >
+          <Text style={[styles.footerText, styles.legalLabel]}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
 
 /** Privy's compact attribution footer, retained in every inline auth state. */
 export function PrivyFooter() {
@@ -32,6 +55,20 @@ export function PrivyFooter() {
 }
 
 const styles = StyleSheet.create({
+  legalLinks: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    columnGap: spacing.md,
+  },
+  legalLink: {
+    minHeight: layout.minTouchTarget,
+    minWidth: layout.minTouchTarget,
+    maxWidth: '100%',
+    justifyContent: 'center',
+  },
+  legalLabel: { textAlign: 'center', textDecorationLine: 'underline' },
   footer: {
     minHeight: dp(24),
     flexDirection: 'row',
