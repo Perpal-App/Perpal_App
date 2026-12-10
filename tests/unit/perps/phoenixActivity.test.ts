@@ -8,8 +8,13 @@ jest.mock('@ellipsis-labs/rise', () => ({
   get: jest.fn(),
   OrderHistoryResponseSchema: {},
   PhoenixHttpError: class extends Error {
-    constructor(readonly status: number, message: string, _code?: string, readonly retryAfterSeconds?: number) {
+    readonly status: number;
+    readonly retryAfterSeconds: number | undefined;
+
+    constructor(status: number, message: string, _code?: string, retryAfterSeconds?: number) {
       super(message);
+      this.status = status;
+      this.retryAfterSeconds = retryAfterSeconds;
     }
   },
   TradeHistoryV2ResponseSchema: {},

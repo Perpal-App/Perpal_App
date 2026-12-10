@@ -15,6 +15,7 @@ jest.mock('@/integrations/perps/tradeActionStorage', () => ({
   readPendingTradeAction: jest.fn(),
   removePendingTradeAction: jest.fn(),
 }));
+jest.mock('@/integrations/observability/tradeTiming', () => ({ logTradeTiming: jest.fn() }));
 
 const rpc = jest.mocked(signedSolanaRpc);
 const readPending = jest.mocked(readPendingTradeAction);

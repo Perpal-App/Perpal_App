@@ -1,10 +1,12 @@
+import { base58, base64 } from '@scure/base';
+import { ReadableStream } from 'node:stream/web';
+
 import {
   ProviderRouter,
   type ProviderEndpoint,
   type RouterOptions,
 } from '../../../workers/gateway/src/providerRouter';
 import { dispatchRpc } from '../../../workers/gateway/src/rpcDispatch';
-import { base58, base64 } from '@scure/base';
 
 const ENDPOINTS: readonly ProviderEndpoint[] = [
   { id: 'helius', url: 'https://helius.example' },
@@ -119,10 +121,16 @@ describe('dispatchRpc', () => {
 
   it('cancels a response body that stalls after successful headers', async () => {
     const cancel = jest.fn();
-    globalThis.fetch = jest.fn(async () => new Response(new ReadableStream({ cancel }))) as typeof fetch;
+    const response = new Response(null);
+    const body = new ReadableStream<Uint8Array>({ cancel });
+    Object.defineProperty(response, 'body', { value: body });
+    const fetchMock = jest.fn(async () => response);
+    globalThis.fetch = fetchMock as typeof fetch;
     const router = new ProviderRouter(ENDPOINTS.slice(0, 1), { ...OPTIONS, timeoutMs: 25 });
     await expect(dispatchRpc(router, '{"jsonrpc":"2.0","id":1,"method":"getSlot"}', 'read')).rejects.toBeDefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(cancel).toHaveBeenCalledTimes(1);
+    expect(body.locked).toBe(false);
     expect(router.snapshot()[0]?.inFlight).toBe(0);
   });
 

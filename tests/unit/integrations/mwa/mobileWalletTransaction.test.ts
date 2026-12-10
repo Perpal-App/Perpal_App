@@ -4,7 +4,13 @@ import { base58, base64, base64urlnopad } from '@scure/base';
 import { signMobileWalletTransaction } from '@/integrations/mwa/mobileWallet.android';
 import type { MobileWalletGrant } from '@/integrations/mwa/mobileWalletGrant';
 
-jest.mock('react-native', () => ({ TurboModuleRegistry: { get: () => ({}) } }));
+jest.mock('react-native/Libraries/TurboModule/TurboModuleRegistry', () => {
+  const registry = jest.requireActual('react-native/Libraries/TurboModule/TurboModuleRegistry');
+  return {
+    ...registry,
+    get: (name: string) => name === 'SolanaMobileWalletAdapter' ? {} : registry.get(name),
+  };
+});
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 jest.mock('@/config/appConfig', () => ({
   readAppConfig: () => ({ ok: true, value: { mobileWalletOrigin: 'https://perpal.example' } }),
@@ -52,7 +58,7 @@ beforeEach(() => {
 
 it('reuses the wallet authorization silently and requests exactly one transaction signature', async () => {
   await expect(signMobileWalletTransaction(grant, transaction, save)).resolves.toEqual(signed);
-  expect(transact).toHaveBeenCalledWith(expect.any(Function), { baseUri: grant.walletUri });
+  expect(transact).toHaveBeenCalledWith(expect.any(Function), { baseUri: grant.walletUri, closeAfterApproval: true });
   expect(wallet.authorize).toHaveBeenCalledTimes(1);
   expect(wallet.authorize.mock.calls[0]?.[0]).toEqual({
     chain: 'solana:mainnet', identity: expect.any(Object), auth_token: grant.token,
@@ -69,7 +75,8 @@ it('renews an expired token in the same wallet handoff without another sign-in m
   expect(wallet.authorize.mock.calls[1]?.[0]).toEqual({
     addresses: [base64.encode(publicKey)], chain: 'solana:mainnet', identity: expect.any(Object),
   });
-  expect(save.mock.calls.map(([saved]) => saved.token)).toEqual([null, authorization.auth_token]);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith({ ...grant, token: authorization.auth_token });
   expect(wallet.signMessages).not.toHaveBeenCalled();
   expect(wallet.signTransactions).toHaveBeenCalledTimes(1);
 });

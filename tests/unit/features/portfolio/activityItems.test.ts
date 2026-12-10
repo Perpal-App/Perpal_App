@@ -2,6 +2,10 @@ import { fallbackTradeHistory, mergeActivity } from '@/features/portfolio/compon
 import type { SolanaWalletActivity } from '@/integrations/solana/solanaWalletActivity';
 import type { InAppNotification } from '@/storage/inAppNotifications';
 
+jest.mock('react-native-mmkv', () => ({
+  createMMKV: jest.requireActual('react-native-mmkv/lib/createMMKV/createMockMMKV').createMockMMKV,
+}));
+
 it('shows local trades and confirmed market orders during an outage and deduplicates indexed fills', () => {
   const trade: InAppNotification = {
     createdAtMs: 12,
@@ -141,7 +145,7 @@ describe('mergeActivity', () => {
     }, []);
 
     expect(items).toEqual([expect.objectContaining({
-      id: 'order:2:20',
+      id: 'order:SOL:2:20',
       kind: 'trade',
       title: 'Buy SOL order cancelled',
     })]);

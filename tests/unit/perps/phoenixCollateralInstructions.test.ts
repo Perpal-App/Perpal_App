@@ -1,5 +1,5 @@
 /** @jest-environment-options {"customExportConditions":["node","node-addons"]} */
-import { EMBER_PROGRAM_ADDRESS, USDC_MINT_ADDRESS } from '@ellipsis-labs/rise';
+import { EMBER_PROGRAM_ADDRESS, getEmberWithdrawEncoder, getWithdrawFundsEncoder, USDC_MINT_ADDRESS } from '@ellipsis-labs/rise';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { Keypair, PublicKey, TransactionInstruction } from '@solana/web3.js';
 
@@ -9,10 +9,6 @@ import {
 } from '@/integrations/perps/phoenix/phoenixCollateralInstructions';
 import { verifiedPhoenixClient } from '@/integrations/perps/phoenix/phoenixTransactions';
 
-jest.mock('@ellipsis-labs/rise', () => ({
-  EMBER_PROGRAM_ADDRESS: '11111111111111111111111111111111',
-  USDC_MINT_ADDRESS: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-}));
 jest.mock('@/integrations/perps/phoenix/phoenixTransactions', () => ({
   phoenixInstruction: (instruction: TransactionInstruction) => instruction,
   verifiedPhoenixClient: jest.fn(),
@@ -48,7 +44,9 @@ function fixture() {
   const wrap = instruction(ember, [owner, ember, usdcMint, collateralMint, usdcAta, collateralAta]);
   const deposit = instruction(phoenix, [phoenix, phoenix, phoenix, owner, collateralAta, phoenix, globalVault]);
   const withdraw = instruction(phoenix, [phoenix, phoenix, phoenix, owner, phoenix, phoenix, globalVault, collateralAta]);
-  const unwrap = instruction(ember, [owner, ember, collateralMint, usdcMint, collateralAta, usdcAta]);
+  withdraw.data = Buffer.from(getWithdrawFundsEncoder().encode(input.amount));
+  const unwrap = instruction(ember, [owner, ember, usdcMint, collateralMint, usdcAta, collateralAta]);
+  unwrap.data = Buffer.from(getEmberWithdrawEncoder().encode(input.amount));
   const depositInstructions = [setup, wrap, deposit];
   const withdrawalInstructions = [setup, setup, setup, withdraw, unwrap];
   jest.mocked(verifiedPhoenixClient).mockResolvedValue({

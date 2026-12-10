@@ -193,7 +193,11 @@ it('prices and simulates the same reviewed transaction in one signed batch', asy
   ]);
 
   await expect(quotePhoenixTransaction(tx, rpc, [to.toBase58()]))
-    .resolves.toEqual({ feeLamports: 5_000n, accountLamports: [12n] });
+    .resolves.toEqual({
+      feeLamports: 5_000n,
+      accountLamports: [12n],
+      accounts: [{ lamports: 12 }],
+    });
   expect(batch).toHaveBeenCalledTimes(1);
   expect(batch).toHaveBeenCalledWith({
     ...rpc,
