@@ -48,15 +48,18 @@ function checkpoint(skipBroadcastPreflight = false) {
 beforeEach(() => jest.resetAllMocks());
 
 it('validates before signing, then checkpoints before broadcasting without duplicate preflight', async () => {
-  const validateBeforeSigning = jest.fn(async () => {});
+  const lifetime = { blockhash: wallet.publicKey.toBase58(), lastValidBlockHeight: 42 };
+  const validateBeforeSigning = jest.fn(async () => lifetime);
   const signTransaction = jest.fn(async (tx: VersionedTransaction) => {
     expect(validateBeforeSigning).toHaveBeenCalledTimes(1);
+    expect(tx.message.recentBlockhash).toBe(lifetime.blockhash);
     tx.sign([wallet]);
     return tx;
   });
-  const onSigned = jest.fn(async (_signature: string, _bytes: string) => {});
-  rpc.mockResolvedValueOnce({ value: true }).mockImplementationOnce(async ({ params }) => {
-    const [signature, bytes] = onSigned.mock.calls[0] ?? [];
+  const onSigned = jest.fn(async (_signature: string, _bytes: string, _lastValidBlockHeight: number) => {});
+  rpc.mockImplementationOnce(async ({ params }) => {
+    const [signature, bytes, lastValidBlockHeight] = onSigned.mock.calls[0] ?? [];
+    expect(lastValidBlockHeight).toBe(lifetime.lastValidBlockHeight);
     expect(params).toEqual([bytes, {
       encoding: 'base64', preflightCommitment: 'confirmed', skipPreflight: true,
     }]);
@@ -68,7 +71,7 @@ it('validates before signing, then checkpoints before broadcasting without dupli
     onSigned, validateBeforeSigning, waitForConfirmation: false, providerMaxRetries: null,
   })).resolves.toMatchObject({ status: 'submitted' });
   expect(signTransaction).toHaveBeenCalledTimes(1);
-  expect(rpc.mock.calls.map(([request]) => request.method)).toEqual(['isBlockhashValid', 'sendTransaction']);
+  expect(rpc.mock.calls.map(([request]) => request.method)).toEqual(['sendTransaction']);
 });
 
 it('checks the recent status cache without rebroadcasting during active relay', async () => {

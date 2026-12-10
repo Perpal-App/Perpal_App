@@ -236,7 +236,8 @@ export async function readDigestLedger(input: {
         const slot = integer(tx.slot);
         if (atMs < startAtMs) continue;
         const decoded = decodeTransaction(tx, snapshots, input);
-        if (decoded.entry.kind === 'swap' && slot <= oldest) swapTimes.push(atMs);
+        // These transactions are already finalized. Snapshot slots bound balance reconstruction only.
+        if (decoded.entry.kind === 'swap') swapTimes.push(atMs);
         for (const bucket of decoded.buckets) {
           const snapshot = snapshots.get(bucket.owner)?.get(bucket.program);
           if (snapshot === undefined) throw new Error('Unknown wallet balance source.');

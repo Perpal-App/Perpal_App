@@ -23,6 +23,11 @@ export type VersionedTransactionAuthority = {
   ) => Promise<VersionedTransaction>;
 };
 
+export type VersionedBlockhashLifetime = {
+  readonly blockhash: string;
+  readonly lastValidBlockHeight: number;
+};
+
 export async function signAndSubmitVersionedTransaction(input: {
   readonly idempotencyKey: string;
   readonly owner: string;
@@ -32,7 +37,7 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly signer: GatewayRequestSigner;
   readonly transactionAuthority: VersionedTransactionAuthority | Promise<VersionedTransactionAuthority>;
   readonly transaction: VersionedTransaction;
-  readonly validateBeforeSigning: () => Promise<void>;
+  readonly validateBeforeSigning: () => Promise<VersionedBlockhashLifetime>;
   readonly waitForConfirmation?: boolean;
   /** Null uses the RPC node's default rebroadcasts through blockhash expiry. */
   readonly providerMaxRetries?: number | null;
@@ -40,26 +45,19 @@ export async function signAndSubmitVersionedTransaction(input: {
   readonly onSigned: (
     signature: string,
     signedTransactionBase64: string,
+    lastValidBlockHeight: number,
   ) => Promise<void>;
 }): Promise<SubmittedTransactionResult> {
-  const operation = input.operationLabel ?? 'stablecoin conversion';
   const owner = new PublicKey(input.owner);
-  const [authority, valid] = await Promise.all([
+  const [authority, lifetime] = await Promise.all([
     input.transactionAuthority,
-    isBlockhashValid(input.transaction.message.recentBlockhash, input.rpcUrl, input.signer),
     input.validateBeforeSigning(),
   ]);
   assertTransactionAuthority(input.transaction, owner, authority.publicKey, true);
 
-  if (!valid) {
-    throw new TransactionSigningError(
-      `The ${operation} expired. Prepare it again.`,
-      'blockhash_expired',
-    );
-  }
-
-  const message = input.transaction.message.serialize();
   const unsigned = clone(input.transaction);
+  unsigned.message.recentBlockhash = lifetime.blockhash;
+  const message = unsigned.message.serialize();
   const signed = await authority.signTransaction(unsigned);
   const signedMessage = signed.message.serialize();
   const signature = signed.signatures[0];
@@ -79,7 +77,7 @@ export async function signAndSubmitVersionedTransaction(input: {
 
   const expectedSignature = base58.encode(signature);
   const signedTransactionBase64 = base64.encode(signed.serialize());
-  await input.onSigned(expectedSignature, signedTransactionBase64);
+  await input.onSigned(expectedSignature, signedTransactionBase64, lifetime.lastValidBlockHeight);
   // The signed message matches the one that passed local validation and pre-sign simulation.
   return sendVerifiedVersionedTransaction({
     ...input, expectedSignature, signedTransactionBase64, skipBroadcastPreflight: true,

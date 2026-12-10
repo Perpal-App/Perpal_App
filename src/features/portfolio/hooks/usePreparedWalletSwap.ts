@@ -101,10 +101,7 @@ export function usePreparedWalletSwap({
       try {
         const options = { ...preparation, signal: attempt.signal };
         const plan = mode === 'max'
-          ? await prepareMaximumWalletStablecoinSwap({
-              ...options,
-              ...(previous === null ? {} : { preferredAmountBaseUnits: previous.amountBaseUnits }),
-            })
+          ? await prepareMaximumWalletStablecoinSwap(options)
           : await prepareWalletStablecoinSwap({ ...options, amountBaseUnits });
         if (controller.signal.aborted) return;
         if (plan.expiresAtMs <= Date.now()) {

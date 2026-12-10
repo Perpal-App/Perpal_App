@@ -39,7 +39,7 @@ export async function handlePortfolioDigest(input: {
   const activityEndAtMs = Date.now();
   const endAtMs = Math.floor((activityEndAtMs - 120_000) / DIGEST_HOUR_MS) * DIGEST_HOUR_MS;
   const startAtMs = endAtMs - DIGEST_WINDOW_MS;
-  const cacheKey = `digest:v6:${endAtMs}:${input.bodyHash}`;
+  const cacheKey = `digest:v7:${endAtMs}:${input.bodyHash}`;
   const lockKey = 'digest:in-flight';
   try {
     const cached = await input.state.get(cacheKey);

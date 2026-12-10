@@ -7,7 +7,7 @@ import {
   parsePortfolioDigest, PORTFOLIO_DIGEST_OPERATION, PORTFOLIO_DIGEST_PATH, type PortfolioDigest,
 } from '@/integrations/solana/portfolioDigestProtocol';
 
-const REUSE_MS = 2 * 60_000;
+export const DIGEST_REUSE_MS = 2 * 60_000;
 const MAX_CACHE_AGE_MS = 24 * 60 * 60_000;
 const HANDOFF_MS = 1_500;
 const COVERAGE_ORDER = { unavailable: 0, partial_spot: 1, spot_only: 2, complete: 3 } as const;
@@ -46,7 +46,7 @@ export function readCachedPortfolioDigest(request: DigestRequest | null): Portfo
 export function hasFreshPortfolioDigest(request: DigestRequest): boolean {
   const cached = readCachedPortfolioDigest(request);
   return cached !== null && (cached.coverage === 'complete' || cached.coverage === 'spot_only') &&
-    cached.performanceUsdUnits !== null && Date.now() - cached.updatedAtMs < REUSE_MS &&
+    cached.performanceUsdUnits !== null && Date.now() - cached.updatedAtMs < DIGEST_REUSE_MS &&
     (reports.get(request.signer)?.activityRevision ?? 0) >= (request.activityRevision ?? 0);
 }
 
@@ -54,13 +54,18 @@ export function preferPortfolioDigest(cached: PortfolioDigest | null, next: Port
   if (cached === null || next === null) return next ?? cached;
   if (next.updatedAtMs < cached.updatedAtMs) return cached;
   const sameWindow = cached.startAtMs === next.startAtMs && cached.endAtMs === next.endAtMs;
-  const keepValuation = next.performanceUsdUnits === null ||
-    (sameWindow && COVERAGE_ORDER[next.coverage] < COVERAGE_ORDER[cached.coverage]);
-  if (!keepValuation) return next;
+  if (!sameWindow) {
+    return next.performanceUsdUnits === null && next.completedPerps == null && next.completedSwaps == null
+      ? cached : next;
+  }
+  const valuation = COVERAGE_ORDER[next.coverage] < COVERAGE_ORDER[cached.coverage] ||
+    (next.performanceUsdUnits === null && cached.performanceUsdUnits !== null) ? cached : next;
+  const completedPerps = next.completedPerps ?? cached.completedPerps;
+  const completedSwaps = next.completedSwaps ?? cached.completedSwaps;
   return {
-    ...cached,
-    ...(next.completedPerps == null ? {} : { completedPerps: next.completedPerps }),
-    ...(next.completedSwaps == null ? {} : { completedSwaps: next.completedSwaps }),
+    ...valuation,
+    ...(completedPerps == null ? {} : { completedPerps }),
+    ...(completedSwaps == null ? {} : { completedSwaps }),
   };
 }
 
@@ -90,9 +95,12 @@ export function retainPortfolioDigest(request: DigestRequest) {
   const retained = read;
   clearTimeout(retained.cancellation);
   retained.readers += 1;
+  let released = false;
   return {
     promise: retained.promise,
     release: () => {
+      if (released) return;
+      released = true;
       retained.readers -= 1;
       if (retained.readers !== 0 || pending.get(signer) !== retained) return;
       // Portfolio can blur before Analysis mounts. Let it take over the same request.
@@ -110,6 +118,7 @@ async function fetchPortfolioDigest(request: DigestRequest, signal: AbortSignal)
     owner,
     trader: await client.pda.getTraderAddress({ authority: owner as Authority, traderPdaIndex: 0, subaccountIndex: 0 }),
   })));
+  if (signal.aborted) throw new Error('Portfolio digest request was cancelled.');
   const payload = await postSignedGatewayRequest<unknown>({
     body: { wallets, ...(Date.now() - activityRevision < 120_000 && activityRevision > 0 ? { activityRevision } : {}) },
     cluster: config.cluster, operation: PORTFOLIO_DIGEST_OPERATION, signer,
@@ -117,9 +126,9 @@ async function fetchPortfolioDigest(request: DigestRequest, signal: AbortSignal)
   });
   if (signal.aborted) throw new Error('Portfolio digest request was cancelled.');
   const report = parsePortfolioDigest(payload);
-  const preferred = preferPortfolioDigest(readCachedPortfolioDigest(request), report);
-  if (preferred !== null && preferred.performanceUsdUnits !== null) {
-    reports.set(signer, { activityRevision, scope, report: preferred });
-  }
+  const previous = reports.get(signer);
+  if (previous?.scope === scope && previous.activityRevision > activityRevision) return report;
+  const preferred = preferPortfolioDigest(readCachedPortfolioDigest(request), report) ?? report;
+  reports.set(signer, { activityRevision, scope, report: preferred });
   return report;
 }

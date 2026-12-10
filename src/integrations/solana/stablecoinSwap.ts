@@ -70,6 +70,7 @@ export { hasValidSwapRouteWeights } from '@/integrations/solana/stablecoinSwapBu
 
 export async function prepareStablecoinSwap(
   input: PrepareSwapInput,
+  verifiedAccounts?: Awaited<ReturnType<typeof readStablecoinSwapAccounts>>,
 ): Promise<StablecoinSwapPlan> {
   validateSwapIntent(input);
   const owner = publicKey(input.owner);
@@ -79,7 +80,7 @@ export async function prepareStablecoinSwap(
   const outputDecimals = input.outputDecimals ?? swapAssetDecimals(input.outputSymbol as SwapAsset);
   const [{ inputTerms, outputTerms, inputTokenAccount, outputTokenAccount, solBalanceLamports },
     { response, lookupTables, quoteRequestedAtMs }] = await Promise.all([
-    readSwapAccounts(input, inputDecimals, outputDecimals),
+    verifiedAccounts ?? readStablecoinSwapAccounts(input),
     requestSwapBuild(input),
   ]);
   if (solBalanceLamports === 0n) throw new StablecoinSwapError('Add SOL for the fee.', 'insufficient_sol');
@@ -103,7 +104,11 @@ export async function prepareStablecoinSwap(
     owner,
     response,
   });
-  const previewTransaction = buildTransaction(decoded, lookupTables, owner, MAX_COMPUTE_UNITS);
+  // Measure compute without charging the temporary maximum compute limit at the route's priority price.
+  const previewTransaction = buildTransaction({
+    ...decoded,
+    instructions: decoded.instructions.filter(({ programId }) => !programId.equals(ComputeBudgetProgram.programId)),
+  }, lookupTables, owner, MAX_COMPUTE_UNITS);
   const previewBytes = serializeSwapPreview(previewTransaction);
   const [rent, previewFee, feePayerRentMinimumLamports] = await Promise.all([
     resolveSwapRent({
@@ -198,7 +203,9 @@ export async function prepareStablecoinSwap(
   };
 }
 
-async function readSwapAccounts(input: PrepareSwapInput, inputDecimals: number, outputDecimals: number) {
+export async function readStablecoinSwapAccounts(input: Omit<PrepareSwapInput, 'amountBaseUnits'>) {
+  const inputDecimals = input.inputDecimals ?? swapAssetDecimals(input.inputSymbol as SwapAsset);
+  const outputDecimals = input.outputDecimals ?? swapAssetDecimals(input.outputSymbol as SwapAsset);
   const [inputTerms, outputTerms] = await verifySwapPairMints({
     ...input,
     from: { mint: input.inputMint, decimals: inputDecimals },

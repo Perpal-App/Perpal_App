@@ -15,10 +15,9 @@ import {
   assertSwapSimulationSuccess,
   MAX_SWAP_NETWORK_FEE_LAMPORTS,
   prepareStablecoinSwap,
+  readStablecoinSwapAccounts,
 } from '@/integrations/solana/stablecoinSwap';
 import {
-  readNativeSolBalance,
-  readSwapAssetBalance,
   readSwapSubmissionAccounts,
   readTokenAccountRent,
 } from '@/integrations/solana/stablecoinSwapBalances';
@@ -27,16 +26,16 @@ import {
   type StablecoinSwapPlan,
   type SwapAmountMode,
   type SwapToken,
-  type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
+import { isSwapMint } from '@/integrations/solana/swapExitQuoteProtocol';
 import type { SubmittedTransactionResult } from '@/integrations/solana/signedLegacyTransaction';
 import {
   signAndSubmitVersionedTransaction,
+  type VersionedBlockhashLifetime,
   type VersionedTransactionAuthority,
 } from '@/integrations/solana/signedVersionedTransaction';
 
 export const WALLET_SWAP_PLAN_TTL_MS = 30_000;
-const MAX_PREPARATION_ATTEMPTS = 4;
 
 export type { SwapAsset } from '@/integrations/solana/stablecoinSwapTypes';
 export { swapAssetDecimals } from '@/integrations/solana/stablecoinSwapTypes';
@@ -76,55 +75,24 @@ export async function prepareWalletStablecoinSwap(
 }
 
 export async function prepareMaximumWalletStablecoinSwap(
-  input: PreparationInput & { readonly preferredAmountBaseUnits?: bigint },
+  input: PreparationInput,
 ): Promise<WalletStablecoinSwapPlan> {
-  const rpc = { owner: input.owner, rpcUrl: input.rpcUrl, signer: input.requestSigner, signal: input.signal };
-  if (input.from.mint !== NATIVE_MINT.toBase58()) {
-    const sourceBalance = await readSwapAssetBalance({ ...rpc, token: input.from });
-    if (sourceBalance <= 0n) throw insufficientSource(input.from.symbol);
-    return prepareAmount(input, sourceBalance, 'max');
-  }
-
-  async function conservativeAmount(): Promise<bigint> {
-    const [sourceBalance, tokenAccountRent] = await Promise.all([
-      readNativeSolBalance(rpc),
-      readTokenAccountRent(rpc),
+  const intent = swapIntent(input);
+  const accounts = await readStablecoinSwapAccounts(intent);
+  const nativeInput = input.from.mint === NATIVE_MINT.toBase58();
+  let amount = accounts.inputTokenAccount.amountBaseUnits;
+  if (nativeInput) {
+    const rpc = { rpcUrl: input.rpcUrl, signer: input.requestSigner, signal: input.signal };
+    const [wrappedRent, outputRent] = await Promise.all([
+      accounts.inputTokenAccount.exists ? 0n : readTokenAccountRent(rpc, accounts.inputTerms.accountBytes),
+      accounts.outputTokenAccount.exists ? 0n : readTokenAccountRent(rpc, accounts.outputTerms.accountBytes),
     ]);
-    const initialReserve = MAX_SWAP_NETWORK_FEE_LAMPORTS + tokenAccountRent * 2n;
-    if (sourceBalance <= initialReserve) throw insufficientSource('SOL');
-    return sourceBalance - initialReserve;
+    // Reserve the allowed fee and just the rent required by this pair before asking Jupiter for a route.
+    amount = accounts.solBalanceLamports - wrappedRent - outputRent - MAX_SWAP_NETWORK_FEE_LAMPORTS;
+    if (amount <= 0n) throw new StablecoinSwapError('Not enough SOL for fees and rent.', 'insufficient_sol');
   }
-
-  const preferred = input.preferredAmountBaseUnits;
-  let usingPreferred = preferred !== undefined && preferred > 0n;
-  let amount = usingPreferred && preferred !== undefined ? preferred : await conservativeAmount();
-  for (let attempt = 0; attempt < MAX_PREPARATION_ATTEMPTS; attempt += 1) {
-    let plan: WalletStablecoinSwapPlan;
-    try {
-      plan = await prepareAmount(input, amount, 'max');
-    } catch (error) {
-      // A refreshed route can cost more. Recalculate the reserve from live data in that case.
-      if (!usingPreferred || !(error instanceof StablecoinSwapError) ||
-        (error.code !== 'insufficient_sol' && error.code !== 'insufficient_balance')) throw error;
-      usingPreferred = false;
-      amount = await conservativeAmount();
-      attempt -= 1;
-      continue;
-    }
-    usingPreferred = false;
-    const nextAmount =
-      plan.swap.solBalanceLamports -
-      plan.swap.feeLamports -
-      plan.swap.rentLamports;
-    if (nextAmount <= 0n) throw insufficientSource('SOL');
-    if (nextAmount === amount) return plan;
-    amount = nextAmount;
-  }
-
-  throw new StablecoinSwapError(
-    'Max changed. Try again.',
-    'max_unstable',
-  );
+  if (amount <= 0n) throw insufficientSource(input.from.symbol);
+  return prepareAmount(input, amount, 'max', accounts);
 }
 
 export async function submitWalletStablecoinSwap(input: {
@@ -138,13 +106,9 @@ export async function submitWalletStablecoinSwap(input: {
   if (Date.now() >= plan.expiresAtMs) throw expiredQuote();
   assertStablecoinSwapTransactionUnchanged(plan.swap);
 
-  const authority = beforeQuoteExpires(plan.expiresAtMs, input.transactionAuthority).then((resolved) => {
+  const authority = input.transactionAuthority().then((resolved) => {
     assertAuthority(plan, input.requestSigner, resolved);
-    return {
-      publicKey: resolved.publicKey,
-      signTransaction: (transaction: Parameters<VersionedTransactionAuthority['signTransaction']>[0]) =>
-        beforeQuoteExpires(plan.expiresAtMs, () => resolved.signTransaction(transaction)),
-    };
+    return resolved;
   });
 
   let signedSignature: string | null = null;
@@ -153,7 +117,7 @@ export async function submitWalletStablecoinSwap(input: {
   try {
     const result = await signAndSubmitVersionedTransaction({
       idempotencyKey: plan.idempotencyKey,
-      onSigned: async (signature, signedTransactionBase64) => {
+      onSigned: async (signature, signedTransactionBase64, lastValidBlockHeight) => {
         const verifiedAtMs = performance.now();
         signedAtMs = verifiedAtMs;
         await writePendingTradeAction({
@@ -161,7 +125,7 @@ export async function submitWalletStablecoinSwap(input: {
           expiresAtMs: plan.expiresAtMs,
           idempotencyKey: plan.idempotencyKey,
           kind: 'conversion',
-          lastValidBlockHeight: plan.swap.lastValidBlockHeight,
+          lastValidBlockHeight,
           owner: plan.owner,
           provider: 'wallet',
           signature,
@@ -181,7 +145,7 @@ export async function submitWalletStablecoinSwap(input: {
       submissionTimeoutMs: 5_000,
       transaction: plan.swap.transaction,
       transactionAuthority: authority,
-      validateBeforeSigning: () => beforeQuoteExpires(plan.expiresAtMs, () => verifySwapForSigning(input)),
+      validateBeforeSigning: () => verifySwapForSigning(input),
       waitForConfirmation: false,
     });
     acknowledged = result.status === 'submitted';
@@ -203,67 +167,54 @@ async function verifySwapForSigning(input: {
   readonly plan: WalletStablecoinSwapPlan;
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
-}): Promise<void> {
+}): Promise<VersionedBlockhashLifetime> {
   const { plan } = input;
   const rpc = { rpcUrl: input.rpcUrl, signer: input.requestSigner };
-  const [accounts, blockHeight, simulation] = await Promise.all([
+  const [accounts, simulation] = await Promise.all([
     readSwapSubmissionAccounts({
       ...rpc, owner: plan.owner,
       from: { mint: plan.swap.inputMint, program: plan.swap.inputTokenProgram },
       to: { mint: plan.swap.outputMint, program: plan.swap.outputTokenProgram },
     }),
-    signedSolanaRpc<number>({
-      ...rpc, method: 'getBlockHeight', params: [{ commitment: 'confirmed' }],
-    }),
-    signedSolanaRpc<{ readonly value: { readonly err: unknown } }>({
+    signedSolanaRpc<{ readonly value: {
+      readonly err: unknown;
+      readonly replacementBlockhash: VersionedBlockhashLifetime | null;
+    } }>({
       ...rpc,
       method: 'simulateTransaction',
       params: [
         base64.encode(plan.swap.transaction.serialize()),
-        { commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: false, sigVerify: false },
+        { commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: true, sigVerify: false },
       ],
       timeoutMs: 5_000,
       logSimulationFailure: false,
     }),
   ]);
+  if (Date.now() >= plan.expiresAtMs) throw expiredQuote();
   const { from, to, solBalance } = accounts;
-  const usesMaxSol = plan.amountMode === 'max' && plan.from.mint === NATIVE_MINT.toBase58();
+  const nativeInput = plan.from.mint === NATIVE_MINT.toBase58();
+  const nativeOutput = plan.to.mint === NATIVE_MINT.toBase58();
+  if (!nativeInput && from.amountBaseUnits < plan.amountBaseUnits) throw insufficientSource(plan.from.symbol);
   if (
-    !sameSnapshot(from, plan.swap.inputTokenAccount) ||
-    !sameSnapshot(to, plan.swap.outputTokenAccount) ||
-    (usesMaxSol && solBalance !== plan.swap.solBalanceLamports) ||
-    !Number.isSafeInteger(blockHeight) || blockHeight < 0 ||
-    blockHeight > plan.swap.lastValidBlockHeight
+    (plan.swap.outputTokenAccount.exists && !to.exists) ||
+    (nativeInput && (from.amountBaseUnits !== 0n || from.lamports < plan.swap.inputTokenAccount.lamports)) ||
+    (nativeOutput && (to.amountBaseUnits !== 0n || to.lamports < plan.swap.outputTokenAccount.lamports))
   ) {
     throw stalePlan('Wallet state changed. Review a fresh swap.');
   }
-  const nativeInput = plan.from.mint === NATIVE_MINT.toBase58();
-  if (!nativeInput && from.amountBaseUnits < plan.amountBaseUnits) throw insufficientSource(plan.from.symbol);
   assertStablecoinSwapSolFunding(plan.swap.feeLamports, solBalance, plan.swap.rentLamports,
     nativeInput ? plan.amountBaseUnits : 0n, {
       minimumRentLamports: plan.swap.feePayerRentMinimumLamports,
       creditedLamports: plan.swap.refundableRentLamports +
-        (plan.to.mint === NATIVE_MINT.toBase58() ? plan.swap.minimumOutputBaseUnits : 0n),
+        (nativeOutput ? plan.swap.minimumOutputBaseUnits : 0n),
     });
   assertSwapSimulationSuccess(plan.swap.transaction, simulation.value.err);
-}
-
-async function beforeQuoteExpires<T>(expiresAtMs: number, operation: () => Promise<T>): Promise<T> {
-  const remaining = expiresAtMs - Date.now();
-  if (remaining <= 0) throw expiredQuote();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const result = await Promise.race([
-      operation(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(expiredQuote()), remaining);
-      }),
-    ]);
-    if (Date.now() >= expiresAtMs) throw expiredQuote();
-    return result;
-  } finally {
-    clearTimeout(timer);
+  const lifetime = simulation.value.replacementBlockhash;
+  if (!lifetime || typeof lifetime.blockhash !== 'string' || !isSwapMint(lifetime.blockhash) ||
+      !Number.isSafeInteger(lifetime.lastValidBlockHeight) || lifetime.lastValidBlockHeight <= 0) {
+    throw expiredQuote();
   }
+  return lifetime;
 }
 
 function expiredQuote(): StablecoinSwapError {
@@ -274,21 +225,9 @@ async function prepareAmount(
   input: PreparationInput,
   amountBaseUnits: bigint,
   amountMode: SwapAmountMode,
+  accounts?: Awaited<ReturnType<typeof readStablecoinSwapAccounts>>,
 ): Promise<WalletStablecoinSwapPlan> {
-  const swap = await prepareStablecoinSwap({
-    amountBaseUnits,
-    inputMint: input.from.mint,
-    inputSymbol: input.from.symbol,
-    inputDecimals: input.from.decimals,
-    outputMint: input.to.mint,
-    outputSymbol: input.to.symbol,
-    outputDecimals: input.to.decimals,
-    owner: input.owner,
-    rpcUrl: input.rpcUrl,
-    signal: input.signal,
-    signer: input.requestSigner,
-    swapBuildUrl: input.swapBuildUrl,
-  });
+  const swap = await prepareStablecoinSwap({ ...swapIntent(input), amountBaseUnits }, accounts);
   const sourceBalanceBaseUnits = input.from.mint === NATIVE_MINT.toBase58()
     ? swap.solBalanceLamports
     : swap.inputTokenAccount.amountBaseUnits;
@@ -312,14 +251,20 @@ async function prepareAmount(
   };
 }
 
-function sameSnapshot(
-  current: SwapTokenAccountSnapshot,
-  reviewed: SwapTokenAccountSnapshot,
-): boolean {
-  return current.address === reviewed.address &&
-    current.amountBaseUnits === reviewed.amountBaseUnits &&
-    current.exists === reviewed.exists &&
-    current.lamports === reviewed.lamports;
+function swapIntent(input: PreparationInput) {
+  return {
+    inputMint: input.from.mint,
+    inputSymbol: input.from.symbol,
+    inputDecimals: input.from.decimals,
+    outputMint: input.to.mint,
+    outputSymbol: input.to.symbol,
+    outputDecimals: input.to.decimals,
+    owner: input.owner,
+    rpcUrl: input.rpcUrl,
+    signal: input.signal,
+    signer: input.requestSigner,
+    swapBuildUrl: input.swapBuildUrl,
+  };
 }
 
 function assertAuthority(

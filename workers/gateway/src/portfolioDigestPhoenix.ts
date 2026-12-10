@@ -68,14 +68,16 @@ async function readEquity(
       identity.traderPdaIndex !== 0 || identity.traderSubaccountIndex !== 0) {
     return null;
   }
-  const end = phoenixEquityAt(history, endAtMs);
-  if (end === null) return null;
+  let end = phoenixEquityAt(history, endAtMs);
   let start = phoenixEquityAt(history, startAtMs);
-  if (start === null && readFirstActivity !== undefined) {
+  if ((start === null || end === null) && readFirstActivity !== undefined) {
     const firstAtMs = await readFirstActivity();
-    if (firstAtMs !== null && firstAtMs >= startAtMs && firstAtMs < endAtMs) start = 0n;
+    if (firstAtMs !== null && firstAtMs >= startAtMs) {
+      start ??= 0n;
+      if (firstAtMs >= endAtMs) end ??= 0n;
+    }
   }
-  if (start === null) return null;
+  if (start === null || end === null) return null;
 
   let deposits = 0n;
   let withdrawals = 0n;
