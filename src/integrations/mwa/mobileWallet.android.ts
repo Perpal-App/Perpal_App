@@ -37,7 +37,7 @@ function grantFrom(result: AuthorizationResult, address: string, signInOrigin: s
 
 export async function connectMobileWallet(): Promise<MobileWalletGrant> {
   const origin = configuredMobileWalletOrigin();
-  return transact(async (wallet) => {
+  const { authorization, payload } = await transact(async (wallet) => {
     const payload = createMobileWalletSignInPayload(origin);
     // The installed MWA SDK uses signMessages in this session if the wallet lacks native SIWS.
     const authorization = await wallet.authorize({
@@ -45,8 +45,9 @@ export async function connectMobileWallet(): Promise<MobileWalletGrant> {
       identity: appIdentity(origin),
       sign_in_payload: payload,
     });
-    return grantFrom(authorization, verifyMobileWalletSignIn(authorization, payload), origin);
+    return { authorization, payload };
   });
+  return grantFrom(authorization, verifyMobileWalletSignIn(authorization, payload), origin);
 }
 
 export async function signMobileWalletTransaction(
