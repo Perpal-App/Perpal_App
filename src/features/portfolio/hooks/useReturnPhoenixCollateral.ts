@@ -3,9 +3,9 @@ import { useEffect, useRef } from 'react';
 import type { DialogOrigin } from '@/components/ui/ConfirmDialog';
 import { openConfirm } from '@/components/ui/ConfirmQuestion';
 import { readAppConfig } from '@/config/appConfig';
-import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
+import { amountFromBaseUnits, formatAmount } from '@/domain/money/amount';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
-import { fetchFreshPhoenixPortfolio } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { readPhoenixWithdrawableBaseUnits } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { readPhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolioStore';
 import { PHOENIX_NETWORK_FEE_CAP_TEXT, withPhoenixAction } from '@/integrations/perps/phoenix/phoenixTransactions';
 import {
@@ -77,13 +77,11 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
 
     let stopTransferring: (() => void) | undefined;
     try {
-      const details = cachedBalance !== undefined && parseAmount(cachedBalance, 6).baseUnits > 0n
-        ? readDetails() : null;
+      const details = knownEmpty ? null : readDetails();
       // A fee or account read can fail before the balance check has established that it is needed.
       void details?.catch(() => undefined);
-      const portfolio = await fetchFreshPhoenixPortfolio(apiOrigin, account, signal);
+      const gross = await readPhoenixWithdrawableBaseUnits(apiOrigin, account, signal);
       if (signal.aborted) return;
-      const gross = parseAmount(portfolio.availableToWithdraw, 6).baseUnits;
       if (gross <= 0n) {
         question.update({ empty: EMPTY_TRANSFER, message: undefined, confirm: DISABLED_TRANSFER, busy: false });
         await question.answer;
@@ -117,6 +115,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
         busy: false,
       });
       if (!(await question.answer) || signal.aborted) return;
+      const approvedAtMs = performance.now();
       stopTransferring = showAppProgressToast('Transferring USDC…');
       const receipt = await withPhoenixAction(account, async () => {
         const previous = await reconcilePendingTradeAction({ ...rpc, owner: account, provider: 'phoenix' });
@@ -124,7 +123,7 @@ export function useReturnPhoenixCollateral(onSettled: () => void): (origin?: Dia
         return ensurePhoenixCollateralInWallet(null, {
           ...rpc, account, apiOrigin, feePayer: account, mint, publicSigner: session.phoenixSigner,
           reviewedGross: gross, reviewedFeeBaseUnits: terms.feeBaseUnits, destinationRentLamports: rent,
-          reviewedUntilMs: expiresAtMs,
+          reviewedUntilMs: expiresAtMs, approvedAtMs,
         });
       });
       stopTransferring();

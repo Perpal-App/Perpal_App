@@ -5,9 +5,9 @@ import { PublicKey, Transaction } from '@solana/web3.js';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
-import { parseAmount } from '@/domain/money/amount';
 import { requestWalletBalanceRefresh } from '@/features/account/hooks/walletBalanceCache';
 import { signedSolanaRpc, SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
+import { logTradeTiming, type TradeTimingContext } from '@/integrations/observability/tradeTiming';
 import {
   storedLegacyTransactionIsCurrent, submitSignedLegacyTransaction, TransactionSigningError,
 } from '@/integrations/solana/signedLegacyTransaction';
@@ -21,7 +21,7 @@ import { readSubmittedTransactionStatus } from '@/integrations/solana/transactio
 import { publishConfirmedPortfolioActivity } from '@/storage/confirmedPortfolioActivity';
 
 import { getPhoenixWithdrawalInstructions } from './phoenixCollateralInstructions';
-import { fetchFreshPhoenixPortfolio } from './phoenixPortfolio';
+import { readPhoenixWithdrawableBaseUnits } from './phoenixPortfolio';
 import { refreshPhoenixPortfolioSnapshot } from './phoenixPortfolioStore';
 import { readPhoenixCrossTrader } from './phoenixPositionAuthority';
 import {
@@ -113,19 +113,39 @@ export async function ensurePhoenixCollateralInWallet(
     readonly reviewedFeeBaseUnits: bigint;
     readonly destinationRentLamports?: bigint;
     readonly reviewedUntilMs?: number;
+    readonly approvedAtMs?: number;
   },
 ): Promise<PhoenixReleaseReceipt | null> {
   if (active.has(input.account)) throw new PhoenixReleasePendingError();
   active.add(input.account);
   let saved = false;
   try {
+    const timing: TradeTimingContext = {
+      action: 'withdraw', provider: 'phoenix', intentStartedAtMs: input.approvedAtMs ?? performance.now(),
+      traceId: Crypto.randomUUID(),
+    };
     if (input.reviewedUntilMs !== undefined && Date.now() >= input.reviewedUntilMs) throw new Error('Review the return again.');
     const pending = await read(input.account);
     if (pending !== null) throw new PhoenixReleasePendingError();
+    if (targetBalance === null && input.account !== input.feePayer) throw new Error('Withdrawal wallet changed.');
     const exchangeRequest = verifiedPhoenixClient(input.apiOrigin);
     const program = TOKEN_PROGRAM_ID.toBase58();
     const destinationRentCap = input.destinationRentLamports ?? 0n;
-    const [exchange, { from: usdc, to: canonical }, portfolio, terms, destinationRent] = await Promise.all([
+    const prepare = async (amount: bigint) => {
+      const blockhashStartedAtMs = performance.now();
+      const [instructions, lifetime, trader] = await Promise.all([
+        getPhoenixWithdrawalInstructions({
+          apiOrigin: input.apiOrigin, owner: input.account, payer: input.feePayer, mint: input.mint, amount,
+        }),
+        phoenixBlockhashLifetime(input),
+        readPhoenixCrossTrader(input),
+      ]);
+      return { instructions, lifetime, trader, blockhashStartedAtMs };
+    };
+    const reviewedNet = input.reviewedGross - input.reviewedFeeBaseUnits;
+    const preparation = targetBalance === null && reviewedNet > 0n ? prepare(reviewedNet) : null;
+    void preparation?.catch(() => undefined);
+    const [exchange, { from: usdc, to: canonical }, withdrawable, terms, destinationRent] = await Promise.all([
       exchangeRequest,
       exchangeRequest.then(({ keys }) => readSwapSubmissionAccounts({
         ...input,
@@ -133,19 +153,20 @@ export async function ensurePhoenixCollateralInWallet(
         from: { mint: input.mint, program },
         to: { mint: keys.canonicalMint, program },
       })),
-      fetchFreshPhoenixPortfolio(input.apiOrigin, input.account, input.signal),
+      // Portfolio already checked the reviewed amount. Its exact transaction simulation below
+      // rechecks the live withdrawal rules even if the venue's HTTP snapshot is behind.
+      targetBalance === null ? null : readPhoenixWithdrawableBaseUnits(input.apiOrigin, input.account, input.signal),
       exchangeRequest.then((verified) => readWithdrawalTerms(verified, input)),
       destinationRentCap > 0n ? readTokenAccountRent(input) : null,
     ]);
     if (targetBalance !== null && targetBalance <= usdc.amountBaseUnits) return null;
-    if (targetBalance === null && input.account !== input.feePayer) throw new Error('Withdrawal wallet changed.');
     const fee = terms.feeBaseUnits;
     if (fee !== input.reviewedFeeBaseUnits || input.reviewedGross <= fee) {
       throw new Error('Phoenix withdrawal fee changed. Review the release again.');
     }
     const amount = input.reviewedGross - fee;
-    if ((targetBalance !== null && targetBalance - usdc.amountBaseUnits > amount) || !portfolio.initialized ||
-        parseAmount(portfolio.availableToWithdraw, 6).baseUnits < input.reviewedGross) {
+    if (targetBalance !== null && (targetBalance - usdc.amountBaseUnits > amount ||
+        withdrawable === null || withdrawable < input.reviewedGross)) {
       throw new Error('Phoenix withdrawable balance changed. Review the release again.');
     }
     if ((!usdc.exists && (destinationRent === null || destinationRent > destinationRentCap)) ||
@@ -154,13 +175,7 @@ export async function ensurePhoenixCollateralInWallet(
     }
     if (terms.queued) throw new Error('Phoenix withdrawals are queued. Try again shortly.');
 
-    const [instructions, lifetime, trader] = await Promise.all([
-      getPhoenixWithdrawalInstructions({
-        apiOrigin: input.apiOrigin, owner: input.account, payer: input.feePayer, mint: input.mint, amount,
-      }),
-      phoenixBlockhashLifetime(input),
-      readPhoenixCrossTrader(input),
-    ]);
+    const { instructions, lifetime, trader, blockhashStartedAtMs } = await (preparation ?? prepare(amount));
     if (!instructions.some((instruction) => instruction.keys.some(
       ({ pubkey, isWritable }) => isWritable && pubkey.toBase58() === exchange.keys.withdrawQueue,
     ))) throw new Error('The Phoenix transaction uses a different withdrawal queue.');
@@ -169,7 +184,10 @@ export async function ensurePhoenixCollateralInWallet(
       feePayer: new PublicKey(input.feePayer), recentBlockhash: lifetime.blockhash,
     }).add(...reviewedInstructions);
     if (trader === null) throw new Error('Trading account unavailable.');
-    const quote = await quotePhoenixTransaction(transaction, input, [trader.key, usdc.address]);
+    const [quote, publicSigner] = await Promise.all([
+      quotePhoenixTransaction(transaction, input, [trader.key, usdc.address]),
+      input.publicSigner(),
+    ]);
     const [postTrader, postUsdc] = quote.accounts;
     if (postTrader?.owner !== exchange.client.pda.getProgramAddress() || postTrader?.data?.[1] !== 'base64' ||
         postUsdc?.owner !== program || postUsdc.data?.[1] !== 'base64') {
@@ -187,6 +205,7 @@ export async function ensurePhoenixCollateralInWallet(
       throw new Error('Phoenix network fee changed. Review the release again.');
     }
     if (input.reviewedUntilMs !== undefined && Date.now() >= input.reviewedUntilMs) throw new Error('Review the return again.');
+    logTradeTiming(timing, 'prepare_transaction', timing.intentStartedAtMs, 'ok');
     const idempotencyKey = Crypto.randomUUID();
     const result = await signAndSubmitPhoenixTransaction({
       operation: 'phoenix_release',
@@ -198,11 +217,13 @@ export async function ensurePhoenixCollateralInWallet(
       feePayerAddress: input.feePayer,
       idempotencyKey,
       requestSigner: input.signer,
-      publicSigner: await input.publicSigner(),
+      publicSigner,
       rpcUrl: input.rpcUrl,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       tradingOwnerAddress: input.account,
+      tradeTiming: timing,
       unsignedTransaction: unsignedBytes(transaction),
+      verifiedUnsignedAtMs: blockhashStartedAtMs,
       verifyTransaction: (tx) => assertReviewedInstructions(tx, input.feePayer, reviewedInstructions),
       onSigned: async (signature, signedTransactionBase64, signedBlockHeight) => {
         if (input.reviewedUntilMs !== undefined && Date.now() >= input.reviewedUntilMs) throw new Error('Review the return again.');
@@ -215,8 +236,13 @@ export async function ensurePhoenixCollateralInWallet(
         saved = true;
       },
     });
-    if (result.status !== 'confirmed') throw new PhoenixReleasePendingError();
-    return await verifyReleaseCredit(input, result.signature, !usdc.exists, amount, fee);
+    if (result.status !== 'confirmed') {
+      logTradeTiming(timing, 'intent_to_chain_confirmation', timing.intentStartedAtMs, 'unknown');
+      throw new PhoenixReleasePendingError();
+    }
+    const receipt = await verifyReleaseCredit(input, result.signature, !usdc.exists, amount, fee);
+    logTradeTiming(timing, 'intent_to_chain_confirmation', timing.intentStartedAtMs, 'ok');
+    return receipt;
   } catch (cause) {
     if (!saved || cause instanceof PhoenixReleaseOutcomeError) throw cause;
     if (cause instanceof TransactionSigningError && cause.code === 'transaction_failed') {

@@ -242,6 +242,28 @@ export async function fetchPhoenixPortfolio(
 
 export const fetchFreshPhoenixPortfolio = fetchPhoenixPortfolio;
 
+/** A withdrawal review only needs cross margin, without the market catalog or formatted positions. */
+export async function readPhoenixWithdrawableBaseUnits(
+  apiOrigin: string,
+  account: string,
+  signal?: AbortSignal,
+): Promise<bigint> {
+  try {
+    const state = await phoenixClient(apiOrigin).api.traders().getTraderStateSnapshot(account, { traderPdaIndex: 0 });
+    if (signal?.aborted) throw new Error('The Phoenix request was cancelled.');
+    if (state.authority !== account || state.traderPdaIndex !== 0) {
+      throw new Error('Phoenix returned a different trading account.');
+    }
+    const main = state.snapshot.subaccounts.find((row) => row.subaccountIndex === 0);
+    if (main === undefined && state.snapshot.capabilities.state === 'uninitialized') return 0n;
+    if (main?.margin === undefined) throw new Error('Phoenix is still loading the trading account.');
+    return quoteUnits(main.margin.withdrawableQuoteCollateral);
+  } catch (cause) {
+    if (cause instanceof PhoenixHttpError && cause.status === 404) return 0n;
+    throw cause;
+  }
+}
+
 export function phoenixPositionFingerprint(snapshot: PhoenixPortfolioSnapshot): string {
   return snapshot.positions
     .map(({ symbol, side, subaccountIndex, amount, entryPrice }) => [symbol, side, subaccountIndex, amount, entryPrice].join(':'))

@@ -8,6 +8,7 @@ export function signAndSubmitPhoenixTransaction(
     readonly tradeTiming?: TradeTimingContext;
     readonly skipBroadcastPreflight?: true;
     readonly delegatedOrder?: true;
+    readonly verifiedUnsignedAtMs?: number;
   },
 ) {
   const orderConfirmation = input.operation === 'phoenix_order'

@@ -1,7 +1,7 @@
 import { recordClientTelemetry } from '@/integrations/observability/clientTelemetry';
 
 export type TradeTimingContext = {
-  readonly action: 'open' | 'reduce' | 'close';
+  readonly action: 'open' | 'reduce' | 'close' | 'withdraw';
   readonly intentStartedAtMs: number;
   readonly provider: 'phoenix';
   readonly traceId?: string;

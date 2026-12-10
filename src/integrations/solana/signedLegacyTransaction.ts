@@ -34,6 +34,8 @@ export { TransactionSigningError } from '@/integrations/solana/transactionSignin
 /** Transaction authority is separate from the signer that authenticates gateway RPC calls. */
 export type LegacyTransactionAuthority = WalletTransactionAuthority<Transaction>;
 
+const VERIFIED_PREFLIGHT_WINDOW_MS = 8_000;
+
 export async function signAndSubmitLegacyTransaction(input: {
   readonly guardedFeeLimitLamports?: bigint;
   readonly fastConfirmation?: true;
@@ -65,6 +67,8 @@ export async function signAndSubmitLegacyTransaction(input: {
   readonly waitForConfirmation?: boolean;
   /** Simulate the exact signed message here so the broadcast node can skip duplicate preflight. */
   readonly skipBroadcastPreflight?: true;
+  /** Monotonic start time of a successful preflight of these exact unsigned bytes. */
+  readonly verifiedUnsignedAtMs?: number;
   readonly tradeTiming?: TradeTimingContext;
   readonly validateBeforeSigning?: () => Promise<void>;
   /** Independently verifies the final message, including after a blockhash refresh. */
@@ -102,7 +106,13 @@ export async function signAndSubmitLegacyTransaction(input: {
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   };
   const blockhash = transaction.recentBlockhash;
-  const blockhashCheck = input.refreshBlockhashBeforeSigning === true
+  const hasFreshPreflight = () => {
+    if (input.verifiedUnsignedAtMs === undefined || input.refreshBlockhashBeforeSigning === true) return false;
+    const elapsed = performance.now() - input.verifiedUnsignedAtMs;
+    return elapsed >= 0 && elapsed < VERIFIED_PREFLIGHT_WINDOW_MS;
+  };
+  const blockhashCheck = hasFreshPreflight() ? Promise.resolve(blockhash)
+    : input.refreshBlockhashBeforeSigning === true
     ? signedSolanaRpc<{ readonly value: { readonly blockhash: string } }>({
         ...rpc, method: 'getLatestBlockhash', params: [{ commitment: 'confirmed' }],
       }).then((latest) => latest.value.blockhash)
@@ -164,7 +174,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     signed.serialize({ requireAllSignatures: true, verifySignatures: true }),
   );
   if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
-  if (guarded || input.skipBroadcastPreflight === true) {
+  if (guarded || (input.skipBroadcastPreflight === true && !hasFreshPreflight())) {
     const started = performance.now();
     let outcome: 'ok' | 'error' = 'error';
     try {
