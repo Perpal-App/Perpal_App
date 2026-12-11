@@ -21,12 +21,6 @@ On Android, use **Connect wallet** and approve the sign-in message in your Solan
 
 ## Screenshots
 
-| Token profile | Global search |
-| :---: | :---: |
-| _Screenshot to add_ | _Screenshot to add_ |
-| **Phoenix trading** | **Weekly Portfolio Digest** |
-| _Screenshot to add_ | _Screenshot to add_ |
-
 ## What we built since 1 December 2026
 
 Perpal was an existing app before December. This update brought the following changes.
