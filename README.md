@@ -20,6 +20,13 @@ Perpal is a self-custody finance app for managing your savings, learning about m
 On Android, use **Connect wallet** and approve the sign-in message in your Solana wallet. Google and X sign-in create or restore a Privy embedded wallet. Use **+ → Receive** to find your address. Perps use USDC as collateral and SOL for network fees and account setup.
 
 ## Screenshots
+<img width="2160" height="3840" alt="Everything in One Place App Poster " src="https://github.com/user-attachments/assets/fd955492-b193-41bd-b0b2-f8df73a75a72" />
+<img width="2160" height="3840" alt="Perpal-Perps-Phoenix-Final" src="https://github.com/user-attachments/assets/29d9a0ab-dbf9-46e7-9abb-f88983e095f4" />
+<img width="2160" height="3840" alt="Perpal-Swap-CoinGecko-2-SOL" src="https://github.com/user-attachments/assets/af0e2b85-b58f-4c86-bb7b-7b0033b3f8fd" />
+<img width="2160" height="3840" alt="token profile (1)" src="https://github.com/user-attachments/assets/24e7aaf4-33c1-4849-acfa-3f52ab7e98bb" />
+<img width="2160" height="3840" alt="Perpal-Weekly-Wallet-Digest-Original-Phone" src="https://github.com/user-attachments/assets/f5f47742-e6bb-45ae-8002-41faf1f8406b" />
+<img width="2160" height="3840" alt="Perpal-Price-Alerts-Large-Cards" src="https://github.com/user-attachments/assets/b8031474-461e-4638-8923-4d582e2ccff5" />
+<img width="2160" height="3840" alt="Global Search Crypto Poster (1)" src="https://github.com/user-attachments/assets/f703f630-6410-4bc1-ae8f-3b205c0db13f" />
 
 ## What we built since 1 December 2026
 
