@@ -1,7 +1,10 @@
-import type { ExchangeMarketConfig, LatestMarketStatsResponse, MarketStats } from '@ellipsis-labs/rise';
+import {
+  ExchangeMarketConfigSchema, get, LatestMarketsStatsResponseSchema,
+  type ExchangeMarketConfig, type LatestMarketStatsResponse, type MarketStats,
+} from '@ellipsis-labs/rise';
 
 import { amountFromBaseUnits, parseAmount, type Amount } from '@/domain/money/amount';
-import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
+import { phoenixClient, phoenixMarketDataApi } from '@/integrations/perps/phoenix/phoenixClient';
 import { formatDecimal } from '@/integrations/perps/phoenix/phoenixOrderValidation';
 
 const PRICE_DECIMALS = 10;
@@ -48,7 +51,8 @@ type Catalog = {
   readonly markets: readonly PhoenixMarket[];
 };
 
-let catalog: { origin: string; receivedAt: number; data: Catalog } | undefined;
+let catalog: { origin: string; receivedAt: number; readId: number; data: Catalog } | undefined;
+let catalogReadId = 0;
 let catalogRequest: { origin: string; promise: Promise<Catalog> } | undefined;
 const marketConfigReads = new Map<string, {
   readonly request: Promise<ExchangeMarketConfig>;
@@ -60,12 +64,17 @@ let marketStatsRead: {
   expiresAt: number;
 } | undefined;
 
-export function fetchPhoenixMarketCatalog(origin: string): Promise<Catalog> {
+export function fetchPhoenixMarketCatalog(origin: string, signal?: AbortSignal): Promise<Catalog> {
   if (catalog?.origin === origin && Date.now() - catalog.receivedAt < CATALOG_MAX_AGE_MS) {
     return Promise.resolve(catalog.data);
   }
-  if (catalogRequest?.origin === origin) return catalogRequest.promise;
-  const promise = phoenixClient(origin).api.markets().getMarkets().then((rows) => {
+  // The screen owns its deadline and cancellation. A slower screen read cannot hold up a trade.
+  if (signal === undefined && catalogRequest?.origin === origin) return catalogRequest.promise;
+  const readId = ++catalogReadId;
+  const read = signal === undefined
+    ? phoenixClient(origin).api.markets().getMarkets()
+    : get(phoenixMarketDataApi(origin), '/v1/view/exchange/markets', ExchangeMarketConfigSchema.array(), { signal });
+  const promise = read.then((rows) => {
     const configs = new Map<string, ExchangeMarketConfig>();
     const markets: PhoenixMarket[] = [];
     for (const row of rows) {
@@ -75,12 +84,14 @@ export function fetchPhoenixMarketCatalog(origin: string): Promise<Catalog> {
       markets.push(market);
     }
     const data = { configs, markets };
-    if (catalogRequest?.promise === promise) catalog = { origin, receivedAt: Date.now(), data };
+    if (!signal?.aborted && (catalog === undefined || readId > catalog.readId)) {
+      catalog = { origin, receivedAt: Date.now(), readId, data };
+    }
     return data;
   }).finally(() => {
     if (catalogRequest?.promise === promise) catalogRequest = undefined;
   });
-  catalogRequest = { origin, promise };
+  if (signal === undefined) catalogRequest = { origin, promise };
   return promise;
 }
 
@@ -170,15 +181,14 @@ function toPhoenixMarket(market: ExchangeMarketConfig): PhoenixMarket | null {
   };
 }
 
-export function fetchPhoenixMarketSnapshots(apiOrigin: string): Promise<readonly PhoenixMarketSnapshot[]> {
+export function fetchPhoenixMarketSnapshots(apiOrigin: string, signal?: AbortSignal): Promise<readonly PhoenixMarketSnapshot[]> {
+  if (signal !== undefined) {
+    return get(phoenixMarketDataApi(apiOrigin), '/v1/markets/stats/latest', LatestMarketsStatsResponseSchema, { signal })
+      .then(({ markets }) => parseRestMarketSnapshots(markets));
+  }
   if (marketStatsRead?.origin === apiOrigin && Date.now() < marketStatsRead.expiresAt) return marketStatsRead.request;
-  const request = phoenixClient(apiOrigin).api.markets().getLatestMarketsStats().then((result) => result.markets.flatMap((stats) => {
-    try {
-      return [fromRestMarketStats(stats)];
-    } catch {
-      return [];
-    }
-  }));
+  const request = phoenixClient(apiOrigin).api.markets().getLatestMarketsStats()
+    .then(({ markets }) => parseRestMarketSnapshots(markets));
   const entry = { origin: apiOrigin, request, expiresAt: Number.POSITIVE_INFINITY };
   marketStatsRead = entry;
   void request.then(() => {
@@ -187,6 +197,16 @@ export function fetchPhoenixMarketSnapshots(apiOrigin: string): Promise<readonly
     if (marketStatsRead === entry) marketStatsRead = undefined;
   });
   return request;
+}
+
+function parseRestMarketSnapshots(markets: readonly LatestMarketStatsResponse[]): readonly PhoenixMarketSnapshot[] {
+  return markets.flatMap((stats) => {
+    try {
+      return [fromRestMarketStats(stats)];
+    } catch {
+      return [];
+    }
+  });
 }
 
 export async function fetchPhoenixPrice(

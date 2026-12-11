@@ -293,7 +293,9 @@ async function prepareClose(input: {
   const current = stored.status === 'ready' && stored.data !== null &&
     Date.now() - stored.data.fetchedAtMs < 5_000 && stored.data.positions.some((row) => samePosition(row, position))
     ? stored.data : null;
-  const cachedMarket = venue.status === 'ready' ? venue.markets.find((row) => row.venueRef === position.symbol) : undefined;
+  const cachedMarket = venue.status === 'ready' && venue.catalogStatus === 'ready'
+    ? venue.markets.find((row) => row.venueRef === position.symbol)
+    : undefined;
   const mark = readCloseMark(apiOrigin, position.symbol);
   const [market, snapshot, portfolio, orderBook] = await Promise.all([
     cachedMarket ?? fetchPhoenixMarket(apiOrigin, position.symbol, signal),
