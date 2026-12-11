@@ -1,6 +1,8 @@
 # Perpal
 
-Perpal is a self-custody finance app for managing your savings, learning about markets, and trading. It runs on Solana mainnet and supports Solana Mobile Seeker.
+Perpal is a self-custody finance app for managing your savings, learning about markets, and trading. The Android app supports Solana Mobile Seeker.
+
+**Live on Solana mainnet** · [Mainnet gateway status](https://perpal-gateway-mainnet.perpal-app.workers.dev/health)
 
 **Source version** `0.1.2` · **App ID** `com.perpal.app`
 
@@ -9,7 +11,7 @@ Perpal is a self-custody finance app for managing your savings, learning about m
 | Feature | What it does |
 | --- | --- |
 | **Home and search** | Follow market news and economic events. Search for tokens by name, symbol, or mint. |
-| **Token profiles** | Check price history, liquidity, pool age, top holders, and recent trades where data is available. |
+| **Token profiles** | Open a social-style profile with a price chart cover, token logo, bio, social links, and a copyable mint address. Check price, liquidity, pool age, holder concentration, and recent trading activity where data is available. |
 | **Swaps** | Swap supported Solana tokens through Jupiter. Review the output, minimum received, and network costs before approving. |
 | **Perps** | Browse Phoenix markets and review an order with its collateral, leverage, and risk. Manage open orders, positions, and take-profit or stop-loss triggers. |
 | **Portfolio** | See wallet assets, Phoenix positions, and account activity. The weekly digest shows balance changes, money in and out, and realized perps results for the data it can verify. |
@@ -71,9 +73,11 @@ The app bundles [Poppins](assets/fonts/poppins/OFL.txt) and [Inter](assets/fonts
 flowchart LR
   subgraph Device["Perpal mobile app"]
     Screens["Expo Router and feature screens"]
-    Protocol["Wallet and transaction adapters"]
+  Protocol["Wallet and transaction adapters"]
+  Research["Token research, news, alerts, Portfolio Digest"]
     Storage["SecureStore and MMKV"]
     Screens --> Protocol
+  Screens --> Research
     Protocol --> Storage
   end
 
@@ -82,21 +86,26 @@ flowchart LR
   State["Durable Objects for request state and alerts"]
   Phoenix["Phoenix REST and WebSocket"]
   Solana["Solana RPC via Helius and Alchemy"]
-  Data["Jupiter and CoinGecko"]
+  Jupiter["Jupiter swap routes and valuations"]
+  CoinGecko["CoinGecko Pro and GeckoTerminal data"]
+  News["Publisher feeds and economic calendar"]
   Push["Expo Push Service"]
 
   Protocol <-->|"Wallet approval and signing"| Wallet
-  Protocol <-->|"Prices, markets, and trading account"| Phoenix
+  Protocol <-->|"Live prices and trading account"| Phoenix
   Protocol <-->|"Signed API requests"| Gateway
+  Research -->|"Feature data requests"| Gateway
   Gateway --> State
   Gateway --> Solana
-  Gateway --> Data
+  Gateway --> Jupiter
+  Gateway -->|"Server-side Pro API key"| CoinGecko
+  Gateway --> News
   Gateway -->|"Perps history for the digest"| Phoenix
-  Gateway --> Push
+  State -->|"Triggered price alerts"| Push
   Push --> Screens
 ```
 
-The wallet signs Solana transactions. A separate device credential signs requests to the gateway. SecureStore holds device credentials and pending transaction records. MMKV holds small app state such as preferences, bookmarks, and notification history. [App entry point](app/_layout.tsx) · [Gateway entry point](workers/gateway/src/index.ts)
+The wallet signs Solana transactions. A separate device credential signs requests to the gateway. The Worker supplies research data and stores price-alert state, while Phoenix supplies the live mark price for the trade ticket. SecureStore holds device credentials and pending transaction records. MMKV holds small app state such as preferences, bookmarks, and notification history. [App entry point](app/_layout.tsx) · [Gateway entry point](workers/gateway/src/index.ts)
 
 ### From review to confirmation
 
