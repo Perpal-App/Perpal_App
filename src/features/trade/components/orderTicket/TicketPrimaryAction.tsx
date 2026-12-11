@@ -23,6 +23,7 @@ export function TicketPrimaryAction({
   onPlace,
   onRequestFunding,
   phase,
+  quoteLoading,
   recoveryPending,
   side,
 }: {
@@ -33,6 +34,7 @@ export function TicketPrimaryAction({
   readonly onPlace: () => void;
   readonly onRequestFunding?: (() => void) | undefined;
   readonly phase: PhoenixOrderPhase;
+  readonly quoteLoading: boolean;
   /** Phoenix is still settling a transaction. */
   readonly recoveryPending: boolean;
   readonly side: PhoenixOrderSide;
@@ -54,11 +56,11 @@ export function TicketPrimaryAction({
     );
   }
 
-  const busy = phase === 'preparing' || phase === 'submitting';
+  const busy = quoteLoading || phase === 'preparing' || phase === 'submitting';
   const label = needsActivation ? 'Activate Phoenix' : side === 'long' ? 'Buy' : 'Sell';
   return (
     <ChunkyButton
-      {...(block === null && !needsActivation ? { accessibilityHint: 'Places this order' } : {})}
+      {...(block === null && !needsActivation && !busy ? { accessibilityHint: 'Places this order' } : {})}
       accessibilityLabel={block ?? label}
       disabled={block !== null}
       label={block ?? label}

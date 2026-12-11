@@ -1,10 +1,9 @@
 import * as Crypto from 'expo-crypto';
-import { base64 } from '@scure/base';
 import { NATIVE_MINT } from '@solana/spl-token';
 import { PublicKey } from '@solana/web3.js';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
-import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
 import { logTradeTiming } from '@/integrations/observability/tradeTiming';
 import {
   writePendingTradeAction,
@@ -18,9 +17,11 @@ import {
   readStablecoinSwapAccounts,
 } from '@/integrations/solana/stablecoinSwap';
 import {
-  readSwapSubmissionAccounts,
+  decodeSwapSubmissionAccounts,
   readTokenAccountRent,
+  swapSubmissionAccountsRequest,
 } from '@/integrations/solana/stablecoinSwapBalances';
+import { swapRpcValue, swapSimulationRequest } from '@/integrations/solana/stablecoinSwapPreview';
 import {
   StablecoinSwapError,
   type StablecoinSwapPlan,
@@ -170,27 +171,17 @@ async function verifySwapForSigning(input: {
   readonly rpcUrl: string;
 }): Promise<VersionedBlockhashLifetime> {
   const { plan } = input;
-  const rpc = { rpcUrl: input.rpcUrl, signer: input.requestSigner };
-  const [accounts, simulation] = await Promise.all([
-    readSwapSubmissionAccounts({
-      ...rpc, owner: plan.owner,
-      from: { mint: plan.swap.inputMint, program: plan.swap.inputTokenProgram },
-      to: { mint: plan.swap.outputMint, program: plan.swap.outputTokenProgram },
-    }),
-    signedSolanaRpc<{ readonly value: {
-      readonly err: unknown;
-      readonly replacementBlockhash: VersionedBlockhashLifetime | null;
-    } }>({
-      ...rpc,
-      method: 'simulateTransaction',
-      params: [
-        base64.encode(plan.swap.transaction.serialize()),
-        { commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: true, sigVerify: false },
-      ],
-      timeoutMs: 5_000,
-      logSimulationFailure: false,
-    }),
-  ]);
+  const startedAtMs = performance.now();
+  const accountRead = swapSubmissionAccountsRequest({
+    owner: plan.owner,
+    from: { mint: plan.swap.inputMint, program: plan.swap.inputTokenProgram },
+    to: { mint: plan.swap.outputMint, program: plan.swap.outputTokenProgram },
+  });
+  const [snapshot, result] = await signedSolanaRpcBatch<unknown>({
+    rpcUrl: input.rpcUrl, signer: input.requestSigner, timeoutMs: 5_000, traceId: plan.idempotencyKey,
+    requests: [accountRead.request, swapSimulationRequest(plan.swap.transaction.serialize())],
+  });
+  const accounts = decodeSwapSubmissionAccounts(accountRead, swapRpcValue(snapshot));
   if (Date.now() >= plan.expiresAtMs) throw expiredQuote();
   const { from, to, solBalance } = accounts;
   const nativeInput = plan.from.mint === NATIVE_MINT.toBase58();
@@ -209,12 +200,17 @@ async function verifySwapForSigning(input: {
       creditedLamports: plan.swap.refundableRentLamports +
         (nativeOutput ? plan.swap.minimumOutputBaseUnits : 0n),
     });
+  const simulation = swapRpcValue<{readonly value: {
+    readonly err: unknown;
+    readonly replacementBlockhash: VersionedBlockhashLifetime | null;
+  }}>(result);
   assertSwapSimulationSuccess(plan.swap.transaction, simulation.value.err);
   const lifetime = simulation.value.replacementBlockhash;
   if (!lifetime || typeof lifetime.blockhash !== 'string' || !isSwapMint(lifetime.blockhash) ||
       !Number.isSafeInteger(lifetime.lastValidBlockHeight) || lifetime.lastValidBlockHeight <= 0) {
     throw expiredQuote();
   }
+  logTradeTiming({ action: 'swap', provider: 'wallet', traceId: plan.idempotencyKey }, 'swap_presign_checks', startedAtMs, 'ok');
   return lifetime;
 }
 
@@ -228,7 +224,9 @@ async function prepareAmount(
   amountMode: SwapAmountMode,
   accounts?: Awaited<ReturnType<typeof readStablecoinSwapAccounts>>,
 ): Promise<WalletStablecoinSwapPlan> {
-  const swap = await prepareStablecoinSwap({ ...swapIntent(input), amountBaseUnits }, accounts);
+  const idempotencyKey = Crypto.randomUUID();
+  const startedAtMs = performance.now();
+  const swap = await prepareStablecoinSwap({ ...swapIntent(input), amountBaseUnits, traceId: idempotencyKey }, accounts);
   const sourceBalanceBaseUnits = input.from.mint === NATIVE_MINT.toBase58()
     ? swap.solBalanceLamports
     : swap.inputTokenAccount.amountBaseUnits;
@@ -239,12 +237,13 @@ async function prepareAmount(
   if (Date.now() >= expiresAtMs) {
     throw stalePlan('The swap quote expired. Review a fresh quote.');
   }
+  logTradeTiming({ action: 'swap', provider: 'wallet', traceId: idempotencyKey }, 'prepare_transaction', startedAtMs, 'ok');
   return {
     amountBaseUnits,
     amountMode,
     expiresAtMs,
     from: input.from,
-    idempotencyKey: Crypto.randomUUID(),
+    idempotencyKey,
     owner: input.owner,
     sourceBalanceBaseUnits,
     swap,

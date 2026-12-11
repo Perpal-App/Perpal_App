@@ -163,4 +163,41 @@ describe('dispatchRpc', () => {
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+
+  it('preserves mixed read and simulation envelopes in the original request order', async () => {
+    const requests = [
+      { jsonrpc: '2.0', id: 'fee', method: 'getFeeForMessage' },
+      { jsonrpc: '2.0', id: 'sim', method: 'simulateTransaction' },
+      { jsonrpc: '2.0', id: 'rent', method: 'getMinimumBalanceForRentExemption' },
+    ] as const;
+    const [fee, simulation, rent] = [
+      { jsonrpc: '2.0', id: 'fee', result: { value: 5_000 } },
+      { jsonrpc: '2.0', id: 'sim', error: { code: -32602, message: 'Provider rejected simulation' } },
+      { jsonrpc: '2.0', id: 'rent', result: 890_880 },
+    ];
+    const fetchMock = jest.fn(async (_url, options) => new Response(JSON.stringify(
+      String(options?.body).startsWith('[') ? [rent, fee] : simulation,
+    )));
+    globalThis.fetch = fetchMock as typeof fetch;
+    const router = new ProviderRouter([{ ...ENDPOINTS[0]! }], OPTIONS);
+    const result = await dispatchRpc(router, JSON.stringify(requests), 'heavy-read', requests);
+    await expect(result.response.json()).resolves.toEqual([fee, simulation, rent]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('hedges an unsigned replace-blockhash simulation when the first provider stalls', async () => {
+    const request = { jsonrpc: '2.0', id: 1, method: 'simulateTransaction',
+      params: ['preview', { sigVerify: false, replaceRecentBlockhash: true }] } as const;
+    const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>()
+      .mockImplementationOnce((_url, options) => new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { value: { err: null } } })));
+    globalThis.fetch = fetchMock as typeof fetch;
+    const router = new ProviderRouter(ENDPOINTS, { ...OPTIONS, hedgeAfterMs: 5 });
+    const result = await dispatchRpc(router, JSON.stringify(request), 'heavy-read');
+    expect(result.routing).toBe('hedged');
+    expect(result.provider.id).toBe('alchemy');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

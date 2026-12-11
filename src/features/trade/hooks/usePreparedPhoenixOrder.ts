@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { parseAmount } from '@/domain/money/amount';
 import { quotePhoenixActivation, type PhoenixActivationQuote } from '@/integrations/perps/phoenix/phoenixActivation';
 import { phoenixRetryDelay } from '@/integrations/perps/phoenix/phoenixApi';
-import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import { isPhoenixPriceCurrent, type PhoenixMarket, type PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
 import {
   isPhoenixPreparedOrderCurrent, preparePhoenixOrder, preparePhoenixOrderExecution, validatePhoenixOrderDraft,
   type PhoenixPreparedOrder,
@@ -32,6 +32,7 @@ type Input = {
 export function usePreparedPhoenixOrder(input: Input) {
   const latest = useRef(input);
   const build = useRef<AbortController | null>(null);
+  const refreshSoon = useRef<(() => void) | null>(null);
   const [retry, setRetry] = useState(0);
   const [quote, setQuote] = useState<{
     readonly key: string;
@@ -44,6 +45,10 @@ export function usePreparedPhoenixOrder(input: Input) {
     position?.side, position?.amount, position?.subaccountIndex, position?.positionSequenceNumber]);
   const initialized = input.portfolio?.initialized;
   const hasCollateral = input.draft.collateral.length > 0;
+  const markFresh = isPhoenixPriceCurrent(input.snapshot) && input.snapshot.venueRef === input.market.venueRef;
+  const current = quote?.key === key ? quote : null;
+  const candidate = current?.execution ?? null;
+  const prepared = candidate !== null && isPhoenixPreparedOrderCurrent(candidate, input.snapshot) ? candidate : null;
   useLayoutEffect(() => { latest.current = input; }, [input]);
 
   useEffect(() => {
@@ -57,13 +62,19 @@ export function usePreparedPhoenixOrder(input: Input) {
   }, [input.account, input.enabled, input.signer, input.venue.apiOrigin, input.venue.rpcUrl, initialized]);
 
   useEffect(() => {
-    if (!input.enabled || !initialized || !hasCollateral || input.signer === null || input.account === null) return;
+    if (!input.enabled || !initialized || !hasCollateral || !markFresh || input.signer === null || input.account === null) return;
     const abort = new AbortController();
     build.current = abort;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
+    let running = false;
+    let startedAtMs = 0;
+    const schedule = (delayMs: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void warm(), delayMs);
+    };
     const warm = async () => {
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || running) return;
       const { account, draft, market, portfolio, signer, snapshot, venue } = latest.current;
       if (account === null || signer === null || portfolio === null || !portfolio.initialized) return;
       try {
@@ -79,13 +90,15 @@ export function usePreparedPhoenixOrder(input: Input) {
         }
         return;
       }
+      running = true;
+      startedAtMs = performance.now();
       try {
         const rpc = { ...venue, account, feePayer: account, signer, signal: abort.signal };
         const plan = await preparePhoenixOrder({
           ...draft, ...rpc, market, portfolio, snapshot, orderPrice: draft.limitPrice,
           collateralBaseUnits: parseAmount(draft.collateral, 6).baseUnits,
           leverage: Number(draft.leverage), walletFundingAddress: account,
-          transactionQuote: rpc,
+          transactionQuote: rpc, readMarketMark: () => latest.current.snapshot,
           ...(draft.tpSlEnabled ? { stopLossPrice: draft.stopLoss, takeProfitPrice: draft.takeProfit } : {}),
         });
         const delegate = latest.current.delegate;
@@ -107,21 +120,33 @@ export function usePreparedPhoenixOrder(input: Input) {
             timer = setTimeout(() => void warm(), phoenixRetryDelay(cause, ++failures, 4_000, 30_000));
           }
         }
+      } finally {
+        running = false;
       }
     };
-    timer = setTimeout(() => void warm(), 220);
+    refreshSoon.current = () => {
+      if (!running && !abort.signal.aborted && failures === 0) {
+        schedule(Math.max(0, 500 - (performance.now() - startedAtMs)));
+      }
+    };
+    schedule(220);
     return () => {
       abort.abort();
-      if (build.current === abort) build.current = null;
+      if (build.current === abort) {
+        build.current = null;
+        refreshSoon.current = null;
+      }
       clearTimeout(timer);
     };
-  }, [key, hasCollateral, input.enabled, input.signer, initialized, input.walletSolLamports, retry]);
+  }, [key, hasCollateral, input.enabled, input.signer, initialized, input.walletSolLamports, markFresh, retry]);
 
-  const current = quote?.key === key ? quote : null;
-  const candidate = current?.execution ?? null;
+  useEffect(() => {
+    if (markFresh && candidate !== null && prepared === null) refreshSoon.current?.();
+  }, [markFresh, candidate, prepared]);
+
   return {
-    prepared: candidate !== null && isPhoenixPreparedOrderCurrent(candidate, input.snapshot) ? candidate : null,
-    error: current?.error ?? null,
+    prepared,
+    error: markFresh ? current?.error ?? null : null,
     consume() {
       build.current?.abort();
       setQuote(null);

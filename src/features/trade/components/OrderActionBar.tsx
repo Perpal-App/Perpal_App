@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useRetainedValue } from '@/components/motion/useRetainedValue';
@@ -70,13 +70,18 @@ export function OrderTicketHost({
   const router = useRouter();
   const streamed = useLiveMarkPrice(config.ok ? config.value.perps.phoenixApiOrigin : '', market.venueRef);
   const current = selectCurrentPhoenixSnapshot(market.venueRef, streamed.snapshot, snapshot);
+  const lastMark = useRef<PhoenixMarketSnapshot | null>(null);
+  useLayoutEffect(() => {
+    if (current !== null) lastMark.current = current;
+  }, [current]);
+  const previous = lastMark.current;
+  const ticketMark = useMemo(() => current ?? (previous?.venueRef === market.venueRef
+    ? { ...previous, priceStale: true } : null), [current, market.venueRef, previous]);
   const mark = useMemo(() => ({ snapshot: current, ticks: streamed.ticks }), [current, streamed.ticks]);
   const [side, setSide] = useState<PhoenixOrderSide | null>(null);
   // Kept through the exit, so the ticket does not blank while the card leaves.
   const shownSide = useRetainedValue(side);
-  const tradable = orderBlocked(config, market, current) === null;
-  // A market that stops trading closes the ticket for good, rather than reopening it when it resumes.
-  if (side !== null && !tradable) setSide(null);
+  if (side !== null && (!config.ok || !market.tradingAvailable)) setSide(null);
   const close = useCallback(() => setSide(null), []);
   const requestFunding = useCallback(() => {
     setSide(null);
@@ -91,9 +96,9 @@ export function OrderTicketHost({
           <ActionCard accessibilityLabel={`${market.baseAsset}-USD order`} onClose={close} visible={side !== null}>
             {/* Keyed by side, so the other side is always a fresh ticket, never this one with its side
                 swapped under a plan priced for the first. */}
-            {shownSide !== null && current !== null && config.ok ? (
+            {shownSide !== null && ticketMark !== null && config.ok ? (
               <PhoenixOrderTicket
-                key={shownSide}
+                key={`${market.venueRef}:${shownSide}`}
                 apiOrigin={config.value.perps.phoenixApiOrigin}
                 centralState={config.value.perps.phoenixCentralState}
                 market={market}
@@ -101,7 +106,7 @@ export function OrderTicketHost({
                 programId={config.value.perps.phoenixProgramId}
                 rpcUrl={config.value.api.rpcUrl}
                 side={shownSide}
-                snapshot={current}
+                snapshot={ticketMark}
                 usdcMint={config.value.perps.usdcMint}
                 vault={config.value.perps.phoenixVault}
               />

@@ -218,13 +218,23 @@ export async function readSwapTokenAccount(input: RpcInput & {
 
 export async function readTokenAccountRent(input: Omit<RpcInput, 'owner'>, accountBytes = TOKEN_ACCOUNT_BYTES): Promise<bigint> {
   const value = await signedSolanaRpc<number>({
-    method: 'getMinimumBalanceForRentExemption',
-    params: [accountBytes, { commitment: 'confirmed' }],
+    ...swapRentRequest(accountBytes),
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
-  if (!Number.isSafeInteger(value) || value < 0) {
+  return decodeSwapRent(value);
+}
+
+export function swapRentRequest(accountBytes: number) {
+  return {
+    method: 'getMinimumBalanceForRentExemption',
+    params: [accountBytes, { commitment: 'confirmed' }],
+  };
+}
+
+export function decodeSwapRent(value: unknown): bigint {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new StablecoinSwapError(
       'Couldn’t check account rent.',
       'rent_invalid',
@@ -264,21 +274,39 @@ export async function readSwapSubmissionAccounts(input: RpcInput & {
   readonly from: SwapAccountMint;
   readonly to: SwapAccountMint;
 }) {
+  const accounts = swapSubmissionAccountsRequest(input);
+  const response = await signedSolanaRpc<SwapSubmissionAccountsResponse>({
+    ...input, ...accounts.request,
+  });
+  return decodeSwapSubmissionAccounts(accounts, response);
+}
+
+type SwapSubmissionAccountsResponse = { readonly value: readonly (EncodedSwapAccount | null)[] };
+
+export function swapSubmissionAccountsRequest(input: {
+  readonly owner: string;
+  readonly from: SwapAccountMint;
+  readonly to: SwapAccountMint;
+}) {
   const owner = new PublicKey(input.owner);
   const accounts = [input.from, input.to].map((token) => {
     const mint = new PublicKey(token.mint);
     const program = new PublicKey(token.program);
     return { mint, program, address: getAssociatedTokenAddressSync(mint, owner, false, program) };
   });
-  const { value } = await signedSolanaRpc<{ readonly value: readonly (EncodedSwapAccount | null)[] }>({
+  const request = {
     method: 'getMultipleAccounts',
     params: [[...accounts.map(({ address }) => address.toBase58()), input.owner], {
       commitment: 'confirmed', encoding: 'base64',
     }],
-    rpcUrl: input.rpcUrl,
-    signer: input.signer,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
+  };
+  return { owner, accounts, request };
+}
+
+export function decodeSwapSubmissionAccounts(
+  { owner, accounts }: ReturnType<typeof swapSubmissionAccountsRequest>,
+  { value }: SwapSubmissionAccountsResponse,
+) {
   if (!Array.isArray(value) || value.length !== 3) throw invalidBalance();
 
   const [from, to] = accounts.map((account, index) => decodeSwapSubmissionAccount(owner, account, value[index]));

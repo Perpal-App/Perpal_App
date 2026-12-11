@@ -7,6 +7,7 @@ import {
   isPhoenixPriceCurrent,
   phoenixFormatLots,
   phoenixFormatTicks,
+  selectCurrentPhoenixSnapshot,
   type PhoenixMarket,
   type PhoenixMarketSnapshot,
 } from '@/integrations/perps/phoenix/phoenixMarketData';
@@ -125,6 +126,7 @@ export type PhoenixOrderPlanInput = {
 export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   readonly account: string;
   readonly apiOrigin: string;
+  readonly readMarketMark?: () => PhoenixMarketSnapshot;
   readonly signal?: AbortSignal | undefined;
   readonly transactionQuote?: Omit<PhoenixRpc, 'signal'> & { readonly feePayer: string; readonly usdcMint?: string };
 }): Promise<PhoenixOrderPlan> {
@@ -132,7 +134,10 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
   const orderBook = input.orderType === 'market'
     ? input.orderBook ?? await fetchPhoenixExecutionBook(input.apiOrigin, input.market.venueRef, input.signal)
     : undefined;
-  let plan = buildPhoenixOrderPlan({ ...input, owner: input.account, ...(orderBook === undefined ? {} : { orderBook }) });
+  const currentMark = () => selectCurrentPhoenixSnapshot(input.market.venueRef, input.readMarketMark?.() ?? null, input.snapshot);
+  const snapshot = currentMark();
+  if (snapshot === null) throw new Error('Phoenix price changed. Review the order again.');
+  let plan = buildPhoenixOrderPlan({ ...input, snapshot, owner: input.account, ...(orderBook === undefined ? {} : { orderBook }) });
   const quote = input.transactionQuote;
   const cancellation = input.signal === undefined ? {} : { signal: input.signal };
   const { walletFunding, isolated } = plan;
@@ -161,7 +166,7 @@ export async function preparePhoenixOrder(input: PhoenixOrderPlanInput & {
     plan = { ...plan, isolated: { ...isolated, rentLamports } };
   }
   if (input.signal?.aborted) throw new Error('The Phoenix request was cancelled.');
-  if (!isPhoenixPriceCurrent(input.snapshot)) throw new Error('Phoenix price changed. Review the order again.');
+  if (currentMark() === null) throw new Error('Phoenix price changed. Review the order again.');
   return plan;
 }
 

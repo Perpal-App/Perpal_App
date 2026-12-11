@@ -3,6 +3,15 @@ import {
   hasValidSwapRouteWeights,
   StablecoinSwapError,
 } from '@/integrations/solana/stablecoinSwap';
+import { signedSolanaRpcBatch, SolanaRpcError } from '@/integrations/api/signedSolanaRpc';
+import { readSwapPreview } from '@/integrations/solana/stablecoinSwapPreview';
+import type { VersionedTransaction } from '@solana/web3.js';
+
+jest.mock('@/integrations/observability/tradeTiming', () => ({ logTradeTiming: jest.fn() }));
+jest.mock('@/integrations/api/signedSolanaRpc', () => ({
+  ...jest.requireActual('@/integrations/api/signedSolanaRpc'),
+  signedSolanaRpcBatch: jest.fn(),
+}));
 
 describe('stablecoin swap validation', () => {
   it('allows exact funding and counts first-time token-account rent', () => {
@@ -37,5 +46,37 @@ describe('stablecoin swap validation', () => {
       .toThrow(expect.objectContaining<Partial<StablecoinSwapError>>({ code: 'insufficient_sol' }));
     expect(() => assertStablecoinSwapSolFunding(5_000, 3_000_000, 2_039_280, 955_000n, feePayer))
       .not.toThrow();
+  });
+});
+
+it('shares one preview request and one rent read for equal-sized token accounts', async () => {
+  const simulation = { ok: true, value: { value: { err: null, unitsConsumed: 25 } } } as const;
+  const batch = jest.mocked(signedSolanaRpcBatch);
+  batch.mockResolvedValueOnce([
+    { ok: true, value: { value: 5_000 } },
+    simulation,
+    { ok: true, value: 890_880 },
+    { ok: true, value: 2_039_280 },
+  ]);
+  const transaction = { message: { serialize: () => new Uint8Array([1]) } } as VersionedTransaction;
+  const rpc = { rpcUrl: 'https://rpc.example', signer: { publicKey: new Uint8Array(32), sign: jest.fn() } };
+  await expect(readSwapPreview(rpc, transaction, new Uint8Array([2]), 165, 165)).resolves.toEqual({
+    fee: 5_000, feePayerRent: 890_880n, inputRent: 2_039_280n, outputRent: 2_039_280n, simulation,
+  });
+  expect(batch).toHaveBeenCalledTimes(1);
+  expect(batch.mock.calls[0]?.[0].requests.map(({ method }) => method)).toEqual([
+    'getFeeForMessage', 'simulateTransaction', 'getMinimumBalanceForRentExemption', 'getMinimumBalanceForRentExemption',
+  ]);
+});
+
+it('preserves simulation failures separately so funding can be validated first', async () => {
+  const simulation = { ok: false, error: new SolanaRpcError('Simulate unavailable', 'rpc_-32005') } as const;
+  jest.mocked(signedSolanaRpcBatch).mockResolvedValueOnce([
+    { ok: true, value: { value: 5_000 } }, simulation, { ok: true, value: 890_880 },
+  ]);
+  const transaction = { message: { serialize: () => new Uint8Array([1]) } } as VersionedTransaction;
+  const rpc = { rpcUrl: 'https://rpc.example', signer: { publicKey: new Uint8Array(32), sign: jest.fn() } };
+  await expect(readSwapPreview(rpc, transaction, new Uint8Array([2]), null, null)).resolves.toMatchObject({
+    fee: 5_000, inputRent: 0n, outputRent: 0n, simulation,
   });
 });

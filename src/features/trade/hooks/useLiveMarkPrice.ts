@@ -2,6 +2,7 @@ import type { MarketStats } from '@ellipsis-labs/rise';
 import { useFocusEffect } from 'expo-router';
 import { createContext, useCallback, useState } from 'react';
 import { phoenixClient } from '@/integrations/perps/phoenix/phoenixClient';
+import { phoenixRetryDelay } from '@/integrations/perps/phoenix/phoenixApi';
 import {
   isPhoenixPriceTimestampCurrent,
   PHOENIX_PRICE_MAX_AGE_MS,
@@ -43,6 +44,8 @@ export function useLiveMarkPrice(apiOrigin: string, symbol: string): LiveMark {
     const abort = new AbortController();
     let flush: ReturnType<typeof setTimeout> | undefined;
     let expiry: ReturnType<typeof setTimeout> | undefined;
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     let latest: MarketStats | null = null;
     let ticks: readonly LiveTick[] = [];
     setState(EMPTY);
@@ -64,26 +67,35 @@ export function useLiveMarkPrice(apiOrigin: string, symbol: string): LiveMark {
       }
     };
 
-    void (async () => {
-      for await (const update of streams.marketStats(symbol, abort.signal)) {
-        const { markPrice, timestamp } = update.stats;
-        if (update.symbol !== symbol || !Number.isFinite(markPrice) || markPrice <= 0) continue;
-        // Rise normalizes the wire timestamp to milliseconds.
-        const at = Number(timestamp);
-        if ((latest !== null && timestamp < latest.timestamp) || !isPhoenixPriceTimestampCurrent(at)) continue;
-        latest = update.stats;
-        const bucket = Math.floor(at / BUCKET_MS) * BUCKET_MS;
-        ticks = [...ticks.filter((tick) => tick.t >= at - WINDOW_MS && tick.t !== bucket), { t: bucket, v: markPrice }];
-        flush ??= setTimeout(publish, FLUSH_MS);
+    const connect = async () => {
+      let failure: unknown;
+      try {
+        for await (const update of streams.marketStats(symbol, abort.signal)) {
+          const { markPrice, timestamp } = update.stats;
+          if (update.symbol !== symbol || !Number.isFinite(markPrice) || markPrice <= 0) continue;
+          // Rise normalizes the wire timestamp to milliseconds.
+          const at = Number(timestamp);
+          if ((latest !== null && timestamp < latest.timestamp) || !isPhoenixPriceTimestampCurrent(at)) continue;
+          failures = 0;
+          latest = update.stats;
+          const bucket = Math.floor(at / BUCKET_MS) * BUCKET_MS;
+          ticks = [...ticks.filter((tick) => tick.t >= at - WINDOW_MS && tick.t !== bucket), { t: bucket, v: markPrice }];
+          flush ??= setTimeout(publish, FLUSH_MS);
+        }
+      } catch (cause) {
+        failure = cause;
       }
-    })().catch(() => {
-      // The polled snapshot keeps the price current when the stream is interrupted.
-    });
+      if (!abort.signal.aborted) {
+        reconnect = setTimeout(() => void connect(), phoenixRetryDelay(failure, ++failures, 1_000, 30_000));
+      }
+    };
+    void connect();
 
     return () => {
       abort.abort();
       clearTimeout(flush);
       clearTimeout(expiry);
+      clearTimeout(reconnect);
     };
   }, [apiOrigin, symbol]));
 

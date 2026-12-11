@@ -15,6 +15,7 @@ type RpcResult = { readonly result?: unknown; readonly error?: { readonly code: 
 type Reply = { readonly body: string; readonly payload: unknown; readonly status: number };
 type ProviderReply = {
   readonly provider: ProviderEndpoint;
+  readonly entries: readonly unknown[];
   readonly body: string;
   readonly failed: boolean;
   readonly payload: RpcResult | readonly RpcResult[];
@@ -112,7 +113,7 @@ async function attempt(
         return item.payload;
       }));
       const payload = ordered.map((item, index) => rpcResult(item, requests[index]!)!);
-      reply = { provider: endpoint, body: JSON.stringify(ordered), payload, failed: payload.some(retryable) };
+      reply = { provider: endpoint, body: JSON.stringify(ordered), entries: ordered, payload, failed: payload.some(retryable) };
     } else {
       const raw = await forward(endpoint, body, signal);
       const payload = successfulHttp(raw.status) ? rpcResult(raw.payload, requests[0]!) : null;
@@ -120,7 +121,7 @@ async function attempt(
       if (signature !== undefined && 'result' in payload && payload.result !== signature) {
         throw new Error('Provider did not acknowledge the expected signature.');
       }
-      reply = { provider: endpoint, body: raw.body, payload, failed: retryable(payload) };
+      reply = { provider: endpoint, body: raw.body, entries: [raw.payload], payload, failed: retryable(payload) };
     }
     if (reply.failed) throw new RetryableReply(reply);
     router.recordSuccess(endpoint.id, performance.now() - started);
@@ -148,8 +149,16 @@ function expectedSignature(request: JsonRpcRequest): string | null {
   }
 }
 
-function responseFor(reply: ProviderReply, routing: DispatchResult['routing']): DispatchResult {
+function responseFor(reply: Pick<ProviderReply, 'body' | 'provider'>, routing: DispatchResult['routing']): DispatchResult {
   return { response: new Response(reply.body, { headers: JSON_HEADERS }), provider: reply.provider, routing };
+}
+
+function isUnsignedSwapSimulation(requests: readonly JsonRpcRequest[]): boolean {
+  const request = requests[0];
+  const params = request?.params;
+  if (requests.length !== 1 || request?.method !== 'simulateTransaction' || !Array.isArray(params)) return false;
+  const options = object(params[1]);
+  return options?.sigVerify === false && options.replaceRecentBlockhash === true && options.accounts === undefined;
 }
 
 function deterministicRejection(payload: RpcResult): string | null {
@@ -169,7 +178,7 @@ async function broadcast(
     const provider = endpoints[0];
     if (provider === undefined) throw new AllProvidersUnavailableError();
     return {
-      ...responseFor({ provider, payload: {}, failed: false, body: JSON.stringify({
+      ...responseFor({ provider, body: JSON.stringify({
         jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'Invalid signed transaction.' },
       }) }, 'broadcast'), writeOutcome: 'rejected',
     };
@@ -195,17 +204,24 @@ async function broadcast(
   }
 }
 
+type ReadResult = {
+  readonly reply: ProviderReply;
+  readonly routing: DispatchResult['routing'];
+};
+
 async function dispatchRead(
   router: ProviderRouter, body: string, methodClass: MethodClass, requests: readonly JsonRpcRequest[],
   isBatch: boolean, deadline: AbortSignal, caller?: AbortSignal,
-): Promise<DispatchResult> {
+): Promise<ReadResult> {
   const primary = methodClass === 'helius-read' ? router.endpoint('helius') : router.primary();
   if (primary === null) throw new AllProvidersUnavailableError();
   const secondary = methodClass === 'helius-read' ? null : router.hedgeTarget(primary.id);
   const cancelled = new AbortController();
   const neutralAbort = caller === undefined ? cancelled.signal : AbortSignal.any([caller, cancelled.signal]);
   const signal = AbortSignal.any([deadline, neutralAbort]);
-  const hedged = secondary !== null && isHedgeable(methodClass);
+  // The interactive unsigned preview has no submission side effects. Keep the
+  // slower failover for general heavy reads and simulations that return accounts.
+  const hedged = secondary !== null && (isHedgeable(methodClass) || isUnsignedSwapSimulation(requests));
   const primarySignal = secondary !== null && !hedged
     ? AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(router.options.timeoutMs * 0.75))]) : signal;
   let partial: ProviderReply | undefined;
@@ -217,23 +233,23 @@ async function dispatchRead(
   const initial = run(primary, primarySignal);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (secondary === null) return responseFor(await initial, 'single');
+    if (secondary === null) return { reply: await initial, routing: 'single' };
     if (!hedged) {
-      try { return responseFor(await initial, 'single'); }
-      catch { return responseFor(await run(secondary, signal), 'failover'); }
+      try { return { reply: await initial, routing: 'single' }; }
+      catch { return { reply: await run(secondary, signal), routing: 'failover' }; }
     }
     let backup: Promise<ProviderReply> | undefined;
     const start = () => backup ??= run(secondary, signal);
-    const first = initial.then((reply) => responseFor(reply, 'single'),
-      () => start().then((reply) => responseFor(reply, 'failover')));
-    const second = new Promise<DispatchResult>((resolve, reject) => {
-      timer = setTimeout(() => void start().then((reply) => resolve(responseFor(reply, 'hedged')), reject),
+    const first: Promise<ReadResult> = initial.then((reply) => ({ reply, routing: 'single' } as const),
+      () => start().then((reply) => ({ reply, routing: 'failover' } as const)));
+    const second = new Promise<ReadResult>((resolve, reject) => {
+      timer = setTimeout(() => void start().then((reply) => resolve({ reply, routing: 'hedged' }), reject),
         router.options.hedgeAfterMs);
     });
     return await Promise.any([first, second]);
   } catch (cause) {
     caller?.throwIfAborted();
-    if (partial !== undefined) return responseFor(partial, partial.provider.id === primary.id ? 'single' : 'failover');
+    if (partial !== undefined) return { reply: partial, routing: partial.provider.id === primary.id ? 'single' : 'failover' };
     throw cause;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -258,14 +274,14 @@ export async function dispatchRpc(
     else group.push(request);
   }
   if (batchRequests === undefined || groups.size === 1) {
-    return dispatchRead(router, body, methodClass, requests, batchRequests !== undefined, deadline, caller);
+    const { reply, routing } = await dispatchRead(router, body, methodClass, requests, batchRequests !== undefined, deadline, caller);
+    return responseFor(reply, routing);
   }
   const results = await Promise.all([...groups].map(async ([kind, batch]) => {
     try {
       const grouped = batch.length > 1;
       const result = await dispatchRead(router, JSON.stringify(grouped ? batch : batch[0]), kind, batch, grouped, deadline, caller);
-      const payload: unknown = await result.response.json();
-      return { result, entries: grouped ? payload as readonly unknown[] : [payload] };
+      return { result, entries: result.reply.entries };
     } catch {
       caller?.throwIfAborted();
       return { result: null, entries: batch.map(({ id }) => ({
@@ -277,5 +293,5 @@ export async function dispatchRpc(
   if (first == null) throw new AllProvidersUnavailableError();
   const ordered = orderBatch(results.flatMap(({ entries }) => entries), requests);
   if (ordered === null) throw new Error('Could not assemble the RPC batch.');
-  return { ...first, response: new Response(JSON.stringify(ordered), { headers: JSON_HEADERS }) };
+  return responseFor({ provider: first.reply.provider, body: JSON.stringify(ordered) }, first.routing);
 }

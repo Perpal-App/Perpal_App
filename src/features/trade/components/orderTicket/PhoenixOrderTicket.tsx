@@ -37,7 +37,9 @@ import { useManagePhoenixOneTap } from '@/features/trade/hooks/useManagePhoenixO
 import { usePhoenixTicketAccount } from '@/features/trade/hooks/usePhoenixTicketAccount';
 import { useTicketEditing } from '@/features/trade/hooks/useTicketEditing';
 import { minimumPhoenixOrderNotional } from '@/integrations/perps/phoenix/phoenixOrderValidation';
-import type { PhoenixMarket, PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import {
+  isPhoenixPriceCurrent, type PhoenixMarket, type PhoenixMarketSnapshot,
+} from '@/integrations/perps/phoenix/phoenixMarketData';
 import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 import { supportsPhoenixOneTap } from '@/integrations/perps/phoenix/phoenixPositionAuthority';
 import { light, motion, spacing, typography } from '@/theme/tokens';
@@ -148,6 +150,7 @@ export function PhoenixOrderTicket(props: {
   const { availableBaseUnits: available, marginMode, portfolio, position } = account;
   const { editor } = editing;
   const mark = props.snapshot.price;
+  const markFresh = isPhoenixPriceCurrent(props.snapshot);
   const markText = formatPerpPrice(quote === null ? mark : parseAmount(quote.bookPrice ?? quote.markPrice, 10));
   const collateral = entryAmount(draft.entry);
   const size = positionSizeEstimate(collateral, draft.leverage);
@@ -165,9 +168,8 @@ export function PhoenixOrderTicket(props: {
     },
   });
   const quotePending = portfolio.initialized && quote === null && draftBlock === null;
-  const block = draftBlock ?? (quotePending && !busy
-    ? quoteError === null ? 'Preparing order…' : 'Order unavailable'
-    : null);
+  const quoteLoading = quotePending && quoteError === null;
+  const block = draftBlock ?? (quotePending && !busy && quoteError !== null ? 'Order unavailable' : null);
   const tone = ticketTone(props.side);
   // The placed confirmation over the form takes it out of the accessibility tree. `accessibilityViewIsModal`
   // on the covering layer does that for VoiceOver alone; TalkBack reads straight through an absolute view.
@@ -274,9 +276,9 @@ export function PhoenixOrderTicket(props: {
               <View style={styles.figures}>
                 <TicketFigure
                   label={position === undefined ? 'Position size' : 'Order size'}
-                  screenReaderLabel={position === undefined ? 'Position size at the live mark' : 'Order size at the live mark'}
+                  screenReaderLabel={position === undefined ? 'Position size' : 'Order size'}
                   value={quote !== null ? `${quote.amount} ${props.market.baseAsset} at ${markText}`
-                    : size === '--' ? '—' : `${size} at ${markText}`}
+                    : size === '--' ? '—' : markFresh ? `${size} at ${markText}` : size}
                   wrap
                 />
                 {quote !== null ? <TicketOrderQuote plan={quote} />
@@ -309,6 +311,7 @@ export function PhoenixOrderTicket(props: {
               {editor === null && !protectionOpen ? (
                 <TicketPrimaryAction
                   block={block}
+                  quoteLoading={quoteLoading}
                   cannotFund={cannotFund}
                   needsActivation={!portfolio.initialized}
                   onPlace={place}
