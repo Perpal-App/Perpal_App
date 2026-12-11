@@ -1,6 +1,6 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /**
  * Perpal — private, non-custodial perpetuals client.
@@ -49,7 +49,11 @@ const APP_FONTS = [
 ] as const;
 
 function androidGoogleServices(projectRoot: string) {
-  const easFile = process.env.GOOGLE_SERVICES_JSON;
+  const easFile = process.env.GOOGLE_SERVICES_JSON?.trim();
+  if (process.env.EAS_BUILD_RUNNER === 'eas-build' && process.env.EAS_BUILD_PLATFORM === 'android' &&
+      process.env.EAS_BUILD_PROFILE === 'preview' && (!easFile || !existsSync(resolve(projectRoot, easFile)))) {
+    throw new Error('Set GOOGLE_SERVICES_JSON as a secret file in the EAS preview environment.');
+  }
   if (easFile) return { googleServicesFile: easFile };
   const localFile = './google-services.json';
   return existsSync(join(projectRoot, localFile)) ? { googleServicesFile: localFile } : {};

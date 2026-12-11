@@ -215,6 +215,8 @@ npx eas-cli@latest build --platform android --profile production-apk
 
 Set the public environment variables for the selected EAS profile before building. EAS Update can deliver JavaScript and assets to builds with a matching runtime fingerprint. Native changes require a new build. Deploy the gateway separately from app releases. [Expo runtime versions](https://docs.expo.dev/eas-update/runtime-versions/)
 
+Android preview builds read `GOOGLE_SERVICES_JSON` as a secret file in the EAS `preview` environment. The `GOOGLE_SERVICES_FILE` entry in the preview profile tells EAS CLI that the builder supplies this file. Keep the matching local `google-services.json` ignored by Git and excluded from the source upload. [Expo file variables](https://docs.expo.dev/eas/environment-variables/manage/#secrets-and-file-variables)
+
 ### Android wallet release checks
 
 - Verify the signing certificate of the APK users install against the public [Digital Asset Links statement](https://wallet.perpal.xyz/.well-known/assetlinks.json). Use the release certificate for Solana Mobile and the Play app signing certificate for Play Store installs. Keep local debug certificates out of the production statement. [Phantom app identity guidance](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings#app-identity-verification-warning)

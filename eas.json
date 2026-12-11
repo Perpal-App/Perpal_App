@@ -21,6 +21,7 @@
       "channel": "preview",
       "environment": "preview",
       "env": {
+        "GOOGLE_SERVICES_FILE": "GOOGLE_SERVICES_JSON",
         "EXPO_PUBLIC_MWA_IDENTITY_ORIGIN": "https://wallet.perpal.xyz"
       },
       "android": {
