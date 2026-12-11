@@ -1,5 +1,6 @@
 import type { ColorValue } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { dp } from '@/theme/density';
 
 export type SentimentMood =
   | 'extreme-fear'
@@ -46,7 +47,7 @@ const MOUTH: Record<SentimentMood, string> = {
 export function SentimentFace({
   color,
   mood,
-  size = 16,
+  size = dp(16),
 }: {
   readonly color: ColorValue;
   readonly mood: SentimentMood;

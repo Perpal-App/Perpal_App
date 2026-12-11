@@ -6,7 +6,6 @@ import { validateStablecoinSwapInstructions } from '@/integrations/solana/stable
 import { JUPITER_SWAP_PROGRAM_ID } from '@/integrations/solana/programIds';
 import {
   StablecoinSwapError,
-  type SwapAsset,
   type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
 
@@ -62,11 +61,13 @@ export function decodeStablecoinSwapBuildResponse(input: {
   readonly amountBaseUnits: bigint;
   readonly inputMint: PublicKey;
   readonly inputMintAddress: string;
-  readonly inputSymbol: SwapAsset;
+  readonly inputSymbol: string;
+  readonly inputTokenProgram?: PublicKey;
   readonly inputTokenAccount: SwapTokenAccountSnapshot;
   readonly outputMint: PublicKey;
   readonly outputMintAddress: string;
-  readonly outputSymbol: SwapAsset;
+  readonly outputSymbol: string;
+  readonly outputTokenProgram?: PublicKey;
   readonly outputTokenAccount: SwapTokenAccountSnapshot;
   readonly owner: PublicKey;
   readonly response: SwapBuildResponse;
@@ -98,7 +99,6 @@ export function decodeStablecoinSwapBuildResponse(input: {
     minimum <= 0n ||
     minimum > expected ||
     !hasValidSwapRouteWeights(response.routePlan) ||
-    response.cleanupInstruction === null ||
     response.otherInstructions.length !== 0 ||
     response.tipInstruction !== null
   ) {
@@ -108,7 +108,7 @@ export function decodeStablecoinSwapBuildResponse(input: {
   const compute = response.computeBudgetInstructions.map(toInstruction);
   const setup = response.setupInstructions.map(toInstruction);
   const swap = toInstruction(response.swapInstruction);
-  const cleanup = toInstruction(response.cleanupInstruction);
+  const cleanup = response.cleanupInstruction === null ? null : toInstruction(response.cleanupInstruction);
   const validation = validateStablecoinSwapInstructions({
     amountBaseUnits: input.amountBaseUnits,
     cleanupInstruction: cleanup,
@@ -116,12 +116,14 @@ export function decodeStablecoinSwapBuildResponse(input: {
     expectedOutputBaseUnits: expected,
     inputMint: input.inputMint,
     inputSymbol: input.inputSymbol,
+    ...(input.inputTokenProgram === undefined ? {} : { inputTokenProgram: input.inputTokenProgram }),
     inputTokenAccount: publicKey(input.inputTokenAccount.address),
     inputTokenAccountExists: input.inputTokenAccount.exists,
     jupiterProgramId: JUPITER_PROGRAM_ID,
     minimumOutputBaseUnits: minimum,
     outputMint: input.outputMint,
     outputSymbol: input.outputSymbol,
+    ...(input.outputTokenProgram === undefined ? {} : { outputTokenProgram: input.outputTokenProgram }),
     outputTokenAccount: publicKey(input.outputTokenAccount.address),
     outputTokenAccountExists: input.outputTokenAccount.exists,
     owner: input.owner,
@@ -133,7 +135,7 @@ export function decodeStablecoinSwapBuildResponse(input: {
     blockhash: decodeBlockhash(response.blockhashWithMetadata.blockhash),
     ...validation,
     expectedOutputBaseUnits: expected,
-    instructions: [...compute, ...setup, swap, cleanup],
+    instructions: [...compute, ...setup, swap, ...(cleanup === null ? [] : [cleanup])],
     lastValidBlockHeight: response.blockhashWithMetadata.lastValidBlockHeight,
     minimumOutputBaseUnits: minimum,
   };
@@ -198,7 +200,7 @@ function unsignedAmount(value: string): bigint {
 
 function invalidPlan(): StablecoinSwapError {
   return new StablecoinSwapError(
-    'The token swap does not match the confirmed intent.',
+    'Swap changed. Try again.',
     'plan_invalid',
   );
 }

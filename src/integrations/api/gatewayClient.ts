@@ -8,9 +8,10 @@ import {
 } from '@/integrations/api/gatewayProtocol';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
+const MAX_RETRY_AFTER_MS = 120_000;
 
 export type GatewayRequestSigner = {
-  /** Raw 32-byte ed25519 public key for the anonymous trading wallet. */
+  /** Raw 32-byte ed25519 public key for the trading wallet. */
   readonly publicKey: Uint8Array;
   readonly sign: (message: Uint8Array) => Promise<Uint8Array>;
 };
@@ -20,6 +21,9 @@ export class GatewayError extends Error {
     message: string,
     readonly status: number,
     readonly code: string,
+    readonly retryAfterMs: number | null = null,
+    readonly traceId: string | null = null,
+    readonly serverTiming: string | null = null,
   ) {
     super(message);
     this.name = 'GatewayError';
@@ -35,7 +39,7 @@ type SignedGatewayRequest = {
   readonly idempotencyKey?: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
-  readonly authorizationToken?: string;
+  readonly traceId?: string;
 };
 
 type GatewayHeaderRequest = {
@@ -44,17 +48,17 @@ type GatewayHeaderRequest = {
   readonly operation: string;
   readonly signer: GatewayRequestSigner;
   readonly idempotencyKey?: string;
-  readonly useBodyHashAsIdempotencyKey?: boolean;
+  readonly signal?: AbortSignal;
 };
 
 /** Signs an already-serialized body without changing the bytes sent on the wire. */
-export async function createGatewayRequestHeaders({
+async function createGatewayRequestHeaders({
   body,
   cluster,
   operation,
   signer,
-  idempotencyKey: suppliedIdempotencyKey,
-  useBodyHashAsIdempotencyKey = false,
+  idempotencyKey,
+  signal,
 }: GatewayHeaderRequest): Promise<Record<string, string>> {
   if (signer.publicKey.length !== 32) {
     throw new GatewayError('Trading signer is unavailable.', 0, 'signer_invalid');
@@ -64,9 +68,7 @@ export async function createGatewayRequestHeaders({
     Crypto.CryptoDigestAlgorithm.SHA256,
     body,
   );
-  const idempotencyKey = useBodyHashAsIdempotencyKey
-    ? bodyHash
-    : suppliedIdempotencyKey;
+  assertRequestActive(signal);
   const timestamp = Date.now().toString();
   const nonce = Crypto.randomUUID();
   const signature = await signer.sign(
@@ -113,35 +115,32 @@ export async function postSignedGatewayRequest<T>({
   idempotencyKey,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   signal,
-  authorizationToken,
+  traceId,
 }: SignedGatewayRequest): Promise<T> {
-  const body = JSON.stringify(bodyValue);
-  const headers = await createGatewayRequestHeaders({
-    body,
-    cluster,
-    operation,
-    signer,
-    ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-  });
-
+  assertRequestActive(signal);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
-
-  if (signal?.aborted) {
-    controller.abort();
-  }
+  const interrupted = () => signal?.aborted
+    ? new GatewayError('Gateway request cancelled.', 0, 'request_cancelled')
+    : new GatewayError('Gateway request timed out.', 0, 'request_timeout');
+  let stopWaitingForHeaders: (() => void) | undefined;
 
   try {
+    const body = JSON.stringify(bodyValue);
+    const remaining = new Promise<never>((_, reject) => {
+      stopWaitingForHeaders = () => reject(interrupted());
+      controller.signal.addEventListener('abort', stopWaitingForHeaders, { once: true });
+    });
+    const headers = await Promise.race([createGatewayRequestHeaders({
+      body, cluster, operation, signer, signal: controller.signal,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    }), remaining]);
+    if (controller.signal.aborted) throw interrupted();
     const response = await fetch(url, {
       method: 'POST',
-      headers: {
-        ...headers,
-        ...(authorizationToken === undefined
-          ? {}
-          : { authorization: `Bearer ${authorizationToken}` }),
-      },
+      headers: traceId === undefined ? headers : { ...headers, [gatewayHeaders.clientTraceId]: traceId },
       body,
       signal: controller.signal,
     });
@@ -149,6 +148,7 @@ export async function postSignedGatewayRequest<T>({
       | { error?: { code?: string; message?: string } }
       | T
       | null;
+    if (controller.signal.aborted) throw interrupted();
 
     if (!response.ok) {
       const error = payload as { error?: { code?: string; message?: string } } | null;
@@ -156,14 +156,16 @@ export async function postSignedGatewayRequest<T>({
         error?.error?.message ?? 'Gateway request failed.',
         response.status,
         error?.error?.code ?? 'gateway_error',
+        response.status === 429 ? readRetryAfterMs(response.headers.get('retry-after')) : null,
+        response.headers.get('x-perpal-trace-id'),
+        response.headers.get('server-timing'),
       );
     }
 
     return payload as T;
   } catch (cause) {
-    if (cause instanceof GatewayError) {
-      throw cause;
-    }
+    if (controller.signal.aborted) throw interrupted();
+    if (cause instanceof GatewayError) throw cause;
 
     throw new GatewayError(
       cause instanceof Error && cause.name === 'AbortError'
@@ -176,6 +178,18 @@ export async function postSignedGatewayRequest<T>({
     );
   } finally {
     clearTimeout(timeout);
+    if (stopWaitingForHeaders !== undefined) controller.signal.removeEventListener('abort', stopWaitingForHeaders);
     signal?.removeEventListener('abort', abort);
   }
+}
+
+function readRetryAfterMs(header: string | null): number | null {
+  if (header === null) return null;
+  const value = header.trim();
+  const delayMs = /^\d+$/u.test(value) ? Number(value) * 1_000 : Date.parse(value) - Date.now();
+  return Number.isFinite(delayMs) && delayMs > 0 ? Math.min(delayMs, MAX_RETRY_AFTER_MS) : null;
+}
+
+function assertRequestActive(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new GatewayError('Gateway request cancelled.', 0, 'request_cancelled');
 }

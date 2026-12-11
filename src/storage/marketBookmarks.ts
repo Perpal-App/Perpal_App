@@ -1,4 +1,6 @@
 import { createMMKV, type MMKV } from 'react-native-mmkv';
+import { alertAssetKey, parseAlertAsset, type AlertAsset } from '@/integrations/price-alerts/protocol';
+import { privateIdentifier } from '@/storage/privateIdentifier';
 
 /**
  * Markets the reader has bookmarked, newest first.
@@ -35,6 +37,28 @@ let storage: MMKV | null = null;
  * fresh JSON on every call would loop. Every write replaces this once.
  */
 let snapshot: readonly string[] | null = null;
+
+function spotKey(owner: string): string {
+  return `spot.v1.${privateIdentifier('spot-bookmarks', owner)}`;
+}
+
+export function readSpotBookmarks(owner: string): readonly AlertAsset[] {
+  try {
+    const items: unknown = JSON.parse(getStorage().getString(spotKey(owner)) ?? '[]');
+    return Array.isArray(items) ? items.flatMap((value) => parseAlertAsset(value) ?? []).slice(0, MAX_ITEMS) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setSpotBookmark(owner: string, asset: AlertAsset, saved: boolean): void {
+  const current = readSpotBookmarks(owner);
+  const key = alertAssetKey(asset);
+  const others = current.filter((entry) => alertAssetKey(entry) !== key);
+  if ((others.length < current.length) === saved) return;
+  getStorage().set(spotKey(owner), JSON.stringify(saved ? [asset, ...others].slice(0, MAX_ITEMS) : others));
+  for (const listener of listeners) listener();
+}
 
 function getStorage(): MMKV {
   storage ??= createMMKV({

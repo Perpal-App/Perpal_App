@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   StyleSheet,
@@ -7,10 +7,15 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useMinimizeOnScroll } from '@/navigation/tabs/minimizeState';
+import { TopEdgeBlur } from '@/components/layout/TopEdgeBlur';
+import { usePageScrollHandler } from '@/navigation/tabs/pageScrollState';
 import { colors } from '@/theme/tokens';
+import { dp } from '@/theme/density';
+
+/** How far the top edge's blur reaches below the status bar, where it fades out. */
+const TOP_EDGE = dp(16);
 
 type AppScreenProps = {
   children: ReactNode;
@@ -45,7 +50,24 @@ type AppScreenProps = {
    * page behind an invisible wall.
    */
   overlay?: ReactNode;
+  /**
+   * Lets the scroll content run under the home indicator instead of stopping at the bottom safe
+   * area, for a screen whose last block is a full-bleed surface or texture that must reach the
+   * screen's edge. The inset is not dropped: the screen reads it with `useScreenBottomInset()` and
+   * adds it to its last block's padding, so controls still clear the indicator.
+   */
+  bleedBottom?: boolean;
 };
+
+const BottomInsetContext = createContext(0);
+
+/**
+ * The bottom safe-area inset a `bleedBottom` screen must add to its last block. Zero on any other
+ * screen, where `AppScreen` already applies it. AppScreen stays the one owner of the inset.
+ */
+export function useScreenBottomInset(): number {
+  return useContext(BottomInsetContext);
+}
 
 /**
  * Safe-area-aware screen surface with a scroll fallback for small devices and
@@ -59,55 +81,71 @@ export function AppScreen({
   footer,
   overlay,
   scroll = true,
+  bleedBottom = false,
 }: AppScreenProps) {
-  const onScroll = useMinimizeOnScroll();
+  const insets = useSafeAreaInsets();
+  const onScroll = usePageScrollHandler();
+  // A plain scrolling screen runs its content up under the status bar, where the top edge's blur softens
+  // it away. The top inset is still applied, as the scroll content's top padding, so nothing starts under
+  // the bar. A screen with its own backdrop keeps the inset as the edge of its scroll area instead.
+  const softTop = scroll && background === undefined;
+  const edges = [...(softTop ? [] : ['top' as const]), 'right' as const, ...(bleedBottom ? [] : ['bottom' as const]), 'left' as const];
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
-      {background ? (
-        <View
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        >
-          {background}
-        </View>
-      ) : null}
-
-      {/* Keyboard avoidance is centralized here alongside the safe area: when
-          the keyboard opens, the scroll area shrinks so flex-based screen
-          layouts recompute and lift their content clear of the keypad. */}
-      <KeyboardAvoidingView behavior="padding" style={styles.keyboardAvoider}>
-        {scroll ? (
-          <Animated.ScrollView
-            bounces={false}
-            contentContainerStyle={[styles.content, contentContainerStyle]}
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="handled"
-            // Scrolling down minimizes the floating tab bar. Outside the tab shell
-            // the handler writes to a local value and nothing listens, so this is
-            // safe on every screen.
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
-            style={styles.scroll}
+    <BottomInsetContext.Provider value={bleedBottom ? insets.bottom : 0}>
+      <SafeAreaView
+        style={styles.safeArea}
+        edges={edges}
+      >
+        {background ? (
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
           >
-            {children}
-          </Animated.ScrollView>
-        ) : (
-          children
-        )}
-
-        {footer}
-
-        {overlay ? (
-          <View pointerEvents="box-none" style={styles.overlay}>
-            {overlay}
+            {background}
           </View>
         ) : null}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+
+        {/* Keyboard avoidance is centralized here alongside the safe area: when
+            the keyboard opens, the scroll area shrinks so flex-based screen
+            layouts recompute and lift their content clear of the keypad. */}
+        <KeyboardAvoidingView behavior="padding" style={styles.keyboardAvoider}>
+          {scroll ? (
+            <Animated.ScrollView
+              bounces={false}
+              // With a soft top, the inset is the outer container's padding and the screen's own content
+              // style goes on an inner view, so a screen's `paddingTop` adds to the inset, never replaces it.
+              contentContainerStyle={softTop ? [styles.content, { paddingTop: insets.top }] : [styles.content, contentContainerStyle]}
+              contentInsetAdjustmentBehavior="never"
+              keyboardShouldPersistTaps="handled"
+              // Scrolling down minimizes the floating tab bar. Outside the tab shell
+              // the handler writes to a local value and nothing listens, so this is
+              // safe on every screen.
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={false}
+              style={styles.scroll}
+            >
+              {softTop ? <View style={[styles.content, contentContainerStyle]}>{children}</View> : children}
+            </Animated.ScrollView>
+          ) : (
+            children
+          )}
+
+          {footer}
+
+          {overlay ? (
+            <View pointerEvents="box-none" style={styles.overlay}>
+              {overlay}
+            </View>
+          ) : null}
+        </KeyboardAvoidingView>
+        {/* Over the status bar and a little below it, above the content scrolling under. */}
+        {softTop ? <TopEdgeBlur height={insets.top + TOP_EDGE} /> : null}
+      </SafeAreaView>
+    </BottomInsetContext.Provider>
   );
 }
 

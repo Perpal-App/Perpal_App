@@ -1,8 +1,10 @@
+import { identifyInstruction } from '@ellipsis-labs/rise';
+import { base58 } from '@scure/base';
 import { NATIVE_MINT } from '@solana/spl-token';
 
 import { JUPITER_SWAP_PROGRAM_ID } from '@/integrations/solana/programIds';
 
-export type WalletScope = 'private' | 'public';
+export type WalletScope = 'trading' | 'main';
 
 export type WalletAssetAmount = {
   readonly baseUnits: bigint;
@@ -26,7 +28,30 @@ export type WalletAssetAmount = {
 export type SolanaWalletAction =
   | {
       readonly amount: WalletAssetAmount;
-      readonly type: 'pacifica_deposit' | 'pacifica_withdrawal' | 'receive' | 'send';
+      readonly type: 'phoenix_deposit';
+      readonly wallet: WalletScope;
+    }
+  | {
+      readonly amount: WalletAssetAmount;
+      readonly type: 'phoenix_withdrawal';
+      readonly wallet: WalletScope;
+    }
+  | {
+      /**
+       * A main-wallet transaction through the perps venue's program: an order (which can carry its margin
+       * in), a cancel, account setup, or a return of funds. Never a send or a receive. `usdc` is the
+       * wallet's net USDC move in it, or null when only SOL (fees, rent) moved.
+       */
+      readonly type: 'perps';
+      readonly marketOrder?: true;
+      readonly usdc: (WalletAssetAmount & { readonly direction: 'in' | 'out' }) | null;
+      readonly wallet: WalletScope;
+    }
+  | {
+      readonly amount: WalletAssetAmount;
+      /** The other wallet: where a send went, or where a receive came from; null if unreadable. */
+      readonly counterparty: string | null;
+      readonly type: 'receive' | 'send';
       readonly wallet: WalletScope;
     }
   | {
@@ -38,7 +63,9 @@ export type SolanaWalletAction =
   | {
       readonly amount: WalletAssetAmount;
       readonly from: WalletScope;
+      readonly fromAddress: string;
       readonly to: WalletScope;
+      readonly toAddress: string;
       readonly type: 'transfer';
     };
 
@@ -53,6 +80,7 @@ type TokenBalance = {
 };
 
 type ParsedInstruction = {
+  readonly data?: unknown;
   readonly parsed?: {
     readonly info?: Record<string, unknown>;
     readonly type?: unknown;
@@ -90,9 +118,9 @@ type AssetDefinition = {
 type Delta = Omit<WalletAssetAmount, 'baseUnits'> & { readonly delta: bigint };
 
 export function parseSolanaWalletAction(input: {
-  readonly privateAddress: string;
-  readonly publicAddress: string;
-  readonly pacificaProgramId: string;
+  readonly tradingAddress: string;
+  readonly mainAddress: string;
+  readonly phoenixProgramId: string;
   readonly transaction: ParsedWalletTransaction;
   readonly usdcMint: string;
   readonly usdtMint: string;
@@ -106,43 +134,59 @@ export function parseSolanaWalletAction(input: {
     { decimals: 6, mint: input.usdcMint, symbol: 'USDC' },
     { decimals: 6, mint: input.usdtMint, symbol: 'USDT' },
   ];
-  const publicDeltas = walletDeltas(
-    input.publicAddress,
+  const mainDeltas = walletDeltas(
+    input.mainAddress,
     message.accountKeys,
     meta,
     definitions,
   );
-  const privateDeltas = input.privateAddress === input.publicAddress
+  const tradingDeltas = input.tradingAddress === input.mainAddress
     ? []
-    : walletDeltas(input.privateAddress, message.accountKeys, meta, definitions);
-  const transfer = matchingTransfer(publicDeltas, privateDeltas);
+    : walletDeltas(input.tradingAddress, message.accountKeys, meta, definitions);
+  const transfer = matchingTransfer(mainDeltas, tradingDeltas, input.mainAddress, input.tradingAddress);
 
   if (transfer !== null) return transfer;
 
-  const programs = instructionProgramIds(message.instructions, meta.innerInstructions);
+  const instructions = [
+    ...(message.instructions ?? []),
+    ...(meta.innerInstructions ?? []).flatMap((group) => group.instructions ?? []),
+  ];
+  const programs = new Set(instructions.map((instruction) => instruction.programId));
   const candidates: readonly {
     readonly address: string;
     readonly deltas: readonly Delta[];
     readonly wallet: WalletScope;
-  }[] = input.privateAddress === input.publicAddress
-    ? [{ address: input.publicAddress, deltas: publicDeltas, wallet: 'public' }]
+  }[] = input.tradingAddress === input.mainAddress
+    ? [{ address: input.mainAddress, deltas: mainDeltas, wallet: 'main' }]
     : [
-        { address: input.publicAddress, deltas: publicDeltas, wallet: 'public' },
-        { address: input.privateAddress, deltas: privateDeltas, wallet: 'private' },
+        { address: input.mainAddress, deltas: mainDeltas, wallet: 'main' },
+        { address: input.tradingAddress, deltas: tradingDeltas, wallet: 'trading' },
       ];
 
   for (const candidate of candidates) {
     const tokenDeltas = candidate.deltas.filter((delta) => delta.symbol !== 'SOL');
     const usdc = tokenDeltas.find((delta) => delta.symbol === 'USDC');
 
+    // The main wallet trades on the venue itself: anything through its program is perps activity.
+    if (candidate.wallet === 'main' && programs.has(input.phoenixProgramId)) {
+      return {
+        type: 'perps',
+        ...(hasPhoenixMarketOrder(input.phoenixProgramId, instructions)
+          ? { marketOrder: true as const } : {}),
+        usdc: usdc === undefined || usdc.delta === 0n
+          ? null
+          : { ...magnitude(usdc), direction: usdc.delta < 0n ? 'out' : 'in' },
+        wallet: candidate.wallet,
+      };
+    }
     if (
-      candidate.wallet === 'private'
-      && programs.has(input.pacificaProgramId)
+      candidate.wallet === 'trading'
+      && programs.has(input.phoenixProgramId)
       && usdc !== undefined
     ) {
       return {
         amount: magnitude(usdc),
-        type: usdc.delta < 0n ? 'pacifica_deposit' : 'pacifica_withdrawal',
+        type: usdc.delta < 0n ? 'phoenix_deposit' : 'phoenix_withdrawal',
         wallet: candidate.wallet,
       };
     }
@@ -162,36 +206,98 @@ export function parseSolanaWalletAction(input: {
     }
 
     const tokenDelta = tokenDeltas.find((delta) => delta.delta !== 0n);
-    if (tokenDelta !== undefined) return movement(candidate.wallet, tokenDelta);
+    if (tokenDelta !== undefined) {
+      return movement(candidate.wallet, tokenDelta, tokenCounterparty(meta, candidate.address, tokenDelta));
+    }
 
     const solDelta = candidate.deltas.find((delta) => delta.symbol === 'SOL');
     if (
       solDelta !== undefined
       && hasSystemTransfer(candidate.address, message.instructions, meta.innerInstructions)
     ) {
-      return movement(candidate.wallet, solDelta);
+      return movement(
+        candidate.wallet,
+        solDelta,
+        systemCounterparty(candidate.address, message.instructions, meta.innerInstructions),
+      );
     }
   }
 
   return null;
 }
 
-function movement(wallet: WalletScope, delta: Delta): SolanaWalletAction {
+function movement(wallet: WalletScope, delta: Delta, counterparty: string | null): SolanaWalletAction {
   return {
     amount: magnitude(delta),
+    counterparty,
     type: delta.delta > 0n ? 'receive' : 'send',
     wallet,
   };
 }
 
+/**
+ * The owner on the other side of a token movement: the account of the same mint whose balance moved
+ * the opposite way, by the largest amount. Read from the token balances, which name owners, rather
+ * than the instruction, which names token accounts.
+ */
+function tokenCounterparty(
+  meta: NonNullable<ParsedWalletTransaction['meta']>,
+  address: string,
+  delta: Delta,
+): string | null {
+  const totals = new Map<string, bigint>();
+  const add = (balances: readonly TokenBalance[] | null | undefined, sign: bigint) => {
+    for (const balance of balances ?? []) {
+      const amount = balance.uiTokenAmount?.amount;
+      if (
+        typeof balance.owner !== 'string'
+        || balance.owner === address
+        || balance.mint !== delta.mint
+        || typeof amount !== 'string'
+        || !/^\d+$/u.test(amount)
+      ) continue;
+      totals.set(balance.owner, (totals.get(balance.owner) ?? 0n) + sign * BigInt(amount));
+    }
+  };
+  add(meta.preTokenBalances, -1n);
+  add(meta.postTokenBalances, 1n);
+  let best: { readonly owner: string; readonly size: bigint } | null = null;
+  for (const [owner, change] of totals) {
+    const opposite = delta.delta < 0n ? change > 0n : change < 0n;
+    const size = change < 0n ? -change : change;
+    if (opposite && (best === null || size > best.size)) best = { owner, size };
+  }
+  return best?.owner ?? null;
+}
+
+/** The other side of a native SOL transfer, from the system program's parsed instruction. */
+function systemCounterparty(
+  address: string,
+  instructions: readonly ParsedInstruction[] | undefined,
+  inner: NonNullable<ParsedWalletTransaction['meta']>['innerInstructions'],
+): string | null {
+  for (const instruction of [
+    ...(instructions ?? []),
+    ...(inner ?? []).flatMap((group) => group.instructions ?? []),
+  ]) {
+    const info = instruction.parsed?.info;
+    if (instruction.program !== 'system' || info === undefined) continue;
+    if (info.source === address && typeof info.destination === 'string') return info.destination;
+    if (info.destination === address && typeof info.source === 'string') return info.source;
+  }
+  return null;
+}
+
 function matchingTransfer(
-  publicDeltas: readonly Delta[],
-  privateDeltas: readonly Delta[],
+  mainDeltas: readonly Delta[],
+  tradingDeltas: readonly Delta[],
+  mainAddress: string,
+  tradingAddress: string,
 ): SolanaWalletAction | null {
-  for (const outgoing of [...publicDeltas, ...privateDeltas]) {
+  for (const outgoing of [...mainDeltas, ...tradingDeltas]) {
     if (outgoing.delta >= 0n) continue;
-    const source = publicDeltas.includes(outgoing) ? 'public' : 'private';
-    const destination = source === 'public' ? privateDeltas : publicDeltas;
+    const source = mainDeltas.includes(outgoing) ? 'main' : 'trading';
+    const destination = source === 'main' ? tradingDeltas : mainDeltas;
     const incoming = destination.find((candidate) => (
       candidate.symbol === outgoing.symbol && candidate.delta === -outgoing.delta
     ));
@@ -200,7 +306,9 @@ function matchingTransfer(
       return {
         amount: magnitude(outgoing),
         from: source,
-        to: source === 'public' ? 'private' : 'public',
+        fromAddress: source === 'main' ? mainAddress : tradingAddress,
+        to: source === 'main' ? 'trading' : 'main',
+        toAddress: source === 'main' ? tradingAddress : mainAddress,
         type: 'transfer',
       };
     }
@@ -283,20 +391,16 @@ function magnitude(delta: Delta): WalletAssetAmount {
   };
 }
 
-function instructionProgramIds(
-  instructions: readonly ParsedInstruction[] | undefined,
-  inner: NonNullable<ParsedWalletTransaction['meta']>['innerInstructions'],
-): ReadonlySet<string> {
-  const ids = new Set<string>();
-
-  for (const instruction of [
-    ...(instructions ?? []),
-    ...(inner ?? []).flatMap((group) => group.instructions ?? []),
-  ]) {
-    if (typeof instruction.programId === 'string') ids.add(instruction.programId);
-  }
-
-  return ids;
+function hasPhoenixMarketOrder(programId: string, instructions: readonly ParsedInstruction[]): boolean {
+  return instructions.some((instruction) => {
+    if (instruction.programId !== programId || typeof instruction.data !== 'string' || instruction.data.length > 2_048) return false;
+    try {
+      const programAddress = programId as Parameters<typeof identifyInstruction>[0]['programAddress'];
+      return identifyInstruction({ programAddress, data: base58.decode(instruction.data) }).instructionName === 'PlaceMarketOrder';
+    } catch {
+      return false;
+    }
+  });
 }
 
 function hasSystemTransfer(

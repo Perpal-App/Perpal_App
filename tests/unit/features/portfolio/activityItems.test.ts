@@ -1,4 +1,53 @@
-import { mergeActivity } from '@/features/portfolio/components/activityItems';
+import { fallbackTradeHistory, mergeActivity } from '@/features/portfolio/components/activityItems';
+import type { SolanaWalletActivity } from '@/integrations/solana/solanaWalletActivity';
+import type { InAppNotification } from '@/storage/inAppNotifications';
+
+jest.mock('react-native-mmkv', () => ({
+  createMMKV: jest.requireActual('react-native-mmkv/lib/createMMKV/createMockMMKV').createMockMMKV,
+}));
+
+it('shows local trades and confirmed market orders during an outage and deduplicates indexed fills', () => {
+  const trade: InAppNotification = {
+    createdAtMs: 12,
+    correlationKeys: ['solana-transaction:recorded'],
+    id: 'recorded',
+    kind: 'trade',
+    message: 'A fill was confirmed.',
+    outcome: 'success',
+    readAtMs: null,
+    status: 'confirmed',
+    title: 'SOL fill confirmed',
+    version: 2,
+  };
+  const order: SolanaWalletActivity = {
+    createdAtMs: 10,
+    correlationKey: 'solana-transaction:order',
+    signature: 'sample-signature',
+    id: 'order',
+    outcome: 'success',
+    action: { type: 'perps', wallet: 'main', usdc: null, marketOrder: true },
+  };
+  const otherPhoenixActivity: SolanaWalletActivity = {
+    ...order,
+    id: 'setup',
+    correlationKey: 'solana-transaction:setup',
+    action: { type: 'perps', wallet: 'main', usdc: null },
+  };
+  expect(fallbackTradeHistory(null, [trade], [order, otherPhoenixActivity])).toEqual([
+    expect.objectContaining({ id: 'local:recorded', title: 'SOL fill confirmed' }),
+    expect.objectContaining({ id: 'solana:order', title: 'Perps order confirmed' }),
+  ]);
+  expect(fallbackTradeHistory({
+    balances: [],
+    incomplete: false,
+    orders: [],
+    trades: [{
+      amount: '0.1', cause: 'normal', clientOrderId: null, createdAtMs: 9, fee: '0.01', historyId: 'fill',
+      orderId: null, pnl: '0', price: '100', side: 'open_long', symbol: 'SOL', transactionKey: order.correlationKey,
+    }],
+    truncated: false,
+  }, [trade], [order])).toEqual([expect.objectContaining({ id: 'local:recorded' })]);
+});
 
 describe('mergeActivity', () => {
   it('keeps confirmed local trades visible while venue history catches up', () => {
@@ -57,8 +106,8 @@ describe('mergeActivity', () => {
         clientOrderId: 'client-1',
         createdAtMs: 10,
         fee: '0.01',
-        historyId: 1,
-        orderId: 2,
+        historyId: '1',
+        orderId: '2',
         pnl: '0',
         price: '100',
         side: 'open_long',
@@ -82,7 +131,7 @@ describe('mergeActivity', () => {
         createdAtMs: 10,
         filledAmount: '0',
         initialPrice: '100',
-        orderId: 2,
+        orderId: '2',
         orderStatus: 'cancelled',
         orderType: 'limit',
         reason: 'cancel',
@@ -96,7 +145,7 @@ describe('mergeActivity', () => {
     }, []);
 
     expect(items).toEqual([expect.objectContaining({
-      id: 'order:2:20',
+      id: 'order:SOL:2:20',
       kind: 'trade',
       title: 'Buy SOL order cancelled',
     })]);

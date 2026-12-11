@@ -4,7 +4,7 @@ import { extname, join, relative } from 'node:path';
 
 const MAX_LINES = 500;
 const SOURCE_ROOTS = ['app', 'src', 'scripts'];
-const ROOT_FILES = ['app.config.ts', 'eslint.config.js', 'index.ts'];
+const ROOT_FILES = ['app.config.ts', 'eslint.config.js', 'index.js', 'polyfill.js'];
 const SOURCE_EXTENSIONS = new Set(['.cjs', '.css', '.js', '.jsx', '.mjs', '.ts', '.tsx']);
 
 async function collectSourceFiles(path) {

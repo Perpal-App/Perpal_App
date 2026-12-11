@@ -25,6 +25,7 @@ const METHODS: Readonly<Record<string, MethodClass>> = {
   getTokenAccountBalance: 'read',
   getTokenAccountsByOwner: 'read',
   getLatestBlockhash: 'read',
+  getBlockHeight: 'read',
   isBlockhashValid: 'read',
   getSlot: 'read',
   getMinimumBalanceForRentExemption: 'read',
@@ -53,6 +54,3 @@ export function isHedgeable(methodClass: MethodClass): boolean {
   return methodClass === 'read';
 }
 
-export function allowlistedMethods(): readonly string[] {
-  return Object.keys(METHODS);
-}

@@ -13,10 +13,12 @@ import Animated, {
 
 import { RaisedMaterial } from '@/components/ui/RaisedMaterial';
 import { colors, interfaceType, motion, radii, spacing } from '@/theme/tokens';
+import { FitText } from '@/components/ui/FitText';
+import { dp, sp, textCap } from '@/theme/density';
 
-const TRACK_HEIGHT = 40;
+const TRACK_HEIGHT = dp(40);
 /** The gap between the track's edge and the thumb, all round. */
-const INSET = 3;
+const INSET = dp(3);
 /** The thumb's corner, and the track's one ring out from it, so the two curves run parallel. */
 const THUMB_RADIUS = radii.sm;
 const TRACK_RADIUS = THUMB_RADIUS + INSET;
@@ -196,11 +198,15 @@ function SegmentLabel<Id extends string>({
   return (
     <View>
       <Animated.View style={[styles.label, chosenStyle]}>
-        <Text numberOfLines={1} style={styles.chosenText}>{option.label}</Text>
+        <FitText containerStyle={styles.labelText} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.chosenText}>
+          {option.label}
+        </FitText>
         {counted ? <Count chosen value={option.count ?? 0} /> : null}
       </Animated.View>
       <Animated.View style={[styles.label, styles.overlay, quietStyle]}>
-        <Text numberOfLines={1} style={styles.quietText}>{option.label}</Text>
+        <FitText containerStyle={styles.labelText} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.quietText}>
+          {option.label}
+        </FitText>
         {counted ? <Count chosen={false} value={option.count ?? 0} /> : null}
       </Animated.View>
     </View>
@@ -210,7 +216,7 @@ function SegmentLabel<Id extends string>({
 function Count({ chosen, value }: { readonly chosen: boolean; readonly value: number }) {
   return (
     <View style={[styles.count, chosen && styles.countChosen]}>
-      <Text style={[styles.countText, chosen && styles.countTextChosen]}>{value}</Text>
+      <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={[styles.countText, chosen && styles.countTextChosen]}>{value}</Text>
     </View>
   );
 }
@@ -246,20 +252,23 @@ const styles = StyleSheet.create({
   },
   segment: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   label: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xxs },
+  // The name gives way to the count, shrinking a little to fit its segment; centred on the row's line.
+  labelText: { flexShrink: 1, alignSelf: 'center' },
   // Exactly over the chosen copy: same box, so the two never drift apart as they cross.
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   quietText: { ...interfaceType.control, fontWeight: '500', color: colors.textMuted },
   chosenText: { ...interfaceType.control, color: colors.textPrimary },
   count: {
-    minWidth: 18,
-    height: 18,
+    flexShrink: 0,
+    minWidth: dp(18),
+    height: dp(18),
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 5,
+    paddingHorizontal: dp(5),
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceElevated,
   },
   countChosen: { backgroundColor: colors.accent },
-  countText: { ...interfaceType.badge, fontSize: 11, lineHeight: 14, color: colors.textMuted },
+  countText: { ...interfaceType.badge, fontSize: sp(11), lineHeight: sp(14), color: colors.textMuted },
   countTextChosen: { color: colors.onAccent },
 });

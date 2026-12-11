@@ -1,8 +1,11 @@
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Extrapolation,
+  interpolate,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
@@ -10,16 +13,22 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 
-import { TICKET_TONES, type TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
-import { colors, interfaceType, motion, radii, spacing } from '@/theme/tokens';
+import { colors, interfaceType, light, motion, radii, spacing } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-const THUMB = 24;
-const RAIL_HEIGHT = 4;
+/** The track's height; the white thumb rides inside it, `TRACK - THUMB` / 2 from its edges. */
+const TRACK = dp(22);
+const THUMB = dp(16);
 const RAIL_TOUCH = 44;
+const DOT = dp(4);
+/** Step marks along the track, as shares of it: the ends and the quarters. */
+const DOTS = [0, 0.25, 0.5, 0.75, 1] as const;
+const { leverage: heat } = light;
 /** How much the thumb grows under a finger, so the grab is felt before anything moves. */
-const HELD_GROWTH = 0.12;
+const HELD_GROWTH = 0.18;
+const SETTLE = motion.leverageSlider.settle;
 
-// Settled against the sheet's scroll view: a horizontal intent claims the touch quickly, a vertical one
+// Settled against the card's scroll view: a horizontal intent claims the touch quickly, a vertical one
 // fails it, so the body still scrolls when a swipe happens to start on the rail.
 const PAN_ACTIVATE_X = 4;
 const PAN_FAIL_Y = 12;
@@ -41,14 +50,15 @@ const TAP_MAX_DURATION = 600;
  * and during a drag only through `onScrub`: the value is committed with `onChange` once, when the finger
  * lifts, so a drag across twenty steps is twenty light previews and one change rather than twenty.
  *
- * The filled track and the thumb's rim take the ticket's tone, like every other selection on it.
+ * A pill track the white thumb rides inside, filled left to right up to the thumb. The fill is a risk
+ * meter, green at low leverage, warming through amber to red at the top: three gradient layers cross-faded
+ * by opacity, so the colour change is as cheap as the movement. Faint step dots mark the quarters.
  */
 export function LeverageSlider({
   max,
   min,
   onChange,
   onScrub,
-  tone,
   value,
 }: {
   readonly max: number;
@@ -57,10 +67,8 @@ export function LeverageSlider({
   readonly onChange: (next: number) => void;
   /** Each step a drag passes through, while it lasts. */
   readonly onScrub: (next: number) => void;
-  readonly tone: TicketTone;
   readonly value: number;
 }) {
-  const ink = TICKET_TONES[tone];
   const reduceMotion = useReducedMotion();
   const span = Math.max(max - min, 1);
   const travel = useSharedValue(0);
@@ -86,14 +94,14 @@ export function LeverageSlider({
     reported.set(value);
     if (dragging.value) return;
     const target = (value - min) / span;
-    progress.set(reduceMotion ? target : withSpring(target, motion.spring));
+    progress.set(reduceMotion ? target : withSpring(target, SETTLE));
   }, [dragging, min, progress, reduceMotion, reported, span, value]);
 
   const gesture = useMemo(() => {
     const fractionAt = (x: number) => {
       'worklet';
       if (travel.value <= 0) return progress.value;
-      return Math.min(Math.max((x - THUMB / 2) / travel.value, 0), 1);
+      return Math.min(Math.max((x - TRACK / 2) / travel.value, 0), 1);
     };
     const report = (fraction: number) => {
       'worklet';
@@ -107,13 +115,13 @@ export function LeverageSlider({
     const settle = (step: number) => {
       'worklet';
       const target = (step - min) / span;
-      progress.set(reduceMotion ? target : withSpring(target, motion.spring));
+      progress.set(reduceMotion ? target : withSpring(target, SETTLE));
     };
 
     const pan = Gesture.Pan()
       .activeOffsetX([-PAN_ACTIVATE_X, PAN_ACTIVATE_X])
       .failOffsetY([-PAN_FAIL_Y, PAN_FAIL_Y])
-      .onBegin(() => held.set(withSpring(1, motion.spring)))
+      .onBegin(() => held.set(withSpring(1, SETTLE)))
       .onStart((event) => {
         dragging.set(true);
         progress.set(fractionAt(event.x));
@@ -124,7 +132,7 @@ export function LeverageSlider({
         report(progress.value);
       })
       .onFinalize(() => {
-        held.set(withSpring(0, motion.spring));
+        held.set(withSpring(0, SETTLE));
         if (!dragging.value) return;
         settle(reported.value);
         dragging.set(false);
@@ -145,13 +153,19 @@ export function LeverageSlider({
   const fillStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: -(1 - progress.value) * travel.value }],
   }));
-  // Centred on its track position by the transform itself, so the thumb needs no negative margin: it
-  // starts half its width before the track, and the rail's own inset is what makes room for that.
+  // Inside the track: its centre runs from `TRACK / 2` to `width - TRACK / 2`, so `travel` is the width
+  // less one track height, and the fill (full width, slid left) always ends just past the thumb.
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: progress.value * travel.value - THUMB / 2 },
+      { translateX: progress.value * travel.value + (TRACK - THUMB) / 2 },
       { scale: 1 + held.value * HELD_GROWTH },
     ],
+  }));
+  const boostStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.15, 0.5], [0, 1], Extrapolation.CLAMP),
+  }));
+  const hotStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.55, 0.9], [0, 1], Extrapolation.CLAMP),
   }));
 
   return (
@@ -168,11 +182,20 @@ export function LeverageSlider({
           }}
           style={styles.rail}
         >
-          <View onLayout={(event) => travel.set(event.nativeEvent.layout.width)} style={styles.track}>
-            <View style={styles.railBase}>
-              <Animated.View style={[styles.railFill, { backgroundColor: ink.rim }, fillStyle]} />
+          <View onLayout={(event) => travel.set(Math.max(event.nativeEvent.layout.width - TRACK, 0))} style={styles.track}>
+            <Animated.View style={[styles.fill, fillStyle]}>
+              <LinearGradient colors={heat.cool} end={{ x: 1, y: 0.5 }} start={{ x: 0, y: 0.5 }} style={StyleSheet.absoluteFill} />
+              <Animated.View style={[StyleSheet.absoluteFill, boostStyle]}>
+                <LinearGradient colors={heat.boost} end={{ x: 1, y: 0.5 }} start={{ x: 0, y: 0.5 }} style={StyleSheet.absoluteFill} />
+              </Animated.View>
+              <Animated.View style={[StyleSheet.absoluteFill, hotStyle]}>
+                <LinearGradient colors={heat.hot} end={{ x: 1, y: 0.5 }} start={{ x: 0, y: 0.5 }} style={StyleSheet.absoluteFill} />
+              </Animated.View>
+            </Animated.View>
+            <View pointerEvents="none" style={styles.dots}>
+              {DOTS.map((share) => <View key={share} style={[styles.dot, { left: `${share * 100}%` }]} />)}
             </View>
-            <Animated.View style={[styles.thumb, { borderColor: ink.ink }, thumbStyle]} />
+            <Animated.View style={[styles.thumb, thumbStyle]} />
           </View>
         </View>
       </GestureDetector>
@@ -188,27 +211,39 @@ export function LeverageSlider({
 
 const styles = StyleSheet.create({
   root: { gap: spacing.xxs },
-  rail: { minHeight: RAIL_TOUCH, justifyContent: 'center', paddingHorizontal: THUMB / 2 },
-  track: { height: THUMB, justifyContent: 'center' },
-  railBase: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: RAIL_HEIGHT,
-    borderRadius: radii.pill,
+  rail: { minHeight: RAIL_TOUCH, justifyContent: 'center' },
+  // A round pill one step deeper than the field, clipping the fill to its ends.
+  track: {
+    height: TRACK,
+    justifyContent: 'center',
     overflow: 'hidden',
-    backgroundColor: colors.borderStrong,
+    borderRadius: radii.pill,
+    borderCurve: 'continuous',
+    backgroundColor: heat.track,
   },
-  // Colours come from the tone, per render; these are the shapes.
-  railFill: { position: 'absolute', inset: 0 },
+  // Clipped to its own round ends, so the end that rides with the thumb is round like the track's, and
+  // sits concentric with the thumb.
+  fill: { position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: radii.pill, borderCurve: 'continuous' },
+  // Laid over the thumb's whole run, so a dot sits exactly where the thumb centres at that share.
+  dots: { position: 'absolute', top: 0, bottom: 0, left: TRACK / 2, right: TRACK / 2 },
+  dot: {
+    position: 'absolute',
+    top: (TRACK - DOT) / 2,
+    width: DOT,
+    height: DOT,
+    marginLeft: -DOT / 2,
+    borderRadius: DOT / 2,
+    backgroundColor: heat.dot,
+  },
+  // A white knob with a soft drop, so it reads as something to grab.
   thumb: {
     position: 'absolute',
     left: 0,
     width: THUMB,
     height: THUMB,
     borderRadius: radii.pill,
-    borderWidth: 2,
-    backgroundColor: colors.surfaceElevated,
+    backgroundColor: light.sheet,
+    boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 3, color: light.shadowNear }],
   },
   bounds: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.xxs },
   bound: { ...interfaceType.figureCaption, color: colors.textMuted },

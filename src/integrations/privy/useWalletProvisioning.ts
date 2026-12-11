@@ -20,6 +20,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { useMobileWalletSession } from '@/integrations/mwa/MobileWalletSessionProvider';
 import {
   resolveWalletProvisioningStatus,
   shouldProvisionWallet,
@@ -30,7 +31,7 @@ type WalletProvisioning = {
   status: WalletProvisioningStatus;
   /** True while wallet creation or recovery is in flight. */
   isProvisioning: boolean;
-  embeddedWalletAddress: string | null;
+  address: string | null;
   retry: () => Promise<void>;
 };
 
@@ -46,6 +47,7 @@ const WalletProvisioningContext = createContext<WalletProvisioning | null>(null)
  * failed attempt stays stopped until the user retries or signs in again.
  */
 function useWalletProvisioningState(): WalletProvisioning {
+  const mobile = useMobileWalletSession();
   const { isReady, user } = usePrivy();
   const wallet = useEmbeddedSolanaWallet();
   const { recover } = useRecoverEmbeddedWallet();
@@ -54,7 +56,7 @@ function useWalletProvisioningState(): WalletProvisioning {
   const [failed, setFailed] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
 
-  const isAuthenticated = isReady && user !== null;
+  const isAuthenticated = mobile.ready && mobile.session === null && isReady && user !== null;
   // Whether the account already has M, as opposed to whether the SDK has
   // connected to it yet. The SDK derives `wallets` from the user's linked
   // accounts during render, so this is already true on the commit a login lands;
@@ -162,11 +164,13 @@ function useWalletProvisioningState(): WalletProvisioning {
         walletStatus: wallet.status,
       }),
       isProvisioning: provisioning || isCreating(wallet),
-      embeddedWalletAddress:
-        wallet.wallets?.find((candidate) => candidate.walletIndex === 0)?.address ?? null,
+      address: mobile.session?.address ?? (isAuthenticated
+        ? wallet.wallets?.find((candidate) => candidate.walletIndex === 0)?.address ?? null
+        : null),
+      ...(mobile.session === null ? {} : { status: 'ready' as const, isProvisioning: false }),
       retry,
     }),
-    [failed, isAuthenticated, provisioning, retry, wallet],
+    [failed, isAuthenticated, mobile.session, provisioning, retry, wallet],
   );
 }
 

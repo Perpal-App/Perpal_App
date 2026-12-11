@@ -2,6 +2,7 @@ import {
   createAssociatedTokenAccountIdempotentInstruction,
   createCloseAccountInstruction,
   createSyncNativeInstruction,
+  NATIVE_MINT,
   TOKEN_PROGRAM_ID,
 } from '@solana/spl-token';
 import {
@@ -16,7 +17,6 @@ import { validateJupiterRouteV2 } from '@/integrations/solana/stablecoinSwapRout
 import {
   StablecoinSwapInstructionValidationError,
   type StablecoinSwapInstructionErrorCode,
-  type SwapAsset,
 } from '@/integrations/solana/stablecoinSwapTypes';
 
 // At the local 1.4M CU limit this permits at most 0.0014 SOL of priority fee.
@@ -33,13 +33,15 @@ type ValidationInput = {
   readonly computeInstructions: readonly TransactionInstruction[];
   readonly expectedOutputBaseUnits: bigint;
   readonly inputMint: PublicKey;
-  readonly inputSymbol: SwapAsset;
+  readonly inputSymbol: string;
+  readonly inputTokenProgram?: PublicKey;
   readonly inputTokenAccount: PublicKey;
   readonly inputTokenAccountExists: boolean;
   readonly jupiterProgramId: PublicKey;
   readonly minimumOutputBaseUnits: bigint;
   readonly outputMint: PublicKey;
-  readonly outputSymbol: SwapAsset;
+  readonly outputSymbol: string;
+  readonly outputTokenProgram?: PublicKey;
   readonly outputTokenAccount: PublicKey;
   readonly outputTokenAccountExists: boolean;
   readonly owner: PublicKey;
@@ -102,8 +104,8 @@ function validateComputeInstructions(
 function validateSetupInstructions(
   input: ValidationInput,
 ): StablecoinSwapInstructionValidation {
-  if (input.inputSymbol === 'SOL') return validateSolInputSetup(input);
-  return validateSolOutputSetup(input);
+  if (input.inputMint.equals(NATIVE_MINT)) return validateSolInputSetup(input);
+  return validateTokenInputSetup(input);
 }
 
 function validateSolInputSetup(
@@ -113,7 +115,7 @@ function validateSolInputSetup(
   const createsInput = consumeInstruction(
     input.setupInstructions,
     index,
-    createAta(input.owner, input.inputTokenAccount, input.inputMint),
+    createAta(input.owner, input.inputTokenAccount, input.inputMint, input.inputTokenProgram),
   );
   if (createsInput) index += 1;
   if (!input.inputTokenAccountExists && !createsInput) {
@@ -140,7 +142,7 @@ function validateSolInputSetup(
   const createsOutput = consumeInstruction(
     input.setupInstructions,
     index,
-    createAta(input.owner, input.outputTokenAccount, input.outputMint),
+    createAta(input.owner, input.outputTokenAccount, input.outputMint, input.outputTokenProgram),
   );
   if (createsOutput) index += 1;
   if (!input.outputTokenAccountExists && !createsOutput) {
@@ -155,7 +157,7 @@ function validateSolInputSetup(
   };
 }
 
-function validateSolOutputSetup(
+function validateTokenInputSetup(
   input: ValidationInput,
 ): StablecoinSwapInstructionValidation {
   if (!input.inputTokenAccountExists) {
@@ -164,7 +166,7 @@ function validateSolOutputSetup(
   const createsOutput = consumeInstruction(
     input.setupInstructions,
     0,
-    createAta(input.owner, input.outputTokenAccount, input.outputMint),
+    createAta(input.owner, input.outputTokenAccount, input.outputMint, input.outputTokenProgram),
   );
   if (
     (!input.outputTokenAccountExists && !createsOutput) ||
@@ -179,10 +181,13 @@ function validateSolOutputSetup(
 }
 
 function validateCleanupInstruction(input: ValidationInput): void {
-  const wrappedSolAccount = input.inputSymbol === 'SOL'
-    ? input.inputTokenAccount
-    : input.outputTokenAccount;
   const cleanup = input.cleanupInstruction;
+  const wrappedSolAccount = input.inputMint.equals(NATIVE_MINT) ? input.inputTokenAccount
+    : input.outputMint.equals(NATIVE_MINT) ? input.outputTokenAccount : null;
+  if (wrappedSolAccount === null) {
+    if (cleanup !== null) reject('swap_cleanup_instruction_invalid');
+    return;
+  }
   if (
     cleanup === null ||
     !sameInstruction(
@@ -204,13 +209,14 @@ function createAta(
   owner: PublicKey,
   account: PublicKey,
   mint: PublicKey,
+  tokenProgram = TOKEN_PROGRAM_ID,
 ): TransactionInstruction {
   return createAssociatedTokenAccountIdempotentInstruction(
     owner,
     account,
     owner,
     mint,
-    TOKEN_PROGRAM_ID,
+    tokenProgram,
   );
 }
 

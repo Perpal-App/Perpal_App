@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { PerpsProviderId } from '@/config/appConfig';
 
 const PREFIX = 'perpal.trade-action.v1.';
+const pendingActionListeners = new Set<(owner: string, provider: TradeActionScope) => void>();
 
 export type TradeActionScope = PerpsProviderId | 'wallet' | 'wallet-withdrawal';
 
@@ -11,19 +12,23 @@ export type PendingTradeAction = {
   readonly amountBaseUnits: string;
   readonly expiresAtMs: number;
   readonly idempotencyKey: string;
+  /** The RPC-provided expiry height for recoverable swaps and Phoenix transactions. */
+  readonly lastValidBlockHeight?: number;
+  readonly orderMarket?: string;
+  /** Phoenix order fee payer, or the second signer returning a revoked delegate’s reserve. */
+  readonly phoenixDelegate?: string;
+  readonly phoenixDelegation?: 'enable' | 'revoke';
   /**
    * `setup` is a migration reader and nothing writes it any more — it belonged to the removed Velocity
    * provider-setup step. It stays in the union and in `valid` below on purpose: a device that abandoned
    * that step still has such a record, and dropping the label would make `readPendingTradeAction` throw
    * "Stored trade preparation state is invalid." on a record that can otherwise be read and cleared.
-   *
-   * `conversion` is live, despite reading like residue of the same era — `walletStablecoinSwap` writes
-   * it and `tradeActionRecovery` treats it as one of the two versioned kinds.
    */
-  readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' | 'withdraw';
+  readonly kind: 'conversion' | 'setup' | 'collateral' | 'fast-collateral' | 'trade' | 'close' |
+    'withdraw' | 'withdraw-with-fee-payer' | 'phoenix-registration' | 'phoenix-order';
   /**
-   * Pacifica balance immediately before a collateral deposit and the expected exact increase.
-   * Present only for collateral records that remain locked through Pacifica's indexing phase.
+   * Phoenix balance immediately before a collateral deposit and the expected exact increase.
+   * Present only for collateral records that remain locked through Phoenix's indexing phase.
    */
   readonly providerBalanceBeforeBaseUnits?: string | null;
   readonly expectedProviderCreditBaseUnits?: string | null;
@@ -31,6 +36,8 @@ export type PendingTradeAction = {
   readonly provider: TradeActionScope;
   readonly signature: string;
   readonly signedTransactionBase64: string | null;
+  /** The exact signed bytes passed simulation before this record was saved. */
+  readonly skipBroadcastPreflight?: true;
   readonly updatedAtMs: number;
   readonly version: 1;
 };
@@ -61,11 +68,17 @@ export async function writePendingTradeAction(
     await key(record.owner, record.provider),
     JSON.stringify(record),
   );
+  for (const listener of pendingActionListeners) listener(record.owner, record.provider);
   console.info('[Perpal recovery]', JSON.stringify({
     event: 'checkpoint',
     operation: 'trade_preparation',
     phase: `${record.provider}_${record.kind}_signed`,
   }));
+}
+
+export function subscribePendingTradeActions(listener: (owner: string, provider: TradeActionScope) => void): () => void {
+  pendingActionListeners.add(listener);
+  return () => { pendingActionListeners.delete(listener); };
 }
 
 export async function removePendingTradeAction(
@@ -92,15 +105,33 @@ function valid(
   const record = value as Record<string, unknown>;
   return record.version === 1 && record.owner === owner &&
     record.provider === provider &&
-    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw'].includes(String(record.kind)) &&
+    ['conversion', 'setup', 'collateral', 'fast-collateral', 'trade', 'close', 'withdraw', 'withdraw-with-fee-payer', 'phoenix-registration', 'phoenix-order']
+      .includes(String(record.kind)) &&
+    (record.kind !== 'withdraw-with-fee-payer' || provider === 'wallet-withdrawal') &&
+    (!['phoenix-registration', 'phoenix-order'].includes(String(record.kind)) || provider === 'phoenix') &&
     optionalInteger(record.providerBalanceBeforeBaseUnits) &&
     optionalUnsigned(record.expectedProviderCreditBaseUnits) &&
+    (record.lastValidBlockHeight === undefined ||
+      ((record.provider === 'wallet' || record.kind === 'phoenix-registration' || record.kind === 'phoenix-order') &&
+        typeof record.lastValidBlockHeight === 'number' &&
+        Number.isSafeInteger(record.lastValidBlockHeight) && record.lastValidBlockHeight > 0)) &&
+    (record.orderMarket === undefined || (record.kind === 'phoenix-order' &&
+      typeof record.orderMarket === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/u.test(record.orderMarket))) &&
+    (record.phoenixDelegate === undefined || (record.kind === 'phoenix-order' &&
+      typeof record.phoenixDelegate === 'string' && record.phoenixDelegate !== owner &&
+      /^[1-9A-HJ-NP-Za-km-z]{32,44}$/u.test(record.phoenixDelegate))) &&
+    (record.phoenixDelegation === undefined || (record.kind === 'phoenix-order' &&
+      record.orderMarket === undefined && (record.phoenixDelegation === 'enable' || record.phoenixDelegation === 'revoke'))) &&
     typeof record.amountBaseUnits === 'string' &&
     /^\d+$/u.test(record.amountBaseUnits) &&
     typeof record.signature === 'string' && record.signature.length > 0 &&
     typeof record.idempotencyKey === 'string' && record.idempotencyKey.length > 0 &&
     (record.signedTransactionBase64 === null ||
       typeof record.signedTransactionBase64 === 'string') &&
+    (record.skipBroadcastPreflight === undefined ||
+      (((provider === 'wallet' && record.kind === 'conversion') ||
+        (record.kind === 'phoenix-order' && record.orderMarket !== undefined)) && record.skipBroadcastPreflight === true &&
+        record.signedTransactionBase64 !== null && record.lastValidBlockHeight !== undefined)) &&
     Number.isSafeInteger(record.expiresAtMs) &&
     Number.isSafeInteger(record.updatedAtMs);
 }

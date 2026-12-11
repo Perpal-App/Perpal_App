@@ -1,20 +1,22 @@
 import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
 
-import { radii } from '@/theme/tokens';
+import { useLogoNeedsPlate } from '@/features/trade/components/logoContrast';
+import { light, radii } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * Fixed so every row's identity block starts at the same x. This is a mark, not
  * a layout dimension, so it does not scale with the reader's text size — the
  * column beside it does.
  */
-export const MARKET_LOGO_SIZE = 26;
+export const MARKET_LOGO_SIZE = dp(26);
 
 /**
  * Round venue icon for one market.
  *
  * The URL travels with provider metadata, so this component never invents an image
- * origin. Pacifica's current catalog is verified against its official asset service, and
+ * origin. Phoenix's current catalog is verified against its official asset service, and
  * this component deliberately renders no synthetic fallback.
  *
  * Decoding belongs to `expo-image` rather than to `react-native-svg`'s `SvgUri`, which
@@ -34,13 +36,15 @@ export function MarketLogo({
   readonly symbol: string;
   readonly url: string;
 }) {
+  // Only marks drawn entirely in light colours get the plate (see `logoContrast`).
+  const plated = useLogoNeedsPlate(url);
   return (
     <View
       // The row composes one accessibility label for all of its content; the
       // mark repeats the symbol beside it and is decorative on its own.
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.mark, { width: size, height: size }]}
+      style={[styles.mark, plated && styles.plated, { width: size, height: size }]}
     >
       {url.length === 0 ? null : (
         <Image
@@ -68,5 +72,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderRadius: radii.pill,
   },
+  plated: { backgroundColor: light.marketLogoPlate },
   image: { width: '100%', height: '100%' },
 });

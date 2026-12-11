@@ -1,5 +1,5 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
+import { useSettledFocusEffect } from '@/navigation/useSettledFocusEffect';
 
 import {
   fetchFearGreedIndex,
@@ -13,18 +13,22 @@ export type FearGreedState = {
   readonly status: 'idle' | 'loading' | 'ready' | 'error';
 };
 
-export function useFearGreed(url: string): FearGreedState {
-  const [state, setState] = useState<FearGreedState>({ data: null, status: 'idle' });
+export function useFearGreed(url: string, enabled = true): FearGreedState {
+  const [state, setState] = useState<FearGreedState>(() => ({
+    data: null,
+    status: url.length === 0 ? 'idle' : 'loading',
+  }));
 
-  useFocusEffect(useCallback(() => {
+  useSettledFocusEffect(useCallback(() => {
     if (url.length === 0) return undefined;
     let active = true;
     let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    setState((current) => ({
-      data: current.data,
-      status: current.data === null ? 'loading' : 'ready',
-    }));
+    // Unchanged on a return: keep the same state object, so nothing redraws.
+    setState((current) => {
+      const status = current.data === null ? 'loading' : 'ready';
+      return current.status === status ? current : { data: current.data, status };
+    });
 
     const refresh = async () => {
       controller = new AbortController();
@@ -55,7 +59,7 @@ export function useFearGreed(url: string): FearGreedState {
       controller?.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [url]));
+  }, [url]), enabled);
 
   return state;
 }

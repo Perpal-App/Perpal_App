@@ -1,288 +1,198 @@
-import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { useRouter } from 'expo-router';
+import { useRef, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { EyeIcon } from '@/assets/svg/EyeIcon';
-import { SkeletonText } from '@/components/feedback/Skeleton';
-import {
-  GOOEY_PRESS_EFFECT,
-  PressableScale,
-} from '@/components/ui/PressableScale';
-import { RaisedChip } from '@/components/ui/RaisedChip';
-import {
-  money,
-  percent,
-  privateFunds,
-  sumAmounts,
-  unrealizedRate,
-  walletFunds,
-} from '@/domain/portfolio/accountFigures';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { Skeleton } from '@/components/feedback/Skeleton';
+import type { DialogOrigin } from '@/components/ui/ConfirmDialog';
+import { FitText } from '@/components/ui/FitText';
+import { PressableScale } from '@/components/ui/PressableScale';
+import { money, totalFunds } from '@/domain/portfolio/accountFigures';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
-import { BalanceTiles } from '@/features/portfolio/components/BalanceTiles';
-import { ConcealFade, ConcealedValue } from '@/components/ui/ConcealedValue';
-import {
-  FundingActions,
-  type FundingAction,
-} from '@/features/portfolio/components/FundingActions';
-import { PortfolioActivityRow } from '@/features/portfolio/components/PortfolioActivityRow';
-import { useLiveUnrealized } from '@/features/portfolio/hooks/useLiveUnrealized';
-import type { PacificaPortfolioSnapshot } from '@/integrations/perps/pacifica/pacificaPortfolio';
-import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
+import { BalanceFigure } from '@/features/portfolio/components/BalanceFigure';
+import { WalletNoteArt } from '@/features/portfolio/components/WalletNoteArt';
+import type { PhoenixPortfolioSnapshot } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { openActionCard } from '@/storage/actionCard';
+import { light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-/** Invisible box around the eye. With `hitSlop` on top it clears the 48pt minimum target. */
-const REVEAL_SIZE = 34;
-/** Matched to the eye's box, so the two controls beside the label read as one cluster. */
-const ASSETS_HEIGHT = 34;
+const KEY = dp(36);
+const KEY_HIT_SLOP = 4;
+/** An action's round key: large enough to read as the button, the label under it. */
+const ACTION = dp(48);
+/**
+ * The action's 3D object, seated in its key: just over half the key's width, the proportion a glyph in a
+ * round action key keeps (iOS, Material), so the key frames it with even room on every side.
+ */
+const ACTION_ICON = dp(26);
+const SEND_ICON = dp(32);
+const PENDING_WIDTH = dp(168);
 
 /**
- * The balance, what it is made of, and what to do with it.
- *
- * This owns its own hero rather than embedding `AccountOverviewCard` the way it used to. The two
- * layouts have diverged — home wants a quiet four-cell grid under the figure, this wants a lit panel
- * with the activity split out below it — and one component serving both would have meant a flag per
- * difference. The figures themselves stay shared, in `domain/portfolio/accountFigures`, so the two
- * screens cannot drift on what a balance is.
- *
- * `hidden` lives here because it has to cover the activity cards too. Leaving it inside the hero
- * would have masked the balance while the unrealized PnL sat in the open underneath, which defeats
- * most of what the eye is for.
+ * The combined balance and its three actions on one flat, near-black card: no pattern, no blur, no lip,
+ * no sheen. The figure leads in white, centred, with no label over it; the analysis and hide keys sit in the top corners; the
+ * actions are round keys in a lighter step with a white line mark and a one-word label under each, the
+ * way premium wallets set them, so the card reads calm and the figure is the only loud thing on it.
  */
 export function PortfolioSummaryCard({
   balances,
-  onAction,
-  onViewAssets,
+  legacyPortfolio,
+  onTransfer,
   portfolio,
+  transferPending,
 }: {
   readonly balances: WalletBalances | null;
-  readonly onAction: (action: FundingAction) => void;
-  readonly onViewAssets: () => void;
-  readonly portfolio: PacificaPortfolioSnapshot | null;
+  readonly legacyPortfolio: PhoenixPortfolioSnapshot | null | undefined;
+  /** Given where the Transfer button is, so its review grows out of it. */
+  readonly onTransfer: (origin?: DialogOrigin) => void;
+  readonly portfolio: PhoenixPortfolioSnapshot | null;
+  readonly transferPending: boolean;
 }) {
-  // Session-scoped on purpose: this exists for the moment someone is standing behind you, not as a
-  // setting. Persisting it would belong in preferences and be a deliberate choice, not one tap.
+  const router = useRouter();
   const [hidden, setHidden] = useState(false);
-
-  const publicBalance = walletFunds(balances?.publicWallet ?? null);
-  const privateBalance = privateFunds(balances, portfolio);
-  const total = sumAmounts(publicBalance, privateBalance);
-  const totalDisplay = money(total);
-
+  const transferButton = useRef<View>(null);
+  const reduceMotion = useReducedMotion();
+  const amount = totalFunds(balances, portfolio, legacyPortfolio);
+  const hasUnpricedAssets = (balances?.mainWallet?.valuation?.unpricedAssetCount ?? 0) > 0 ||
+    (legacyPortfolio !== undefined && (balances?.tradingWallet?.valuation?.unpricedAssetCount ?? 0) > 0);
+  const total = hasUnpricedAssets && amount?.baseUnits === 0n ? '—' : money(amount);
+  const balanceLabel = hasUnpricedAssets ? 'Priced balance' : 'Total balance';
+  const transfer = () => {
+    // From the button's centre, so the review grows out of it and closes back into it.
+    const node = transferButton.current;
+    if (node === null) {
+      onTransfer();
+      return;
+    }
+    node.measureInWindow((x, y, width, height) => onTransfer({ x: x + width / 2, y: y + height / 2 }));
+  };
   return (
-    <View style={styles.stack}>
-      <LinearGradient
-        colors={gradients.profilePanel.colors}
-        end={{ x: 1, y: 1 }}
-        locations={gradients.profilePanel.locations}
-        start={{ x: 0, y: 0 }}
-        style={styles.card}
+    <View style={styles.card}>
+      {/* The card's silver sheen, under everything on it. */}
+      <WalletNoteArt />
+      <View style={styles.top}>
+        <PressableScale
+          accessibilityHint="Shows what moved your balance and where it is held"
+          accessibilityLabel="Portfolio analysis"
+          accessibilityRole="button"
+          hitSlop={KEY_HIT_SLOP}
+          // Its own screen, pushed with the app's forward zoom; a hidden balance stays hidden there.
+          onPress={() => router.push({ pathname: '/portfolio-analysis', params: hidden ? { hidden: '1' } : {} })}
+          pressedScale={0.92}
+          style={styles.key}
+        >
+          <Ionicons color={light.wallet.ink} name="pie-chart-outline" size={dp(18)} />
+        </PressableScale>
+        <PressableScale
+          accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}
+          accessibilityRole="button"
+          hitSlop={KEY_HIT_SLOP}
+          onPress={() => setHidden((value) => !value)}
+          pressedScale={0.92}
+          style={styles.key}
+        >
+          <EyeIcon color={light.wallet.ink} hidden={hidden} size={dp(18)} />
+        </PressableScale>
+      </View>
+      <View
+        accessibilityLabel={hidden ? `${balanceLabel} hidden` : `${balanceLabel}, ${total ?? 'loading'}`}
+        accessible
+        style={styles.figure}
       >
-        <LinearGradient
-          colors={gradients.cardSheen.colors}
-          end={{ x: 0.5, y: 1 }}
-          locations={gradients.cardSheen.locations}
-          pointerEvents="none"
-          start={{ x: 0.5, y: 0 }}
-          style={StyleSheet.absoluteFill}
-        />
-
-        {/* Both controls ride the label's line rather than the figure's. Beside the figure they would
-            have been competing with it for the same row: a balance in the tens of thousands is close
-            to 200pt of display type, and `numberOfLines={1}` would have ellipsised the number to keep
-            them — truncating the one thing the card exists to show. Up here the figure below gets the
-            card's full width at any magnitude. */}
-        <View style={styles.heroRow}>
-          <Text style={styles.label}>Total balance</Text>
-
-          <RaisedChip
-            accessibilityHint="Opens public and private token balances"
-            accessibilityLabel="View assets"
-            contentStyle={styles.assetsContent}
-            onPress={onViewAssets}
-            pressEffect="gooey"
-            style={styles.assets}
-          >
-            <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.assetsText}>
-              Assets
-            </Text>
-            <ChevronIcon />
-          </RaisedChip>
-
-          <PressableScale
-            accessibilityHint="Hides every balance on this screen until tapped again"
-            accessibilityLabel={hidden ? 'Show balances' : 'Hide balances'}
-            accessibilityRole="button"
-            accessibilityState={{ checked: hidden }}
-            hitSlop={12}
-            onPress={() => setHidden((value) => !value)}
-            style={styles.reveal}
-            {...GOOEY_PRESS_EFFECT}
-          >
-            <EyeIcon hidden={hidden} />
-          </PressableScale>
-        </View>
-
-        <View style={styles.valueRow}>
-          {totalDisplay === null ? (
-            <View style={styles.heroPending}>
-              <SkeletonText metrics={interfaceType.amountLarge} width={168} />
-            </View>
-          ) : (
-            <ConcealedValue
-              accessibilityLiveRegion="polite"
-              adjustsFontSizeToFit
-              hidden={hidden}
-              minimumFontScale={0.6}
-              numberOfLines={1}
-              style={styles.hero}
-              value={totalDisplay}
+        {total === null ? (
+          <View style={styles.pending}>
+            <Skeleton
+              height={Math.round(typography.balance.fontSize * 0.7)}
+              radius={radii.pill}
+              style={styles.skeleton}
+              width={PENDING_WIDTH}
             />
-          )}
-          <LiveTrendPill hidden={hidden} portfolio={portfolio} />
+          </View>
+        ) : (
+          <Animated.View {...(reduceMotion ? {} : { entering: FIGURE_IN })}>
+            <BalanceFigure hidden={hidden} text={total} />
+          </Animated.View>
+        )}
+      </View>
+      <View style={styles.actions}>
+        <Action icon="deposit" label="Deposit" onPress={() => openActionCard('receive')} />
+        {/* The paper plane is a thin diagonal that fills less of its grid than the plus or the arrows, so it
+            is drawn a step larger to read at the same weight. */}
+        <Action icon="withdraw" iconSize={SEND_ICON} label="Send" onPress={() => openActionCard('withdraw')} />
+        <View collapsable={false} ref={transferButton} style={styles.actionSlot}>
+          <Action
+            disabled={transferPending}
+            hint="Review a transfer from the Trading Account to your wallet"
+            icon="transfer"
+            label="Transfer"
+            onPress={transfer}
+          />
         </View>
-
-        <BalanceTiles balances={balances} hidden={hidden} portfolio={portfolio} />
-
-        <FundingActions onAction={onAction} />
-      </LinearGradient>
-
-      <PortfolioActivityRow hidden={hidden} portfolio={portfolio} />
+      </View>
     </View>
   );
 }
 
-/**
- * The pill, from the same live profit and loss as the PnL card and the positions, so it moves with them
- * rather than a snapshot behind. Its own component, so a price tick redraws the pill and not the card.
- */
-function LiveTrendPill({
-  hidden,
-  portfolio,
-}: {
-  readonly hidden: boolean;
-  readonly portfolio: PacificaPortfolioSnapshot | null;
+/** One action: its 3D object straight on the card, no plate, and its one-word label under it. */
+function Action({ disabled = false, hint, icon, iconSize = ACTION_ICON, label, onPress }: {
+  readonly disabled?: boolean;
+  readonly hint?: string;
+  readonly icon: Icon3DName;
+  /** For an object that fills less of its grid than the others, so all read at one weight. */
+  readonly iconSize?: number;
+  readonly label: string;
+  readonly onPress: () => void;
 }) {
-  const { pnl } = useLiveUnrealized(portfolio);
-  return <TrendPill hidden={hidden} value={unrealizedRate(portfolio, pnl)} />;
-}
-
-/**
- * The unrealized move as a rate of the deposited balance, in a tinted capsule beside the figure.
- *
- * Dropped rather than faked when there is no deposited balance to measure against. While balances
- * are hidden, its original footprint remains and its value becomes a neutral mask, so privacy does
- * not move the row. The amount behind this rate is on the PnL card below, so neither figure is shown
- * twice.
- */
-function TrendPill({
-  hidden,
-  value,
-}: {
-  readonly hidden: boolean;
-  readonly value: number | null;
-}) {
-  if (value === null) return null;
-
-  const flat = value === 0;
-  const down = value < 0;
-  const tint = hidden || flat
-    ? colors.textMuted
-    : down
-      ? colors.negative
-      : colors.positive;
-
   return (
-    <View style={styles.pill}>
-      {/* The tint is a layer, not opacity on the capsule: dimming the container would take the
-          percentage down with it and leave the text unreadable. */}
-      <View style={[StyleSheet.absoluteFill, styles.pillTint, { backgroundColor: tint }]} />
-      {flat ? null : (
-        <ConcealFade hidden={hidden}>
-          <TrendArrow color={tint} down={down} />
-        </ConcealFade>
-      )}
-      <ConcealedValue
-        hidden={hidden}
-        maxFontSizeMultiplier={1.2}
-        style={[styles.pillText, { color: tint }]}
-        value={percent(value)}
-      />
-    </View>
+    <PressableScale
+      {...(hint === undefined ? {} : { accessibilityHint: hint })}
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      pressedScale={0.94}
+      style={[styles.action, disabled && styles.disabled]}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.actionKey}>
+        <Icon3D grounded name={icon} size={iconSize} />
+      </View>
+      <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.actionLabel}>{label}</FitText>
+    </PressableScale>
   );
 }
 
-function TrendArrow({ color, down }: { readonly color: string; readonly down: boolean }) {
-  return (
-    <Svg height={10} viewBox="0 0 12 12" width={10}>
-      <Path d={down ? 'M6 10 1.5 3h9L6 10Z' : 'M6 2l4.5 7h-9L6 2Z'} fill={color} />
-    </Svg>
-  );
-}
-
-function ChevronIcon() {
-  return (
-    <Svg height={13} viewBox="0 0 24 24" width={13}>
-      <Path
-        d="m9 6 6 6-6 6"
-        fill="none"
-        stroke={colors.textPrimary}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2.6}
-      />
-    </Svg>
-  );
-}
+const FIGURE_IN = FadeIn.duration(motion.valueFadeMs);
 
 const styles = StyleSheet.create({
-  stack: { gap: spacing.sm },
+  // One near-black face on the page (15.2:1 against it) under a silver sheen, the 32 corner clipping it,
+  // 20 inside.
   card: {
     overflow: 'hidden',
     gap: spacing.md,
     padding: spacing.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassEdge,
-    borderRadius: radii.lg,
+    borderRadius: radii.panel,
     borderCurve: 'continuous',
+    backgroundColor: light.wallet.face,
   },
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  label: { ...interfaceType.overline, flex: 1, minWidth: 0, color: colors.textSecondary },
-  // Short of the 48pt minimum; `RaisedChip` carries the `hitSlop` that covers the rest. Sized to the
-  // eye beside it so the two controls read as one cluster rather than as two unrelated affordances.
-  assets: { height: ASSETS_HEIGHT, flexShrink: 0 },
-  assetsContent: { paddingHorizontal: spacing.sm },
-  assetsText: { ...interfaceType.controlCompact, color: colors.textPrimary },
-  valueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  // The currency sits at the figure's own size and weight. A smaller muted symbol reads as an
-  // annotation on the number rather than as part of it.
-  hero: { ...interfaceType.amountLarge, color: colors.textPrimary },
-  // Holds the figure's line so the row below does not shift when the number lands.
-  heroPending: { height: interfaceType.amountLarge.lineHeight, justifyContent: 'center' },
-  reveal: {
-    width: REVEAL_SIZE,
-    height: REVEAL_SIZE,
-    flexShrink: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // Capsule, not the boxy pill on the home grid: at this size beside a display figure it is an
-  // attached badge rather than a competing control.
-  pill: {
-    overflow: 'hidden',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-  },
-  // Carries the corner itself as well as the parent's clip — an absolutely positioned child of a
-  // rounded, clipped View is the case Android is least reliable about clipping.
-  pillTint: { opacity: 0.18, borderRadius: radii.pill },
-  pillText: interfaceType.badge,
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  // A round key one step lighter than the face, the mark white on it (12.5:1). 44 to touch with its slop.
+  key: { width: KEY, height: KEY, alignItems: 'center', justifyContent: 'center', borderRadius: KEY / 2, backgroundColor: light.wallet.key },
+  // The figure alone, centred (no label: it is the card's subject; screen readers hear what it is).
+  figure: { alignItems: 'center', marginTop: -spacing.xs },
+  pending: { height: typography.balanceRounded.lineHeight, justifyContent: 'center', alignItems: 'center' },
+  skeleton: { backgroundColor: light.wallet.skeleton },
+  actions: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: spacing.xs },
+  actionSlot: { flex: 1 },
+  action: { flex: 1, alignItems: 'center', gap: spacing.xs },
+  // An opaque round key one step lighter than the face, the same key as the eye and the analysis keys
+  // above, so the card's controls read as one set. Opaque, never a white wash: a translucent white over the
+  // near-black turned muddy grey and made the full-colour objects look pasted on.
+  actionKey: { width: ACTION, height: ACTION, alignItems: 'center', justifyContent: 'center', borderRadius: ACTION / 2, backgroundColor: light.wallet.key },
+  // Poppins SemiBold 14 in white (16.9:1 on the face): bolder, so the label holds beside a full-colour object.
+  actionLabel: { ...typography.chipLabel, textAlign: 'center', color: light.wallet.ink },
+  disabled: { opacity: 0.5 },
 });

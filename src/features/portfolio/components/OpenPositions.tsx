@@ -1,24 +1,19 @@
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import {
   PositionCard,
   positionKey,
   useLivePositions,
-  usePacificaPositionClose,
+  usePhoenixPositionClose,
 } from '@/features/trade/public';
-import type { PacificaPosition } from '@/integrations/perps/pacifica/pacificaPortfolio';
-import { layout, spacing } from '@/theme/tokens';
-
-/** With more than one position, each card takes this much of the row, so the next one shows at the edge. */
-const PEEK_SHARE = 0.88;
-const CARD_GAP = spacing.sm;
+import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { spacing } from '@/theme/tokens';
 
 /**
  * The portfolio's open positions, valued at live prices and closable where they stand.
  *
- * A row of cards the reader swipes through, one card to a stop and no scroll bar. One position fills the
- * row; with more, each card is a little narrower than it, so the next card's edge says there is more.
+ * One full-width card per position, stacked, so every open trade is in view without a sideways swipe.
  * Named by the segment above it, so it carries no heading of its own.
  *
  * The price feed is subscribed here rather than by the screen, so a tick redraws only these cards and not
@@ -29,6 +24,7 @@ export function OpenPositions({
   apiOrigin,
   assetOrigin,
   enabled,
+  legacy = false,
   onClosed,
   positions,
   wsOrigin,
@@ -37,57 +33,45 @@ export function OpenPositions({
   readonly assetOrigin: string;
   /** Whether the cards are on screen, which is what holds the price feed. */
   readonly enabled: boolean;
+  readonly legacy?: boolean;
   /** After a close attempt ends, so the screen's own account read catches up. */
   readonly onClosed: () => void;
-  readonly positions: readonly PacificaPosition[];
+  readonly positions: readonly PhoenixPosition[];
   readonly wsOrigin: string;
 }) {
   const router = useRouter();
-  const { width } = useWindowDimensions();
   const live = useLivePositions({ apiOrigin, assetOrigin, enabled, positions, wsOrigin });
-  const positionClose = usePacificaPositionClose({ apiOrigin, assetOrigin, onSettled: onClosed });
+  const positionClose = usePhoenixPositionClose({ apiOrigin, assetOrigin, legacy, onSettled: onClosed });
 
   if (positions.length === 0) return null;
 
-  // The width the screen's content column gives this row; the row scrolls inside it.
-  const row = Math.min(width, layout.maxContentWidth) - layout.screenPadding * 2;
-  const several = positions.length > 1;
-  const cardWidth = several ? Math.round(row * PEEK_SHARE) : row;
-
   return (
-    <ScrollView
-      contentContainerStyle={styles.track}
-      decelerationRate="fast"
-      disableIntervalMomentum
-      horizontal
-      scrollEnabled={several}
-      showsHorizontalScrollIndicator={false}
-      snapToAlignment="start"
-      snapToInterval={cardWidth + CARD_GAP}
-    >
+    <View style={styles.list}>
       {positions.map((position) => {
-        const key = positionKey(position);
+        const facts = live(position);
+        const frozen = positionClose.frozen(position);
         return (
-          <View key={key} style={{ width: cardWidth }}>
+          <View key={positionKey(position)}>
             <PositionCard
-              {...live(position)}
+              {...(frozen?.facts ?? facts)}
               closeDisabled={positionClose.closing !== null}
-              closing={positionClose.closing === key}
-              onClose={() => positionClose.close(position)}
+              editableProtection={!legacy}
+              closing={frozen !== null}
+              onClose={() => positionClose.close(position, facts)}
               // Only here: the market screen's own cards already sit on a market.
-              onOpen={() => router.push({
+              {...(legacy ? {} : { onOpen: () => router.push({
                 pathname: '/market/[venueRef]',
                 params: { venueRef: position.symbol },
-              })}
-              position={position}
+              }) })}
+              position={frozen?.position ?? position}
             />
           </View>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  track: { gap: CARD_GAP },
+  list: { gap: spacing.sm },
 });

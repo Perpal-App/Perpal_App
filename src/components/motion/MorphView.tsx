@@ -1,14 +1,17 @@
 import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, LinearTransition, useReducedMotion } from 'react-native-reanimated';
 
-import { layoutMorph } from '@/components/motion/layoutMorph';
 import { motion } from '@/theme/tokens';
 
+const GLIDE = LinearTransition.duration(motion.cardResize.ms).easing(Easing.bezier(...motion.cardResize.curve));
+
 /**
- * A view whose frame springs to wherever layout puts it, on the app's one morph spring.
+ * A view whose frame glides to wherever layout puts it, on the card curve (`motion.cardResize`, the iOS
+ * sheet curve): the one the action card's own frame uses, so inside a card the content and the card's
+ * edge travel together, with no overshoot. The transition is built once per module, not per render.
  *
- * `layoutMorph` animates only the view it is on; everything that can be moved by a change needs it too, or
+ * A layout transition animates only the view it is on; everything that can be moved by a change needs it too, or
  * the one that changed glides while its neighbours jump. Wrapping each moving part of a surface in this —
  * rather than hand-adding the prop and the reduce-motion check at each site — is what keeps them on the
  * same physics, arriving together.
@@ -37,7 +40,7 @@ export function MorphView({
   return (
     <Animated.View
       {...(reduceMotion ? null : {
-        layout: layoutMorph(),
+        layout: GLIDE,
         ...(fadeIn ? { entering: FadeIn.duration(motion.rowSwap.fadeMs) } : null),
         ...(fadeOut ? { exiting: FadeOut.duration(motion.rowSwap.fadeMs) } : null),
       })}

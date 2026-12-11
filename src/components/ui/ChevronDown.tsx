@@ -1,9 +1,10 @@
 import Svg, { Path } from 'react-native-svg';
 
 import { colors } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Default footprint: reads as a unit beside 14pt label text without crowding it. */
-const SIZE = 14;
+const SIZE = dp(14);
 
 /**
  * The mark on a control that opens a menu.

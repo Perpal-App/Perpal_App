@@ -8,7 +8,7 @@
  * balance. Nothing in this module accepts or returns a float.
  */
 
-export type TokenDecimals = 0 | 2 | 3 | 5 | 6 | 8 | 9 | 10;
+export type TokenDecimals = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18;
 
 /** An exact amount in a token's smallest unit, tagged with its scale. */
 export type Amount = {
@@ -55,7 +55,7 @@ export function parseAmount(input: string, decimals: TokenDecimals): Amount {
   const [whole = '', fraction = ''] = unsigned.split('.');
 
   if (unsigned.split('.').length > 2) {
-    throw new AmountError('Amount has more than one decimal point.');
+    throw new AmountError('Too many decimal points.');
   }
 
   if (whole.length === 0 && fraction.length === 0) {
@@ -63,16 +63,16 @@ export function parseAmount(input: string, decimals: TokenDecimals): Amount {
   }
 
   if (whole.length > 0 && !DIGITS_ONLY.test(whole)) {
-    throw new AmountError('Amount contains non-digit characters.');
+    throw new AmountError('Use digits only.');
   }
 
   if (fraction.length > 0 && !DIGITS_ONLY.test(fraction)) {
-    throw new AmountError('Amount contains non-digit characters.');
+    throw new AmountError('Use digits only.');
   }
 
   if (fraction.length > decimals) {
     throw new AmountError(
-      `Amount has ${fraction.length} decimal places but the token supports ${decimals}.`,
+      `Up to ${decimals} decimals.`,
     );
   }
 
@@ -215,6 +215,14 @@ export function formatDetailedUsd(amount: Amount): string {
   return `${negative ? '-' : ''}$${body}`;
 }
 
+/** A USD market price at cents precision, with a distinct display for positive sub-cent prices. */
+export function formatPerpPrice(amount: Amount): string {
+  if (amount.baseUnits > 0n && amount.baseUnits * 100n < 10n ** BigInt(amount.decimals)) {
+    return '<$0.01';
+  }
+  return formatDetailedUsd(amount);
+}
+
 /**
  * Dollars and cents with the direction on the front, and a true minus rather than a hyphen below zero:
  * `+$0.42`, `−$1.07`. A figure that rounds to nothing carries no sign: `$0.00`. For a profit or loss,
@@ -280,10 +288,6 @@ export function compareAmounts(left: Amount, right: Amount): -1 | 0 | 1 {
   }
 
   return left.baseUnits > right.baseUnits ? 1 : 0;
-}
-
-export function isZeroAmount(amount: Amount): boolean {
-  return amount.baseUnits === 0n;
 }
 
 export function isNegativeAmount(amount: Amount): boolean {

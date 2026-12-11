@@ -1,17 +1,13 @@
 import {
-  useLoginWithEmail,
   useLoginWithOAuth,
   usePrivy,
+  usePrivyClient,
   type OAuthFlowState,
-  type OtpFlowState,
 } from '@privy-io/expo';
 
-export type SocialAuthProvider = 'google' | 'twitter';
+import { resolvePrivyInitializationError } from '@/integrations/privy/privyInitialization';
 
-export type EmailVerificationInput = {
-  email: string;
-  code: string;
-};
+export type SocialAuthProvider = 'google' | 'twitter';
 
 export type SocialLoginInput = {
   provider: SocialAuthProvider;
@@ -25,14 +21,19 @@ export type PrivyAuthErrorKind =
   | 'unavailable'
   | 'unknown';
 
+/** What the profile shows about the signed-in person. Never an address. */
+export type PrivyProfile = {
+  /** From the linked Google or X account, else the part of the email before the @. */
+  name: string | null;
+  /** When the Privy account was created, in milliseconds. */
+  joinedAtMs: number | null;
+};
+
 type PrivyAuth = {
   isReady: boolean;
   isAuthenticated: boolean;
   initializationError: Error | null;
-  emailState: OtpFlowState;
   oauthState: OAuthFlowState;
-  sendEmailCode: (email: string) => Promise<void>;
-  verifyEmailCode: (input: EmailVerificationInput) => Promise<boolean>;
   loginWithSocial: (input: SocialLoginInput) => Promise<boolean>;
   getErrorKind: (error: unknown) => PrivyAuthErrorKind;
   logout: () => Promise<void>;
@@ -120,23 +121,48 @@ function getErrorKind(error: unknown): PrivyAuthErrorKind {
  * login-or-sign-up action. OAuth cancellation is thrown by SDK 0.70.6 and is
  * categorized so the UI can dismiss it quietly.
  */
-export function usePrivyAuth(): PrivyAuth {
+type LinkedAccountLike = {
+  type?: string;
+  name?: string | null;
+  username?: string | null;
+  address?: string;
+};
+
+export function readPrivyProfile(
+  user: { created_at?: number; linked_accounts?: readonly unknown[] } | null,
+): PrivyProfile {
+  if (user === null) return { name: null, joinedAtMs: null };
+  const accounts = (user.linked_accounts ?? []) as readonly LinkedAccountLike[];
+  const social = accounts.find((account) =>
+    (account.type === 'google_oauth' || account.type === 'twitter_oauth') &&
+    typeof account.name === 'string' && account.name.trim().length > 0);
+  const handle = accounts.find((account) =>
+    account.type === 'twitter_oauth' && typeof account.username === 'string');
+  const email = accounts.find((account) => account.type === 'email');
+  const name = social?.name?.trim()
+    ?? (handle?.username ? `@${handle.username}` : null)
+    ?? (typeof email?.address === 'string' ? email.address.split('@')[0] ?? null : null);
+  const joinedAtMs = typeof user.created_at === 'number' ? user.created_at * 1_000 : 0;
+  return {
+    name: name !== null && name.length > 0 ? name : null,
+    joinedAtMs: joinedAtMs > 0 && Number.isFinite(new Date(joinedAtMs).getTime()) ? joinedAtMs : null,
+  };
+}
+
+export function usePrivySession() {
   const { error, isReady, logout, user } = usePrivy();
-  const emailLogin = useLoginWithEmail();
+  const client = usePrivyClient();
+  return {
+    isReady,
+    logout,
+    user,
+    initializationError: resolvePrivyInitializationError(error, isReady, client.app.getConfig() !== undefined),
+  };
+}
+
+export function usePrivyAuth(): PrivyAuth {
+  const { initializationError, isReady, logout, user } = usePrivySession();
   const oauthLogin = useLoginWithOAuth();
-
-  const sendEmailCode = async (email: string) => {
-    await emailLogin.sendCode({ email });
-  };
-
-  const verifyEmailCode = async ({
-    email,
-    code,
-  }: EmailVerificationInput) => {
-    const authenticatedUser = await emailLogin.loginWithCode({ email, code });
-
-    return authenticatedUser !== undefined;
-  };
 
   const loginWithSocial = async ({ provider }: SocialLoginInput) => {
     const authenticatedUser = await oauthLogin.login({
@@ -152,11 +178,8 @@ export function usePrivyAuth(): PrivyAuth {
   return {
     isReady,
     isAuthenticated: user !== null,
-    initializationError: error,
-    emailState: emailLogin.state,
+    initializationError,
     oauthState: oauthLogin.state,
-    sendEmailCode,
-    verifyEmailCode,
     loginWithSocial,
     getErrorKind,
     logout,

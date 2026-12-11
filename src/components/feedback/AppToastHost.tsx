@@ -1,117 +1,143 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { PresenceView } from '@/components/motion/PresenceView';
+import { Loader } from '@/components/feedback/Loader';
 import {
   dismissAppToast,
   readAppToast,
   subscribeAppToast,
-  TOAST_MESSAGE_LIMIT,
-  TOAST_ONE_LINE_CHARACTERS,
   type AppToast,
 } from '@/storage/appToast';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
- * How long a one-line toast stays before it closes itself.
- *
- * Every outcome, errors included. Errors used to be exempt from this entirely — the effect returned
- * early for them — so an error bar sat over the screen until it was tapped, which is why a failed RPC
- * notice could still be covering the balance header minutes later.
- *
- * Measured from when the bar is up, not from when it was raised: the entry and exit fades are on top
- * of this, so the message is readable for the full two seconds and then takes `motion.fade.duration`
- * to leave.
+ * How long a completed toast stays before it closes itself. Measured from when the
+ * toast is up; the entrance and exit are on top of this. Every toast is one short line.
  */
-const DISMISS_AFTER_MS = 2_000;
-
-/**
- * Reading time added for each character past the first line.
- *
- * Two seconds is comfortable for the short status lines most toasts are, and short for a two-line
- * failure that has to be read to be acted on — roughly 200 words a minute puts a full bar at nearer
- * three. The floor stays where it was, so nothing that already fit got slower.
- */
-const READING_MS_PER_CHARACTER = 45;
-
-function dismissDelayMs(message: string): number {
-  // Clamped at the limit: past it the bar ellipsizes, and holding the bar longer does not bring back
-  // text that is not on screen.
-  const shown = Math.min(message.length, TOAST_MESSAGE_LIMIT);
-  const secondLine = Math.max(0, shown - TOAST_ONE_LINE_CHARACTERS);
-  return DISMISS_AFTER_MS + secondLine * READING_MS_PER_CHARACTER;
-}
-
-/**
- * Resting bar height. One line of `bodyCompact` plus symmetric padding, and enough to seat a 20pt mark.
- *
- * A floor, not a fixed height: a message that needs a second line grows the bar instead of losing its
- * tail to an ellipsis. Most messages fit on one and the bar stays at this.
- */
-const BAR_HEIGHT = 52;
-const MARK = 20;
+const DISMISS_AFTER_MS = 2_200;
+const MARK = dp(18);
+const { toast: timing } = motion;
+const EXIT_EASING = Easing.in(Easing.cubic);
+const NUDGE_TO = 0.92;
 
 type Outcome = AppToast['outcome'];
 
-const TINTS: Readonly<Record<Outcome, string>> = {
-  error: colors.negative,
-  info: colors.accentSoft,
-  success: colors.positive,
+// Solid fills, each measured with white text: negative 5.80:1, positive 4.94:1, solid 5.30:1.
+const FILLS: Readonly<Record<Outcome, string>> = {
+  error: light.negative,
+  success: light.positive,
+  info: light.solid,
 };
 
 /**
- * A single-line status bar, built to the snackbar pattern.
+ * The app's one toast, for every event that raises `showAppToast`.
  *
- * Flat fill and no outline. It used to carry a full-point border in the outcome's colour around the
- * whole bar, which is what made it read as a framed card rather than as a passing message — and with
- * two lines of text inside, a 64pt one. A snackbar is a bar: one surface, one line, one action.
+ * A solid pill in the outcome's colour with a white mark and one sentence. It drops in from the
+ * top with a small overshoot and a squash, squeezes when a new message replaces it, and lifts away
+ * on a short accelerating curve. Each outcome has its own mark shape, so the state never rests on
+ * colour alone. Tap to dismiss early.
  *
- * The outcome moved from that border onto a filled mark at the leading edge, which is both the pattern
- * Material uses and the only version that survives the app's own rule against stating a state in
- * colour alone — a tick, an alert and an info mark are three different shapes before they are three
- * different hues.
- *
- * Elevated rather than rimmed, on the same shadow the raised chips use. That is what separates it from
- * whatever it is floating over, and it is the signal a border was being asked to carry.
+ * All motion is transform and opacity on the UI thread. The last toast is kept on screen through
+ * its exit and released when the exit completes, so a dismissal never cuts it off mid-frame.
  */
 export function AppToastHost() {
   const toast = useSyncExternalStore(subscribeAppToast, readAppToast, readAppToast);
+  // The safe-area provider is the root's; this host is mounted beside the screens rather than in one.
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const [shown, setShown] = useState<AppToast | null>(toast);
+  const shownId = useRef<number | null>(toast?.id ?? null);
+  const visible = useSharedValue(toast === null ? 0 : 1);
+
+  const release = useCallback((id: number) => {
+    // Only release the toast this exit belonged to; a newer one may have arrived meanwhile.
+    if (shownId.current === id && readAppToast() === null) {
+      shownId.current = null;
+      setShown(null);
+    }
+  }, []);
 
   useEffect(() => {
-    if (toast === null) return;
-
-    // Keyed by id, and `dismissAppToast` checks that id before clearing, so a timer left over from a
-    // toast that was already replaced cannot cut the current one short. Two toasts in quick succession
-    // each get their own full reading time.
-    const timer = setTimeout(() => dismissAppToast(toast.id), dismissDelayMs(toast.message));
-
+    if (toast === null || toast.pending) return;
+    const timer = setTimeout(() => dismissAppToast(toast.id), DISMISS_AFTER_MS);
     return () => clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    if (toast !== null) {
+      const replacing = shownId.current !== null && shownId.current !== toast.id;
+      shownId.current = toast.id;
+      setShown(toast);
+      if (reduceMotion) {
+        visible.set(withTiming(1, { duration: timing.exitMs }));
+      } else if (replacing && visible.get() > 0.5) {
+        visible.set(
+          withSequence(
+            withTiming(NUDGE_TO, { duration: timing.nudgeMs }),
+            withSpring(1, timing.enter),
+          ),
+        );
+      } else {
+        visible.set(withSpring(1, timing.enter));
+      }
+      return;
+    }
+    const id = shownId.current;
+    if (id === null) return;
+    visible.set(
+      withTiming(0, { duration: timing.exitMs, easing: EXIT_EASING }, (done) => {
+        if (done) runOnJS(release)(id);
+      }),
+    );
+  }, [reduceMotion, release, toast, visible]);
+
+  const pillStyle = useAnimatedStyle(() => {
+    const v = visible.get();
+    if (reduceMotion) return { opacity: v };
+    return {
+      opacity: Math.min(1, v * 2),
+      transform: [
+        { translateY: (1 - v) * -timing.drop },
+        // Wider than tall on the way in and out: the squash that reads as soft.
+        { scaleX: 0.8 + 0.2 * v },
+        { scaleY: 0.7 + 0.3 * v },
+      ],
+    };
+  });
+
   return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.host, { paddingTop: insets.top + spacing.xs }]}
-    >
-      <PresenceView offsetY={-12} style={styles.presence} visible={toast !== null}>
-        {toast === null ? null : (
+    <View pointerEvents="box-none" style={[styles.host, { paddingTop: insets.top + spacing.xs }]}>
+      {shown === null ? null : (
+        <Animated.View
+          accessibilityElementsHidden={toast === null}
+          importantForAccessibility={toast === null ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={toast === null ? 'none' : 'box-none'}
+          style={[styles.presence, pillStyle]}
+        >
           <View
-            accessibilityLiveRegion={toast.outcome === 'error' ? 'assertive' : 'polite'}
-            {...(toast.outcome === 'error' ? { accessibilityRole: 'alert' as const } : {})}
+            accessibilityLiveRegion={shown.outcome === 'error' ? 'assertive' : 'polite'}
+            {...(shown.outcome === 'error' ? { accessibilityRole: 'alert' as const } : {})}
           >
-            {/* The whole bar dismisses, which is what let the close button go. At 36pt plus its gap
-                that button was taking 48 of the 264pt a 360pt screen has for this line — a fifth of
-                the message, spent on a target the entire bar can be. It is now a way to clear a
-                message early rather than the only way to clear it at all. */}
             <Pressable
-              accessibilityHint="Dismisses this message"
-              accessibilityLabel={toast.message}
-              accessibilityRole="button"
-              onPress={() => dismissAppToast(toast.id)}
-              style={({ pressed }) => [styles.bar, pressed && styles.pressed]}
+              accessibilityHint={shown.pending ? undefined : 'Dismisses this message'}
+              accessibilityLabel={shown.message}
+              accessibilityRole={shown.pending ? 'progressbar' : 'button'}
+              accessibilityState={shown.pending ? { busy: true } : undefined}
+              disabled={shown.pending}
+              onPress={() => dismissAppToast(shown.id)}
+              style={[styles.pill, { backgroundColor: FILLS[shown.outcome] }]}
             >
               <View
                 accessibilityElementsHidden
@@ -119,50 +145,35 @@ export function AppToastHost() {
                 pointerEvents="none"
                 style={styles.mark}
               >
-                <ToastMark outcome={toast.outcome} />
+                {shown.pending
+                  ? <Loader color={light.textOnSolid} size={MARK} />
+                  : <ToastMark outcome={shown.outcome} />}
               </View>
-
-              {/* Two lines at most, and the bar is sized by `minHeight` so a short message still gets
-                  a one-line bar. The cap was one line, which read well until a message overran it: a
-                  tail ellipsis takes the end of a sentence, and the end is where the number or the
-                  instruction usually is. A second line is the smaller cost. Past two the bar stops
-                  being a bar, so `TOAST_MESSAGE_LIMIT` is the budget copy is written to. */}
-              <Text maxFontSizeMultiplier={1.3} numberOfLines={2} style={styles.message}>
-                {toast.message}
-              </Text>
+              <Text ellipsizeMode="tail" numberOfLines={2} style={styles.message}>{shown.message}</Text>
             </Pressable>
           </View>
-        )}
-      </PresenceView>
+        </Animated.View>
+      )}
     </View>
   );
 }
 
-/**
- * The outcome, as a filled mark on the 3–21 ink grid the rest of the app's glyphs use.
- *
- * Alert and info are the same disc with different contents punched out under `evenodd`, so a failure
- * and a notice are the same weight in the corner of the eye and differ by shape. The tick is open,
- * because a success does not need the mass of a filled disc to be read.
- */
+/** White marks on the 3–21 grid: a tick, an alert disc, and an info disc differ by shape. */
 function ToastMark({ outcome }: { readonly outcome: Outcome }) {
-  const tint = TINTS[outcome];
-
   if (outcome === 'success') {
     return (
       <Svg height={MARK} viewBox="0 0 24 24" width={MARK}>
         <Path
           d="M4 12.25 9.5 17.5 20 6.5"
           fill="none"
-          stroke={tint}
+          stroke={light.textOnSolid}
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeWidth={2.6}
+          strokeWidth={2.8}
         />
       </Svg>
     );
   }
-
   return (
     <Svg height={MARK} viewBox="0 0 24 24" width={MARK}>
       <Path
@@ -174,7 +185,7 @@ function ToastMark({ outcome }: { readonly outcome: Outcome }) {
             : 'M12 16.1a1.05 1.05 0 0 1-1.05-1.05v-3.5a1.05 1.05 0 0 1 2.1 0v3.5A1.05 1.05 0 0 1 12 16.1Z' +
               'M10.85 7.85a1.15 1.15 0 1 0 2.3 0 1.15 1.15 0 1 0-2.3 0Z')
         }
-        fill={tint}
+        fill={light.textOnSolid}
         fillRule="evenodd"
       />
     </Svg>
@@ -192,27 +203,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.md,
   },
-  presence: { width: '100%', maxWidth: 520 },
-  bar: {
-    minHeight: BAR_HEIGHT,
+  presence: {
+    maxWidth: dp(400),
+    transformOrigin: 'top',
+  },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs,
+    minHeight: dp(44),
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
+    // One line, so a full pill.
+    borderRadius: radii.pill,
     borderCurve: 'continuous',
-    backgroundColor: colors.surfaceElevated,
-    // The app's raised-material shadow. Legacy `shadow*` plus `elevation` rather than `boxShadow`,
-    // which needs the New Architecture and fails silently without it.
-    shadowColor: colors.raisedHalo,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 4,
-    elevation: 3,
+    boxShadow: [
+      { offsetX: 0, offsetY: 2, blurRadius: 4, color: light.shadowNear },
+      { offsetX: 0, offsetY: 8, blurRadius: 20, color: light.shadowFar },
+    ],
   },
   mark: { width: MARK, height: MARK, flexShrink: 0 },
-  // `textPrimary`, not the `textSecondary` the second line used to carry. It is the only line now, so
-  // it is the message rather than a footnote under one.
-  message: { ...typography.bodyCompact, flex: 1, minWidth: 0, color: colors.textPrimary },
-  pressed: { opacity: 0.65 },
+  // One line at default text size (`TOAST_MESSAGE_LIMIT`); wraps rather than cuts at larger sizes.
+  message: { ...typography.toast, flexShrink: 1, minWidth: 0, color: light.textOnSolid },
 });

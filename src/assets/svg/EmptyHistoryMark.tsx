@@ -1,6 +1,7 @@
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import { colors } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 const VIEWBOX = 150;
 
@@ -39,7 +40,7 @@ const ENTRY_INSET = 18;
  * press, and putting one on an illustration in an empty state invites a tap that does nothing. The
  * sheet alone says the same thing and stays quiet, which is what an empty state should be.
  */
-export function EmptyHistoryMark({ size = 132 }: { readonly size?: number }) {
+export function EmptyHistoryMark({ size = dp(132) }: { readonly size?: number }) {
   return (
     <Svg height={size} viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`} width={size}>
       <Rect

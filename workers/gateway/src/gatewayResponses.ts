@@ -34,7 +34,7 @@ export async function healthResponse(input: {
 }): Promise<Response> {
   return jsonResponse({
     status:
-      input.config.redis !== null &&
+      input.env.REQUEST_STATE !== undefined &&
       input.env.RATE_LIMITER !== undefined &&
       input.env.GLOBAL_RATE_LIMITER !== undefined
         ? 'ok'
@@ -43,7 +43,7 @@ export async function healthResponse(input: {
     perpsProviders: input.config.perpsProviders,
     providers: input.router.snapshot(),
     endpoints: input.config.providers.map((provider) => redactUrl(provider.url)),
-    redisConfigured: input.config.redis !== null,
+    requestStateConfigured: input.env.REQUEST_STATE !== undefined,
     rateLimiterConfigured: input.env.RATE_LIMITER !== undefined,
     globalRateLimiterConfigured: input.env.GLOBAL_RATE_LIMITER !== undefined,
     telemetryConfigured: input.env.TELEMETRY !== undefined,

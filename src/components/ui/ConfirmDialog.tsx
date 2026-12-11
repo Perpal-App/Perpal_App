@@ -1,27 +1,29 @@
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { useDialogMorph, type DialogOrigin } from '@/components/motion/useDialogMorph';
-import { ActionButton, type ActionButtonTone } from '@/components/ui/ActionButton';
+import type { ActionButtonTone } from '@/components/ui/ActionButton';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { colors, layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export type { DialogOrigin } from '@/components/motion/useDialogMorph';
 
 /** The card's resting corner, which the morph eases into from a full round. */
 const CARD_RADIUS = radii.lg;
+/** The card's lip, as on the position card and the raised buttons. */
+const CARD_LIP = dp(4);
 
 /**
  * The app's confirmation, in the app's own materials.
  *
  * It replaces `Alert.alert`, which draws the platform's dialog: on Android a grey slab with teal text
- * buttons, in a font and a palette that belong to no part of this app. That is acceptable for a
- * developer warning and not for the control that rotates a wallet — the last thing a reader sees before
- * a consequential action should not look like it came from somewhere else.
+ * buttons. The app uses a consistent appearance for consequential actions.
  *
  * Both actions are real buttons rather than tinted text, so the destructive one can carry the app's red
  * material and the pair can be told apart at a glance instead of by reading them.
@@ -45,6 +47,9 @@ type ConfirmDialogProps = ConfirmDialogBody & {
    */
   readonly actions?: 'row' | 'stack';
   readonly cancelLabel?: string;
+  readonly confirmDisabled?: boolean;
+  /** Nothing to go ahead with (an empty state): only the cancel answer shows, full width. */
+  readonly hideConfirm?: boolean;
   readonly confirmLabel: string;
   readonly confirmLoading?: boolean;
   readonly onCancel: () => void;
@@ -61,6 +66,8 @@ export function ConfirmDialog({
   actions = 'stack',
   cancelLabel = 'Cancel',
   children,
+  confirmDisabled = false,
+  hideConfirm = false,
   confirmLabel,
   confirmLoading = false,
   message,
@@ -81,6 +88,7 @@ export function ConfirmDialog({
     onCancel();
   };
   const requestConfirm = () => {
+    if (confirmDisabled || confirmLoading) return;
     if (Platform.OS === 'ios') {
       void Haptics.impactAsync(tone === 'negative'
         ? Haptics.ImpactFeedbackStyle.Medium
@@ -100,8 +108,13 @@ export function ConfirmDialog({
       transparent
       visible={morph.mounted}
     >
+      {/* A dialog with a field in it (the name editor) rises above the keyboard instead of under it. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.keyboard}>
       <SafeAreaView edges={['top', 'bottom']} style={styles.root}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, morph.scrimStyle]}>
+        {/* The morph fades this layer from 0 to 1; the dim itself is the app's shared scrim opacity, so the
+            screen behind stays visible (never a blackout) and matches every other floating layer. */}
+        <Animated.View style={[StyleSheet.absoluteFill, morph.scrimStyle]}>
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim]} />
           {/* Tapping outside cancels, which is the same answer the cancel button gives. A dialog that
               can only be dismissed by reading it is a dialog people learn to dismiss without reading. */}
           <Pressable
@@ -150,35 +163,39 @@ export function ConfirmDialog({
                 the press every raised action in the app gives. The answer still lands on release;
                 nothing waits for the wobble. */}
             <View style={[styles.actions, inline && styles.actionsRow]}>
-              <ActionButton
+              {/* The app's raised, solid buttons: a plain face on its lip, squashed under the finger. Back in
+                  solid grey, the answer in the brand's violet or, when it destroys something, red. */}
+              <ChunkyButton
                 disabled={confirmLoading}
-                gooey
                 label={cancelLabel}
                 onPress={requestCancel}
-                {...(inline ? { radius: radii.pill } : {})}
+                size={inline ? 'compact' : 'regular'}
                 style={inline ? styles.actionInline : styles.action}
-                tone={inline ? 'secondary' : 'neutral'}
+                variant="grey"
               />
-              <ActionButton
-                gooey
-                label={confirmLabel}
-                loading={confirmLoading}
-                onPress={requestConfirm}
-                {...(inline ? { radius: radii.pill } : {})}
-                style={inline ? styles.actionInline : styles.action}
-                tone={tone}
-              />
+              {hideConfirm ? null : (
+                <ChunkyButton
+                  disabled={confirmDisabled}
+                  label={confirmLabel}
+                  loading={confirmLoading}
+                  onPress={requestConfirm}
+                  size={inline ? 'compact' : 'regular'}
+                  style={inline ? styles.actionInline : styles.action}
+                  variant={confirmDisabled ? 'grey' : tone === 'negative' ? 'red' : 'primary'}
+                />
+              )}
             </View>
           </Animated.View>
         </Animated.View>
       </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 function CloseIcon() {
   return (
-    <Svg accessibilityElementsHidden height={18} viewBox="0 0 24 24" width={18}>
+    <Svg accessibilityElementsHidden height={dp(18)} viewBox="0 0 24 24" width={dp(18)}>
       <Path
         d="M6 6 18 18M18 6 6 18"
         fill="none"
@@ -191,46 +208,54 @@ function CloseIcon() {
 }
 
 const styles = StyleSheet.create({
+  keyboard: { flex: 1 },
   root: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: layout.screenPadding },
   // Its own layer, so the fade never touches the card's opacity: dimming the card as it grew would make
   // it read as a projection rather than as a surface.
-  scrim: { backgroundColor: 'rgba(5, 5, 9, 0.72)' },
+  // The app's scrim colour; the morph fades it in.
+  scrim: { backgroundColor: light.scrim, opacity: light.scrimOpacity },
   card: {
     width: '100%',
-    maxWidth: 360,
+    maxWidth: dp(360),
     maxHeight: '100%',
     flexShrink: 1,
-    padding: spacing.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
+    padding: spacing.xl,
+    // Raised like the app's other cards: a grey edge and a deeper lip along its foot, never a flat box.
+    borderWidth: 1,
+    borderBottomWidth: CARD_LIP,
+    borderColor: light.button.neutral.lip,
     borderRadius: CARD_RADIUS,
     borderCurve: 'continuous',
-    backgroundColor: colors.surfaceElevated,
+    // Solid white, never a grey that sinks into the dimmed screen behind it.
+    backgroundColor: light.sheet,
   },
-  body: { flexShrink: 1, gap: spacing.sm },
+  // 8pt grid: 16 between the title, the content and the actions.
+  body: { flexShrink: 1, gap: spacing.md },
   titleRow: {
-    minHeight: 36,
+    minHeight: dp(36),
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
-  title: { ...typography.heading, flex: 1, color: colors.textPrimary },
+  // Poppins Bold, 16.9:1 on white.
+  title: { ...typography.navTitle, flex: 1, color: colors.textPrimary },
   close: {
-    width: 36,
-    height: 36,
+    width: dp(36),
+    height: dp(36),
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
-    backgroundColor: colors.surface,
+    // Solid page grey on the white card, so the control reads as one.
+    backgroundColor: colors.surfaceElevated,
   },
   content: { flexShrink: 1 },
   message: { ...typography.bodyCompact, color: colors.textSecondary },
   // Full-width actions survive small screens and large text without shortening a consequential label.
-  actions: { gap: spacing.sm, marginTop: spacing.xs },
+  actions: { gap: spacing.xs, marginTop: spacing.xs },
   action: { width: '100%' },
   // Backing out on the left and going ahead on the right, in equal halves, so neither answer is the
   // bigger target.
   actionsRow: { flexDirection: 'row' },
   // Equal halves at one fixed height, whatever either label measures.
-  actionInline: { flex: 1, minWidth: 0, height: layout.minTouchTarget },
+  actionInline: { flex: 1, minWidth: 0 },
 });

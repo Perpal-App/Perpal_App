@@ -1,5 +1,9 @@
+import { GOAL_HISTORY_PATH } from '../../../src/integrations/market-data/goalHistoryProtocol';
+import { SWAP_TOKEN_CONTEXT_PATH, SWAP_TOKEN_NEWS_PATH, SWAP_TRENDING_PATH } from '../../../src/integrations/solana/swapTokenCatalogProtocol';
+
 import type { WorkerEnv } from './env';
 import { FEAR_GREED_PATH, handleFearGreedRequest } from './fearGreedHandler';
+import { handleGoalHistoryRequest } from './goalHistoryHandler';
 import {
   handleMarketBriefingRequest,
   MARKET_BRIEFING_PATH,
@@ -11,6 +15,7 @@ import {
   MARKET_STREAM_PATH,
 } from './marketData';
 import { handlePublicMarketsRequest } from './publicMarketsHandler';
+import { handleSwapTokenCatalogRequest } from './swapTokenCatalogHandler';
 import { handleTokenPricesRequest, TOKEN_PRICES_PATH } from './tokenPricesHandler';
 
 export type PublicDataResult = {
@@ -27,6 +32,11 @@ export async function routePublicData(
   traceId: string,
 ): Promise<PublicDataResult | null> {
   const path = new URL(request.url).pathname;
+
+  if (path === GOAL_HISTORY_PATH) return handleGoalHistoryRequest(request, env, context, traceId);
+  if (path === SWAP_TRENDING_PATH || path === SWAP_TOKEN_CONTEXT_PATH || path === SWAP_TOKEN_NEWS_PATH) {
+    return handleSwapTokenCatalogRequest(request, env, context, traceId);
+  }
 
   if (
     path === MARKET_DATA_PATH ||

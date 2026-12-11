@@ -5,15 +5,18 @@ export function logTradeError(
   provider: PerpsProviderId,
   phase: 'preparation' | 'submission',
   cause: unknown,
+  durationMs = 0,
 ): void {
   const code = typeof cause === 'object' && cause !== null && 'code' in cause
     ? String(cause.code)
     : 'unknown';
   const message = cause instanceof Error ? cause.message : 'Unknown trade failure.';
 
-  console.error('[Perpal trade]', JSON.stringify({
+  const log = code === 'rate_limited' ? console.warn : console.error;
+  log('[Perpal trade]', JSON.stringify({
     provider,
     phase,
+    durationMs: Math.round(durationMs),
     errorName: cause instanceof Error ? cause.name : typeof cause,
     errorCode: code,
     errorMessage: message
@@ -24,7 +27,7 @@ export function logTradeError(
       .slice(0, 320),
   }));
   recordClientTelemetry({
-    durationMs: 0,
+    durationMs,
     errorCode: code,
     operation: `trade.${provider}.${phase}`,
     outcome: 'error',

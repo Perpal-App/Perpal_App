@@ -49,9 +49,7 @@ export async function fetchTokenMetadata(
     }
   }
 
-  for (let offset = 0; offset < missing.length; offset += BATCH_SIZE) {
-    if (signal.aborted) throw new Error('Token metadata request was cancelled.');
-    const batch = missing.slice(offset, offset + BATCH_SIZE);
+  const load = async (batch: readonly string[]) => {
     const values = await signedSolanaRpc<readonly unknown[]>({
       method: 'getAssetBatch',
       params: { ids: batch, options: { showFungible: true } },
@@ -73,6 +71,14 @@ export async function fetchTokenMetadata(
       if (metadata !== null) result.set(mint, metadata);
     }
     trimCache();
+  };
+  for (let offset = 0; offset < missing.length; offset += 2 * BATCH_SIZE) {
+    if (signal.aborted) throw new Error('Token metadata request was cancelled.');
+    const next = missing.slice(offset + BATCH_SIZE, offset + 2 * BATCH_SIZE);
+    await Promise.all([
+      load(missing.slice(offset, offset + BATCH_SIZE)),
+      ...(next.length === 0 ? [] : [load(next)]),
+    ]);
   }
 
   return result;

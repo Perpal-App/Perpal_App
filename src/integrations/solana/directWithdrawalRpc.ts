@@ -1,16 +1,30 @@
 import { base64 } from '@scure/base';
 import {
+  ExtensionType,
+  getAccountLen,
+  getAccountTypeOfMintType,
+  getAssociatedTokenAddressSync,
+  getExtensionTypes,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
+  unpackAccount,
+  unpackMint,
 } from '@solana/spl-token';
 import { Buffer } from 'buffer';
 import { PublicKey, Transaction, type AccountInfo } from '@solana/web3.js';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
-import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { signedSolanaRpc, signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
 import { DirectWithdrawalError } from '@/integrations/solana/directWithdrawalError';
 
-export type WithdrawalRpcAccount = {
+const UNSUPPORTED_TOKEN_2022_EXTENSIONS = new Set([
+  ExtensionType.ConfidentialTransferMint,
+  ExtensionType.NonTransferable,
+  ExtensionType.TransferFeeConfig,
+  ExtensionType.TransferHook,
+]);
+
+type WithdrawalRpcAccount = {
   readonly data: readonly [string, 'base64'];
   readonly executable: boolean;
   readonly lamports: number;
@@ -24,7 +38,7 @@ export type WithdrawalRpcInput = {
   readonly signer: GatewayRequestSigner;
 };
 
-export type OwnedTokenAccount = {
+type OwnedTokenAccount = {
   readonly address: string;
   readonly amount: bigint;
   readonly decimals: number;
@@ -40,6 +54,31 @@ export async function latestBlockhash(input: WithdrawalRpcInput): Promise<string
   return response.value.blockhash;
 }
 
+export async function readNativeWithdrawalQuoteInputs(owner: string, input: WithdrawalRpcInput) {
+  const commitment = { commitment: 'confirmed' };
+  const [blockhash, balance, rent] = await signedSolanaRpcBatch<unknown>({
+    ...input,
+    requests: [
+      { method: 'getLatestBlockhash', params: [commitment] },
+      { method: 'getBalance', params: [owner, commitment] },
+      { method: 'getMinimumBalanceForRentExemption', params: [0, commitment] },
+    ],
+  });
+  if (blockhash?.ok === false) throw blockhash.error;
+  if (balance?.ok === false) throw balance.error;
+  if (rent?.ok === false) throw rent.error;
+  const hash = (blockhash?.value as { value?: { blockhash?: unknown } } | undefined)?.value?.blockhash;
+  const lamports = (balance?.value as { value?: unknown } | undefined)?.value;
+  if (typeof hash !== 'string' || hash.length === 0 || typeof lamports !== 'number' || typeof rent?.value !== 'number') {
+    throw new DirectWithdrawalError('Couldn’t check the send balance.', 'rpc_invalid');
+  }
+  return {
+    blockhash: hash,
+    solBalance: integer(lamports, 'SOL balance'),
+    nativeRentMinimum: integer(rent.value, 'account rent'),
+  };
+}
+
 export async function readSolBalance(
   owner: string,
   input: WithdrawalRpcInput,
@@ -52,32 +91,107 @@ export async function readSolBalance(
   return integer(response.value, 'SOL balance');
 }
 
-export async function readAccount(
-  address: string,
+async function readAccounts(
+  addresses: readonly string[],
   input: WithdrawalRpcInput,
-): Promise<WithdrawalRpcAccount | null> {
-  const response = await rpc<{ readonly value: WithdrawalRpcAccount | null }>(
+): Promise<readonly (WithdrawalRpcAccount | null)[]> {
+  const response = await rpc<{ readonly value: readonly (WithdrawalRpcAccount | null)[] }>(
     input,
-    'getAccountInfo',
-    [address, { commitment: 'confirmed', encoding: 'base64' }],
+    'getMultipleAccounts',
+    [addresses, { commitment: 'confirmed', encoding: 'base64' }],
   );
+  if (!Array.isArray(response.value) || response.value.length !== addresses.length) {
+    throw new DirectWithdrawalError('Couldn’t check the send accounts.', 'rpc_invalid');
+  }
   return response.value;
 }
 
-export async function readTokenBalance(
-  tokenAccount: string,
-  input: WithdrawalRpcInput,
-): Promise<{ readonly amount: bigint; readonly decimals: number }> {
-  const response = await rpc<{
-    readonly value: { readonly amount: string; readonly decimals: number };
-  }>(input, 'getTokenAccountBalance', [tokenAccount, { commitment: 'confirmed' }]);
-  if (!/^\d+$/u.test(response.value.amount) || !Number.isInteger(response.value.decimals)) {
-    throw new DirectWithdrawalError('The token balance is invalid.', 'balance_invalid');
-  }
-  return { amount: BigInt(response.value.amount), decimals: response.value.decimals };
+export async function readWithdrawalTokenDetails(input: WithdrawalRpcInput & {
+  readonly mint: PublicKey;
+  readonly owner: PublicKey;
+  readonly destination: PublicKey;
+  readonly decimals: number;
+}) {
+  const mintAddress = input.mint.toBase58();
+  const [ownedAccounts, destination] = await Promise.all([
+    readOwnedTokenAccounts(input.owner.toBase58(), mintAddress, input),
+    readWithdrawalTokenDestination(input, mintAddress),
+  ]);
+  return { ...destination, ownedAccounts };
 }
 
-export async function readOwnedTokenAccounts(
+async function readWithdrawalTokenDestination(input: WithdrawalRpcInput & {
+  readonly mint: PublicKey;
+  readonly destination: PublicKey;
+  readonly decimals: number;
+}, mintAddress: string) {
+  const destinationAccounts = [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].map(
+    (program) => getAssociatedTokenAddressSync(input.mint, input.destination, false, program),
+  );
+  // Read both possible recipient ATAs with the mint. The mint owner selects the applicable ATA.
+  const [mintAccount, legacyAccount, token2022Account] = await readAccounts([
+    mintAddress, ...destinationAccounts.map((account) => account.toBase58()),
+  ], input);
+  if (mintAccount == null || mintAccount.executable) {
+    throw new DirectWithdrawalError('Token not found.', 'mint_invalid');
+  }
+  const programId = tokenProgram(mintAccount.owner);
+  const mintState = unpackMint(input.mint, accountInfo(mintAccount), programId);
+  if (mintState.decimals !== input.decimals || !mintState.isInitialized) {
+    throw new DirectWithdrawalError('Token details changed.', 'mint_invalid');
+  }
+  const extensions = getExtensionTypes(mintState.tlvData);
+  if (extensions.some(
+    (extension) => UNSUPPORTED_TOKEN_2022_EXTENSIONS.has(extension),
+  )) {
+    throw new DirectWithdrawalError('Token can’t be sent in-app.', 'token_rules_unsupported');
+  }
+
+  const extended = programId.equals(TOKEN_2022_PROGRAM_ID);
+  const destinationAccount = destinationAccounts[extended ? 1 : 0]!;
+  const targetAccount = (extended ? token2022Account : legacyAccount) ?? null;
+  const accountBytes = getAccountLen(extended ? [
+    ExtensionType.ImmutableOwner, ...extensions.map(getAccountTypeOfMintType),
+  ] : []);
+  const rentLamports = targetAccount === null ? await minimumRent(accountBytes, input) : 0n;
+  return { accountBytes, destinationAccount, programId, rentLamports, targetAccount };
+}
+
+export async function readSplWithdrawalBalances(input: WithdrawalRpcInput & {
+  readonly destinationAccount: string;
+  readonly feePayer: string;
+  readonly mint: string;
+  readonly owner: string;
+  readonly sources: readonly string[];
+  readonly tokenProgramId: string;
+}) {
+  const [payer, destination, ...sources] = await readAccounts([
+    input.feePayer, input.destinationAccount, ...input.sources,
+  ], input);
+  const program = tokenProgram(input.tokenProgramId);
+  const owner = new PublicKey(input.owner);
+  const mint = new PublicKey(input.mint);
+  const tokenBalances = sources.map((source, index) => {
+    if (source === null || source.executable || source.owner !== input.tokenProgramId) {
+      throw new DirectWithdrawalError('Token account changed.', 'balance_changed');
+    }
+    const account = unpackAccount(new PublicKey(input.sources[index]!), accountInfo(source), program);
+    if (!account.isInitialized || account.isFrozen || !account.owner.equals(owner) || !account.mint.equals(mint)) {
+      throw new DirectWithdrawalError('Token account changed.', 'balance_changed');
+    }
+    return account.amount;
+  });
+  if (destination != null && (destination.executable || destination.owner !== input.tokenProgramId)) {
+    throw new DirectWithdrawalError('Destination account invalid.', 'destination_invalid');
+  }
+  return {
+    destinationExists: destination != null,
+    solBalance: integer(payer?.lamports ?? 0, 'SOL balance'),
+    tokenBalances,
+  };
+}
+
+async function readOwnedTokenAccounts(
   owner: string,
   mint: string,
   input: WithdrawalRpcInput,
@@ -105,7 +219,7 @@ export async function readOwnedTokenAccounts(
       !/^\d+$/u.test(tokenAmount.amount) ||
       !Number.isInteger(tokenAmount.decimals)
     ) {
-      throw new DirectWithdrawalError('A source token account is invalid.', 'balance_invalid');
+      throw new DirectWithdrawalError('Token account invalid.', 'balance_invalid');
     }
     return {
       address: new PublicKey(entry.pubkey).toBase58(),
@@ -134,7 +248,7 @@ export async function transactionFee(
     [base64.encode(transaction.serializeMessage()), { commitment: 'confirmed' }],
   );
   if (response.value === null) {
-    throw new DirectWithdrawalError('The network fee could not be verified.', 'fee_invalid');
+    throw new DirectWithdrawalError('Couldn’t check the fee.', 'fee_invalid');
   }
   return integer(response.value, 'network fee');
 }
@@ -153,19 +267,19 @@ export async function simulate(
   );
   if (response.value.err !== null) {
     throw new DirectWithdrawalError(
-      'The direct withdrawal preview failed. No funds were moved.',
+      'Preview failed. Nothing sent.',
       'simulation_failed',
     );
   }
 }
 
-export function tokenProgram(owner: string): PublicKey {
+function tokenProgram(owner: string): PublicKey {
   if (owner === TOKEN_PROGRAM_ID.toBase58()) return TOKEN_PROGRAM_ID;
   if (owner === TOKEN_2022_PROGRAM_ID.toBase58()) return TOKEN_2022_PROGRAM_ID;
-  throw new DirectWithdrawalError('The selected mint is not an SPL token.', 'mint_invalid');
+  throw new DirectWithdrawalError('Not an SPL token.', 'mint_invalid');
 }
 
-export function accountInfo(value: WithdrawalRpcAccount): AccountInfo<Buffer> {
+function accountInfo(value: WithdrawalRpcAccount): AccountInfo<Buffer> {
   return {
     data: Buffer.from(base64.decode(value.data[0])),
     executable: value.executable,
@@ -185,7 +299,7 @@ export function publicKey(value: string, label: string): PublicKey {
 
 function integer(value: number, label: string): bigint {
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw new DirectWithdrawalError(`Solana returned an invalid ${label}.`, 'rpc_invalid');
+    throw new DirectWithdrawalError(`Solana sent a bad ${label}.`, 'rpc_invalid');
   }
   return BigInt(value);
 }
@@ -202,7 +316,7 @@ async function rpc<T>(input: WithdrawalRpcInput, method: string, params: unknown
 
 function record(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new DirectWithdrawalError('A source token account is invalid.', 'balance_invalid');
+    throw new DirectWithdrawalError('Token account invalid.', 'balance_invalid');
   }
   return value as Record<string, unknown>;
 }

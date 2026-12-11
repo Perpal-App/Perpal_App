@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "Stop": [{
+      "hooks": [{
+        "type": "command",
+        "command": "node \"$(git rev-parse --show-toplevel)/scripts/task-commit.mjs\" --hook"
+      }]
+    }]
+  }
+}

@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -10,14 +10,17 @@ import { readAppConfig } from '@/config/appConfig';
 import {
   MarketDetailHeader,
   MarketDetailHeaderSkeleton,
+  OrderBookButton,
 } from '@/features/trade/components/MarketDetailHeader';
 import {
   ORDER_BAR_CLEARANCE,
   OrderActionBar,
+  OrderTicketHost,
 } from '@/features/trade/components/OrderActionBar';
-import { PacificaTradingWorkspace } from '@/features/trade/components/PacificaTradingWorkspace';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
+import { PhoenixTradingWorkspace } from '@/features/trade/components/PhoenixTradingWorkspace';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /**
  * One perpetual, in the order a trader reads it: what it is and what it costs,
@@ -25,37 +28,30 @@ import { colors, layout, motion, radii, spacing, typography } from '@/theme/toke
  *
  * The instrument header and the figure strip stay put while the section below
  * swaps, so moving between order entry and analysis never moves the price being
- * watched. Every order still ends at the explicit review-and-sign boundary.
+ * watched. Every order still ends at an explicit press of the ticket's action before signing.
  */
 export function MarketDetailScreen() {
   const params = useLocalSearchParams<{
     venueRef?: string | string[];
   }>();
   const venueRef = Array.isArray(params.venueRef) ? params.venueRef[0] : params.venueRef;
-  return <PacificaMarketDetailScreen venueRef={venueRef ?? ''} />;
+  return <PhoenixMarketDetailScreen venueRef={venueRef ?? ''} />;
 }
 
-function PacificaMarketDetailScreen({ venueRef }: { readonly venueRef: string }) {
+function PhoenixMarketDetailScreen({ venueRef }: { readonly venueRef: string }) {
   const compact = useWindowDimensions().width < layout.compactWidth;
   const router = useRouter();
   const config = readAppConfig();
   const perps = config.ok ? config.value.perps : null;
-  const venue = usePacificaMarkets(
-    perps?.pacificaApiOrigin ?? '',
-    perps?.pacificaAssetOrigin ?? '',
-    perps?.pacificaWsOrigin ?? '',
+  const venue = usePhoenixMarkets(
+    perps?.phoenixApiOrigin ?? '',
+    perps?.phoenixAssetOrigin ?? '',
+    perps?.phoenixWsOrigin ?? '',
   );
   const market = useMemo(
     () => venue.markets.find((candidate) => candidate.venueRef === venueRef),
     [venue.markets, venueRef],
   );
-  const expandChart = useCallback(() => {
-    if (market === undefined) return;
-    router.push({
-      pathname: '/market-chart/[venueRef]',
-      params: { venueRef: market.venueRef },
-    });
-  }, [market, router]);
   // An empty catalog is not a missing market. Until the venue has answered we do
   // not know whether this instrument exists, so the screen waits instead of
   // claiming it is unavailable — that claim flashing up on every tap was the whole
@@ -70,7 +66,7 @@ function PacificaMarketDetailScreen({ venueRef }: { readonly venueRef: string })
         <EmptyState
           action={{ label: 'Back to markets', onPress: () => router.replace('/(tabs)/trade') }}
           message={config.ok
-            ? 'This Pacifica market is not present in the current public catalog.'
+            ? 'This Phoenix market is not present in the current public catalog.'
             : 'Market configuration is missing from this build.'}
           title="Market not found"
         />
@@ -81,6 +77,7 @@ function PacificaMarketDetailScreen({ venueRef }: { readonly venueRef: string })
   const snapshot = venue.snapshots.find((candidate) => candidate.venueRef === market.venueRef) ?? null;
 
   return (
+    <OrderTicketHost market={market} snapshot={snapshot}>
     <AppScreen
       contentContainerStyle={[styles.content, compact && styles.compactGutter]}
       /* Floated over the page, not docked under it. The content runs beneath and shows through the
@@ -88,24 +85,24 @@ function PacificaMarketDetailScreen({ venueRef }: { readonly venueRef: string })
          cannot reserve its own space. The tab bar already stands down for this:
          `app/(tabs)/_layout.tsx` hides the pill on a pushed screen because the capsule samples what is
          behind it and would bury these buttons and take on their colour. */
-      overlay={<OrderActionBar market={market} snapshot={snapshot} />}
+      overlay={<OrderActionBar market={market} />}
     >
-      <MarketDetailHeader market={market} snapshot={snapshot} />
+      <MarketDetailHeader market={market} trailing={<OrderBookButton venueRef={market.venueRef} />} />
 
       <RiseInView delay={motion.rise.stagger * 2}>
-        <PacificaTradingWorkspace
+        <PhoenixTradingWorkspace
           config={config.value}
           market={market}
-          onExpandChart={expandChart}
           snapshot={snapshot}
         />
       </RiseInView>
     </AppScreen>
+    </OrderTicketHost>
   );
 }
 
-/** Matches `TradingViewMarketChart`'s workspace, so the fold lands in the same place. */
-const CHART_SKELETON_HEIGHT = 420;
+/** The chart block's height (name, price, move, canvas, range switch), so the fold lands in place. */
+const CHART_SKELETON_HEIGHT = dp(430);
 
 /**
  * The screen before the venue has told us which instrument this is.
@@ -124,7 +121,7 @@ function MarketDetailSkeleton({ compact }: { readonly compact: boolean }) {
   return (
     <AppScreen contentContainerStyle={[styles.content, compact && styles.compactGutter]}>
       <MarketDetailHeaderSkeleton />
-      <Skeleton height={CHART_SKELETON_HEIGHT} radius={radii.sm} />
+      <Skeleton height={CHART_SKELETON_HEIGHT} radius={radii.panel} />
     </AppScreen>
   );
 }
@@ -139,7 +136,7 @@ const styles = StyleSheet.create({
   // "Market". The dense screens are exactly what `screenPaddingCompact` is for.
   content: {
     width: '100%',
-    maxWidth: 820,
+    maxWidth: dp(820),
     alignSelf: 'center',
     paddingHorizontal: layout.screenPaddingCompact,
     paddingTop: spacing.md,

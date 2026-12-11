@@ -12,9 +12,10 @@ import Animated, {
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { colors, motion } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Composited box for the mark. A transform, so the ring's overshoot costs no layout pass. */
-const MARK_BOX = 76;
+const MARK_BOX = dp(76);
 const RING_FROM_SCALE = 0.62;
 const TICK_FROM_SCALE = 0.7;
 /** The tick follows the ring rather than arriving with it, so the two read as one gesture landing. */

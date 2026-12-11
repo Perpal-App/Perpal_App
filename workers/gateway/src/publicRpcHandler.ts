@@ -59,7 +59,7 @@ export async function handlePublicRpcRequest(
   }
 
   const [clientLimit, globalLimit] = await Promise.all([
-    env.RATE_LIMITER.limit({ key: await clientKey(request) }),
+    clientKey(request).then((key) => env.RATE_LIMITER!.limit({ key })),
     env.GLOBAL_RATE_LIMITER.limit({ key: `mainnet:${PUBLIC_RPC_PATH}` }),
   ]);
 
@@ -75,6 +75,7 @@ export async function handlePublicRpcRequest(
       body.body,
       validation.methodClass,
       validation.batchRequests ?? undefined,
+      request.signal,
     );
     const response = new Response(await dispatched.response.text(), {
       status: 200,

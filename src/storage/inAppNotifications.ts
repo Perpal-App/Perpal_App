@@ -1,10 +1,11 @@
 import { createMMKV, type MMKV } from 'react-native-mmkv';
+import { friendlyNotificationMessage } from '@/storage/notificationText';
 
 import { recordClientTelemetry } from '@/integrations/observability/clientTelemetry';
-import { showAppToast } from '@/storage/appToast';
+import { showAppToast, TOAST_MESSAGE_LIMIT } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
 
-export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet';
+export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet' | 'price-alert';
 export type InAppNotificationStatus =
   | 'accepted'
   | 'cancelled'
@@ -18,11 +19,10 @@ export type InAppNotificationStatus =
 
 export type InAppNotificationCorrelation = {
   readonly namespace:
-    | 'pacifica-balance'
-    | 'pacifica-order'
-    | 'pacifica-trade'
+    | 'phoenix-balance'
+    | 'phoenix-order'
+    | 'phoenix-trade'
     | 'solana-transaction'
-    | 'umbra-request'
     | 'wallet-operation';
   /** Used transiently to derive a digest. The source value is never persisted. */
   readonly value: string;
@@ -48,7 +48,28 @@ export type InAppNotification = {
   readonly readAtMs: number | null;
   readonly status: InAppNotificationStatus;
   readonly title: string;
+  /**
+   * The figure the event moved, for the row (`0.60 USDC`), and the tickers involved, in order (paid
+   * then received for a swap), for their logos. Display text only; absent on older events.
+   */
+  readonly amount?: string;
+  readonly tokens?: readonly string[];
+  /** The trade a trade event is about, for its details; absent on older and non-trade events. */
+  readonly trade?: InAppNotificationTrade;
   readonly version: 2;
+};
+
+/** A trade event's market, and when known its side, whether it opened or closed, and its price. */
+export type InAppNotificationTrade = {
+  readonly symbol: string;
+  readonly side?: 'long' | 'short';
+  readonly action?: 'open' | 'close';
+  /** Display text, `$64,210.5`. */
+  readonly price?: string;
+  /** The margin the trade put up, display text (`$0.12`); absent on a close. */
+  readonly collateral?: string;
+  /** The multiple it was placed at. */
+  readonly leverage?: number;
 };
 
 export type InAppNotificationInput = Omit<
@@ -59,6 +80,12 @@ export type InAppNotificationInput = Omit<
   /** Capture before starting asynchronous work; stale identity leases are rejected. */
   readonly scopeToken: InAppNotificationScopeToken | null;
   readonly status?: InAppNotificationStatus;
+  /**
+   * The one line the toast shows ("Sent 0.5 SOL"). The notification keeps its title and message for
+   * the bell panel; the toast only says what happened. Without one, the toast takes the message or
+   * the title, whichever fits on its one line.
+   */
+  readonly toast?: string;
 };
 
 export type InAppNotificationScope = {
@@ -90,8 +117,58 @@ function getStorage(): MMKV {
   return storage;
 }
 
+/**
+ * How long a submitted event may stay pending before it is shown as not having landed. A Solana
+ * transaction that has not confirmed by then has expired with its blockhash; showing it as still pending
+ * would be the screen promising something that will not happen.
+ */
+export const NOTIFICATION_PENDING_LIMIT_MS = 5 * 60_000;
+
+/** Submitted (or, for a wallet event, accepted) and older than the pending limit. */
+export function isStalePending(item: InAppNotification, nowMs: number): boolean {
+  return item.status === 'submitted' && nowMs - item.createdAtMs >= NOTIFICATION_PENDING_LIMIT_MS;
+}
+
 export function readInAppNotifications(): readonly InAppNotification[] {
   return snapshot;
+}
+
+/**
+ * The trading account's own plumbing: USDC moved into it for a trade, the automatic return to the wallet,
+ * balance and funding-payment updates. Recorded, but never shown on its own in the bell or the history:
+ * the trade it serves is the event the reader cares about. Everything else (trades, swaps, sends,
+ * receives, wallet deposits, setup and recovery) is shown. Matched by title so events stored before this
+ * rule are covered too.
+ */
+const PERPS_PLUMBING_TITLES: ReadonlySet<string> = new Set([
+  'Phoenix deposit credited',
+  'Phoenix deposit failed',
+  'Trading deposit confirmed',
+  'Trading funds available',
+  'Trading withdrawal settled',
+  'Trading balance updated',
+  'Funding payment settled',
+  'Back in wallet',
+  'Return to wallet failed',
+]);
+
+export function isPerpsPlumbing(item: Pick<InAppNotification, 'kind' | 'title'>): boolean {
+  return item.kind !== 'trade' && item.kind !== 'wallet' && PERPS_PLUMBING_TITLES.has(item.title);
+}
+
+let visibleSource: readonly InAppNotification[] | null = null;
+let visibleView: readonly InAppNotification[] = [];
+
+/**
+ * What the bell lists and counts: every event but the trading account's plumbing (`isPerpsPlumbing`).
+ * The same array comes back until the store changes, so it is safe as a `useSyncExternalStore` snapshot.
+ */
+export function readVisibleNotifications(): readonly InAppNotification[] {
+  if (visibleSource !== snapshot) {
+    visibleSource = snapshot;
+    visibleView = snapshot.filter((item) => !isPerpsPlumbing(item));
+  }
+  return visibleView;
 }
 
 /** Returns an opaque lease for the currently active wallet/network scope. */
@@ -131,6 +208,13 @@ export function subscribeInAppNotifications(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+export function importPriceAlertNotifications(scope: InAppNotificationScopeToken | null, items: readonly InAppNotification[]): void {
+  if (scope === null || scope !== activeKey || items.length === 0) return;
+  const existing = new Set(snapshot.map((item) => item.id));
+  commit([...items.filter((item) => !existing.has(item.id)), ...snapshot]
+    .sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, MAX_ITEMS));
+}
+
 export function publishInAppNotification(input: InAppNotificationInput): void {
   // Capturing the active scope after an await is unsafe: the wallet may have changed. Requiring
   // the caller's pre-operation lease prevents an old request from writing or toasting in the new
@@ -140,14 +224,20 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
   const correlationKeys = [...new Set((input.correlations ?? [])
     .filter((item) => item.value.length > 0)
     .map((item) => `${item.namespace}:${privateIdentifier(item.namespace, item.value)}`))];
+  const trade = parseTrade(input.trade);
   const normalized = {
     kind: input.kind,
-    message: input.message.slice(0, 160),
+    // Diagnostics (URLs, HTTP statuses) never reach the panel or the toast: one readable reason instead.
+    message: friendlyNotificationMessage(input.message).slice(0, 160),
     outcome: input.outcome,
     correlationKeys,
     status: input.status ?? defaultStatus(input.outcome),
     title: input.title.slice(0, 80),
+    ...(input.amount === undefined ? {} : { amount: input.amount.slice(0, 32) }),
+    ...(input.tokens === undefined ? {} : { tokens: input.tokens.slice(0, 2).map((token) => token.slice(0, 12)) }),
+    ...(trade === null ? {} : { trade }),
   };
+  const toast = { outcome: normalized.outcome, message: toastLine(input.toast, normalized.message, normalized.title) };
   const traceId = correlationKeys[0]?.slice(correlationKeys[0].indexOf(':') + 1);
   recordClientTelemetry({
     durationMs: 0,
@@ -184,7 +274,9 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
       version: 2,
     };
     commit([replacement, ...current.filter((_, index) => index !== correlatedIndex)]);
-    showAppToast(normalized);
+    // The same event reported again (the recovery poll confirming a send this screen already
+    // announced) updates the record quietly: one toast per change of state, never two in a row.
+    if (existing.status !== normalized.status || existing.outcome !== normalized.outcome) showAppToast(toast);
     return;
   }
 
@@ -202,13 +294,14 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
     version: 2 as const,
   };
   commit([next, ...current].slice(0, MAX_ITEMS));
-  showAppToast(normalized);
+  showAppToast(toast);
 }
 
-export function hasInAppNotificationCorrelation(
-  correlation: InAppNotificationCorrelation,
-): boolean {
-  return readInAppNotificationStatus(correlation) !== null;
+/** The toast's one line: the explicit one, else the message or title that fits (`TOAST_MESSAGE_LIMIT`). */
+function toastLine(explicit: string | undefined, message: string, title: string): string {
+  if (explicit !== undefined) return explicit;
+  if (message.length <= TOAST_MESSAGE_LIMIT) return message;
+  return title;
 }
 
 export function readInAppNotificationStatus(
@@ -236,6 +329,12 @@ export function markInAppNotificationRead(id: string): void {
   )));
 }
 
+/** Removes an event the reader has already read (a swipe on its row). Unread events stay. */
+export function removeInAppNotification(id: string): void {
+  const current = readInAppNotifications();
+  if (!current.some((item) => item.id === id && item.readAtMs !== null)) return;
+  commit(current.filter((item) => item.id !== id));
+}
 /** Acknowledges everything unread, under one timestamp so the batch stays identifiable. */
 export function markAllInAppNotificationsRead(): void {
   const current = readInAppNotifications();
@@ -289,7 +388,7 @@ function parse(value: unknown): readonly InAppNotification[] {
       typeof item.createdAtMs !== 'number' ||
       !Number.isFinite(item.createdAtMs) ||
       item.version !== 2 ||
-      !['trade', 'funding', 'withdrawal', 'wallet'].includes(String(item.kind)) ||
+      !['trade', 'funding', 'withdrawal', 'wallet', 'price-alert'].includes(String(item.kind)) ||
       !['success', 'error', 'info'].includes(String(item.outcome)) ||
       !validStatus(item.status) ||
       !validCorrelationKeys(item.correlationKeys)
@@ -310,9 +409,41 @@ function parse(value: unknown): readonly InAppNotification[] {
         : null,
       status: item.status,
       title: item.title,
+      ...(typeof item.amount === 'string' && item.amount.length > 0 && item.amount.length <= 32 ? { amount: item.amount } : {}),
+      ...(Array.isArray(item.tokens) && item.tokens.length <= 2 && item.tokens.every((token) => typeof token === 'string' && token.length > 0 && token.length <= 12)
+        ? { tokens: item.tokens as readonly string[] } : {}),
+      ...(storedTrade(item.trade)),
       version: 2 as const,
     }];
   }).slice(0, MAX_ITEMS);
+}
+
+/** A stored trade, kept only when every field it carries is the shape and size it should be. */
+function parseTrade(value: unknown): InAppNotificationTrade | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const row = value as Record<string, unknown>;
+  const text = (field: unknown, max: number) => typeof field === 'string' && field.length > 0 && field.length <= max;
+  if (!text(row.symbol, 16)) return null;
+  if (row.side !== undefined && row.side !== 'long' && row.side !== 'short') return null;
+  if (row.action !== undefined && row.action !== 'open' && row.action !== 'close') return null;
+  if (row.price !== undefined && !text(row.price, 24)) return null;
+  if (row.collateral !== undefined && !text(row.collateral, 24)) return null;
+  if (row.leverage !== undefined && !(Number.isInteger(row.leverage) && (row.leverage as number) >= 1 && (row.leverage as number) <= 1000)) {
+    return null;
+  }
+  return {
+    symbol: row.symbol as string,
+    ...(row.side === undefined ? {} : { side: row.side as 'long' | 'short' }),
+    ...(row.action === undefined ? {} : { action: row.action as 'open' | 'close' }),
+    ...(row.price === undefined ? {} : { price: row.price as string }),
+    ...(row.collateral === undefined ? {} : { collateral: row.collateral as string }),
+    ...(row.leverage === undefined ? {} : { leverage: row.leverage as number }),
+  };
+}
+
+function storedTrade(value: unknown): { readonly trade?: InAppNotificationTrade } {
+  const trade = parseTrade(value);
+  return trade === null ? {} : { trade };
 }
 
 function defaultStatus(outcome: InAppNotification['outcome']): InAppNotificationStatus {
@@ -329,7 +460,7 @@ function validStatus(value: unknown): value is InAppNotificationStatus {
 function validCorrelationKeys(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.length <= 8 && value.every((entry) => (
     typeof entry === 'string' &&
-    /^(?:pacifica-(?:balance|order|trade)|solana-transaction|umbra-request|wallet-operation):[0-9a-f]{64}$/u
+    /^(?:phoenix-(?:balance|order|trade)|solana-transaction|wallet-operation):[0-9a-f]{64}$/u
       .test(entry)
   ));
 }

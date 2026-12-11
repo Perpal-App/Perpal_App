@@ -1,15 +1,20 @@
+import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
+import type { VersionedTransactionAuthority } from '@/integrations/solana/signedVersionedTransaction';
 import { createContext, useContext } from 'react';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import type { TradingWalletIdentity } from '@/wallet/trading/derivation';
-import type { TradingWalletRotationPlan } from '@/wallet/trading/rotationSafety';
+import type { PhoenixOneTapSession } from './usePhoenixOneTapSession';
 
 export type TradingSessionStatus =
   | 'waiting-for-wallet'
   | 'restoring'
-  | 'inactive'
+  | 'ready'
+  | 'error';
+
+export type PreviousWalletStatus =
+  | 'restoring'
   | 'activating'
-  | 'rotating'
   | 'ready'
   | 'recovery-required'
   | 'error';
@@ -23,17 +28,21 @@ export type TradingSessionRecovery = {
 export type TradingSession = {
   readonly status: TradingSessionStatus;
   readonly mainWalletAddress: string | null;
+  /** The former trading account when present. External wallets use only the main account. */
   readonly address: string | null;
+  readonly feePayerSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
+  readonly versionedSigner: (owner: string) => Promise<VersionedTransactionAuthority>;
+  /** Signs with the main wallet. A specified co-signer must occupy the second slot. */
+  readonly phoenixSigner: (coSignerAddress?: string) => Promise<PublicMultiAuthorityLegacySigner>;
+  readonly phoenixOneTap?: PhoenixOneTapSession | null;
   readonly signer: GatewayRequestSigner | null;
+  readonly previousWalletSigner: GatewayRequestSigner | null;
+  readonly priceAlertSigner: GatewayRequestSigner | null;
   readonly generation: number;
   readonly recovery: TradingSessionRecovery | null;
-  readonly rotationPending: boolean;
   readonly error: string | null;
-  readonly activate: () => Promise<void>;
-  readonly prepareRotation: () => Promise<TradingWalletRotationPlan>;
   readonly recover: () => Promise<void>;
   readonly retryRestore: () => void;
-  readonly rotate: (plan: TradingWalletRotationPlan) => Promise<void>;
 };
 
 export const TradingSessionContext = createContext<TradingSession | null>(null);

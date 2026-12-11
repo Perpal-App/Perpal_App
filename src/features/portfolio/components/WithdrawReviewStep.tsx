@@ -1,180 +1,236 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { ACTION_CARD_INNER_RADIUS, useActionCardLock } from '@/components/ui/ActionCard';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { SlideToConfirm } from '@/components/ui/SlideToConfirm';
-import { WITHDRAW_RADIUS } from '@/features/portfolio/components/withdrawSheetStyles';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { DetailRows, type DetailRow } from '@/features/portfolio/components/cardForm/DetailRows';
+import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-export type WithdrawReviewRow = {
-  readonly label: string;
-  readonly value: string;
-};
+export type WithdrawReviewRow = DetailRow;
 
-/** Matched to the sheet's own close control, so the two read as one pair of chrome. */
-const BACK_SIZE = 36;
-const BACK_GLYPH = 18;
+const BACK_SIZE = dp(40);
+/** The token's logo, the hero of the review, with the task's 3D mark as a badge on its corner. */
+const LOGO_SIZE = dp(56);
+const BADGE_SIZE = dp(28);
+const BADGE_ICON = dp(18);
+/** The task's mark on its own when the token has no logo from the metadata read. */
+const ICON_ONLY_SIZE = dp(48);
 
 /**
- * The last step before a withdrawal is signed, shown where the form was.
+ * The last step before money moves, shown where the form was: what leaves, where it goes, what it
+ * costs, and one button, read top to bottom once.
  *
- * In place rather than over the top, which is the substance of the change and not the presentation. The
- * platform alert this replaced covered the amount and destination the reader was being asked to approve,
- * and put its two words one thumb-width apart. Putting the review in the form's own place means the
- * figures stay in the column they were entered in.
+ * - The hero is centred: the token's own logo (from the token metadata read, never bundled) with the
+ *   task's 3D mark as a badge on its lower right, the exact token amount, which is what is signed,
+ *   and a fiat estimate under it when there is a price.
+ * - The facts sit on one grey surface (24 in the card's 40): the full destination first, because a
+ *   shortened address is what address poisoning imitates, then one row per cost, ending in a Total
+ *   set apart by a rule.
+ * - One button, in the app's primary colour, with its verb ("Send"), or the reason it cannot go yet.
  *
- * It is a step, not a card. It used to be a bordered panel one surface above the sheet, nested inside
- * the sheet's own rounded shell with the source selector still sitting above it — a box in a box, under
- * two controls whose decision had already been made. The frame was drawing a boundary around the only
- * thing on screen. Now the content sits directly on the sheet, the selectors above it are withdrawn for
- * the duration, and the sheet reads as having moved to a second step rather than as having grown a panel.
- *
- * Every number is its own row rather than a paragraph. A confirmation is read by scanning for the one
- * value that might be wrong, and a sentence makes the reader parse four facts to check one. The amount
- * leads at display size because it is the figure a mistake would be in; the fee and any rent follow at
- * row size, as costs to be aware of rather than the decision.
- *
- * Backing out is the arrow in the header, which is also the only way back — the full-width `Cancel`
- * button that used to sit under the slide is gone. Two stacked full-width controls at the foot of a
- * sheet make the reader distinguish between them by reading, and the lower of the two was the one the
- * thumb already rested on. An arrow in the top-left is where returning lives everywhere else, it cannot
- * be mistaken for the action, and it leaves the slide alone at the bottom as the only thing to reach for.
+ * Inside an `ActionCard` it shows only the back arrow (cards have no titles) and keeps the card from
+ * being dragged or tapped away while signing; elsewhere it draws the title beside the arrow.
  */
 export function WithdrawReviewStep({
+  advisory,
+  blocker = null,
+  confirmLabel,
   confirming,
   headline,
-  note,
+  icon,
+  logoUrl = null,
+  note = null,
   onBack,
   onConfirm,
+  recipient = null,
   rows,
-  slideLabel,
+  subline = null,
   title,
-  workingLabel,
 }: {
+  readonly advisory?: ReactNode;
+  readonly blocker?: string | null;
+  /** The action's verb: "Send", "Deposit". */
+  readonly confirmLabel: string;
   readonly confirming: boolean;
   /** The amount, set large. Pass it already formatted with its symbol. */
   readonly headline: string;
-  /**
-   * The one claim that cannot be a row, kept to a line or two.
-   *
-   * Anything with a label and a short fixed value belongs in `rows`, where it is scannable — this is for
-   * a conditional, which has no value to put on the right. At `caption` size the column fits roughly 48
-   * characters a line, and this note started as a 121-character paragraph that wrapped to three of them
-   * under four rows, which is where a reader stops reading. Keep it under two.
-   */
-  readonly note: string;
+  /** The task's 3D mark: a badge on the token's logo. */
+  readonly icon?: Icon3DName | undefined;
+  /** The token's logo from the metadata read; null when there is none. */
+  readonly logoUrl?: string | null;
+  /** Only for a fact that cannot be a row and changes what happens next. */
+  readonly note?: string | null;
   /** Returns to the form with the entered amount and destination intact. */
   readonly onBack: () => void;
   readonly onConfirm: () => void;
+  /** The full destination address, when there is one to check. */
+  readonly recipient?: string | null;
   readonly rows: readonly WithdrawReviewRow[];
-  readonly slideLabel: string;
+  /** A fiat estimate of the amount, already formatted. */
+  readonly subline?: string | null;
   readonly title: string;
-  readonly workingLabel: string;
 }) {
+  // Locked while signing: the plan is being submitted, and a way back would be a promise this cannot
+  // keep, so neither the arrow nor closing the card does anything until it settles.
+  const inCard = useActionCardLock(confirming);
+  const hasFacts = recipient !== null || rows.length > 0;
+
   return (
-    <View accessibilityRole="summary" style={styles.step}>
-      {/* The step's own heading, because the sheet's title and source selector are hidden while this
-          is up. Locked during signing: the plan is being submitted, and a route back from a request
-          already in flight would be a promise this cannot keep. */}
-      <View style={styles.header}>
-        <PressableScale
-          accessibilityHint="Returns to the previous form"
-          accessibilityLabel="Back"
-          accessibilityRole="button"
-          disabled={confirming}
-          hitSlop={12}
-          onPress={onBack}
-          style={[styles.back, confirming && styles.backLocked]}
-        >
-          <BackIcon />
-        </PressableScale>
-        <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title}</Text>
-      </View>
-
-      <View style={styles.facts}>
-        <Text selectable style={styles.headline}>{headline}</Text>
-
-        <View style={styles.rows}>
-          {rows.map((row) => (
-            <View key={row.label} style={styles.row}>
-              <Text style={styles.label}>{row.label}</Text>
-              {/* `selectable`, so a destination address can be copied out and checked against
-                  wherever the reader keeps it. */}
-              <Text numberOfLines={1} selectable style={styles.value}>{row.value}</Text>
-            </View>
-          ))}
+    <View accessibilityLabel={title} accessibilityRole="summary" style={styles.step}>
+      {inCard ? null : (
+        <View style={styles.header}>
+          <BackButton disabled={confirming} onPress={onBack} />
+          <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         </View>
+      )}
 
-        <Text style={styles.note}>{note}</Text>
+      <View style={styles.hero}>
+        {/* In a card the arrow shares the hero's first line, centred on the logo, rather than taking
+            a line of its own above it. */}
+        {inCard ? (
+          <View style={styles.backInHero}>
+            <BackButton disabled={confirming} onPress={onBack} />
+          </View>
+        ) : null}
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {logoUrl !== null ? (
+            <View style={styles.logo}>
+              <TokenLogo size={LOGO_SIZE} url={logoUrl} />
+              {icon === undefined ? null : (
+                <View style={styles.badge}>
+                  <Icon3D name={icon} size={BADGE_ICON} />
+                </View>
+              )}
+            </View>
+          ) : icon === undefined ? null : (
+            <Icon3D name={icon} size={ICON_ONLY_SIZE} />
+          )}
+        </View>
+        <Text selectable style={styles.headline}>{headline}</Text>
+        {subline === null ? null : <Text style={styles.subline}>{subline}</Text>}
       </View>
 
-      {/* Full width and last, with the step's widest gap above it. Nothing follows it, so the bottom of
-          the sheet is the action and the reader's thumb has one target there. */}
-      <SlideToConfirm
-        confirming={confirming}
-        label={slideLabel}
-        onConfirm={onConfirm}
-        radius={WITHDRAW_RADIUS}
-        workingLabel={workingLabel}
-      />
+      {hasFacts ? (
+        <View style={styles.facts}>
+          {recipient === null ? null : (
+            <View style={[styles.recipient, rows.length > 0 && styles.recipientRule]}>
+              <Text style={styles.factLabel}>To</Text>
+              {/* In groups of four, as card and account numbers are shown, so it wraps between
+                  groups and can be checked a group at a time. Screen readers get it whole. */}
+              <Text accessibilityLabel={recipient} style={styles.address}>{groupAddress(recipient)}</Text>
+            </View>
+          )}
+          {rows.length === 0 ? null : <DetailRows rows={rows} />}
+        </View>
+      ) : null}
+
+      {advisory}
+
+      <View style={styles.foot}>
+        {note === null ? null : <Text style={styles.note}>{note}</Text>}
+        <ChunkyButton
+          disabled={blocker !== null}
+          label={blocker ?? confirmLabel}
+          loading={confirming}
+          onPress={onConfirm}
+          style={blocker !== null && !confirming ? styles.blockedAction : undefined}
+          variant={blocker !== null && !confirming ? 'neutral' : 'primary'}
+        />
+      </View>
     </View>
   );
 }
 
-/** Drawn rather than pulled from an icon font, like every other glyph in this sheet. */
-function BackIcon() {
+function BackButton({ disabled, onPress }: { readonly disabled: boolean; readonly onPress: () => void }) {
   return (
-    <Svg height={BACK_GLYPH} viewBox="0 0 24 24" width={BACK_GLYPH}>
-      <Path
-        d="M14.5 5 7.5 12l7 7"
-        fill="none"
-        stroke={colors.textPrimary}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-      />
-    </Svg>
+    <PressableScale
+      accessibilityLabel="Back"
+      accessibilityRole="button"
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      style={[styles.back, disabled && styles.backLocked]}
+    >
+      <Svg height={dp(18)} viewBox="0 0 24 24" width={dp(18)}>
+        <Path d="M14.5 5 7.5 12l7 7" fill="none" stroke={colors.textPrimary} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} />
+      </Svg>
+    </PressableScale>
   );
 }
 
+/** "4Rcqa8oz…" as "4Rcq a8oz …": groups of four, wrapping only between groups. */
+function groupAddress(address: string): string {
+  return address.match(/.{1,4}/gu)?.join(' ') ?? address;
+}
+
 const styles = StyleSheet.create({
-  // No frame, no fill, no padding of its own: the sheet's surface is the surface, and the sheet's
-  // content inset is the margin. The three groups are separated by space alone.
-  step: { gap: spacing.lg },
+  step: { gap: spacing.md },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   back: {
     width: BACK_SIZE,
     height: BACK_SIZE,
-    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceElevated,
   },
   backLocked: { opacity: 0.4 },
-  title: { ...typography.heading, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
-  // The facts as one block with a tighter gap than the step's, so the amount, the rows and the claim
-  // read as a single thing being approved rather than three sections.
-  facts: { gap: spacing.sm },
+  title: { ...typography.cardHeading, flexShrink: 1, color: colors.textPrimary, includeFontPadding: false },
+  // Centred on the card's axis, so logo, amount, and estimate read as one figure.
+  hero: { alignItems: 'center', gap: spacing.xxs, paddingBottom: spacing.xs },
+  // Level with the logo's centre: (56 − 40) / 2 down from the hero's top.
+  backInHero: { position: 'absolute', top: (LOGO_SIZE - BACK_SIZE) / 2, left: 0 },
+  logo: { width: LOGO_SIZE, height: LOGO_SIZE, marginBottom: spacing.xs },
+  // On the logo's lower right, ringed in the card colour so it reads as sitting on the logo.
+  badge: {
+    position: 'absolute',
+    right: -spacing.xxs,
+    bottom: -spacing.xxs,
+    width: BADGE_SIZE,
+    height: BADGE_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: BADGE_SIZE / 2,
+    borderWidth: 2,
+    borderColor: colors.surface,
+    backgroundColor: light.sheet,
+  },
+  // The entry figure's own role, so the amount reads the same in the form and here. 16.86:1.
   headline: {
-    ...typography.title,
+    ...typography.amountEntry,
+    textAlign: 'center',
     color: colors.textPrimary,
-    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
-  rows: { gap: spacing.xxs, paddingVertical: spacing.xxs },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
+  // 7.36:1 on the card.
+  subline: { ...typography.label, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  facts: {
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: ACTION_CARD_INNER_RADIUS,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceElevated,
   },
-  label: { ...typography.bodyCompact, flexShrink: 0, color: colors.textMuted },
-  value: {
+  recipient: { gap: spacing.xxs },
+  recipientRule: {
+    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderStrong,
+  },
+  // 6.26:1 on the surface.
+  factLabel: { ...typography.fieldLabel, color: colors.textSecondary },
+  // The primary ink, a step heavier, tabular: 13.51:1 on the surface.
+  address: {
     ...typography.label,
-    flexShrink: 1,
     color: colors.textPrimary,
-    textAlign: 'right',
     fontVariant: ['tabular-nums'],
+    letterSpacing: dp(0.3),
   },
-  note: { ...typography.caption, color: colors.textSecondary },
+  foot: { gap: spacing.sm, paddingTop: spacing.xs },
+  note: { ...typography.caption, textAlign: 'center', color: colors.textSecondary },
+  blockedAction: { opacity: 1 },
 });

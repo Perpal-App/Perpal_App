@@ -16,6 +16,8 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
  */
 const CONFIRMATION_WINDOW_MS = 20_000;
 const CONFIRMATION_INTERVAL_MS = 1_200;
+const FAST_CONFIRMATION_WINDOW_MS = 4_000;
+const FAST_CONFIRMATION_INTERVAL_MS = 500;
 
 /**
  * Consecutive unreadable status polls tolerated before the caller is told it is still in flight.
@@ -31,11 +33,8 @@ const CONFIRMATION_READ_FAILURES = 4;
 /**
  * Provider-side rebroadcasts requested for an accepted signed transaction.
  *
- * `0` made every provider try the transaction once and forget it. The gateway broadcasts writes to all
- * configured providers, but a node can still lose an accepted packet before the current leader sees it;
- * recovery then repeats the same idempotency key and correctly receives the cached first response rather
- * than a second dispatch. Asking each provider for a small bounded retry budget on the original request
- * is therefore what keeps the one idempotent submission alive — not a second client submission.
+ * A node can lose an accepted packet before the current leader sees it. Give the original send a
+ * bounded retry budget while the operation's recovery checks the signature.
  */
 export const SEND_TRANSACTION_MAX_RETRIES = 5;
 
@@ -73,38 +72,53 @@ export async function readSubmittedTransactionStatus(input: {
   /** Safe labels for known top-level instruction positions; no account data is logged. */
   readonly instructionNames?: readonly string[];
   readonly operation?: string;
+  /** Keep tracking swap failures seen only on a processed fork. */
+  readonly requireConfirmedFailure?: boolean;
+  readonly minimumContextSlot?: number;
+  readonly onConfirmedSlot?: (slot: number) => void;
+  readonly onFailure?: (diagnostic: TransactionFailureDiagnostic) => void;
+  readonly recentOnly?: boolean;
+  readonly timeoutMs?: number;
+  readonly traceId?: string;
 }): Promise<SubmittedTransactionStatus> {
   const result = await signedSolanaRpc<{
     readonly context: { readonly slot: number };
     readonly value: readonly (
-      | { readonly err: unknown; readonly confirmationStatus?: string }
+      | { readonly err: unknown; readonly confirmationStatus?: string; readonly slot?: number }
       | null
     )[];
   }>({
     method: 'getSignatureStatuses',
-    params: [[input.signature], { searchTransactionHistory: true }],
+    params: [[input.signature], { searchTransactionHistory: input.recentOnly !== true }],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
+    ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   const status = result.value[0];
+  if (result.value.length !== 1 || (input.minimumContextSlot !== undefined &&
+    (!Number.isSafeInteger(result.context?.slot) || result.context.slot < input.minimumContextSlot))) {
+    throw new Error('Transaction status unavailable.');
+  }
 
   if (status === null || status === undefined) return 'not-found';
+  const confirmed = status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized';
   if (status.err !== null && status.err !== undefined) {
+    if (input.requireConfirmedFailure && !confirmed) return 'processed';
+    const diagnostic = describeTransactionFailure(status.err, input.instructionNames);
+    input.onFailure?.(diagnostic);
     console.error('[Perpal transaction failed]', JSON.stringify({
       event: 'transaction_failed',
       operation: input.operation ?? 'transaction',
-      ...failureDiagnostic(status.err, input.instructionNames),
+      ...diagnostic,
     }));
     return 'failed';
   }
-  if (
-    status.confirmationStatus === 'confirmed' ||
-    status.confirmationStatus === 'finalized'
-  ) {
-    return 'confirmed';
+  if (confirmed && typeof status.slot === 'number' && Number.isSafeInteger(status.slot) && status.slot > 0) {
+    input.onConfirmedSlot?.(status.slot);
   }
-  return 'processed';
+  return confirmed ? 'confirmed' : 'processed';
 }
 
 /**
@@ -119,29 +133,41 @@ export async function readSubmittedTransactionStatus(input: {
  * left in that state is watched until the signature status or its blockhash settles it.
  */
 export async function confirmSignature(input: {
+  readonly fastConfirmation?: boolean;
+  readonly confirmationWindowMs?: number;
   readonly failureMessage: string;
   readonly instructionNames?: readonly string[];
   readonly operation?: string;
+  readonly onConfirmedSlot?: (slot: number) => void;
   readonly rpcUrl: string;
   readonly signature: string;
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly traceId?: string;
 }): Promise<'confirmed' | 'submitted'> {
-  const deadline = Date.now() + CONFIRMATION_WINDOW_MS;
+  const startedAt = performance.now();
+  const deadline = startedAt + (input.confirmationWindowMs ?? CONFIRMATION_WINDOW_MS);
   let readFailures = 0;
 
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     if (input.signal?.aborted) return 'submitted';
+    // A newly submitted send can use the node's recent status cache for the first few polls.
+    const fast = input.fastConfirmation === true && performance.now() - startedAt < FAST_CONFIRMATION_WINDOW_MS;
 
     try {
       const status = await readSubmittedTransactionStatus({
+        recentOnly: fast,
+        requireConfirmedFailure: input.fastConfirmation === true,
         rpcUrl: input.rpcUrl,
         signature: input.signature,
         signer: input.signer,
+        ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+        timeoutMs: Math.max(1, Math.min(8_000, Math.ceil(deadline - performance.now()))),
         ...(input.instructionNames === undefined
           ? {}
           : { instructionNames: input.instructionNames }),
         ...(input.operation === undefined ? {} : { operation: input.operation }),
+        ...(input.onConfirmedSlot === undefined ? {} : { onConfirmedSlot: input.onConfirmedSlot }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       });
 
@@ -158,13 +184,15 @@ export async function confirmSignature(input: {
       if (readFailures >= CONFIRMATION_READ_FAILURES) return 'submitted';
     }
 
-    await waitForNextStatus(input.signal);
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    await waitForNextStatus(Math.min(remaining, fast ? FAST_CONFIRMATION_INTERVAL_MS : CONFIRMATION_INTERVAL_MS), input.signal);
   }
 
   return 'submitted';
 }
 
-function failureDiagnostic(
+export function describeTransactionFailure(
   value: unknown,
   instructionNames?: readonly string[],
 ): TransactionFailureDiagnostic {
@@ -206,7 +234,8 @@ function safeErrorType(value: unknown): string {
   return 'unknown';
 }
 
-function waitForNextStatus(signal?: AbortSignal): Promise<void> {
+function waitForNextStatus(intervalMs: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = () => {
@@ -215,7 +244,7 @@ function waitForNextStatus(signal?: AbortSignal): Promise<void> {
       resolve();
     };
 
-    timer = setTimeout(finish, CONFIRMATION_INTERVAL_MS);
+    timer = setTimeout(finish, intervalMs);
     signal?.addEventListener('abort', finish, { once: true });
   });
 }

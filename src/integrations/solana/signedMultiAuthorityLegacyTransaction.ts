@@ -8,6 +8,8 @@ import {
   signedSolanaRpc,
   SolanaRpcError,
 } from '@/integrations/api/signedSolanaRpc';
+import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -18,57 +20,68 @@ import { TransactionSigningError } from '@/integrations/solana/transactionSignin
 export const FAST_DEPOSIT_INSTRUCTION_NAMES = [
   'ata-create',
   'transfer-checked',
-  'pacifica-deposit',
+  'phoenix-deposit',
 ] as const;
 
 /** A public-wallet provider that signs one slot of a two-authority legacy transaction. */
-export type PublicMultiAuthorityLegacySigner = {
-  readonly publicKey: Uint8Array;
-  readonly signTransaction: (transaction: Transaction) => Promise<Transaction>;
-};
+export type PublicMultiAuthorityLegacySigner = WalletTransactionAuthority<Transaction>;
 
 /**
  * Signs one exact message with Privy M and local T, persists it, then broadcasts it.
  *
- * Kept separate from the one-authority signer because its invariants are deliberately different: M is
- * fee payer and public transfer authority, while T owns the Pacifica account. Broadening the existing
- * signer to tolerate an extra slot would weaken every withdrawal that currently requires exactly one.
+ * The first signer pays the fee and the second authorizes the operation.
  */
 export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
+  readonly onConfirmedSlot?: (slot: number) => void;
+  readonly guardedFeeLimitLamports?: bigint;
+  readonly confirmationWindowMs?: number;
   readonly feePayerAddress: string;
   readonly idempotencyKey: string;
-  readonly onSigned?: (signature: string, signedTransactionBase64: string) => Promise<void>;
+  readonly operation?: 'withdrawal' | 'phoenix_order' | 'phoenix_release' | 'phoenix_collateral';
+  readonly onSigned?: (
+    signature: string, signedTransactionBase64: string, lastValidBlockHeight?: number,
+  ) => Promise<void>;
   readonly onSubmissionRejected?: () => Promise<void>;
   readonly publicSigner: PublicMultiAuthorityLegacySigner;
   readonly requestSigner: GatewayRequestSigner;
+  /** Optional second transaction authority when the gateway credential is a different key. */
+  readonly localSigner?: GatewayRequestSigner | undefined;
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
+  readonly submissionTimeoutMs?: number;
+  readonly waitForConfirmation?: boolean;
   readonly tradingOwnerAddress: string;
   readonly unsignedTransaction: Uint8Array;
+  readonly validateBeforeSigning?: () => Promise<void>;
   readonly verifyTransaction: (transaction: Transaction) => void;
 }): Promise<SubmittedTransactionResult> {
+  const operation = input.operation ?? 'phoenix_fast_deposit';
+  const label = operation === 'withdrawal' ? 'The withdrawal'
+    : operation === 'phoenix_fast_deposit' ? 'The deposit' : 'The Phoenix transaction';
   const feePayer = new PublicKey(input.feePayerAddress);
   const tradingOwner = new PublicKey(input.tradingOwnerAddress);
   const publicKey = new PublicKey(input.publicSigner.publicKey);
-  const localKey = new PublicKey(input.requestSigner.publicKey);
+  const localSigner = input.localSigner ?? input.requestSigner;
+  const localKey = new PublicKey(localSigner.publicKey);
   const transaction = Transaction.from(input.unsignedTransaction);
 
   if (!publicKey.equals(feePayer) || !localKey.equals(tradingOwner)) {
-    throw new TransactionSigningError('The fast-deposit signers changed.', 'signer_mismatch');
+    throw new TransactionSigningError('The transaction signers changed.', 'signer_mismatch');
   }
   assertSignerSlots(transaction, feePayer, tradingOwner, false);
 
   // The review does not have to race a blockhash. Install a fresh one beside the signatures, then let
-  // the operation owner reconstruct all three instructions against it before either authority signs.
-  const latest = await signedSolanaRpc<{
-    readonly value: { readonly blockhash: string };
-  }>({
-    method: 'getLatestBlockhash',
-    params: [{ commitment: 'confirmed' }],
-    rpcUrl: input.rpcUrl,
-    signer: input.requestSigner,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
+  // the operation owner reconstruct the reviewed instructions before either authority signs.
+  const [latest] = await Promise.all([
+    signedSolanaRpc<{ readonly value: { readonly blockhash: string; readonly lastValidBlockHeight: number } }>({
+      method: 'getLatestBlockhash',
+      params: [{ commitment: 'confirmed' }],
+      rpcUrl: input.rpcUrl,
+      signer: input.requestSigner,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    }),
+    input.validateBeforeSigning?.(),
+  ]);
   transaction.recentBlockhash = latest.value.blockhash;
   input.verifyTransaction(transaction);
 
@@ -76,14 +89,17 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     requireAllSignatures: false,
     verifySignatures: false,
   });
-  const message = transaction.serializeMessage();
-  const publicSigned = await input.publicSigner.signTransaction(Transaction.from(unsigned));
+  const reviewedMessage = transaction.serializeMessage();
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
+  const allowGuards = input.guardedFeeLimitLamports !== undefined &&
+    input.publicSigner.supportsLighthouseGuards === true;
+  const publicSigned = await input.publicSigner.signTransaction(Transaction.from(unsigned), allowGuards);
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
-  input.verifyTransaction(publicSigned);
-  if (!Buffer.from(publicSigned.serializeMessage()).equals(Buffer.from(message))) {
-    throw new TransactionSigningError('The public wallet changed the fast deposit.', 'signature_invalid');
-  }
+  const returned = publicSigned.compileMessage();
+  const guarded = assertReviewedWalletMessage(reviewedMessage, returned, allowGuards);
+  input.verifyTransaction(guarded ? transaction : publicSigned);
 
+  const message = returned.serialize();
   const publicSignature = signatureFor(publicSigned, feePayer);
   const localBefore = publicSigned.signatures.find((entry) => entry.publicKey.equals(tradingOwner));
   if (
@@ -94,16 +110,17 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     throw new TransactionSigningError('The public-wallet signature is invalid.', 'signature_invalid');
   }
 
-  const localSignature = await input.requestSigner.sign(message);
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
+  const localSignature = await localSigner.sign(message);
   if (
     localSignature.length !== 64 ||
-    !ed25519.verify(localSignature, message, input.requestSigner.publicKey)
+    !ed25519.verify(localSignature, message, localSigner.publicKey)
   ) {
     throw new TransactionSigningError('The trading-wallet signature is invalid.', 'signature_invalid');
   }
   publicSigned.addSignature(tradingOwner, Buffer.from(localSignature));
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
-  input.verifyTransaction(publicSigned);
+  input.verifyTransaction(guarded ? transaction : publicSigned);
 
   const expectedSignature = base58.encode(publicSignature);
   const signedTransactionBase64 = base64.encode(publicSigned.serialize({
@@ -114,26 +131,17 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   // Run preflight on the exact final bytes, with both real signatures and the fresh blockhash. The plan
   // simulation used the same message shape with signature verification disabled; this closes that last
   // difference before persistence/broadcast and makes signed simulation diagnostics visible.
-  const preview = await signedSolanaRpc<{ readonly value: { readonly err: unknown } }>({
-    method: 'simulateTransaction',
-    params: [
-      signedTransactionBase64,
-      {
-        commitment: 'confirmed',
-        encoding: 'base64',
-        replaceRecentBlockhash: false,
-        sigVerify: true,
-      },
-    ],
+  await assertSignedTransactionSimulation({
+    signedTransactionBase64,
     rpcUrl: input.rpcUrl,
     signer: input.requestSigner,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(guarded && input.guardedFeeLimitLamports !== undefined ? {
+      feeLimit: { messageBase64: base64.encode(message), lamports: input.guardedFeeLimitLamports },
+    } : {}),
   });
-  if (preview.value.err !== null) {
-    throw new TransactionSigningError('Fast deposit final check failed.', 'simulation_failed');
-  }
 
-  await input.onSigned?.(expectedSignature, signedTransactionBase64);
+  await input.onSigned?.(expectedSignature, signedTransactionBase64, latest.value.lastValidBlockHeight);
 
   try {
     const submitted = await sendSignedTransaction({
@@ -141,6 +149,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
       requestSigner: input.requestSigner,
       rpcUrl: input.rpcUrl,
       signedTransactionBase64,
+      ...(input.submissionTimeoutMs === undefined ? {} : { timeoutMs: input.submissionTimeoutMs }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     if (submitted !== expectedSignature) {
@@ -149,16 +158,14 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   } catch (cause) {
     if (cause instanceof SolanaRpcError) {
       if (cause.code.startsWith('rpc_-')) {
-        console.error('[Perpal fast deposit submission]', JSON.stringify({
+        console.error('[Perpal transaction submission]', JSON.stringify({
           code: cause.code,
-          detail: cause.diagnostic?.detail ?? null,
           event: 'preflight_rejected',
-          logs: cause.diagnostic?.logs ?? [],
-          message: cause.diagnostic?.message ?? cause.message,
+          operation,
         }));
         await input.onSubmissionRejected?.();
         throw new TransactionSigningError(
-          'Solana rejected the fast deposit before submission.',
+          'Solana rejected the transaction before submission.',
           'submission_rejected',
         );
       }
@@ -169,13 +176,16 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
 
   return {
     signature: expectedSignature,
-    status: await confirmSignature({
-      failureMessage: 'The fast deposit failed on-chain.',
-      instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES,
-      operation: 'pacifica_fast_deposit',
+    status: input.waitForConfirmation === false ? 'submitted' : await confirmSignature({
+      fastConfirmation: operation === 'withdrawal' || operation === 'phoenix_order' || operation === 'phoenix_release',
+      ...(input.confirmationWindowMs === undefined ? {} : { confirmationWindowMs: input.confirmationWindowMs }),
+      failureMessage: `${label} failed on-chain.`,
+      operation: operation === 'withdrawal' ? 'wallet_withdrawal' : operation,
+      ...(operation === 'phoenix_fast_deposit' ? { instructionNames: FAST_DEPOSIT_INSTRUCTION_NAMES } : {}),
       rpcUrl: input.rpcUrl,
       signature: expectedSignature,
       signer: input.requestSigner,
+      ...(input.onConfirmedSlot === undefined ? {} : { onConfirmedSlot: input.onConfirmedSlot }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     }),
   };
@@ -189,13 +199,15 @@ export async function submitSignedMultiAuthorityLegacyTransaction(input: {
   readonly requestSigner: GatewayRequestSigner;
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
   readonly waitForConfirmation?: boolean;
 }): Promise<SubmittedTransactionResult> {
   const transaction = Transaction.from(base64.decode(input.signedTransactionBase64));
   const tradingOwner = new PublicKey(input.owner);
   const feePayer = transaction.feePayer;
   if (feePayer === undefined || !new PublicKey(input.requestSigner.publicKey).equals(tradingOwner)) {
-    throw new TransactionSigningError('The stored fast deposit is invalid.', 'signature_invalid');
+    throw new TransactionSigningError('The stored transaction is invalid.', 'signature_invalid');
   }
   assertSignerSlots(transaction, feePayer, tradingOwner, true);
 
@@ -209,7 +221,7 @@ export async function submitSignedMultiAuthorityLegacyTransaction(input: {
     !ed25519.verify(feePayerSignature, message, feePayer.toBytes()) ||
     !ed25519.verify(ownerSignature, message, tradingOwner.toBytes())
   ) {
-    throw new TransactionSigningError('The stored fast-deposit signatures are invalid.', 'signature_invalid');
+    throw new TransactionSigningError('The stored transaction signatures are invalid.', 'signature_invalid');
   }
 
   const submitted = await sendSignedTransaction({
@@ -217,6 +229,8 @@ export async function submitSignedMultiAuthorityLegacyTransaction(input: {
     requestSigner: input.requestSigner,
     rpcUrl: input.rpcUrl,
     signedTransactionBase64: input.signedTransactionBase64,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   return {
     signature: input.expectedSignature,
@@ -224,7 +238,7 @@ export async function submitSignedMultiAuthorityLegacyTransaction(input: {
       ? input.waitForConfirmation === false
         ? 'submitted'
         : await confirmSignature({
-          failureMessage: 'The fast deposit failed on-chain.',
+          failureMessage: 'The transaction failed on-chain.',
           rpcUrl: input.rpcUrl,
           signature: input.expectedSignature,
           signer: input.requestSigner,
@@ -248,7 +262,7 @@ function assertSignerSlots(
     !second?.publicKey.equals(tradingOwner) ||
     (!allowPublicSignature && transaction.signatures.some((entry) => entry.signature !== null))
   ) {
-    throw new TransactionSigningError('The fast deposit requested unexpected signers.', 'signer_mismatch');
+    throw new TransactionSigningError('The transaction requested unexpected signers.', 'signer_mismatch');
   }
 }
 
@@ -263,6 +277,7 @@ function sendSignedTransaction(input: {
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
   readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
 }): Promise<string> {
   return signedSolanaRpc<string>({
     method: 'sendTransaction',
@@ -281,7 +296,7 @@ function sendSignedTransaction(input: {
     rpcUrl: input.rpcUrl,
     signer: input.requestSigner,
     idempotencyKey: input.idempotencyKey,
-    timeoutMs: 12_000,
+    timeoutMs: input.timeoutMs ?? 12_000,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
 }

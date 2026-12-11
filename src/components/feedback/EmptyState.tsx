@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/Button';
 import { colors, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 type EmptyStateAction = {
   label: string;
@@ -68,14 +69,14 @@ const styles = StyleSheet.create({
   },
   message: {
     ...typography.bodyCompact,
-    maxWidth: 320,
+    maxWidth: dp(320),
     marginTop: spacing.sm,
     color: colors.textSecondary,
     textAlign: 'center',
   },
   action: {
     alignSelf: 'stretch',
-    maxWidth: 280,
+    maxWidth: dp(280),
     marginTop: spacing.xl,
   },
 });
