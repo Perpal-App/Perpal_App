@@ -63,6 +63,23 @@ export const ACCOUNT_ICONS = {
       </G>
     ),
   },
+  // Gas: a chunky fuel pump in amber, its body on a wide foot, a white display window near the top, and
+  // the hose curling off the right side down to its nozzle: the network fee a transaction burns.
+  fuel: {
+    shape:
+      'M6.6 3h5A2.4 2.4 0 0 1 14 5.4V19.4H4.2V5.4A2.4 2.4 0 0 1 6.6 3Z' +
+      'M3.3 18.8h11.6a1.3 1.3 0 0 1 0 2.6H3.3a1.3 1.3 0 0 1 0-2.6Z',
+    tone: light.object3dAmber,
+    extruded: (paint: string) => (
+      <Path d="M14 8.4h1.6a1.6 1.6 0 0 1 1.6 1.6v5.8a1.5 1.5 0 0 0 3 0V8.6L18.2 6.2" fill="none" stroke={paint} strokeWidth={1.9} {...round} />
+    ),
+    details: () => (
+      <G>
+        <Rect fill={WHITE} height={4.2} opacity={0.92} rx={1.1} width={5.8} x={6.2} y={5.4} />
+        <Path d="M7.4 12.6h3.4" fill="none" opacity={0.7} stroke={WHITE} strokeWidth={1.3} {...round} />
+      </G>
+    ),
+  },
   // Edit: a chunky pencil on the diagonal in orange, a white band across it near the top and a deep
   // graphite point at the lower left: changing something already set.
   edit: {

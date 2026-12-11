@@ -6,7 +6,8 @@ import { useRetainedValue } from '@/components/motion/useRetainedValue';
 import { BalloonFigure } from '@/components/ui/BalloonFigure';
 import { ConfirmDialog, type DialogOrigin } from '@/components/ui/ConfirmDialog';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
-import { colors, light, neutral, spacing, typography } from '@/theme/tokens';
+import { FitText } from '@/components/ui/FitText';
+import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
 import { dp, sp, textCap } from '@/theme/density';
 
 /** A label and its figure; `null` while the figure is still being worked out (a placeholder holds it). */
@@ -14,6 +15,8 @@ export type ConfirmRow = {
   readonly label: string;
   readonly value: string | null;
   readonly stacked?: true;
+  /** A 3D object before the label; the row then keeps to one line, its figure fitted at the right. */
+  readonly icon?: Icon3DName;
   /** Rows sharing a section sit together on their own panel under its name (`Back to wallet`). */
   readonly section?: string;
 };
@@ -41,6 +44,8 @@ export type ConfirmQuestion = {
   readonly origin?: DialogOrigin;
   /** Why the action is unavailable, in place of its figures. */
   readonly message?: string | undefined;
+  /** What the action does, in one short line with its 3D object, above the rows. */
+  readonly intro?: { readonly icon: Icon3DName; readonly text: string } | undefined;
   /**
    * There is nothing to act on (no funds to move): the card shows this empty state alone, its 3D object
    * large, and one Close button in place of Back and a dead action.
@@ -140,6 +145,14 @@ export function ConfirmQuestionHost() {
       {empty !== undefined ? <EmptyState empty={empty} /> : (
       <ScrollView contentContainerStyle={styles.groups} style={styles.scroll}>
         {shown.route === undefined ? null : <Route route={shown.route} />}
+        {shown.intro === undefined ? null : (
+          <View style={styles.intro}>
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Icon3D name={shown.intro.icon} size={INTRO_ICON} />
+            </View>
+            <Text maxFontSizeMultiplier={textCap(1.3)} style={styles.introText}>{shown.intro.text}</Text>
+          </View>
+        )}
         {shown.message === undefined ? (
           shown.hero === undefined ? null : <HeroFigure hero={shown.hero} />
         ) : (
@@ -159,9 +172,22 @@ export function ConfirmQuestionHost() {
                   key={row.label}
                   style={[styles.row, index > 0 && styles.divided, row.stacked && styles.stacked]}
                 >
-                  <Text style={styles.label}>{row.label}</Text>
+                  {/* With an icon, the row is one line: its object and name at the left, the figure at the
+                      right shrinking to fit rather than wrapping. */}
+                  {row.icon === undefined ? <Text style={styles.label}>{row.label}</Text> : (
+                    <View style={styles.labelLine}>
+                      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                        <Icon3D grounded name={row.icon} size={ROW_ICON} />
+                      </View>
+                      <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.label}>{row.label}</Text>
+                    </View>
+                  )}
                   {row.value === null ? (
                     <SkeletonText align="right" metrics={typography.rowFigure} width={dp(88)} />
+                  ) : row.icon !== undefined && row.stacked !== true ? (
+                    <FitText containerStyle={styles.valueBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} selectable style={[styles.value, styles.valueRight]}>
+                      {row.value}
+                    </FitText>
                   ) : (
                     <Text selectable style={[styles.value, row.stacked && styles.stackedValue]}>{row.value}</Text>
                   )}
@@ -273,6 +299,8 @@ const HERO_ICON = dp(30);
 const ROUTE_ICON = dp(56);
 const VIA_ICON = dp(28);
 const EMPTY_ICON = dp(72);
+const ROW_ICON = dp(24);
+const INTRO_ICON = dp(40);
 
 /** The rows in order, grouped by section: the unnamed rows first as the summary, then each named group. */
 function sections(rows: readonly ConfirmRow[]): readonly { readonly name: string | undefined; readonly rows: readonly ConfirmRow[] }[] {
@@ -323,6 +351,21 @@ const styles = StyleSheet.create({
   // Inter SemiBold 15 tabular, 16.9:1 on white.
   value: { ...typography.rowFigure, flexShrink: 1, minWidth: 0, color: colors.textPrimary, textAlign: 'right' },
   stackedValue: { textAlign: 'left' },
+  labelLine: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // The figure at the right, up to 55% of the row, shrinking to fit its one line.
+  valueBox: { flexShrink: 1, maxWidth: '55%', alignSelf: 'center' },
+  valueRight: { textAlign: 'right' },
+  // The action's one line with its object, on a pale grey panel (14, primary ink, 16.0:1 on it).
+  intro: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surface,
+  },
+  introText: { ...typography.bodyCompact, flex: 1, color: colors.textPrimary },
   // The empty state: the object, 16 under it the headline, 4 under that the line; centred, 8 above and below.
   empty: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs },
   emptyCopy: { alignItems: 'center', gap: spacing.xxs },

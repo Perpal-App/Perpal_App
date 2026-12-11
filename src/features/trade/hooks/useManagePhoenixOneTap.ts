@@ -19,30 +19,42 @@ export function useManagePhoenixOneTap(session: TradingSession) {
     let stopProgress = () => {};
     try {
       const confirmed = await phoenixOneTap.manage(enable, async (review) => {
-        const approved = await askConfirm({
-          title: enable ? 'Enable one-tap trading' : 'Revoke one-tap trading',
+        const reserve = `${formatAmount(amountFromBaseUnits(review.transfer, 9))} SOL`;
+        // One line a row, each with its object: what is set aside, what the change costs (gas), and how
+        // the SOL comes back. The wallet's own prompt follows, so the action is one short verb.
+        const approved = await askConfirm(enable ? {
+          title: 'One-tap trading',
+          intro: { icon: 'bolt', text: 'Place orders here without a wallet prompt each time.' },
           rows: [
-            { label: enable ? 'Fee reserve' : 'SOL returning',
-              value: `${formatAmount(amountFromBaseUnits(review.transfer, 9))} SOL` },
-            { label: 'Max network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
-            ...(enable ? [{ label: 'Access', value: 'Phoenix cross-margin orders on this device', stacked: true as const },
-              { label: 'Fee reserve recovery', value: 'Revoke on this device before reinstalling', stacked: true as const }] : []),
+            { icon: 'coins', label: 'Fee reserve', value: reserve },
+            { icon: 'fuel', label: 'Max network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
+            { icon: 'retry', label: 'Reserve back', value: 'When turned off' },
           ],
-          confirm: { label: enable ? 'Enable in wallet' : 'Revoke in wallet', enabled: true },
-          tone: enable ? 'accent' : 'negative',
+          confirm: { label: 'Turn on', enabled: true },
+          tone: 'accent',
+        } : {
+          title: 'Turn off one-tap',
+          intro: { icon: 'shield', text: 'Orders ask your wallet again. Your reserve comes back.' },
+          rows: [
+            { icon: 'coins', label: 'Reserve back', value: reserve },
+            { icon: 'fuel', label: 'Max network fee', value: PHOENIX_NETWORK_FEE_CAP_TEXT },
+          ],
+          confirm: { label: 'Turn off', enabled: true },
+          tone: 'negative',
         }, abort.signal);
-        if (approved) stopProgress = showAppProgressToast(enable ? 'Enabling one-tap trading…' : 'Revoking trading access…');
+        // Each toast is one line on the narrowest phone (`TOAST_MESSAGE_LIMIT`, 30 characters).
+        if (approved) stopProgress = showAppProgressToast(enable ? 'Turning on one-tap…' : 'Turning off one-tap…');
         return approved;
       }, abort.signal);
       if (!abort.signal.aborted && confirmed) {
         stopProgress();
         requestWalletBalanceRefresh(owner);
-        showAppToast({ outcome: 'success', message: enable ? 'One-tap trading enabled.' : 'One-tap trading revoked.' });
+        showAppToast({ outcome: 'success', message: enable ? 'One-tap trading is on' : 'One-tap trading is off' });
       }
     } catch (cause) {
       if (!abort.signal.aborted) {
         stopProgress();
-        showAppToast({ outcome: 'error', message: toastReason(cause, 'Check one-tap trading status.') });
+        showAppToast({ outcome: 'error', message: toastReason(cause, 'One-tap didn’t change. Retry.') });
       }
     } finally {
       stopProgress();

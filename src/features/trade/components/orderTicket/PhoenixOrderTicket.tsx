@@ -290,7 +290,7 @@ export function PhoenixOrderTicket(props: {
               {oneTap != null && !oneTap.canRevoke && (oneTap.managing ||
                 (!busy && quote !== null && supportsPhoenixOneTap(quote) && parseAmount(portfolio.balance, 6).baseUnits > 0n)) ? (
                 <ChunkyButton
-                  label="Enable one-tap trading"
+                  label="Turn on one-tap trading"
                   loading={oneTap.managing}
                   onPress={() => void manageOneTap(true)}
                   size="compact"

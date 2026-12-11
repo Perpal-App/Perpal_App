@@ -163,7 +163,7 @@ export function AccountScreen() {
               <SettingsRow
                 accessibilityHint="Removes this device’s Phoenix authority and returns unused SOL"
                 icon="retry"
-                label="Revoke one-tap trading"
+                label="Turn off one-tap trading"
                 loading={session.phoenixOneTap.managing}
                 onPress={() => void manageOneTap(false)}
               />
