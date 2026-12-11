@@ -23,13 +23,21 @@ On Android, use **Connect wallet** and approve the sign-in message in your Solan
 - **Swaps** batch the preview fee, rent, and simulation reads. The app checks the final fee and revalidates balances and the transaction before signing. The gateway can try a second RPC provider if an unsigned simulation stalls.
 - **Phoenix transfers** warm a short-lived blockhash during review and batch fresh account and quote checks where possible. The app verifies the wallet credit on-chain before marking a withdrawal complete and refreshes Portfolio from the confirmed slot.
 
-### CoinGecko data
+## How CoinGecko API is used
 
-CoinGecko supplies token research, Solana trending pools, historical USD prices for the weekly digest, spot samples for price alerts, and crypto news. Jupiter supplies executable swap routes and current wallet valuations. Phoenix supplies perps market and account data, and Helius supplies finalized on-chain activity for the digest. [CoinGecko API](https://www.coingecko.com/en/api/) · [Portfolio digest implementation](workers/gateway/src/portfolioDigestHandler.ts)
+- **Token research and swap details** use CoinGecko market and profile data and GeckoTerminal on-chain data for Solana discovery, liquidity pools, recent trades, and holder data where coverage is available. [Token catalog and context](workers/gateway/src/swapTokenCatalogHandler.ts)
+- **Price alerts and charts** use CoinGecko spot prices to evaluate target crossings and historical prices for charts. The weekly Portfolio Digest uses historical USD prices to value wallet activity. [Alert prices](workers/gateway/src/priceAlertQuotes.ts) · [Chart history](workers/gateway/src/goalHistoryHandler.ts) · [Digest prices](workers/gateway/src/portfolioDigestPrices.ts)
+- **Market Briefing** includes CoinGecko crypto news alongside publisher feeds and the economic calendar. [Market Briefing handler](workers/gateway/src/marketBriefingHandler.ts)
 
-## Solana Mobile scaffold
+The mobile app requests data through Perpal’s Cloudflare Worker gateway. On mainnet, the Worker calls CoinGecko Pro with the `x-cg-pro-api-key` header, using the `COINGECKO_API_KEY` Worker secret. The Expo build receives only the gateway URL and returned data. The gateway caches eligible discovery, history, and briefing responses and applies deadlines to upstream requests. [Worker bindings](workers/gateway/wrangler.toml) · [API configuration](workers/gateway/src/env.ts) · [CoinGecko authentication](https://docs.coingecko.com/reference/authentication)
 
-Perpal’s Android project started from Solana Mobile CLI 0.6.0 and its official **Expo Web3.js Wallet** template, `gh:solana-mobile/templates/mobile/expo-web3js-wallet`. The original scaffold is recorded in commit `6aac72cf143a78815e0aedf52e1ff47873d05c4d`. Perpal retains Expo Router and `@solana/web3.js` and adds its own screens, wallet integration, and gateway. [Solana template](https://solana.com/developers/templates/expo-web3js-wallet) · [Scaffold license](licenses/solana-mobile-scaffold.txt)
+[Powered by CoinGecko API](https://www.coingecko.com/en/api/) · [On-chain data provided by GeckoTerminal](https://www.geckoterminal.com/)
+
+## How Solana Mobile is used
+
+On Android, Perpal uses Mobile Wallet Adapter for Sign In With Solana and transaction approval in a compatible wallet, including Seed Vault Wallet on Seeker. [Mobile Wallet Adapter](https://docs.solanamobile.com/developers/mobile-wallet-adapter) · [Android wallet adapter](src/integrations/mwa/mobileWallet.android.ts)
+
+Perpal’s Android project started from Solana Mobile CLI 0.6.0 and its official **Expo Web3.js Wallet** template, `gh:solana-mobile/templates/mobile/expo-web3js-wallet`. The original scaffold is recorded in commit `6aac72cf143a78815e0aedf52e1ff47873d05c4d`. Perpal retains Expo Router and `@solana/web3.js` and adds its own screens, wallet integration, and gateway. [Solana Mobile templates](https://github.com/solana-mobile/templates) · [Scaffold license](licenses/solana-mobile-scaffold.txt)
 
 The scaffold command below pins the CLI to the recorded version.
 
@@ -38,6 +46,24 @@ npx solana-mobile@0.6.0 create perpal-seeker --template expo-web3js-wallet --pm 
 ```
 
 The current stack uses Expo SDK 57, React Native 0.86, TypeScript, and a Cloudflare Worker. [App dependencies](package.json) · [Gateway dependencies](workers/gateway/package.json)
+
+## Attributions
+
+| Used for | Source |
+| --- | --- |
+| Token research, prices, pools, and crypto news | [CoinGecko API](https://www.coingecko.com/en/api/) · [GeckoTerminal](https://www.geckoterminal.com/) |
+| Perps markets, mark prices, trading accounts, and orders | [Phoenix Trade](https://docs.phoenix.trade/) · [Ellipsis Labs Rise SDK](https://github.com/Ellipsis-Labs/rise-public) |
+| Swap routing and quotes, token lookup, and current wallet valuations | [Jupiter](https://developers.jup.ag/) |
+| Solana RPC and finalized wallet activity for the digest | [Helius](https://www.helius.dev/docs) · [Alchemy](https://www.alchemy.com/solana) for RPC |
+| Gateway market-price feeds and historical benchmarks | [Pyth](https://docs.pyth.network/api-reference) |
+| Crypto market sentiment | [Alternative.me Fear & Greed Index](https://alternative.me/crypto/fear-and-greed-index/) |
+| Publisher feeds and the U.S. economic calendar | [CoinDesk](https://www.coindesk.com/) · [MarketWatch](https://www.marketwatch.com/) · [Federal Reserve](https://www.federalreserve.gov/newsevents/pressreleases/monetary.htm) · [FXMacroData](https://fxmacrodata.com/documentation/quickstart) |
+| Mobile scaffold, Android wallet handoff, and Solana transactions | [Solana Mobile](https://docs.solanamobile.com/) · [Solana Web3.js](https://solana-foundation.github.io/solana-web3.js/) |
+| Embedded wallet sign-in through Google or X | [Privy](https://docs.privy.io/) |
+| App framework, navigation, and Android push delivery | [React Native](https://reactnative.dev/) · [Expo and EAS](https://docs.expo.dev/) · [Expo Router](https://docs.expo.dev/router/introduction/) · [Expo Push Service and FCM](https://docs.expo.dev/push-notifications/fcm-credentials/) |
+| Data gateway, scheduled alerts, and request state | [Cloudflare Workers](https://developers.cloudflare.com/workers/) · [Durable Objects](https://developers.cloudflare.com/durable-objects/) |
+
+The app bundles [Poppins](assets/fonts/poppins/OFL.txt) and [Inter](assets/fonts/inter/OFL.txt) under the SIL Open Font License. Fallback liquidity-pool marks are sourced from Raydium, Stonk.fun, and DexScreener as listed in the [gateway configuration](workers/gateway/wrangler.toml).
 
 ## Architecture
 
