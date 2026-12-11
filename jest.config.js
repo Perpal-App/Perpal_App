@@ -4,10 +4,9 @@
  */
 const expoPreset = require('jest-expo/jest-preset');
 
-// `@noble` and `@scure` ship ESM only and back wallet derivation, so they must be
-// transformed rather than ignored. Extend jest-expo's own list instead of
-// replacing it: the preset needs its entries for expo-modules-core and friends.
-const ESM_SCOPES = ['@noble', '@scure'];
+// Wallet and Phoenix dependencies can resolve to ESM under React Native's Jest conditions.
+// Extend jest-expo's list so its native modules keep their existing transforms.
+const ESM_SCOPES = ['@ellipsis-labs', '@noble', '@scure', '@solana', 'jayson', 'rpc-websockets', 'uuid'];
 
 const transformIgnorePatterns = (
   expoPreset.transformIgnorePatterns ?? ['node_modules/']
@@ -23,6 +22,12 @@ module.exports = {
   testMatch: ['**/*.test.ts', '**/*.test.tsx'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
+    // This package has no React Native or default export condition.
+    '^rpc-websockets$': require.resolve('rpc-websockets'),
+  },
+  transform: {
+    ...expoPreset.transform,
+    '\\.mjs$': expoPreset.transform['\\.[jt]sx?$'],
   },
   transformIgnorePatterns,
   clearMocks: true,

@@ -1,47 +1,71 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View, type AccessibilityActionEvent } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
-import { IOSLoader } from '@/components/feedback/IOSLoader';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { RollingText } from '@/components/motion/RollingText';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import {
-  formatAmountWithCommas,
   formatDetailedUsd,
+  formatPerpPrice,
   formatSignedBpsPercent,
   formatSignedDetailedUsd,
   type Amount,
 } from '@/domain/money/amount';
 import { positionFigures, type LiquidationLevel } from '@/domain/portfolio/positionFigures';
+import { BalloonFigure } from '@/components/ui/BalloonFigure';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
+import { useEditPhoenixProtection } from '@/features/trade/components/PhoenixProtectionHost';
+import { PositionProtectionRow } from '@/features/trade/components/PositionProtectionRow';
 import { formatPositionPrice, tickPlaces } from '@/features/trade/components/positionText';
-import type { PacificaMarketSnapshot } from '@/integrations/perps/pacifica/pacificaMarketData';
-import type { PacificaPosition } from '@/integrations/perps/pacifica/pacificaPortfolio';
-import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
+import type { PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
+import { colors, interfaceType, light, motion, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 /** Printed where a figure cannot be read or valued. */
 const UNAVAILABLE = '--';
 const MINUS = '\u2212';
-const LOGO = 20;
-const CHEVRON = 14;
+const LOGO = dp(40);
+const CHEVRON = dp(14);
+/** The pump or dump arrow beside the return: a 3D object at the full size of its slot. */
+const ARROW = dp(36);
+/** The balloon figures: the return leads, the dollar figure a step down beside it. */
+const RATE_SIZE = dp(32);
+const PNL_SIZE = dp(19);
+/** The raised edge under the card and under each tile, as on every raised button in the app. */
+const CARD_LIP = dp(4);
+const TILE_LIP = dp(2);
+/** Takes the small Close key (32 + its lip) to a 44pt touch target. */
+const CLOSE_HIT_SLOP = { top: 6, bottom: 6, left: 8, right: 8 } as const;
 /** The one action a screen reader is offered on the title: the same open a tap on the card performs. */
 const OPEN_ACTIONS = [{ name: 'activate' }] as const;
 
 type Tone = 'muted' | 'negative' | 'plain' | 'positive';
+/** Which way the trade stands: in profit, at a loss, or flat. The card's shade follows it. */
+type Face = 'up' | 'down' | 'flat';
+
+const { filterKey } = light;
 
 const INK: Readonly<Record<Tone, string>> = {
   muted: colors.textMuted,
-  negative: colors.negative,
+  negative: light.negative,
   plain: colors.textPrimary,
-  positive: colors.positive,
+  positive: light.positive,
 };
 
-/** The profit-and-loss pill's fill: the depth greens and reds, and a neutral step for a flat or unknown figure. */
-const WASH: Readonly<Record<Tone, string>> = {
-  muted: colors.surfaceElevated,
-  negative: colors.depthAsk,
-  plain: colors.surfaceElevated,
-  positive: colors.depthBid,
-};
+/** The side badge: the filter keys' green and red (ink 5.4:1). */
+const KEY = { long: filterKey.green, short: filterKey.red } as const;
 
 /** What the card knows about the position's market, from the live catalog. */
 export type PositionMarket = {
@@ -51,29 +75,29 @@ export type PositionMarket = {
 };
 
 /**
- * One open position, valued live, closable in one tap.
+ * One open position, valued live, closable in one tap, in the app's light gamified style.
  *
- * The header says what the position is — the token, the instrument, one badge for side and margin mode — and
- * carries its one action. Under it the unrealized profit or loss and the return on the capital behind it,
- * worked out on the device from the streamed mark so they move with the market. Then nine facts about this
- * trade in a grid of equal boxes, three to a row: what is held, what it is worth and the capital it uses;
- * where it was entered, where it is now and where it would be liquidated; its leverage, when it opened and
- * how long it has been open.
+ * - Header: the market's logo and name, the side and leverage under it, and Close at the top right.
+ * - The result: a 3D arrow (`pump` green, up and right; `dump` red, down and right), then the return on
+ *   margin and the profit or loss in dollars as shiny 3D balloon figures (`BalloonFigure`) in the
+ *   direction's colour, lit like the icons. Flat, they are plain figures.
+ * - Four compact stats, two to a row: the collateral the position uses, where it was entered, where it is
+ *   now, and where it would be liquidated.
+ * - A clean white card raised on a grey lip, the way the raised buttons are, with the three stats on small
+ *   grey tiles inside it. Colour is kept for the result alone. No tint, no gradient, no shadow.
  *
- * A trading screen asks for `facts="trade"`: the first six boxes only, with the leverage moved onto the badge
- * beside the side and margin mode — what a decision about the position reads, and not the clock.
+ * Motion is small and always about the data (Robinhood's ticker is the model): the balloon figures bounce
+ * when they change (throttled), the Mark tile blinks green or red the way the price just moved, the arrow
+ * nudges along its direction on each new figure, and when the trade turns the new arrow pops once. Transform
+ * and opacity only, on the UI thread, still under reduce motion.
  *
- * Small, tabular type throughout, so three figures fit a row and every value lines up. Prices are shown at
- * their market's tick. The card says nothing while prices are current and marks the profit and loss as
- * delayed when the feed falls behind, so an old valuation is never presented as a current one.
- *
- * Close is a single tap: the card shows what is being closed, and the close that is sent is checked against
- * it — the same side and the same size the card shows, or nothing is sent.
+ * Prices are shown at their market's tick. Close is checked against what the card shows: the same side
+ * and size, or nothing is sent.
  */
 export function PositionCard({
   closeDisabled,
   closing,
-  facts = 'all',
+  editableProtection = true,
   leverage,
   market,
   onClose,
@@ -84,40 +108,43 @@ export function PositionCard({
   /** Another close is under way, which holds this one back. */
   readonly closeDisabled: boolean;
   readonly closing: boolean;
-  /** `all`, the whole record, or `trade`: the six trading facts, the leverage on the badge. */
-  readonly facts?: 'all' | 'trade';
+  readonly editableProtection?: boolean;
   /** The multiple the position runs at, or `null` while it is not known. */
   readonly leverage: number | null;
   readonly market: PositionMarket | null;
   readonly onClose: () => void;
   /**
-   * Opens the position's market. Given, the whole card is the way there — a tap anywhere on it but its
-   * Close — and a chevron after the title says so. Left out where the card already sits on a market.
+   * Opens the position's market. Given, the whole card is the way there (a tap anywhere but Close) and a
+   * chevron after the name says so. Left out where the card already sits on a market.
    */
   readonly onOpen?: () => void;
-  readonly position: PacificaPosition;
+  readonly position: PhoenixPosition;
   /** The live market for this position's instrument, or `null` until the feed has it. */
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly snapshot: PhoenixMarketSnapshot | null;
 }) {
+  const editProtection = useEditPhoenixProtection();
   const figures = positionFigures(position, snapshot?.price ?? null, leverage);
   const long = position.side === 'long';
   const pnl = figures === null ? null : figures.unrealizedPnl;
   const tone = amountTone(pnl);
+  const face: Face = tone === 'positive' ? 'up' : tone === 'negative' ? 'down' : 'flat';
   const delayed = snapshot !== null && snapshot.priceStale;
   const places = market === null ? null : tickPlaces(market.tickSize);
   const rateBps = figures === null ? null : figures.roeBps ?? figures.pnlBps;
-  const pnlText = pnl === null ? UNAVAILABLE : formatSignedDetailedUsd(pnl);
+  const pnlText = pnl === null ? UNAVAILABLE : formatSignedDetailedUsd(pnl).replace('-', MINUS);
   const rateText = rateBps === null ? null : formatSignedBpsPercent(rateBps).replace('-', MINUS);
+  // The arrow carries the direction, so the large figure goes without its sign.
+  const rateFigure = rateText === null ? UNAVAILABLE : face === 'flat' ? rateText : rateText.replace(/^[+\u2212]/u, '');
   const liquidation = figures === null ? null : figures.liquidation;
   const side = long ? 'Long' : 'Short';
-  const mode = position.marginMode === 'cross' ? 'Cross' : 'Isolated';
+  const isolated = position.marginMode !== 'cross';
   const multiple = figures === null ? null : figures.leverage;
-  // Said on the badge only in the trade form, and only once it is known: the badge never guesses.
-  const badgeMultiple = facts === 'trade' ? multiple : null;
-
-  const setup = `${side}, ${mode} margin${badgeMultiple === null ? '' : `, ${badgeMultiple} times leverage`}`;
-  // With somewhere to go, the title is the card's link for a screen reader: one element naming the position
-  // and where it leads, activated like a button. Touch needs none of this — the card itself takes the tap.
+  const sideKey = long ? KEY.long : KEY.short;
+  const mark = figures === null ? null : figures.mark;
+  const positionLabel = isolated ? `Position ${position.subaccountIndex}` : 'Cross margin';
+  const setup = `${side}, ${positionLabel}${multiple === null ? '' : `, ${multiple} times leverage`}`;
+  // With somewhere to go, the name is the card's link for a screen reader: one element naming the position
+  // and where it leads, activated like a button. Touch needs none of this; the card itself takes the tap.
   const link = onOpen === undefined ? {} : {
     accessibilityActions: OPEN_ACTIONS,
     accessibilityHint: `Opens the ${position.symbol} market`,
@@ -130,35 +157,36 @@ export function PositionCard({
   };
 
   const card = (
-    <LinearGradient
-      colors={gradients.surfaceRaise.colors}
-      end={{ x: 0.5, y: 1 }}
-      locations={gradients.surfaceRaise.locations}
-      start={{ x: 0.5, y: 0 }}
-      style={styles.card}
-    >
+    <View style={styles.card}>
       <View style={styles.header}>
         <View {...link} style={styles.identity}>
           <MarketLogo size={LOGO} symbol={position.symbol} url={market?.iconUrl ?? ''} />
-          <Text accessibilityRole="header" numberOfLines={1} style={styles.symbol}>{position.symbol}</Text>
-          <View
-            accessibilityLabel={setup}
-            accessible
-            style={[styles.badge, { backgroundColor: long ? colors.depthBid : colors.depthAsk }]}
-          >
-            <Text numberOfLines={1} style={[styles.badgeLabel, { color: long ? colors.positive : colors.negative }]}>
-              {`${side} · ${mode}${badgeMultiple === null ? '' : ` · ${badgeMultiple}×`}`}
-            </Text>
+          <View style={styles.name}>
+            <View style={styles.symbolLine}>
+              <Text accessibilityRole="header" style={styles.symbol}>{position.symbol}</Text>
+              {onOpen === undefined ? null : (
+                <Ionicons color={colors.textMuted} name="chevron-forward" size={CHEVRON} />
+              )}
+            </View>
+            <View accessibilityLabel={setup} accessible style={styles.setupLine}>
+              <View style={[styles.badge, { backgroundColor: sideKey.fill }]}>
+                <Text style={[styles.badgeLabel, { color: sideKey.ink }]}>{isolated ? `${side} · Isolated` : side}</Text>
+              </View>
+              <Text style={styles.multiple}>{multiple === null ? UNAVAILABLE : `${multiple}×`}</Text>
+              {isolated ? <Text style={styles.multiple}>{positionLabel}</Text> : null}
+            </View>
           </View>
-          {onOpen === undefined ? null : (
-            <Ionicons color={colors.textMuted} name="chevron-forward" size={CHEVRON} style={styles.chevron} />
-          )}
         </View>
-        <CloseButton
-          closing={closing}
-          disabled={closeDisabled}
+        <ChunkyButton
+          accessibilityHint="Closes the whole position at market, reduce-only"
+          accessibilityLabel={`Close ${position.symbol} ${position.side}, ${positionLabel}`}
+          disabled={closeDisabled && !closing}
+          hitSlop={CLOSE_HIT_SLOP}
+          label="Close"
+          loading={closing}
           onPress={onClose}
-          spoken={`Close ${position.symbol} ${position.side}`}
+          size="small"
+          variant="red"
         />
       </View>
 
@@ -167,54 +195,72 @@ export function PositionCard({
           rateText === null ? '' : `, ${rateText}${figures?.roeBps === null ? '' : ' on margin'}`
         }`}
         accessible
-        style={styles.pnl}
+        style={styles.result}
       >
-        <Text numberOfLines={1} style={styles.pnlLabel}>{delayed ? 'Unrealized PnL · delayed' : 'Unrealized PnL'}</Text>
-        {/* The figure on its own pill, washed in its direction's colour, straight after the words that name
-            it rather than across the card from them. */}
-        <View style={[styles.pnlBadge, { backgroundColor: WASH[tone] }]}>
-          <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={[styles.pnlValue, { color: INK[tone] }]}>
-            {pnlText}
-          </Text>
-          {rateText === null ? null : (
-            <Text numberOfLines={1} style={[styles.pnlRate, { color: INK[tone] }]}>{rateText}</Text>
-          )}
-        </View>
+        {face === 'flat' ? (
+          <>
+            <RollingText style={[styles.rate, { color: INK[tone] }]} text={rateFigure} />
+            <View style={styles.spacer} />
+            <RollingText style={[styles.pnl, { color: INK[tone] }]} text={pnlText} />
+          </>
+        ) : (
+          <>
+            <DirectionArrow face={face} pulse={rateFigure} />
+            <BalloonFigure size={RATE_SIZE} text={rateFigure} tone={face} />
+            <View style={styles.spacer} />
+            {/* A delayed feed: the dollar figure steps back to plain grey until the price is current. */}
+            {delayed ? (
+              <RollingText style={[styles.pnl, { color: colors.textMuted }]} text={pnlText} />
+            ) : (
+              <BalloonFigure size={PNL_SIZE} text={pnlText} tone={face} />
+            )}
+          </>
+        )}
       </View>
 
-      <View style={styles.grid}>
-        <View style={styles.gridRow}>
-          <Cell label="Size" value={figures === null ? UNAVAILABLE : `${formatAmountWithCommas(figures.size)} ${position.symbol}`} />
-          <Cell label="Value" value={usd(figures === null ? null : figures.notional)} />
-          <Cell label="Margin" spoken="Margin used" value={usd(figures === null ? null : figures.marginUsed)} />
+      {/* Two rows of two: what the trade put up and where it was entered, then where it is now and where
+          it would be liquidated. Each value gets half the card, so long prices never squeeze. */}
+      <View style={styles.tiles}>
+        <View style={styles.tileRow}>
+          <Tile
+            label="Collateral"
+            spoken="Collateral used"
+            value={figures === null || figures.marginUsed === null ? UNAVAILABLE : formatDetailedUsd(figures.marginUsed)}
+          />
+          <Tile label="Entry" spoken="Entry price" value={figures === null ? UNAVAILABLE : formatPositionPrice(figures.entryPrice, places)} />
         </View>
-        <View style={styles.gridRow}>
-          <Cell label="Entry" spoken="Entry price" value={figures === null ? UNAVAILABLE : formatPositionPrice(figures.entryPrice, places)} />
-          <Cell label="Mark" spoken="Mark price" value={figures === null || figures.mark === null ? UNAVAILABLE : formatPositionPrice(figures.mark, places)} />
-          <Cell
+        <View style={styles.tileRow}>
+          <Tile
+            flash={mark}
+            label="Mark"
+            spoken="Mark price"
+            value={mark === null ? UNAVAILABLE : formatPerpPrice(mark)}
+          />
+          <Tile
             label="Liq. price"
             spoken={liquidationSpoken(liquidation)}
             tone={liquidation === null || liquidation.kind !== 'price' ? 'muted' : 'negative'}
             value={liquidationText(liquidation, places)}
           />
         </View>
-        {facts === 'all' ? (
-          <View style={styles.gridRow}>
-            <Cell label="Leverage" value={multiple === null ? UNAVAILABLE : `${multiple}×`} />
-            <Cell label="Opened" value={position.openedAtMs === null ? UNAVAILABLE : openedText(position.openedAtMs)} />
-            <Cell label="Held" spoken="Open for" value={position.openedAtMs === null ? UNAVAILABLE : heldText(position.openedAtMs)} />
-          </View>
-        ) : null}
       </View>
-    </LinearGradient>
+      {editableProtection && editProtection !== null ? (
+        <PositionProtectionRow
+          disabled={closeDisabled}
+          onEdit={() => editProtection(position, { leverage, mark: snapshot?.price ?? null, tickSize: market?.tickSize ?? '' })}
+          places={places}
+          position={position}
+          spoken={`${position.symbol} ${side}, ${positionLabel}`}
+        />
+      ) : null}
+    </View>
   );
 
   if (onOpen === undefined) return card;
 
   // The card gives a little under the finger and opens its market on release. Close keeps its own touch:
-  // the innermost control under a finger takes it, so closing never opens the market too. A sideways
-  // swipe belongs to the row of cards and cancels the tap. Kept out of the accessibility tree, where the
-  // title carries the same action, so every fact and the Close stay readable on their own.
+  // the innermost control under a finger takes it, so closing never opens the market too. Kept out of the
+  // accessibility tree, where the name carries the same action, so every figure and Close stay readable.
   return (
     <PressableScale accessible={false} onPress={onOpen} pressedScale={0.985}>
       {card}
@@ -223,72 +269,104 @@ export function PositionCard({
 }
 
 /**
- * The card's one action, sized to sit in the header rather than across the card. Washed in the loss colour,
- * as the destructive control. While the close is in flight it holds a spinner in the same box, so nothing
- * around it moves.
+ * The trade's direction as a 3D object: `pump` (green, up and right) or `dump` (red, down and right),
+ * never colour alone. Each new figure (`pulse`) nudges it a few points along its direction and lets it
+ * spring back; when the trade turns, the new arrow pops in. Nothing on first paint or under reduce motion.
  */
-function CloseButton({
-  closing,
-  disabled,
-  onPress,
-  spoken,
-}: {
-  readonly closing: boolean;
-  readonly disabled: boolean;
-  readonly onPress: () => void;
-  readonly spoken: string;
-}) {
+function DirectionArrow({ face, pulse }: { readonly face: 'up' | 'down'; readonly pulse: string }) {
+  const reduceMotion = useReducedMotion();
+  const push = useSharedValue(0);
+  const scale = useSharedValue(1);
+  const shown = useRef({ face, pulse });
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = { face, pulse };
+    if (reduceMotion) return;
+    if (before.face !== face) {
+      scale.set(withSequence(
+        withTiming(motion.positionCard.popScale, { duration: motion.positionCard.outMs, easing: Easing.out(Easing.quad) }),
+        withSpring(1, motion.positionCard.pop),
+      ));
+      return;
+    }
+    if (before.pulse === pulse) return;
+    push.set(withSequence(
+      withTiming(1, { duration: motion.positionCard.outMs, easing: Easing.out(Easing.quad) }),
+      withSpring(0, motion.positionCard.settle),
+    ));
+  }, [face, pulse, push, reduceMotion, scale]);
+  const up = face === 'up';
+  const style = useAnimatedStyle(() => {
+    const distance = push.get() * motion.positionCard.nudge;
+    return {
+      transform: [{ translateX: distance }, { translateY: up ? -distance : distance }, { scale: scale.get() }],
+    };
+  });
   return (
-    <PressableScale
-      accessibilityHint="Closes the whole position at market, reduce-only"
-      accessibilityLabel={spoken}
-      accessibilityRole="button"
-      accessibilityState={{ busy: closing, disabled }}
-      disabled={disabled}
-      hitSlop={10}
-      onPress={onPress}
-      style={[styles.close, disabled && !closing && styles.closeIdle]}
-    >
-      {closing ? <IOSLoader color={colors.negative} /> : <Text style={styles.closeLabel}>Close</Text>}
-    </PressableScale>
+    <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={style}>
+      <Icon3D name={up ? 'pump' : 'dump'} size={ARROW} />
+    </Animated.View>
   );
 }
 
-/** One box of the grid: a quiet label over its value, the two read as one statement. */
-function Cell({
+/**
+ * One compact stat on its grey tile: a small label over its figure. Given `flash`, the tile blinks green
+ * or red each time that price moves up or down, and fades back to grey.
+ */
+function Tile({
+  flash,
   label,
   spoken,
   tone = 'plain',
   value,
 }: {
+  readonly flash?: Amount | null;
   readonly label: string;
-  readonly spoken?: string;
+  readonly spoken: string;
   readonly tone?: Tone;
   readonly value: string;
 }) {
   return (
-    <View accessibilityLabel={`${spoken ?? label}: ${value}`} accessible style={styles.cell}>
-      <Text numberOfLines={1} style={styles.cellLabel}>{label}</Text>
-      <Text
-        adjustsFontSizeToFit
-        minimumFontScale={0.7}
-        numberOfLines={1}
-        selectable
-        style={[styles.cellValue, { color: value === UNAVAILABLE ? colors.textMuted : INK[tone] }]}
-      >
+    <View accessibilityLabel={`${spoken}: ${value}`} accessible style={styles.tile}>
+      {flash === undefined ? null : <TickFlash price={flash} />}
+      <Text style={styles.tileLabel}>{label}</Text>
+      <Text selectable style={[styles.tileValue, { color: value === UNAVAILABLE ? colors.textMuted : INK[tone] }]}>
         {value}
       </Text>
     </View>
   );
 }
 
+/** The tile's blink: the move's colour comes in fast and fades out slowly. Opacity only; none on first paint. */
+function TickFlash({ price }: { readonly price: Amount | null }) {
+  const reduceMotion = useReducedMotion();
+  const up = useSharedValue(0);
+  const down = useSharedValue(0);
+  const last = useRef<bigint | null>(price?.baseUnits ?? null);
+  const units = price?.baseUnits ?? null;
+  useEffect(() => {
+    const before = last.current;
+    last.current = units;
+    if (reduceMotion || before === null || units === null || units === before) return;
+    const blink = withSequence(
+      withTiming(1, { duration: motion.positionCard.flashInMs }),
+      withTiming(0, { duration: motion.positionCard.flashOutMs, easing: Easing.out(Easing.quad) }),
+    );
+    (units > before ? up : down).set(blink);
+  }, [down, reduceMotion, units, up]);
+  const upStyle = useAnimatedStyle(() => ({ opacity: up.get() }));
+  const downStyle = useAnimatedStyle(() => ({ opacity: down.get() }));
+  return (
+    <>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: filterKey.green.fill }, upStyle]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: filterKey.red.fill }, downStyle]} />
+    </>
+  );
+}
+
 function amountTone(value: Amount | null): Tone {
   if (value === null || value.baseUnits === 0n) return 'plain';
   return value.baseUnits > 0n ? 'positive' : 'negative';
-}
-
-function usd(value: Amount | null): string {
-  return value === null ? UNAVAILABLE : formatDetailedUsd(value);
 }
 
 function liquidationText(level: LiquidationLevel | null, places: number | null): string {
@@ -302,84 +380,57 @@ function liquidationSpoken(level: LiquidationLevel | null): string {
     : 'Liquidation price';
 }
 
-/** The time alone for a position opened today, the day and the time for one opened before. */
-function openedText(ms: number): string {
-  const opened = new Date(ms);
-  const time = opened.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (opened.toDateString() === new Date().toDateString()) return time;
-  return `${opened.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
-}
-
-/**
- * How long the position has been open, to the minute: `4m`, `2h 15m`, `3d 6h`. Worked out on each render,
- * and the card renders with every price the feed publishes, so it keeps up without a timer of its own.
- */
-function heldText(ms: number): string {
-  const minutes = Math.max(0, Math.floor((Date.now() - ms) / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ${minutes % 60}m`;
-  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
-}
-
 const styles = StyleSheet.create({
+  // A raised white slab, like the neutral raised button: a grey edge round the face and a deeper lip along
+  // its foot (Duolingo's bottom edge), on the grey page with no shadow. 20 in and 20 between the three
+  // blocks, more than inside them, so the card breathes and each block reads as one group.
   card: {
-    overflow: 'hidden',
-    gap: spacing.xs,
-    padding: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    borderRadius: radii.md,
+    gap: spacing.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderBottomWidth: CARD_LIP,
+    borderColor: light.button.neutral.lip,
+    borderRadius: radii.lg,
     borderCurve: 'continuous',
+    backgroundColor: light.sheet,
   },
-  header: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-  identity: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, gap: spacing.xs },
-  symbol: { ...interfaceType.cardTitle, flexShrink: 0, color: colors.textPrimary },
-  badge: { flexShrink: 1, minWidth: 0, paddingHorizontal: spacing.xs, paddingVertical: 1, borderRadius: radii.pill },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  identity: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, gap: spacing.sm },
+  name: { flexShrink: 1, minWidth: 0, gap: spacing.xxs },
+  symbolLine: { flexDirection: 'row', alignItems: 'center', gap: dp(2) },
+  // The name: 17 semibold, 16.9:1 on white.
+  symbol: { ...interfaceType.headline, flexShrink: 1, color: colors.textPrimary },
+  setupLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
+  badge: { paddingHorizontal: spacing.xs, paddingVertical: 1, borderRadius: radii.pill },
   badgeLabel: interfaceType.badge,
-  // Tucked against the badge, never pushed away from it: it says the title goes somewhere.
-  chevron: { flexShrink: 0, marginLeft: -2 },
-  close: {
-    minWidth: 56,
-    height: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colors.depthAsk,
-  },
-  closeIdle: { opacity: 0.4 },
-  closeLabel: { ...interfaceType.badge, color: colors.negative },
-  // One line: the name, then its figure on a pill beside it.
-  pnl: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  pnlLabel: { ...interfaceType.caption, flexShrink: 0, color: colors.textMuted },
-  pnlBadge: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    flexShrink: 1,
-    minWidth: 0,
-    gap: spacing.xxs,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    borderCurve: 'continuous',
-  },
-  pnlValue: { ...interfaceType.figureRounded, flexShrink: 1 },
-  pnlRate: interfaceType.figureRoundedSmall,
-  // Rows of three equal boxes: every box the same width and every row the same height, so the grid is
-  // symmetric whatever the values are.
-  grid: { gap: spacing.xxs },
-  gridRow: { flexDirection: 'row', gap: spacing.xxs },
-  cell: {
+  // 6.0:1 on white.
+  multiple: { ...interfaceType.figureCaption, color: colors.textMuted },
+  // The arrow, the return and the dollar figure on one line, straight on the card.
+  result: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: spacing.sm, rowGap: spacing.xs },
+  // 24 bold tabular, the card's one large figure: 4.9:1 (green) and 5.8:1 (red) on white.
+  rate: interfaceType.figureLarge,
+  spacer: { flexGrow: 1 },
+  pnl: interfaceType.figure,
+  tiles: { gap: spacing.sm },
+  tileRow: { flexDirection: 'row', gap: spacing.sm },
+
+  // Compact grey stats: the light grey (neutral 3) on a thin lip one step deeper (neutral 5), a small label
+  // over its figure, both on the tile's left edge so the three read as one aligned row. No border.
+  tile: {
     flex: 1,
     minWidth: 0,
-    gap: 1,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.sm,
+    overflow: 'hidden',
+    gap: dp(2),
+    paddingVertical: spacing.xs + dp(2),
+    paddingHorizontal: spacing.sm,
+    borderBottomWidth: TILE_LIP,
+    borderBottomColor: neutral[5],
+    borderRadius: radii.sm + dp(2),
     borderCurve: 'continuous',
-    backgroundColor: colors.surface,
+    backgroundColor: neutral[3],
   },
-  cellLabel: { ...interfaceType.fieldLabel, color: colors.textMuted },
-  cellValue: interfaceType.figureCompact,
+  // Inter SemiBold 15 tabular, 15.2:1 on the tile (13.6:1 or more mid-blink); the liquidation price 5.2:1.
+  tileValue: typography.positionStatValue,
+  // Inter Medium 12 in the secondary ink, 7.0:1 on the tile.
+  tileLabel: { ...typography.positionStatLabel, color: colors.textSecondary },
 });

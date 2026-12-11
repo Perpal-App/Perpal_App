@@ -3,6 +3,7 @@ export const GATEWAY_RPC_BATCH_OPERATION = 'rpc.batch';
 export const MAX_GATEWAY_RPC_BATCH_ENTRIES = 10;
 
 export const gatewayHeaders = {
+  clientTraceId: 'x-perpal-client-trace-id',
   idempotencyKey: 'x-perpal-idempotency-key',
   network: 'x-perpal-network',
   nonce: 'x-perpal-nonce',
@@ -20,7 +21,7 @@ export type GatewaySigningInput = {
   readonly timestamp: string;
 };
 
-/** Canonical bytes signed by the anonymous trading key for every gateway call. */
+/** Canonical bytes used to authenticate a gateway request. */
 export function buildGatewaySigningMessage(input: GatewaySigningInput): Uint8Array {
   return new TextEncoder().encode(
     [
@@ -58,39 +59,4 @@ export function hexToBytes(value: string, expectedBytes: number): Uint8Array | n
 
 export function isValidGatewayNonce(value: string): boolean {
   return /^[A-Za-z0-9_-]{16,64}$/u.test(value);
-}
-
-/** Reads the canonical JSON-RPC operation that the gateway will authenticate. */
-export function parseGatewayRpcOperation(body: string): string | null {
-  try {
-    const value = JSON.parse(body) as unknown;
-
-    if (Array.isArray(value)) {
-      if (
-        value.length === 0 ||
-        value.length > MAX_GATEWAY_RPC_BATCH_ENTRIES ||
-        value.some(
-          (entry) =>
-            typeof entry !== 'object' ||
-            entry === null ||
-            Array.isArray(entry) ||
-            typeof (entry as Record<string, unknown>).method !== 'string' ||
-            (entry as Record<string, unknown>).method === '',
-        )
-      ) {
-        return null;
-      }
-
-      return GATEWAY_RPC_BATCH_OPERATION;
-    }
-
-    if (typeof value !== 'object' || value === null) {
-      return null;
-    }
-
-    const method = (value as Record<string, unknown>).method;
-    return typeof method === 'string' && method.length > 0 ? method : null;
-  } catch {
-    return null;
-  }
 }

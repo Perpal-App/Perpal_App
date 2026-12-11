@@ -201,7 +201,10 @@ describe('redactUrl', () => {
 describe('resolveConfig provider secrets', () => {
   const base = {
     SOLANA_CLUSTER: 'mainnet',
-    PERPS_PROVIDERS: 'flash-v2',
+    PERPS_PROVIDERS: 'phoenix',
+    JUPITER_API_ORIGIN: 'https://api.jup.ag',
+    SWAP_ASSET_MINTS: 'USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,SOL:So11111111111111111111111111111111111111112',
+    STABLECOIN_MINTS: 'USDC:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,USDT:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
     PYTH_HERMES_ORIGIN: 'https://hermes.pyth.network',
     PYTH_HISTORY_ORIGIN: 'https://benchmarks.pyth.network',
     PYTH_MARKET_FEEDS:
@@ -228,15 +231,5 @@ describe('resolveConfig provider secrets', () => {
 
   it('rejects when neither provider key is present', () => {
     expect(() => resolveConfig(base)).toThrow(ConfigurationError);
-  });
-
-  it('treats Redis as unconfigured unless both url and token are present', () => {
-    const config = resolveConfig({
-      ...base,
-      ALCHEMY_API_KEY: 'key',
-      UPSTASH_REDIS_REST_URL: 'https://fixture.upstash.example',
-    });
-
-    expect(config.redis).toBeNull();
   });
 });

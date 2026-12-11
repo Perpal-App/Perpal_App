@@ -1,5 +1,7 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
-
+import { PRICE_ALERTS_OPERATION, PRICE_ALERTS_PATH } from '../../../src/integrations/price-alerts/protocol';
+import { PORTFOLIO_DIGEST_OPERATION, PORTFOLIO_DIGEST_PATH } from '../../../src/integrations/solana/portfolioDigestProtocol';
+import { SWAP_EXIT_QUOTE_OPERATION, WALLET_SWAP_QUOTE_OPERATION } from '../../../src/integrations/solana/swapExitQuoteProtocol';
 import {
   ConfigurationError,
   resolveConfig,
@@ -15,11 +17,6 @@ import {
   AllProvidersUnavailableError,
   getProviderRouter,
 } from './providerRouter';
-import {
-  beginIdempotentRequest,
-  finishIdempotentRequest,
-} from './idempotency';
-import { RedisStore } from './redisStore';
 import { authenticateRequest } from './requestAuth';
 import { dispatchRpc } from './rpcDispatch';
 import type { MethodClass } from './rpcAllowlist';
@@ -39,23 +36,32 @@ import {
   JSON_HEADERS,
   logGatewayRequest,
 } from './gatewayResponses';
-import {
-  handleSwapBuildRequest,
-  SWAP_BUILD_PATH,
-} from './swapBuildHandler';
+import { handleSignedAction, signedActionOperation } from './signedActionRouter';
+import { handlePriceAlerts } from './priceAlertsHandler';
+import { handlePortfolioDigest } from './portfolioDigestHandler';
+import { PRICE_ALERTS_OBJECT } from './priceAlertsState';
 
 const MAX_RPC_BODY_BYTES = 256 * 1024;
 const MAX_TELEMETRY_BODY_BYTES = 16 * 1024;
-const MAX_SWAP_BODY_BYTES = 4 * 1024;
+const MAX_ACTION_BODY_BYTES = 4 * 1024;
+const MAX_ALERT_BODY_BYTES = 24 * 1024;
+
+export { GatewayRequestState } from './requestState';
+export { PriceAlertsState } from './priceAlertsState';
 
 export default {
+  async scheduled(_controller: ScheduledController, env: WorkerEnv): Promise<void> {
+    await env.PRICE_ALERTS?.getByName(PRICE_ALERTS_OBJECT).tick();
+  },
   async fetch(
     request: Request,
     env: WorkerEnv,
     context: { readonly waitUntil: (promise: Promise<unknown>) => void },
   ): Promise<Response> {
     const started = performance.now();
+    const receivedAtMs = Date.now();
     const traceId = crypto.randomUUID();
+    const clientTraceId = request.headers.get(gatewayHeaders.clientTraceId);
     const url = new URL(request.url);
     let allowedOrigins: readonly string[] = [];
 
@@ -76,11 +82,14 @@ export default {
       response.headers.set('x-perpal-trace-id', traceId);
       logGatewayRequest({
         traceId,
+        ...(clientTraceId !== null && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(clientTraceId)
+          ? { clientTraceId } : {}),
         route: url.pathname,
         operation,
         outcome,
         status: response.status,
         durationMs: Math.round(total),
+        serverTiming: serverTiming(timings),
       });
       return response;
     };
@@ -166,7 +175,9 @@ export default {
       );
     }
 
-    if (!['/v1/rpc', '/v1/telemetry', SWAP_BUILD_PATH].includes(url.pathname)) {
+    const actionOperation = url.pathname === PRICE_ALERTS_PATH ? PRICE_ALERTS_OPERATION
+      : url.pathname === PORTFOLIO_DIGEST_PATH ? PORTFOLIO_DIGEST_OPERATION : signedActionOperation(url.pathname);
+    if (actionOperation === undefined && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
       return complete(
         errorResponse(404, 'not_found', 'Unknown route.', traceId),
         'rejected',
@@ -183,7 +194,7 @@ export default {
     }
 
     if (
-      config.redis === null ||
+      env.REQUEST_STATE === undefined ||
       env.RATE_LIMITER === undefined ||
       env.GLOBAL_RATE_LIMITER === undefined
     ) {
@@ -204,8 +215,10 @@ export default {
       request,
       url.pathname === '/v1/rpc'
         ? MAX_RPC_BODY_BYTES
-        : url.pathname === SWAP_BUILD_PATH
-          ? MAX_SWAP_BODY_BYTES
+        : actionOperation === PRICE_ALERTS_OPERATION
+          ? MAX_ALERT_BODY_BYTES
+          : actionOperation !== undefined
+          ? MAX_ACTION_BODY_BYTES
           : MAX_TELEMETRY_BODY_BYTES,
     );
 
@@ -249,48 +262,46 @@ export default {
       if (validation.batchRequests !== null) {
         batchRequests = validation.batchRequests;
       }
-    } else if (url.pathname === SWAP_BUILD_PATH) {
-      operation = 'swap.build';
     } else {
-      operation = 'telemetry.write';
+      operation = actionOperation ?? 'telemetry.write';
     }
 
-    const redis = new RedisStore(config.redis);
     const authStarted = performance.now();
+    const isSwapRead = actionOperation === WALLET_SWAP_QUOTE_OPERATION ||
+      actionOperation === SWAP_EXIT_QUOTE_OPERATION || actionOperation === 'swap.build';
+    const cancelable = isSwapRead || actionOperation === PORTFOLIO_DIGEST_OPERATION;
+    const authStages: Record<string, number> = {};
     const auth = await authenticateRequest({
       body: bodyResult.body,
       cluster: config.cluster,
       nowMs: Date.now(),
       operation,
       request,
-      redis,
+      timings: authStages,
+      ...(cancelable || methodClass !== null && methodClass !== 'write' ? { signal: request.signal } : {}),
+      ...(methodClass === 'write' ? { idempotent: true } : {}),
+      security: {
+        state: env.REQUEST_STATE,
+        rateLimiter: env.RATE_LIMITER,
+        globalRateLimiter: env.GLOBAL_RATE_LIMITER,
+      },
     });
     const authDuration = performance.now() - authStarted;
 
     if (!auth.ok) {
       return complete(
-        errorResponse(auth.status, auth.code, 'Request authorization failed.', traceId),
+        errorResponse(
+          auth.status,
+          auth.code,
+          auth.code === 'state_unavailable' ? 'Gateway security state is unavailable.'
+            : auth.code === 'rate_limited' ? 'Too many requests.'
+              : auth.code === 'request_cancelled' ? (isSwapRead ? 'Swap request cancelled.' : 'Request cancelled.')
+                : 'Request authorization failed.',
+          traceId,
+        ),
         'rejected',
         operation,
-        { auth: authDuration },
-      );
-    }
-
-    const [rateLimit, globalRateLimit] = await Promise.all([
-      env.RATE_LIMITER.limit({
-        key: `${config.cluster}:${auth.actorHash}:${url.pathname}`,
-      }),
-      env.GLOBAL_RATE_LIMITER.limit({
-        key: `${config.cluster}:${url.pathname}`,
-      }),
-    ]);
-
-    if (!rateLimit.success || !globalRateLimit.success) {
-      return complete(
-        errorResponse(429, 'rate_limited', 'Too many requests.', traceId),
-        'rejected',
-        operation,
-        { auth: authDuration },
+        { auth: authDuration, ...authStages },
       );
     }
 
@@ -305,30 +316,31 @@ export default {
       });
     }
 
-    if (url.pathname === SWAP_BUILD_PATH) {
-      if (config.jupiter === null) {
-        return complete(
-          errorResponse(
-            503,
-            'swap_unavailable',
-                'Token swap is unavailable.',
-            traceId,
-          ),
-          'error',
-          operation,
-          { auth: authDuration },
-        );
+    if (actionOperation !== undefined) {
+      if (actionOperation === PORTFOLIO_DIGEST_OPERATION) {
+        const result = await handlePortfolioDigest({
+          config, env, payload: bodyResult.payload, signal: request.signal, traceId, state: auth.state, bodyHash: auth.bodyHash,
+          waitUntil: (promise) => context.waitUntil(promise),
+        });
+        return complete(result.response, result.outcome, operation, {
+          auth: authDuration, ...authStages,
+          ...(result.upstreamMs === undefined ? {} : { upstream: result.upstreamMs }),
+        });
       }
-      const result = await handleSwapBuildRequest({
-        config: config.jupiter,
-        payload: bodyResult.payload,
-        traceId,
-      });
+      const result = actionOperation === PRICE_ALERTS_OPERATION
+        ? { ...await handlePriceAlerts({
+            env, payload: bodyResult.payload, traceId, owner: auth.actorHash, bodyHash: auth.bodyHash,
+            key: request.headers.get(gatewayHeaders.idempotencyKey),
+          }), upstreamMs: undefined }
+        : await handleSignedAction({ operation: actionOperation, config, payload: bodyResult.payload,
+            signal: request.signal, traceId,
+            ...(actionOperation === WALLET_SWAP_QUOTE_OPERATION
+              ? { quoteClockOffsetMs: Number(request.headers.get(gatewayHeaders.timestamp)) - receivedAtMs }
+              : {}) });
       return complete(result.response, result.outcome, operation, {
         auth: authDuration,
-        ...(result.upstreamMs === undefined
-          ? {}
-          : { upstream: result.upstreamMs }),
+        ...authStages,
+        ...(result.upstreamMs === undefined ? {} : { upstream: result.upstreamMs }),
       });
     }
 
@@ -340,83 +352,31 @@ export default {
       );
     }
 
-    let idempotencyStorageKey: string | null = null;
-
+    const idempotency = auth.idempotency;
+    const requestTimings = { auth: authDuration, ...authStages };
     if (methodClass === 'write') {
-      try {
-        const idempotency = await beginIdempotentRequest({
-          actorHash: auth.actorHash,
-          bodyHash: auth.bodyHash,
-          cluster: config.cluster,
-          key: request.headers.get(gatewayHeaders.idempotencyKey),
-          redis,
-        });
-
-        if (idempotency.status === 'invalid-key') {
-          return complete(
-            errorResponse(
-              400,
-              'idempotency_key_required',
-              'A valid idempotency key is required for state-changing requests.',
-              traceId,
-            ),
-            'rejected',
-            operation,
-            { auth: authDuration },
-          );
-        }
-
-        if (idempotency.status === 'conflict') {
-          return complete(
-            errorResponse(
-              409,
-              'idempotency_conflict',
-              'Idempotency key was already used for another request.',
-              traceId,
-            ),
-            'rejected',
-            operation,
-          );
-        }
-
-        if (idempotency.status === 'in-flight') {
-          return complete(
-            errorResponse(409, 'request_in_flight', 'Request is already in flight.', traceId),
-            'rejected',
-            operation,
-          );
-        }
-
-        if (idempotency.status === 'replay') {
-          const response = new Response(idempotency.record.responseBody, {
-              status: 200,
-              headers: {
-                ...JSON_HEADERS,
-                'x-perpal-idempotency': 'replayed',
-                'x-perpal-provider': idempotency.record.provider,
-                'x-perpal-routing': idempotency.record.routing,
-              },
-            });
-          return complete(
-            response,
-            'replayed',
-            operation,
-            { auth: authDuration },
-          );
-        }
-
-        idempotencyStorageKey = idempotency.storageKey;
-      } catch {
-        return complete(
-          errorResponse(503, 'state_unavailable', 'Request state is unavailable.', traceId),
-          'error',
-          operation,
-        );
+      if (idempotency?.status === 'replay') {
+        const record = idempotency.record;
+        return complete(new Response(record.responseBody, { headers: {
+          ...JSON_HEADERS, 'x-perpal-idempotency': 'replayed',
+          'x-perpal-provider': record.provider, 'x-perpal-routing': record.routing,
+        } }), 'replayed', operation, requestTimings);
+      }
+      if (idempotency?.status !== 'new') {
+        const status = idempotency?.status;
+        const code = status === 'conflict' ? 'idempotency_conflict'
+          : status === 'in-flight' ? 'request_in_flight' : 'idempotency_key_required';
+        const message = status === 'conflict' ? 'Idempotency key was already used for another request.'
+          : status === 'in-flight' ? 'Request is already in flight.'
+            : 'A valid idempotency key is required for state-changing requests.';
+        return complete(errorResponse(status === 'conflict' || status === 'in-flight' ? 409 : 400,
+          code, message, traceId), 'rejected', operation, requestTimings);
       }
     }
 
     const upstreamStarted = performance.now();
     const activeRouter = getProviderRouter(config.providers);
+    let upstreamMs: number | undefined;
 
     try {
       const result = await dispatchRpc(
@@ -424,42 +384,38 @@ export default {
         bodyResult.body,
         methodClass,
         batchRequests,
+        request.signal,
       );
-      const responseBody = await result.response.text();
-
-      if (idempotencyStorageKey !== null) {
-        await finishIdempotentRequest(
-          redis,
-          idempotencyStorageKey,
-          auth.bodyHash,
-          responseBody,
-          result,
-        );
+      upstreamMs = performance.now() - upstreamStarted;
+      const persistStarted = performance.now();
+      if (idempotency?.status === 'new') {
+        await auth.state.finishWrite(idempotency.storageKey, idempotency.lease, auth.bodyHash, {
+          state: 'done', bodyHash: auth.bodyHash, responseBody: await result.response.clone().text(),
+          provider: result.provider.id, routing: result.routing,
+          ...(result.writeOutcome === undefined ? {} : { writeOutcome: result.writeOutcome }),
+        });
       }
 
-      const response = new Response(responseBody, {
+      const response = new Response(result.response.body, {
         status: 200,
         headers: {
           ...JSON_HEADERS,
           'x-perpal-provider': result.provider.id,
           'x-perpal-routing': result.routing,
-          ...(idempotencyStorageKey !== null
+          ...(idempotency?.status === 'new'
             ? { 'x-perpal-idempotency': 'stored' }
             : {}),
         },
       });
 
-      return complete(response, 'ok', operation, {
-        auth: authDuration,
-        upstream: performance.now() - upstreamStarted,
+      return complete(response, result.writeOutcome === 'rejected' ? 'rejected' : 'ok', operation, {
+        ...requestTimings, upstream: upstreamMs,
+        ...(idempotency?.status === 'new' ? { 'write-result': performance.now() - persistStarted } : {}),
       });
     } catch (cause) {
-      if (idempotencyStorageKey !== null) {
-        try {
-          await redis.delete(idempotencyStorageKey);
-        } catch {
-          // Pending reservation expires after two minutes; never mask the RPC error.
-        }
+      if (idempotency?.status === 'new' && upstreamMs === undefined) {
+        // Keep the intent bound to the key even if every provider lost its acknowledgement.
+        await auth.state.finishWrite(idempotency.storageKey, idempotency.lease, auth.bodyHash).catch(() => undefined);
       }
 
       return complete(
@@ -478,8 +434,8 @@ export default {
         'error',
         operation,
         {
-          auth: authDuration,
-          upstream: performance.now() - upstreamStarted,
+          ...requestTimings,
+          upstream: upstreamMs ?? performance.now() - upstreamStarted,
         },
       );
     }

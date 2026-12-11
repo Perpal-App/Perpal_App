@@ -1,31 +1,47 @@
+import { dp } from './density';
+
 /**
  * Held as constants because the loss and gain hues do double duty: they are the price
  * colours, and they are also the two ends of the sentiment scale below. Naming them once
  * keeps a red on a falling price and a red on an extreme-fear reading the same red.
  */
-const NEGATIVE = '#EF6262';
-const POSITIVE = '#4ADE80';
+const NEGATIVE = '#C2272D';
+const POSITIVE = '#137738';
 
+/**
+ * Semantic colours, light theme. Values come from the scales in `./palette` (neutral and violet at
+ * hue 293; the neutrals carry a trace of that hue, OKLCH chroma 0.003–0.010, at the lightness of the
+ * flat greys they replaced). Text on `background`/`surface`: textPrimary 16.8:1, textSecondary 5.9:1, textMuted 4.8:1.
+ * Price colours are the darker light-theme green and red (positive 4.9:1, negative 5.8:1 on white).
+ */
 export const colors = {
-  background: '#07060B',
-  surface: '#101116',
-  surfaceElevated: '#171820',
+  /**
+   * The page: a bright, neutral off-white with no violet in it, so white reads as white and the brand
+   * colour lives only in the things that carry it. The light-mode grouped page iOS sets white cards on.
+   * White cards stay distinct on it (1.10:1, iOS's own step) by their edge and their 24+ corners; text
+   * holds: textSecondary 7.1:1, textMuted 5.4:1, link 6.0:1, loss 5.2:1. Was #F3F2F8, which read lavender.
+   */
+  background: '#F4F4F5',
+  surface: '#F8F8FA',
+  surfaceElevated: '#E6E5EA',
   /**
    * A secondary control's fill on a surface that is already raised — a dialog, a sheet: one step above
    * `surfaceElevated`, so it reads as a raised object beside a lit one rather than as a hole cut in it.
    */
-  controlFill: '#262733',
+  controlFill: '#E1E0E5',
 
-  backgroundTinted: '#0C0916',
-  surfaceTinted: '#15121D',
-  border: '#292A35',
-  borderStrong: '#3A3B48',
-  textPrimary: '#FFFFFF',
-  textSecondary: '#BDB8CC',
-  textMuted: '#8B8798',
-  accent: '#8B5CF6',
-  accentPressed: '#7447E8',
-  accentSoft: '#C4B5FD',
+  backgroundTinted: '#EAEAED',
+  surfaceTinted: '#F2F2F5',
+  border: '#DCDBE0',
+  borderStrong: '#C4C3C9',
+  textPrimary: '#1D1C21',
+  textSecondary: '#525157',
+  textMuted: '#636268',
+  accent: '#7F45EC',
+  accentPressed: '#7034D8',
+  accentSoft: '#6D3DCA',
+  /** Splash and first-frame backdrop: the mascot's lavender, matching the system splash. */
+  launchBackdrop: '#A78BFA',
   positive: POSITIVE,
   negative: NEGATIVE,
   /**
@@ -38,7 +54,7 @@ export const colors = {
    * order buttons get their edge from a specular along the top and a halo outside — see
    * `ActionButton`.
    */
-  accentEdge: '#6D28D9',
+  accentEdge: '#592BAB',
 
 
   /**
@@ -52,10 +68,10 @@ export const colors = {
    * The bar carries more alpha than the row because it is a solid block with its own
    * label rather than a wash behind live numbers.
    */
-  depthBid: 'rgba(74, 222, 128, 0.15)',
-  depthAsk: 'rgba(239, 98, 98, 0.15)',
-  depthBidStrong: 'rgba(74, 222, 128, 0.24)',
-  depthAskStrong: 'rgba(239, 98, 98, 0.22)',
+  depthBid: 'rgba(0, 130, 58, 0.12)',
+  depthAsk: 'rgba(194, 39, 45, 0.12)',
+  depthBidStrong: 'rgba(0, 130, 58, 0.2)',
+  depthAskStrong: 'rgba(194, 39, 45, 0.18)',
 
   /**
    * Fear and Greed bands, extreme fear through extreme greed.
@@ -74,7 +90,7 @@ export const colors = {
 
   onAccent: '#FFFFFF',
   onLight: '#111116',
-  lightAction: '#F5F3FA',
+  lightAction: '#E6E6E6',
   scrim: '#050509',
 
   // Onboarding backdrop ramp: black -> indigo -> violet -> off-white bloom.
@@ -86,23 +102,23 @@ export const colors = {
   bloomCore: '#F4ECFA',
 
   // Hairline strokes for the cropped arcs.
-  hairline: '#FFFFFF',
+  hairline: '#1D1D1D',
 
   // Dark circular action that sits on top of the bloom.
-  darkAction: '#08070C',
+  darkAction: '#1D1D1D',
 
   // Translucent action surfaces.
-  glassTextShadow: 'rgba(40, 8, 72, 0.7)',
+  glassTextShadow: 'rgba(29, 29, 29, 0.25)',
   /**
    * Edge for glass surfaces. Tinted with the violet ramp rather than plain
    * white, so it defines the rim without drawing a hard outline around it.
    */
-  glassEdge: 'rgba(196, 181, 253, 0.32)',
+  glassEdge: '#D2D2D2',
 
   /** Floating tab-bar tint, rim, selected pill, and selected glyph. */
-  glassTint: 'rgba(10, 10, 12, 0.55)',
-  glassRim: 'rgba(196, 181, 253, 0.14)',
-  glassHighlight: 'rgba(75, 47, 168, 0.34)',
+  glassTint: 'rgba(248, 248, 248, 0.86)',
+  glassRim: '#DCDCDC',
+  glassHighlight: '#EBE8FE',
   /** Chip fill on a violet panel. Lighter and denser than `glassHighlight`, which sank into it. */
   /**
    * Contact shadow under a raised control.
@@ -112,20 +128,25 @@ export const colors = {
    * close — a wide, soft, offset shadow is what makes a control read as hovering, where a short one
    * directly beneath it reads as seated on the surface.
    */
-  raisedHalo: 'rgba(5, 5, 9, 0.55)',
-  glassSelected: '#C4B5FD',
+  raisedHalo: 'rgba(29, 29, 29, 0.16)',
+  glassSelected: '#6D3DCA',
 } as const;
 
+/**
+ * Spacing and radii are designed at the reference phone width and drawn at this device's density
+ * (`./density`): on a narrower phone every step shrinks by the same ratio as the type, so a screen keeps
+ * its proportions instead of its margins eating a smaller screen.
+ */
 export const spacing = {
-  xxs: 4,
-  xs: 8,
-  sm: 12,
-  md: 16,
-  lg: 20,
-  xl: 24,
-  xxl: 32,
-  xxxl: 40,
-  jumbo: 56,
+  xxs: dp(4),
+  xs: dp(8),
+  sm: dp(12),
+  md: dp(16),
+  lg: dp(20),
+  xl: dp(24),
+  xxl: dp(32),
+  xxxl: dp(40),
+  jumbo: dp(56),
 } as const;
 
 export const radii = {
@@ -134,11 +155,11 @@ export const radii = {
    * Enough to take the hard point off a corner, not enough to read as a pill —
    * at these heights a larger radius starts to curve the whole edge.
    */
-  xs: 4,
-  sm: 10,
-  md: 16,
-  lg: 24,
-  panel: 32,
+  xs: dp(4),
+  sm: dp(10),
+  md: dp(16),
+  lg: dp(24),
+  panel: dp(32),
   pill: 999,
 } as const;
 
@@ -149,6 +170,7 @@ export const radii = {
  */
 export { fonts, typography, type FontFace } from './fonts';
 export { interfaceType } from './interfaceType';
+export { dp, FONT_SCALE_CAP, sp, textCap, uiScale } from './density';
 
 /**
  * Full-screen onboarding gradients.
@@ -172,31 +194,11 @@ export const gradients = {
     locations: [0, 0.38, 0.49, 0.6, 0.71, 0.82, 0.92, 1],
   },
   /**
-   * Ambience for the reader's own screens — home and profile: a violet rise behind the header
-   * that has resolved into the page by the time the content below it starts.
-   *
-   * The onboarding field could not be reused as-is even though this is the same idea — that ramp
-   * blooms to near-white at the bottom of the screen, which is a hero treatment and would put
-   * the markets list on white. This one runs the other way and stops: brightest at the top where
-   * the identity and the balance sit, `background` from a little past halfway down, so everything
-   * that scrolls past reads against the same surface it always did.
-   */
-  ambientField: {
-    colors: ['#3E2C86', '#261B56', '#120D28', '#07060B'],
-    locations: [0, 0.26, 0.58, 1],
-  },
-  /**
-   * Profile header panel: the ambient field's own light, in a smaller room.
-   *
-   * The first two stops are the home backdrop's, unchanged, because this has to read as the
-   * same gradient. What differs is where it ends: the backdrop runs all the way down to
-   * `background` because it covers a whole screen and everything below the header has to sit on
-   * the page. This one completes inside a panel a couple of hundred points tall, so it stops at
-   * a deep violet instead — the panel keeps a visible bottom edge for the avatar to straddle,
-   * which a ramp that resolved to the page colour would not have.
+   * Profile header panel: a violet ramp that stops at a deep violet, so the panel keeps a visible
+   * bottom edge for the avatar to straddle. (It once matched the home backdrop, now removed.)
    */
   profilePanel: {
-    colors: ['#3E2C86', '#261B56', '#191138'],
+    colors: ['#EBE8FE', '#E2DDFF', '#D7CFFF'],
     locations: [0, 0.55, 1],
   },
   /**
@@ -245,7 +247,7 @@ export const gradients = {
    * row of a table it stops reading as a surface and starts reading as stripes.
    */
   surfaceRaise: {
-    colors: ['#191A22', '#0E0F14'],
+    colors: ['#F8F8F8', '#F0F0F0'],
     locations: [0, 1],
   },
   /**
@@ -262,7 +264,7 @@ export const gradients = {
    * `ActionButton` no longer uses these as ramps — it takes the middle stop as a solid fill and models it
    * with `actionSheen` and `actionShade`, because a gradient whose stop count changes at runtime is one
    * `expo-linear-gradient` can leave drawing nothing. They remain the ramp for controls whose material
-   * never changes: `RaisedChip`, `GlassButton`, and the market detail header's back button.
+   * never changes, such as the market detail header's back button.
    */
   longAction: {
     colors: ['#6BEDA6', '#23BA6E', '#2FC77B'],
@@ -296,7 +298,7 @@ export const gradients = {
   shimmer: {
     colors: [
       'rgba(255, 255, 255, 0)',
-      'rgba(255, 255, 255, 0.07)',
+      'rgba(255, 255, 255, 0.7)',
       'rgba(255, 255, 255, 0)',
     ],
     locations: [0, 0.5, 1],
@@ -319,22 +321,6 @@ export const gradients = {
   cardSheen: {
     colors: ['rgba(255, 255, 255, 0.07)', 'rgba(255, 255, 255, 0)'],
     locations: [0, 0.55],
-  },
-  /**
-   * Gloss down a meter tick. Strong at the top, almost gone by the middle, so a tick reads
-   * as a rounded bar catching light from above rather than as a flat swatch of colour.
-   *
-   * White rather than a lightened version of each tick, so one gradient serves every colour
-   * the scale can take and the highlight keeps the same strength across all of them instead
-   * of drifting with the hue underneath.
-   */
-  meterGloss: {
-    colors: [
-      'rgba(255, 255, 255, 0.34)',
-      'rgba(255, 255, 255, 0.08)',
-      'rgba(255, 255, 255, 0)',
-    ],
-    locations: [0, 0.45, 1],
   },
   /**
    * The light on a raised action, and the shade under it — laid over a solid fill rather than built
@@ -395,12 +381,20 @@ export const gradients = {
    */
   chromeScrim: {
     colors: [
-      'rgba(5, 5, 9, 0.7)',
-      'rgba(5, 5, 9, 0.32)',
-      'rgba(5, 5, 9, 0.08)',
-      'rgba(5, 5, 9, 0)',
+      'rgba(238, 238, 238, 0.92)',
+      'rgba(238, 238, 238, 0.6)',
+      'rgba(238, 238, 238, 0.2)',
+      'rgba(238, 238, 238, 0)',
     ],
     locations: [0, 0.42, 0.68, 0.88],
+  },
+  /**
+   * The page colour (`colors.background`, #F4F4F5) under the status bar, fading out just below it: the
+   * feather on the screen's top edge, so content scrolling up softens away instead of meeting a hard line.
+   */
+  topEdge: {
+    colors: ['rgba(244, 244, 245, 0.9)', 'rgba(244, 244, 245, 0.62)', 'rgba(244, 244, 245, 0)'],
+    locations: [0, 0.6, 1],
   },
 } as const;
 
@@ -411,10 +405,18 @@ export const layout = {
    * margin rather than from the type or the data.
    */
   screenPaddingCompact: spacing.sm,
-  /** Width under which a screen switches to the compact gutter. */
+  /**
+   * Gutter for the money screens (Portfolio, History): cards and lists run close to the edge so the
+   * figures get the width, with every block on the same 16pt line.
+   */
+  screenPaddingDense: spacing.md,
+  /** Width under which a screen switches to the compact gutter: a real window width, never scaled. */
   compactWidth: 360,
+  /** A column cap for wide windows, where the density is 1. */
   maxContentWidth: 520,
+  /** A physical touch size: never scaled with the density. */
   minTouchTarget: 48,
 } as const;
 
 export { motion } from './motion';
+export { light, mascotLavender, neutral, violet } from './palette';

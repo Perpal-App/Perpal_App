@@ -35,6 +35,23 @@ export async function readVerifiedStablecoinSwapLookupTables(input: {
   readonly signer: GatewayRequestSigner;
 }): Promise<readonly AddressLookupTableAccount[]> {
   const expected = parseMappings(input.mappings);
+  return readLookupTables(input, expected);
+}
+
+export function readTrustedLookupTableAccounts(input: {
+  readonly addresses: readonly string[];
+  readonly rpcUrl: string;
+  readonly signal?: AbortSignal;
+  readonly signer: GatewayRequestSigner;
+}) {
+  if (input.addresses.length > MAX_LOOKUP_TABLES) reject();
+  return readLookupTables(input, input.addresses.map((address) => ({ key: new PublicKey(address) })));
+}
+
+async function readLookupTables(
+  input: { readonly rpcUrl: string; readonly signal?: AbortSignal; readonly signer: GatewayRequestSigner },
+  expected: readonly { readonly key: PublicKey; readonly addresses?: readonly PublicKey[] }[],
+): Promise<readonly AddressLookupTableAccount[]> {
   if (expected.length === 0) return [];
 
   const response = await signedSolanaRpc<{
@@ -69,10 +86,10 @@ export async function readVerifiedStablecoinSwapLookupTables(input: {
       const table = new AddressLookupTableAccount({ key: mapping.key, state });
       if (
         !table.isActive() ||
-        state.addresses.length !== mapping.addresses.length ||
-        state.addresses.some(
-          (address, addressIndex) => !address.equals(mapping.addresses[addressIndex]!),
-        )
+        (mapping.addresses !== undefined && (
+          state.addresses.length !== mapping.addresses.length ||
+          state.addresses.some((address, addressIndex) => !address.equals(mapping.addresses![addressIndex]!))
+        ))
       ) {
         reject();
       }

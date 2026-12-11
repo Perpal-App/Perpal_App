@@ -3,8 +3,9 @@ import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { Button } from '@/components/ui/Button';
-import { colors, fonts, spacing, typography } from '@/theme/tokens';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { light, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 // dotLottie brand success animation (registered as a Metro asset in
 // metro.config.js). It is already in the brand purple, so no tint is applied.
@@ -26,7 +27,7 @@ const successAnimation = require('../../../assets/lotties/success-purple.lottie'
  * at `132 * 3` renders the badge at 3x its original size for any amount of
  * padding, while the sheet stays short enough to keep the button in view.
  */
-const ANIMATION_BOX = 170;
+const ANIMATION_BOX = dp(170);
 const ANIMATION_SCALE = (132 * 3) / ANIMATION_BOX;
 
 type SuccessViewProps = {
@@ -37,8 +38,11 @@ type SuccessViewProps = {
 };
 
 /**
- * Success confirmation: the brand Lottie plays once above a short title,
- * message, and a single action. Sized to drop into a bottom-sheet card.
+ * Success confirmation for a light surface: the brand Lottie plays once above a bold title, one
+ * line of secondary text, and the raised brand action. Sized to drop into a bottom sheet.
+ *
+ * Type follows the sign-in screen: the title in the Poppins welcome style, the message in the
+ * shared body style in the secondary colour (5.93:1 on white), the action in bold capitals.
  *
  * Under reduce motion the animation is pinned to its final frame (the completed
  * check) rather than playing, so the state is still conveyed without movement.
@@ -75,7 +79,7 @@ export function SuccessView({
       {message ? <Text style={styles.message}>{message}</Text> : null}
 
       <View style={styles.action}>
-        <Button label={actionLabel} onPress={onAction} />
+        <ChunkyButton label={actionLabel} onPress={onAction} />
       </View>
     </View>
   );
@@ -90,21 +94,18 @@ const styles = StyleSheet.create({
     height: ANIMATION_BOX,
     transform: [{ scale: ANIMATION_SCALE }],
   },
+  // A bundled face with no `fontWeight` from a system style: mixing the two made Android measure
+  // one font and draw the other, which cut the last word off the title.
   title: {
-    ...typography.heading,
-    fontFamily: fonts.bold,
-    marginTop: spacing.sm,
-    color: colors.onLight,
+    ...typography.welcome,
+    marginTop: spacing.md,
+    color: light.text,
     textAlign: 'center',
   },
   message: {
     ...typography.body,
-    marginTop: spacing.xs,
-    // The palette has no dedicated light-surface secondary ink; dropping the
-    // near-black `onLight` to 0.6 keeps it above the AA contrast floor on the
-    // light card while still reading as secondary. No new colour token added.
-    color: colors.onLight,
-    opacity: 0.6,
+    marginTop: spacing.xxs,
+    color: light.textSecondary,
     textAlign: 'center',
   },
   action: {

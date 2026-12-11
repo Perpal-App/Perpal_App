@@ -1,51 +1,99 @@
-import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { EmptyResult } from '@/components/feedback/EmptyResult';
 import { AppScreen } from '@/components/layout/AppScreen';
+import { useContentGutter } from '@/components/layout/useContentGutter';
 import { SearchField } from '@/components/ui/SearchField';
 import { readAppConfig } from '@/config/appConfig';
 import {
-  MarketTableHeader,
   MarketTableRow,
   MarketTableSkeletonRow,
   type MarketTableEntry,
 } from '@/features/trade/components/MarketTable';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
-import { formatPacificaRatePercent } from '@/integrations/perps/pacifica/pacificaMarketData';
-import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/GlassTabBar';
-import { useMinimizeOnScroll } from '@/navigation/tabs/minimizeState';
+import { MarketFilters, type MarketFilter } from '@/features/trade/components/MarketFilters';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
+import { formatPhoenixRatePercent } from '@/integrations/perps/phoenix/phoenixMarketData';
+import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
+import { showAppProgressToast, showAppToast } from '@/storage/appToast';
+import {
+  readMarketBookmarks,
+  subscribeMarketBookmarks,
+  toggleMarketBookmark,
+} from '@/storage/marketBookmarks';
+import { usePageScrollHandler } from '@/navigation/tabs/pageScrollState';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 export function TradeScreen() {
   const router = useRouter();
   const config = readAppConfig();
   const [query, setQuery] = useState('');
-  const onScroll = useMinimizeOnScroll();
+  const [filter, setFilter] = useState<MarketFilter>('all');
+  // The same favourites as Home's bookmarks: one list, saved on the device.
+  const bookmarks = useSyncExternalStore(subscribeMarketBookmarks, readMarketBookmarks, readMarketBookmarks);
+  const favorites = useMemo(() => new Set(bookmarks), [bookmarks]);
+  const onScroll = usePageScrollHandler();
   const compact = useWindowDimensions().width < layout.compactWidth;
-  const pacifica = usePacificaMarkets(
-    config.ok ? config.value.perps.pacificaApiOrigin : '',
-    config.ok ? config.value.perps.pacificaAssetOrigin : '',
-    config.ok ? config.value.perps.pacificaWsOrigin : '',
+  // One edge for the whole screen: the title, the search, the filters and every card sit on the same
+  // content gutter (about 4% of the width, 12–20), so the cards never run to the glass while the
+  // controls above them sit far in.
+  const gutter = useContentGutter();
+  const phoenix = usePhoenixMarkets(
+    config.ok ? config.value.perps.phoenixApiOrigin : '',
+    config.ok ? config.value.perps.phoenixAssetOrigin : '',
+    config.ok ? config.value.perps.phoenixWsOrigin : '',
   );
   const entries = useMemo<readonly MarketTableEntry[]>(
     () => {
       const rows = joinMarkets(
-        pacifica.markets,
-        pacifica.snapshots,
+        phoenix.markets,
+        phoenix.snapshots,
         query,
-        (snapshot) => `Next ${formatPacificaRatePercent(snapshot.nextFundingRate)}`,
+        (snapshot) => `Funding ${formatPhoenixRatePercent(snapshot.fundingRate)}`,
       );
+      if (filter === 'favorites') return rows.filter((row) => favorites.has(row.market.venueRef));
+      if (filter !== 'all') {
+        // One side of the market, biggest move first.
+        const sign = filter === 'gainers' ? 1 : -1;
+        return rows
+          .filter((row) => (moveOf(row) ?? 0) * sign > 0)
+          .sort((left, right) => ((moveOf(right) ?? 0) - (moveOf(left) ?? 0)) * sign);
+      }
       return rows.sort((left, right) => {
         const leftVolume = left.venue?.volume24h?.baseUnits ?? -1n;
         const rightVolume = right.venue?.volume24h?.baseUnits ?? -1n;
         return leftVolume === rightVolume ? 0 : leftVolume > rightVolume ? -1 : 1;
       });
     },
-    [pacifica.markets, pacifica.snapshots, query],
+    [favorites, filter, phoenix.markets, phoenix.snapshots, query],
   );
-  const venueStatus = pacifica.status;
+  // Counts for the filter badges, over the whole venue rather than the search.
+  const counts = useMemo<Partial<Record<MarketFilter, number>>>(() => {
+    if (phoenix.snapshots.length === 0) return {};
+    let up = 0;
+    let down = 0;
+    for (const snapshot of phoenix.snapshots) {
+      if (snapshot.priceStale) continue;
+      if (snapshot.change24hBps > 0) up += 1;
+      else if (snapshot.change24hBps < 0) down += 1;
+    }
+    return { gainers: up, losers: down, favorites: favorites.size };
+  }, [favorites.size, phoenix.snapshots]);
+  const toggleFavorite = useCallback((venueRef: string, symbol: string) => {
+    const adding = !readMarketBookmarks().includes(venueRef);
+    toggleMarketBookmark(venueRef);
+    void Haptics.selectionAsync();
+    showAppToast({ outcome: 'success', message: adding ? `${symbol} added to favorites` : `${symbol} removed` });
+  }, []);
+  const venueStatus = phoenix.status;
+  useFocusEffect(useCallback(() => (
+    venueStatus === 'error' ? showAppProgressToast('Refreshing market prices…', 'refresh') : undefined
+  ), [venueStatus]));
 
   // Both stable, which is what lets `MarketTableRow`'s memo hold: a `renderItem` or an
   // `onPress` rebuilt inline would hand every row a new prop on every price message and
@@ -57,11 +105,22 @@ export function TradeScreen() {
     }),
     [router],
   );
+  const count = entries.length;
   const renderRow = useCallback(
-    ({ item }: { readonly item: MarketTableEntry }) => (
-      <MarketTableRow compact={compact} entry={item} onSelect={openMarket} />
+    ({ item, index }: { readonly item: MarketTableEntry; readonly index: number }) => (
+      <MarketTableRow
+        compact={compact}
+        entry={item}
+        first={index === 0}
+        favorite={favorites.has(item.market.venueRef)}
+        gutter={gutter}
+        onFavorite={toggleFavorite}
+        index={index}
+        last={index === count - 1}
+        onSelect={openMarket}
+      />
     ),
-    [compact, openMarket],
+    [compact, count, favorites, gutter, openMarket, toggleFavorite],
   );
 
   return (
@@ -73,33 +132,28 @@ export function TradeScreen() {
         initialNumToRender={14}
         keyExtractor={(entry) => entry.market.venueRef}
         ListHeaderComponent={(
-          // Nothing structural in here is gated behind an entrance animation. The
-          // column header was wrapped in one and rendered invisible on device:
-          // between a virtualized list header and an animated transform there are
-          // too many ways for a layer to be clipped, and a column title is not
-          // worth that risk. The rows' shimmer-to-value transition carries the
-          // motion on this screen.
           <View>
-            <View style={[styles.header, compact && styles.compactGutter]}>
+            <View style={[styles.header, { paddingHorizontal: gutter }]}>
               <Text accessibilityRole="header" style={styles.title}>Markets</Text>
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Icon3D name="trend" size={TITLE_ICON} />
+              </View>
             </View>
-            <SearchField
-              compact={compact}
-              onChangeText={setQuery}
-              placeholder="Search markets"
-              value={query}
-            />
-            {venueStatus === 'error' ? (
-              <Text accessibilityRole="alert" style={styles.notice}>
-                Pacifica market data is reconnecting. Trading stays blocked until prices are current.
-              </Text>
-            ) : null}
-            <MarketTableHeader compact={compact} />
+            <View style={[styles.search, { paddingHorizontal: gutter }]}>
+              <SearchField flush onChangeText={setQuery} placeholder="Search markets" value={query} />
+            </View>
+            <View style={styles.filters}>
+              <MarketFilters counts={counts} filter={filter} inset={gutter} onFilter={setFilter} />
+            </View>
           </View>
         )}
         ListEmptyComponent={(
           <MarketListPlaceholder
             compact={compact}
+            gutter={gutter}
+            filter={filter}
+            onClearSearch={() => setQuery('')}
+            onShowAll={() => setFilter('all')}
             query={query}
             status={venueStatus}
           />
@@ -125,6 +179,11 @@ export function TradeScreen() {
  * Matches a market on its ticker or its full name, so "sol", "SOL" and "solana"
  * all find the same row. Blank query matches everything.
  */
+/** A row's 24h move in basis points, or null while its price is stale or unreported. */
+function moveOf(row: MarketTableEntry): number | null {
+  return row.venue === null || row.venue.priceStale ? null : row.venue.change24hBps;
+}
+
 function matches(market: MarketTableEntry['market'], query: string): boolean {
   const needle = query.trim().toLowerCase();
 
@@ -164,41 +223,81 @@ const PLACEHOLDER_ROWS = 9;
  */
 function MarketListPlaceholder({
   compact,
+  filter,
+  gutter,
+  onClearSearch,
+  onShowAll,
   query,
   status,
+  style,
 }: {
   readonly compact: boolean;
+  readonly filter: MarketFilter;
+  readonly gutter: number;
+  readonly onClearSearch: () => void;
+  readonly onShowAll: () => void;
   readonly query: string;
   readonly status: 'idle' | 'loading' | 'ready' | 'error';
+  /** The list's empty slot passes its own style; merged onto the root so it can fill the space. */
+  readonly style?: StyleProp<ViewStyle>;
 }) {
   const searching = query.trim().length > 0;
+  const showAll = { label: 'Show all markets', onPress: onShowAll };
 
   if (searching) {
     return (
-      <Text accessibilityLiveRegion="polite" style={styles.empty}>
-        {`No market matches “${query.trim()}”.`}
-      </Text>
+      <EmptyResult
+        action={{ label: 'Clear search', onPress: onClearSearch }}
+        icon="grid"
+        style={style}
+        title={`No market matches “${query.trim()}”`}
+      />
     );
   }
-
-  if (status === 'ready') {
+  if (filter === 'favorites') {
     return (
-      <Text accessibilityLiveRegion="polite" style={styles.empty}>
-        No markets reported by Pacifica.
-      </Text>
+      <EmptyResult
+        action={showAll}
+        hint="Long-press any market to add it here."
+        icon="star"
+        style={style}
+        title="No favorites yet"
+      />
     );
+  }
+  if (status === 'ready' && filter !== 'all') {
+    return (
+      <EmptyResult
+        action={showAll}
+        icon={filter === 'gainers' ? 'up' : 'down'}
+        style={style}
+        title={filter === 'gainers' ? 'No market is up over 24h' : 'No market is down over 24h'}
+      />
+    );
+  }
+  if (status === 'ready') {
+    return <EmptyResult icon="grid" style={style} title="No markets reported by Phoenix" />;
   }
 
   return (
-    <View accessibilityLabel="Loading markets" accessibilityRole="progressbar">
+    <View accessibilityLabel="Loading markets" accessibilityRole="progressbar" style={style}>
       {Array.from({ length: PLACEHOLDER_ROWS }, (_unused, index) => (
-        <MarketTableSkeletonRow compact={compact} key={index} />
+        <MarketTableSkeletonRow
+          compact={compact}
+          first={index === 0}
+          gutter={gutter}
+          key={index}
+          last={index === PLACEHOLDER_ROWS - 1}
+        />
       ))}
     </View>
   );
 }
 
+const TITLE_ICON = dp(32);
+
 const styles = StyleSheet.create({
+  // No side padding: the list runs edge to edge; the title and search carry the gutter themselves.
   container: {
     flexGrow: 1,
     width: '100%',
@@ -208,23 +307,14 @@ const styles = StyleSheet.create({
     // The floating tab bar draws over the list, so the last row buys its own room.
     paddingBottom: TAB_BAR_CLEARANCE,
   },
-  compactGutter: { paddingHorizontal: layout.screenPaddingCompact },
+  // The screen's title with its 3D mark, the same pairing the tab bar shows for this tab.
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: layout.screenPadding,
-    marginBottom: spacing.sm,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
   },
-  title: { ...typography.title, color: colors.textPrimary },
-
-  notice: {
-    ...typography.caption,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: layout.screenPadding,
-    backgroundColor: colors.surface,
-    color: colors.textSecondary,
-  },
-  empty: { ...typography.bodyCompact, padding: layout.screenPadding, color: colors.textSecondary },
+  search: { marginBottom: spacing.sm },
+  title: { ...typography.cardHeading, color: colors.textPrimary, includeFontPadding: false },
+  filters: { marginBottom: spacing.sm },
 });

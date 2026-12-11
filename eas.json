@@ -9,6 +9,9 @@
       "distribution": "internal",
       "channel": "development",
       "environment": "development",
+      "env": {
+        "EXPO_PUBLIC_MWA_IDENTITY_ORIGIN": "https://wallet.perpal.xyz"
+      },
       "android": {
         "buildType": "apk"
       }
@@ -17,6 +20,9 @@
       "distribution": "internal",
       "channel": "preview",
       "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_MWA_IDENTITY_ORIGIN": "https://wallet.perpal.xyz"
+      },
       "android": {
         "buildType": "apk"
       }
@@ -25,6 +31,9 @@
       "autoIncrement": true,
       "channel": "production",
       "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_MWA_IDENTITY_ORIGIN": "https://wallet.perpal.xyz"
+      },
       "android": {
         "buildType": "app-bundle"
       }

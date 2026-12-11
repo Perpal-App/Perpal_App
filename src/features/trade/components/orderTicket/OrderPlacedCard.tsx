@@ -3,10 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { PresenceView } from '@/components/motion/PresenceView';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { orderPlacedCopy } from '@/features/trade/components/PacificaOrderTicketFormatting';
+import { orderPlacedCopy } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { PlacedCheckmark } from '@/features/trade/components/orderTicket/PlacedCheckmark';
-import type { PacificaOrderPlaced } from '@/features/trade/hooks/usePacificaOrderFlow';
+import type { PhoenixOrderPlaced } from '@/features/trade/hooks/usePhoenixOrderFlow';
 import { colors, interfaceType, radii, spacing } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * How long the confirmation stays before it leaves on its own.
@@ -24,7 +25,7 @@ const ENTER_TRAVEL = 10;
 /**
  * The confirmation a placed order gets, over the ticket that placed it.
  *
- * On the sheet's own surface and over the whole ticket, so it reads as the sheet turning over rather than
+ * On the card's own surface and over the whole ticket, so it reads as the card turning over rather than
  * a card stacked on the form. Two ways out — the timer and `Done` — run the same exit, and neither clears
  * the receipt: `onDismissed` does, once the card has actually gone, so its text cannot blank out halfway
  * through its own departure.
@@ -37,7 +38,7 @@ export function OrderPlacedCard({
   readonly baseAsset: string;
   /** Fired after the exit finishes, including under reduce motion. */
   readonly onDismissed: () => void;
-  readonly placed: PacificaOrderPlaced | null;
+  readonly placed: PhoenixOrderPlaced | null;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -67,10 +68,10 @@ export function OrderPlacedCard({
           one statement instead of interrupting itself between them. */}
       <View accessibilityLiveRegion="polite" style={styles.body}>
         <PlacedCheckmark />
-        <Text accessibilityRole="header" maxFontSizeMultiplier={1.4} style={styles.headline}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={textCap(1.4)} style={styles.headline}>
           {copy.headline}
         </Text>
-        <Text maxFontSizeMultiplier={1.4} style={styles.detail}>{copy.detail}</Text>
+        <Text maxFontSizeMultiplier={textCap(1.4)} style={styles.detail}>{copy.detail}</Text>
       </View>
 
       {/* `pressBeforeAction`: the compression finishes before the card starts leaving, so the tap is
@@ -106,8 +107,8 @@ const styles = StyleSheet.create({
   // action, and it does not take the accent a live control would.
   // Pill-shaped, like every other action at the foot of the ticket.
   close: {
-    minHeight: 44,
-    minWidth: 132,
+    minHeight: dp(44),
+    minWidth: dp(132),
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,

@@ -1,85 +1,72 @@
 import { StyleSheet, View } from 'react-native';
 
-import { TicketActionButton } from '@/features/trade/components/orderTicket/TicketActionButton';
-import type { TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
-import type { PacificaOrderPhase } from '@/features/trade/hooks/usePacificaOrderFlow';
-import type { PacificaOrderSide } from '@/integrations/perps/pacifica/pacificaOrder';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import type { PhoenixOrderPhase } from '@/features/trade/hooks/usePhoenixOrderFlow';
+import type { PhoenixOrderSide } from '@/integrations/perps/phoenix/phoenixOrder';
 import { spacing } from '@/theme/tokens';
 
-/** `ActionButton` always takes a handler; a disabled one never reaches it. */
+/** A disabled button never reaches its handler. */
 const noop = () => undefined;
 
 /**
- * The form's one action, and every state it can be in.
+ * The ticket's one action, and the reader's explicit confirmation: pressing it places the order.
  *
- * Its label carries the reason it cannot be pressed — `Enter an amount`, `Minimum position $10` — so the
- * reader is told what the ticket needs at the exact spot they reach for. Review itself opens the review
- * page; nothing here signs anything.
- *
- * `negative` under `disabled` for a deposit that cannot be paid: blocked, not inviting. The accent is kept
- * for a deposit that can actually be made.
+ * It names the side, `Buy` or `Sell`, in the side's raised green or red. The leverage is
+ * the ticket's own row above it. While the ticket cannot place, its label says why (`Enter an amount`,
+ * `Minimum position $10`) at the exact spot the reader reaches for, greyed out. While the order is being
+ * priced and signed it holds its place and shows the loader.
  */
 export function TicketPrimaryAction({
   block,
   cannotFund,
-  deposit,
+  needsActivation,
+  onPlace,
   onRequestFunding,
-  onReview,
   phase,
+  quoteLoading,
   recoveryPending,
   side,
-  tone,
 }: {
-  /** Why review is unavailable, as the button's label, or `null` when it is available. */
+  /** Why the order cannot be placed, as the button's label, or `null` when it can. */
   readonly block: string | null;
   readonly cannotFund: boolean;
-  readonly deposit: boolean;
+  readonly needsActivation: boolean;
+  readonly onPlace: () => void;
   readonly onRequestFunding?: (() => void) | undefined;
-  readonly onReview: () => void;
-  readonly phase: PacificaOrderPhase;
-  /** A deposit from an earlier session is still landing. */
+  readonly phase: PhoenixOrderPhase;
+  readonly quoteLoading: boolean;
+  /** Phoenix is still settling a transaction. */
   readonly recoveryPending: boolean;
-  readonly side: PacificaOrderSide;
-  /** The ticket's colour, shared with the presets so a chosen share and the action agree. */
-  readonly tone: TicketTone;
+  readonly side: PhoenixOrderSide;
 }) {
-  if (deposit && recoveryPending) {
-    return (
-      <TicketActionButton
-        disabled
-        label={phase === 'indexing' ? 'Pacifica crediting funds' : 'Deposit confirming'}
-        loading
-        onPress={noop}
-        tone="neutral"
-      />
-    );
+  const variant = side === 'long' ? 'green' : 'red';
+  if (recoveryPending || phase === 'indexing') {
+    return <ChunkyButton disabled label={needsActivation ? 'Activating Phoenix' : 'Settling transaction'} loading onPress={noop} variant="neutral" />;
   }
 
   if (cannotFund) {
-    // The block and its remedy on one line. `Insufficient funds` takes the room and says what is wrong;
-    // `Add funds` sizes to its own label and is the only thing here that can be pressed.
+    // The block and its remedy on one line: the reason takes the room, `Add funds` is the only press.
     return (
       <View style={styles.pair}>
-        <TicketActionButton disabled label="Insufficient funds" onPress={noop} style={styles.grow} tone="negative" />
+        <ChunkyButton disabled label="Insufficient funds" onPress={noop} style={styles.grow} variant="red" />
         {onRequestFunding === undefined ? null : (
-          <TicketActionButton
-            accessibilityHint="Opens the private funding flow"
-            label="Add funds"
-            onPress={onRequestFunding}
-            tone="accent"
-          />
+          <ChunkyButton accessibilityHint="Shows your wallet address" label="Add funds" onPress={onRequestFunding} />
         )}
       </View>
     );
   }
 
+  const busy = quoteLoading || phase === 'preparing' || phase === 'submitting';
+  const label = needsActivation ? 'Activate Phoenix' : side === 'long' ? 'Buy' : 'Sell';
   return (
-    <TicketActionButton
+    <ChunkyButton
+      {...(block === null && !needsActivation && !busy ? { accessibilityHint: 'Places this order' } : {})}
+      accessibilityLabel={block ?? label}
       disabled={block !== null}
-      label={block ?? (deposit ? 'Review deposit' : `Review ${side}`)}
-      loading={phase === 'preparing'}
-      onPress={onReview}
-      tone={tone}
+      label={block ?? label}
+      loading={busy}
+      onPress={onPlace}
+      variant={variant}
     />
   );
 }

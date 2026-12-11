@@ -1,17 +1,23 @@
 import { amountFromBaseUnits, formatAmount, parseAmount } from '@/domain/money/amount';
-import {
-  swapAssetDecimals,
-  type SwapAsset,
-  type WalletStablecoinSwapPlan,
-  type WalletSwapScope,
-} from '@/integrations/solana/walletStablecoinSwap';
+import type { SwapToken } from '@/integrations/solana/stablecoinSwapTypes';
 
-export function walletLabel(scope: WalletSwapScope): string {
-  return scope === 'public' ? 'Public wallet' : 'Private wallet';
+export function formatSwapAmount(value: bigint, asset: SwapToken): string {
+  return formatAmount(amountFromBaseUnits(value, asset.decimals));
 }
 
-export function formatSwapAmount(value: bigint, asset: SwapAsset): string {
-  return formatAmount(amountFromBaseUnits(value, swapAssetDecimals(asset)));
+/**
+ * A token amount at a glance, cut down (never up, so a minimum never reads more than it is): from 1 up,
+ * six significant digits with at least two places (`1,234.56`, `12.3456`); under 1, four significant
+ * digits after the leading zeros (`0.002617`). Trailing zeros dropped.
+ */
+export function formatSwapAmountShort(value: bigint, asset: SwapToken): string {
+  const text = formatSwapAmount(value, asset);
+  const [whole = '0', fraction = ''] = text.split('.');
+  const digits = whole.replace(/\D/gu, '');
+  const lead = fraction.search(/[1-9]/u);
+  const places = digits !== '0' ? Math.max(2, 6 - digits.length) : lead === -1 ? 0 : lead + 4;
+  const kept = fraction.slice(0, places).replace(/0+$/u, '');
+  return kept === '' ? whole : `${whole}.${kept}`;
 }
 
 export function formatSol(value: bigint): string {
@@ -22,25 +28,10 @@ export function optionalSol(value: bigint): string | null {
   return value > 0n ? formatSol(value) : null;
 }
 
-export function parseSwapInput(value: string, asset: SwapAsset): bigint | null {
+export function parseSwapInput(value: string, asset: SwapToken): bigint | null {
   try {
-    return parseAmount(value, swapAssetDecimals(asset)).baseUnits;
+    return parseAmount(value, asset.decimals).baseUnits;
   } catch {
     return null;
   }
-}
-
-export function maxConfirmationNotice(plan: WalletStablecoinSwapPlan): string | null {
-  if (plan.amountMode !== 'max') return null;
-  return plan.from === 'SOL'
-    ? 'Maximum spendable SOL was calculated from the current network fee and account rent.'
-    : 'This spends the full USDC balance.';
-}
-
-export function formatSwapExpiry(expiresAtMs: number): string {
-  return new Date(expiresAtMs).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
 }

@@ -1,79 +1,85 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { startTransition, useCallback, useDeferredValue, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
+import Animated, { Easing, useReducedMotion, withDelay, withTiming } from 'react-native-reanimated';
 
 import { EmptyHistoryMark } from '@/assets/svg/EmptyHistoryMark';
-import { PressableScale } from '@/components/ui/PressableScale';
+import { EmptyResult } from '@/components/feedback/EmptyResult';
 import {
   ActivityFilters,
+  activityFilterIcon,
   activityFilterLabel,
   type ActivityFilter,
 } from '@/features/portfolio/components/ActivityFilters';
+import { activityDayLabel } from '@/features/portfolio/components/activityFormat';
 import {
+  ActivityDayHeader,
   ActivityRow,
+  ActivityDayHeaderSkeleton,
   ActivityRowSkeleton,
 } from '@/features/portfolio/components/ActivityRow';
 import {
-  matchesActivityQuery,
   mergeActivity,
+  type ActivityItem,
 } from '@/features/portfolio/components/activityItems';
-import { usePacificaActivity } from '@/features/portfolio/hooks/usePacificaActivity';
+import { activityQueryMatcher } from '@/features/portfolio/components/activitySearch';
+import { usePhoenixActivity } from '@/features/portfolio/hooks/usePhoenixActivity';
 import { useSolanaWalletActivity } from '@/features/portfolio/hooks/useSolanaWalletActivity';
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import {
   readInAppNotifications,
   subscribeInAppNotifications,
 } from '@/storage/inAppNotifications';
-import { colors, interfaceType, radii, spacing } from '@/theme/tokens';
+import { colors, interfaceType, layout, motion, spacing } from '@/theme/tokens';
 
-const VISIBLE_PAGE_SIZE = 20;
+const NO_ACTIVITY: readonly ActivityItem[] = [];
+const KEEP_VISIBLE = { minIndexForVisible: 1, autoscrollToTopThreshold: 24 };
 
 /**
- * The account's history: trades from the venue, fund movements from the venue and from this device.
+ * The account's history: trades from the venue, sends, receives, swaps and deposits from the wallet, and
+ * events from this device. The trading account's own plumbing (moving USDC into it for a trade, the
+ * automatic return to the wallet, balance and funding updates) is left out by `mergeActivity`.
  *
- * Search and filters appear only once there is history to search. Handing a reader a filter strip
- * and an empty box above an empty list is three controls that can only produce the state they are
- * already looking at — so before the first event the section is just the illustration and a line
- * saying what will land here.
- *
- * Two distinct empty states, and the difference matters: nothing yet gets the drawing, because it is
- * a resting state and worth making pleasant, while nothing *matching* gets one line of text, because
- * the reader is mid-task and an illustration would be in the way of narrowing the query.
+ * Recent activity can paint while the rest arrives. Offscreen rows don't mount their SVGs during navigation.
  */
 export function GlobalActivityTracker({
   account,
   apiOrigin,
-  generation,
-  pacificaProgramId,
-  paused,
-  publicAccount,
+  header,
+  initialFilter = 'all',
+  onOpenItem,
+  phoenixProgramId,
+  mainAccount,
+  previousWallet,
+  rowsReady,
   rpcUrl,
   signer,
   usdcMint,
   usdtMint,
+  window,
 }: {
   readonly account: string;
   readonly apiOrigin: string;
-  readonly generation: number;
-  readonly pacificaProgramId: string;
-  /**
-   * Stops wallet-history RPC while a funding sheet owns the user's attention.
-   *
-   * A history load can request details for eighty signatures through the same signed gateway a
-   * withdrawal uses. History is non-critical and the transfer is not, so the sheet wins this resource.
-   */
-  readonly paused: boolean;
-  readonly publicAccount: string | null;
+  readonly header: ReactNode;
+  readonly initialFilter?: ActivityFilter;
+  readonly onOpenItem: (item: ActivityItem) => void;
+  readonly phoenixProgramId: string;
+  readonly mainAccount: string | null;
+  readonly previousWallet: string;
+  /** False while the screen is still being pushed: placeholders hold the rows' place until it lands. */
+  readonly rowsReady: boolean;
   readonly rpcUrl: string;
   readonly signer: GatewayRequestSigner | null;
   readonly usdcMint: string;
   readonly usdtMint: string;
+  readonly window?: { readonly from: number; readonly to: number };
 }) {
-  const remote = usePacificaActivity(apiOrigin, account);
+  const remote = usePhoenixActivity(apiOrigin, account);
   const wallet = useSolanaWalletActivity({
-    pacificaProgramId,
-    privateAddress: account,
-    publicAddress: publicAccount,
-    paused,
+    keepFresh: true,
+    phoenixProgramId,
+    tradingAddress: previousWallet,
+    mainAddress: mainAccount,
     rpcUrl,
     signer,
     usdcMint,
@@ -84,156 +90,210 @@ export function GlobalActivityTracker({
     readInAppNotifications,
     readInAppNotifications,
   );
-  const [filter, setFilter] = useState<ActivityFilter>('all');
+  const [filter, setFilter] = useState<ActivityFilter>(initialFilter);
   const [query, setQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(VISIBLE_PAGE_SIZE);
+  const deferredQuery = useDeferredValue(query);
+  const [prepared, setPrepared] = useState<{ readonly account: string; readonly items: readonly ActivityItem[] } | null>(null);
+  const remoteReady = remote.status === 'ready';
+  const walletReady = wallet.status === 'ready';
+  // Merged at once, as a transition: what is cached shows on the first frames instead of waiting for an
+  // idle slot (which a busy history load kept pushing back), and typing or scrolling still wins over it.
+  useFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    // A confirmed local event or a venue row can render before independent wallet history loads.
+    const walletAnswered = wallet.data.length > 0 || wallet.status !== 'loading';
+    if (walletAnswered || remote.data !== null || local.some(({ status }) => status === 'confirmed' || status === 'settled')) {
+      const startedAt = performance.now();
+      const items = mergeActivity(remote.data, local, wallet.data, {
+        nowMs: Date.now(),
+        remoteReady,
+        walletReady,
+      });
+      const durationMs = performance.now() - startedAt;
+      if (__DEV__ && durationMs >= 16) {
+        console.info('[Perpal History]', { durationMs: Math.round(durationMs), event: 'prepare_rows', rowCount: items.length });
+      }
+      startTransition(() => setPrepared((current) => controller.signal.aborted ? current : { account, items }));
+    }
+    return () => controller.abort();
+  }, [account, local, remote.data, remoteReady, wallet.data, wallet.status, walletReady]));
+  const current = prepared?.account === account ? prepared : null;
+  const items = current?.items ?? NO_ACTIVITY;
+  const visible = useMemo(() => {
+    if (filter === 'all' && deferredQuery.trim() === '' && window === undefined) return items;
+    const matches = activityQueryMatcher(deferredQuery);
+    return items.filter((item) => (window === undefined || (item.createdAtMs >= window.from && item.createdAtMs < window.to)) &&
+      (filter === 'all' || item.kind === filter) && matches(item));
+  }, [deferredQuery, filter, items, window]);
+  // Each row's day header worked out once per list, not per render: the row renderer no longer depends on
+  // the list, so a refresh that changes one row does not hand every row a new renderer and redraw it.
+  const rows = useMemo(() => {
+    let lastDay: string | null = null;
+    return visible.map((item): ActivityListRow => {
+      const day = activityDayLabel(item.createdAtMs);
+      const header = day === lastDay ? null : day;
+      lastDay = day;
+      return { header, item };
+    });
+  }, [visible]);
+  // The first screenful rises in one row after another, as the profile's sections do, once: a row that
+  // has risen never rises again (on a refresh, a filter, or scrolling back to it), so the list only
+  // animates the first time it lands. No lead-in: the rows take over from the skeleton at once, the first
+  // with no delay, so nothing blanks between them. A ref, so the renderer stays the same function.
+  const risen = useRef(new Set<string>());
+  const reduceMotion = useReducedMotion();
+  const renderItem = useCallback<ListRenderItem<ActivityListRow>>(({ index, item: row }) => {
+    const entry = (
+      <>
+        {row.header === null ? null : <ActivityDayHeader label={row.header} />}
+        <ActivityRow item={row.item} onPress={onOpenItem} />
+      </>
+    );
+    const rises = !reduceMotion && index < RISE_ROWS && !risen.current.has(row.item.id);
+    risen.current.add(row.item.id);
+    return rises ? (
+      <Animated.View entering={rowRise(index * ROW_STAGGER_MS)} style={styles.entry}>{entry}</Animated.View>
+    ) : <View style={styles.entry}>{entry}</View>;
+  }, [onOpenItem, reduceMotion]);
 
-  const items = useMemo(
-    () => mergeActivity(remote.state.data, local, wallet.state.data),
-    [local, remote.state.data, wallet.state.data],
-  );
-  const remoteBalanceCount = remote.state.data?.balances.length ?? 0;
-  const remoteOrderCount = remote.state.data?.orders.length ?? 0;
-  const remoteTradeCount = remote.state.data?.trades.length ?? 0;
-  useEffect(() => {
-    if (!__DEV__) return;
-    console.info('[Perpal portfolio activity]', JSON.stringify({
-      balanceCount: remoteBalanceCount,
-      event: 'render_state',
-      generation,
-      localCount: local.length,
-      mergedCount: items.length,
-      orderCount: remoteOrderCount,
-      remoteStatus: remote.state.status,
-      tradeCount: remoteTradeCount,
-      walletCount: wallet.state.data.length,
-      walletStatus: wallet.state.status,
-    }));
-  }, [
-    generation,
-    items.length,
-    local.length,
-    remoteBalanceCount,
-    remoteOrderCount,
-    remote.state.status,
-    remoteTradeCount,
-    wallet.state.data.length,
-    wallet.state.status,
-  ]);
-  const visible = useMemo(
-    () => items.filter((item) => (
-      (filter === 'all' || item.kind === filter) && matchesActivityQuery(item, query)
-    )),
-    [filter, items, query],
-  );
-  const displayed = visible.slice(0, visibleLimit);
-
-  const remoteUnavailable = remote.state.status === 'error'
-    || remote.state.status === 'stale'
-    || wallet.state.status === 'error'
-    || wallet.state.status === 'stale';
-  const loading = (
-    remote.state.status === 'loading'
-    || wallet.state.status === 'loading'
-    || remoteUnavailable
-  )
-    && items.length === 0;
-  const narrowed = filter !== 'all' || query.trim().length > 0;
-
-  return (
-    <View style={styles.section}>
-      {/* Named by the segment above it, so no heading of its own; the row appears only to offer the
-          retry when a source could not be read. */}
-      {remoteUnavailable ? (
-        <View style={styles.header}>
-          <Text accessibilityLiveRegion="polite" style={styles.notice}>Activity may be out of date.</Text>
-          <PressableScale
-            accessibilityLabel="Retry activity"
-            accessibilityRole="button"
-            onPress={() => {
-              remote.refresh();
-              wallet.refresh();
-            }}
-            style={styles.retry}
-          >
-            <Text style={styles.retryText}>Retry</Text>
-          </PressableScale>
-        </View>
-      ) : null}
-
-      {/* Always mounted, including on an empty history. Gating them on there being something to
-          search meant the controls appeared and disappeared as the first event landed, and a reader
-          could not see what the section is capable of until it already had contents. */}
+  const unavailable = remote.status === 'error' || wallet.status === 'error'
+    || remote.status === 'stale' || wallet.status === 'stale';
+  const loading = !rowsReady || current === null || (!unavailable && (remote.status === 'loading' || wallet.status === 'loading'));
+  const narrowed = filter !== 'all' || deferredQuery.trim().length > 0;
+  // The header, search and filters arrive with the screen itself: the push's zoom carries them in on the
+  // UI thread from the first frame. A rise of their own started from a React effect, which waited on the
+  // screen's first render and held them hidden for a beat before moving: the stall at the top.
+  const listHeader = (
+    <View style={styles.listHeader}>
+      {header}
       <ActivityFilters
         filter={filter}
-        onFilterChange={(next) => {
-          setFilter(next);
-          setVisibleLimit(VISIBLE_PAGE_SIZE);
-        }}
-        onQueryChange={(next) => {
-          setQuery(next);
-          setVisibleLimit(VISIBLE_PAGE_SIZE);
-        }}
+        onFilterChange={setFilter}
+        onQueryChange={setQuery}
         query={query}
       />
-
-      {remote.state.data?.truncated ? (
+      {remote.data?.truncated ? (
         <Text accessibilityRole="alert" selectable style={styles.error}>
           Showing the latest available provider history.
         </Text>
       ) : null}
+    </View>
+  );
 
-      <View style={styles.list}>
-        {loading ? (
-          // Three of the row's own card, not three bare text bars on the page. The old placeholder
-          // promised a list of lines and then delivered a list of cards, so the feed rebuilt itself
-          // the moment it loaded.
-          <View
-            accessibilityLabel="Loading activity"
-            accessibilityRole="progressbar"
-            style={styles.loading}
-          >
-            <ActivityRowSkeleton />
-            <ActivityRowSkeleton />
-            <ActivityRowSkeleton />
-          </View>
-        ) : items.length === 0 ? (
-          <EmptyHistory />
-        ) : visible.length === 0 ? (
-          <Text accessibilityLiveRegion="polite" style={styles.status}>
-            {query.trim().length > 0
-              ? `No activity matches “${query.trim()}”.`
-              : 'No activity of this kind yet.'}
-          </Text>
-        ) : (
-          displayed.map((item) => (
-            <ActivityRow item={item} key={item.id} />
-          ))
-        )}
-      </View>
+  const empty = loading ? (
+    <View accessibilityLabel="Loading activity" accessibilityRole="progressbar" style={styles.loading}>
+      {/* The list's own shape: a day header, then rows whose title and amount widths vary as real ones do. */}
+      <ActivityDayHeaderSkeleton />
+      {SKELETON_ROWS.map((row, index) => (
+        <ActivityRowSkeleton amountWidth={row.amount} key={index} titleWidth={row.title} />
+      ))}
+    </View>
+  ) : items.length === 0 ? <EmptyHistory unavailable={unavailable} /> : (
+    <NoMatches
+      filter={filter}
+      onReset={() => {
+        setFilter('all');
+        setQuery('');
+      }}
+      partial={unavailable}
+      query={deferredQuery.trim()}
+    />
+  );
 
-      {displayed.length < visible.length ? (
-        <PressableScale
-          accessibilityLabel="Show older activity"
-          accessibilityRole="button"
-          onPress={() => setVisibleLimit((current) => current + VISIBLE_PAGE_SIZE)}
-          style={styles.more}
-        >
-          <Text style={styles.moreText}>Show older</Text>
-        </PressableScale>
-      ) : null}
-
-      {/* Says what the list is showing without making the reader count rows, and names the filter —
-          which is the one thing lost by moving the options behind a button. Only once something is
-          actually narrowing, so a full history carries no tally. */}
-      {narrowed && visible.length > 0 ? (
+  return (
+    <FlatList
+      bounces={false}
+      contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="never"
+      data={rowsReady ? rows : NO_ROWS}
+      initialNumToRender={8}
+      keyboardShouldPersistTaps="handled"
+      keyExtractor={activityKey}
+      ListHeaderComponent={listHeader}
+      ListEmptyComponent={empty}
+      ListFooterComponent={narrowed && visible.length > 0 ? (
         <Text accessibilityLiveRegion="polite" style={styles.count}>
           {filter === 'all'
             ? `${visible.length} of ${items.length} events`
             : `${activityFilterLabel(filter)} · ${visible.length} of ${items.length} events`}
         </Text>
       ) : null}
-    </View>
+      {...(narrowed ? {} : { maintainVisibleContentPosition: KEEP_VISIBLE })}
+      maxToRenderPerBatch={6}
+      renderItem={renderItem}
+      showsVerticalScrollIndicator={false}
+      style={styles.section}
+      windowSize={7}
+    />
+  );
+}
+
+/** How many rows of the first screenful rise in, and how far apart. */
+const RISE_ROWS = 8;
+const ROW_STAGGER_MS = 45;
+
+/**
+ * A row rising into place: a layout entering animation, so it starts natively on the frame the row
+ * mounts, with no React effect to wait for (an effect-started rise held each row hidden for a beat
+ * while the list's first render finished). Transform and opacity only, `motion.rise`'s travel and length.
+ */
+function rowRise(delayMs: number) {
+  return () => {
+    'worklet';
+    const timing = { duration: motion.rise.duration, easing: Easing.out(Easing.cubic) };
+    return {
+      initialValues: { opacity: 0, transform: [{ translateY: motion.rise.offsetY }] },
+      animations: {
+        opacity: withDelay(delayMs, withTiming(1, timing)),
+        transform: [{ translateY: withDelay(delayMs, withTiming(0, timing)) }],
+      },
+    };
+  };
+}
+const SKELETON_ROWS = [
+  { title: '42%', amount: 92 },
+  { title: '56%', amount: 76 },
+  { title: '38%', amount: 88 },
+  { title: '50%', amount: 70 },
+  { title: '44%', amount: 84 },
+  { title: '34%', amount: 96 },
+] as const;
+
+type ActivityListRow = { readonly header: string | null; readonly item: ActivityItem };
+const NO_ROWS: readonly ActivityListRow[] = [];
+
+function activityKey(row: ActivityListRow): string {
+  return row.item.id;
+}
+
+/** What a filter says when it holds nothing yet, in words that read as a sentence. */
+const NOTHING_YET: Readonly<Record<ActivityFilter, string>> = {
+  all: 'No activity yet',
+  trade: 'No trades yet',
+  funding: 'No deposits yet',
+  withdrawal: 'Nothing sent yet',
+  swap: 'No swaps yet',
+  transfer: 'No transfers yet',
+};
+
+/** A filter or search that matches nothing: the shared centred empty state with one way out. */
+function NoMatches({
+  filter,
+  onReset,
+  partial,
+  query,
+}: {
+  readonly filter: ActivityFilter;
+  readonly onReset: () => void;
+  readonly partial: boolean;
+  readonly query: string;
+}) {
+  return (
+    <EmptyResult
+      action={{ label: 'Show all activity', onPress: onReset }}
+      icon={query.length > 0 ? 'grid' : activityFilterIcon(filter)}
+      title={partial ? 'No matches in loaded history' : query.length > 0 ? `No results for “${query}”` : NOTHING_YET[filter]}
+    />
   );
 }
 
@@ -243,7 +303,7 @@ export function GlobalActivityTracker({
  * The illustration is hidden from assistive tech — it carries nothing the heading beneath it does not
  * already state, so announcing it would only add noise.
  */
-function EmptyHistory() {
+function EmptyHistory({ unavailable }: { readonly unavailable: boolean }) {
   return (
     <View style={styles.empty}>
       <View
@@ -253,60 +313,33 @@ function EmptyHistory() {
       >
         <EmptyHistoryMark />
       </View>
-      <Text accessibilityRole="header" style={styles.emptyTitle}>No activity yet</Text>
-      <Text style={styles.emptyMessage}>
-        Orders, trades, deposits, and withdrawals will appear here as they happen.
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.emptyTitle}>
+        {unavailable ? 'History temporarily unavailable' : 'No activity yet'}
       </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // No top rule. The screen separates its blocks with its own gap, and a hairline above every section
-  // drew a line across a page that already has a card edge every few points.
-  section: { gap: spacing.sm },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
+  section: { flex: 1, width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center' },
+  content: {
+    flexGrow: 1,
+    paddingHorizontal: layout.screenPaddingDense,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xxl,
   },
-  notice: { ...interfaceType.caption, flex: 1, color: colors.textSecondary },
-  retry: {
-    minWidth: 52,
-    minHeight: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: colors.surfaceElevated,
-  },
-  retryText: { ...interfaceType.controlCompact, color: colors.accentSoft },
-  // Clipped, and that is what makes the morph read as a shape rather than a slide: the rows are laid
-  // out at their final size the instant a filter changes while the box is still travelling to meet
-  // them, so the overflow would otherwise spill past it for the length of the spring.
-  // No top rule any more. It existed to close the first row's open top edge when the rows were bands
-  // in one container; each row now carries its own rim, so the rule was a line drawn above a card
-  // that already had one. The gap is what separates them.
-  list: { overflow: 'hidden', gap: spacing.xs },
-  // The list's own rhythm, so the placeholder cards sit exactly where the real ones will.
+  listHeader: { gap: spacing.md, paddingBottom: spacing.sm },
+  entry: { gap: spacing.xs, marginBottom: spacing.xs },
   loading: { gap: spacing.xs },
-  status: { ...interfaceType.body, paddingVertical: spacing.md, color: colors.textSecondary },
   error: { ...interfaceType.caption, color: colors.negative },
-  more: {
-    minHeight: 40,
+  count: { ...interfaceType.figureCaption, color: colors.textMuted },
+  empty: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radii.sm,
-    backgroundColor: colors.surfaceElevated,
+    gap: spacing.xs,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xxl * 2,
   },
-  moreText: { ...interfaceType.control, color: colors.textPrimary },
-  count: { ...interfaceType.figureCaption, color: colors.textMuted },
-  empty: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl },
-  emptyTitle: { ...interfaceType.headline, marginTop: spacing.xs, color: colors.textPrimary },
-  emptyMessage: {
-    ...interfaceType.caption,
-    maxWidth: 260,
-    color: colors.textMuted,
-    textAlign: 'center',
-  },
+  emptyTitle: { ...interfaceType.headline, marginTop: spacing.xs, color: colors.textPrimary, textAlign: 'center' },
 });

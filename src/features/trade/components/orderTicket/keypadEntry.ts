@@ -56,17 +56,6 @@ export function entryAmount(entry: string): string {
   return entry.endsWith('.') ? entry.slice(0, -1) : entry;
 }
 
-/**
- * How many decimals a step allows: `0.01` → 2, `1` → 0.
- *
- * For a price keypad, sized to the market's tick. Trailing zeros are dropped first, so a tick written
- * `0.010` still allows two. A price with more decimals than the tick could never be a multiple of it.
- */
-export function stepDecimals(step: string): number {
-  const fraction = step.split('.')[1] ?? '';
-  return fraction.replace(/0+$/u, '').length;
-}
-
 /** One character of the displayed figure, and the identity it animates under. */
 export type EntryGlyph = {
   readonly char: string;

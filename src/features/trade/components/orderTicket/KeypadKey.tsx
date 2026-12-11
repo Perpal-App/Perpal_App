@@ -9,15 +9,16 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import type { KeypadKey as Key } from '@/features/trade/components/orderTicket/keypadEntry';
-import { colors, interfaceType, motion } from '@/theme/tokens';
+import { colors, motion, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * The press disc. Fixed rather than following the row, which can be anything from its 48pt floor to its
  * ceiling: a disc that grew with the row would read as a different key on every phone. On the shortest
  * rows it reaches a hair past the key's edge, which is fine for something only drawn under a finger.
  */
-const HALO = 54;
-const DELETE_GLYPH = 24;
+const HALO = dp(54);
+const DELETE_GLYPH = dp(24);
 /** Holding delete clears the figure. Long enough that a slow single tap never reaches it. */
 const CLEAR_DELAY_MS = 450;
 
@@ -34,7 +35,7 @@ const SPOKEN: Readonly<Partial<Record<Key, string>>> = {
  * fast run of taps never waits on JavaScript to show. Under reduce motion it still appears and
  * disappears, without the growth.
  *
- * `onPress` rather than on touch-down, deliberately: the keypad sits in a scrolling sheet, and a key
+ * `onPress` rather than on touch-down, deliberately: the keypad sits in a scrolling card, and a key
  * that fired on contact would type a digit every time a scroll happened to start on it.
  */
 export function KeypadKey({
@@ -80,7 +81,7 @@ export function KeypadKey({
         {keyValue === 'delete' ? (
           <Ionicons color={colors.textPrimary} name="backspace-outline" size={DELETE_GLYPH} />
         ) : (
-          <Text maxFontSizeMultiplier={1.2} style={styles.digit}>{keyValue}</Text>
+          <Text maxFontSizeMultiplier={textCap(1.2)} style={styles.digit}>{keyValue}</Text>
         )}
       </View>
     </Pressable>
@@ -100,5 +101,5 @@ const styles = StyleSheet.create({
     borderRadius: HALO / 2,
     backgroundColor: colors.border,
   },
-  digit: { ...interfaceType.keypad, color: colors.textPrimary },
+  digit: { ...typography.keypadDigit, color: colors.textPrimary },
 });

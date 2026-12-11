@@ -2,9 +2,9 @@ import { useMemo } from 'react';
 
 import type { PositionMarket } from '@/features/trade/components/PositionCard';
 import { useMarginSettings } from '@/features/trade/hooks/useMarginSettings';
-import { usePacificaMarkets } from '@/features/trade/hooks/usePacificaMarkets';
-import type { PacificaMarketSnapshot } from '@/integrations/perps/pacifica/pacificaMarketData';
-import type { PacificaPosition } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import { usePhoenixMarkets } from '@/features/trade/hooks/usePhoenixMarkets';
+import type { PhoenixMarketSnapshot } from '@/integrations/perps/phoenix/phoenixMarketData';
+import type { PhoenixPosition } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 /** What a position card needs besides the position itself. */
@@ -13,7 +13,7 @@ export type LivePositionFacts = {
   readonly leverage: number | null;
   readonly market: PositionMarket | null;
   /** The live market for the position's instrument, or `null` until the feed has it. */
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly snapshot: PhoenixMarketSnapshot | null;
 };
 
 type MarketFacts = PositionMarket & { readonly maxLeverage: number };
@@ -35,21 +35,21 @@ export function useLivePositions(input: {
   readonly assetOrigin: string;
   /** Off while the cards are out of sight, so a hidden list does not hold the price feed. Default on. */
   readonly enabled?: boolean;
-  readonly positions: readonly PacificaPosition[];
+  readonly positions: readonly PhoenixPosition[];
   readonly wsOrigin: string;
-}): (position: PacificaPosition) => LivePositionFacts {
+}): (position: PhoenixPosition) => LivePositionFacts {
   const { apiOrigin, assetOrigin, enabled = true, positions, wsOrigin } = input;
   const session = useTradingSession();
   const live = enabled && positions.length > 0 && apiOrigin.length > 0 && wsOrigin.length > 0;
-  const venue = usePacificaMarkets(apiOrigin, assetOrigin, wsOrigin, live);
+  const venue = usePhoenixMarkets(apiOrigin, assetOrigin, wsOrigin, live);
   const settings = useMarginSettings({
-    account: session.status === 'ready' ? session.address : null,
+    account: session.status === 'ready' ? session.mainWalletAddress : null,
     apiOrigin,
     symbols: positions.map((position) => position.symbol).sort().join(','),
   });
 
   const snapshots = useMemo(
-    () => new Map<string, PacificaMarketSnapshot>(venue.snapshots.map((snapshot) => [snapshot.venueRef, snapshot])),
+    () => new Map<string, PhoenixMarketSnapshot>(venue.snapshots.map((snapshot) => [snapshot.venueRef, snapshot])),
     [venue.snapshots],
   );
   const markets = useMemo(

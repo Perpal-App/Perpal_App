@@ -2,6 +2,8 @@ import { base58 } from '@scure/base';
 
 import type { ProviderEndpoint } from './providerRouter';
 import type { MarketAsset, MarketDataConfig } from './marketData';
+import type { GatewayRequestState } from './requestState';
+import type { PriceAlertsState } from './priceAlertsState';
 
 /**
  * Worker configuration.
@@ -17,10 +19,10 @@ export type WorkerEnv = {
   // Secrets
   readonly HELIUS_API_KEY?: string;
   readonly ALCHEMY_API_KEY?: string;
-  readonly UPSTASH_REDIS_REST_URL?: string;
-  readonly UPSTASH_REDIS_REST_TOKEN?: string;
   readonly PYTH_API_KEY?: string;
   readonly JUPITER_API_KEY?: string;
+  readonly COINGECKO_API_KEY?: string;
+  readonly EXPO_PUSH_ACCESS_TOKEN?: string;
 
   // Vars
   readonly PERPS_PROVIDERS?: string;
@@ -35,10 +37,18 @@ export type WorkerEnv = {
   readonly FED_MONETARY_NEWS_FEED_URL?: string;
   readonly USD_ECONOMIC_CALENDAR_URL?: string;
   readonly JUPITER_API_ORIGIN?: string;
+  readonly COINGECKO_API_ORIGIN?: string;
+  readonly PHOENIX_API_ORIGIN?: string;
+  readonly PHOENIX_PROGRAM_ID?: string;
+  readonly PHOENIX_EMBER_PROGRAM_ID?: string;
+  readonly POOL_PROVIDER_LOGOS?: string;
+  readonly EXPO_PUSH_ORIGIN?: string;
   readonly SWAP_ASSET_MINTS?: string;
   readonly STABLECOIN_MINTS?: string;
 
   // Bindings
+  readonly REQUEST_STATE?: DurableObjectNamespace<GatewayRequestState>;
+  readonly PRICE_ALERTS?: DurableObjectNamespace<PriceAlertsState>;
   readonly RATE_LIMITER?: {
     limit(input: { readonly key: string }): Promise<{ readonly success: boolean }>;
   };
@@ -60,8 +70,9 @@ export type ResolvedCluster = 'mainnet';
 
 export type GatewayConfig = {
   readonly cluster: ResolvedCluster;
-  readonly perpsProviders: readonly ['pacifica'];
+  readonly perpsProviders: readonly ['phoenix'];
   readonly providers: readonly ProviderEndpoint[];
+  readonly collateralMint: string;
   readonly marketData: MarketDataConfig;
   readonly jupiter: {
     readonly origin: string;
@@ -72,7 +83,6 @@ export type GatewayConfig = {
     }>;
     readonly swapAssetMints: Readonly<{ readonly SOL: string; readonly USDC: string }>;
   } | null;
-  readonly redis: { readonly url: string; readonly token: string } | null;
   readonly corsAllowedOrigins: readonly string[];
 };
 
@@ -81,6 +91,19 @@ export class ConfigurationError extends Error {
     super(`Missing or invalid Worker configuration: ${missing.join(', ')}`);
     this.name = 'ConfigurationError';
   }
+}
+
+export function resolveCoinGeckoConfig(env: WorkerEnv) {
+  const issues: string[] = [];
+  const origin = parseHttpsOrigin(env.COINGECKO_API_ORIGIN, 'COINGECKO_API_ORIGIN', issues);
+  if (issues.length > 0) throw new ConfigurationError(issues);
+  const host = new URL(origin).hostname;
+  if (host !== 'api.coingecko.com' && host !== 'pro-api.coingecko.com') {
+    throw new ConfigurationError(['COINGECKO_API_ORIGIN']);
+  }
+  const apiKey = env.COINGECKO_API_KEY?.trim() || null;
+  if (host === 'pro-api.coingecko.com' && apiKey === null) throw new ConfigurationError(['COINGECKO_API_KEY']);
+  return { origin, apiKey, keyHeader: host === 'api.coingecko.com' ? 'x-cg-demo-api-key' : 'x-cg-pro-api-key' };
 }
 
 const HELIUS_HOST = 'https://mainnet.helius-rpc.com';
@@ -243,11 +266,12 @@ export function resolvePublicMarketBriefingConfig(
       env.FED_MONETARY_NEWS_FEED_URL,
       'FED_MONETARY_NEWS_FEED_URL',
     ),
-    economicCalendarUrl: parseHttpsUrl(
-      env.USD_ECONOMIC_CALENDAR_URL,
-      'USD_ECONOMIC_CALENDAR_URL',
-    ),
+    economicCalendarUrl: resolveEconomicCalendarUrl(env),
   };
+}
+
+export function resolveEconomicCalendarUrl(env: WorkerEnv): string {
+  return parseHttpsUrl(env.USD_ECONOMIC_CALENDAR_URL, 'USD_ECONOMIC_CALENDAR_URL');
 }
 
 function parseHttpsUrl(
@@ -333,8 +357,8 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
 
   const perpsProviders = env.PERPS_PROVIDERS?.trim() ?? '';
 
-  if (perpsProviders !== 'pacifica') {
-    missing.push('PERPS_PROVIDERS (must be "pacifica")');
+  if (perpsProviders !== 'phoenix') {
+    missing.push('PERPS_PROVIDERS (must be "phoenix")');
   }
 
   const heliusKey = env.HELIUS_API_KEY?.trim() ?? '';
@@ -402,13 +426,11 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
     });
   }
 
-  const redisUrl = env.UPSTASH_REDIS_REST_URL?.trim() ?? '';
-  const redisToken = env.UPSTASH_REDIS_REST_TOKEN?.trim() ?? '';
-
   return {
     cluster,
-    perpsProviders: ['pacifica'],
+    perpsProviders: ['phoenix'],
     providers,
+    collateralMint: swapAssetMints.USDC,
     marketData,
     jupiter:
       jupiterApiKey.length === 0
@@ -419,10 +441,6 @@ export function resolveConfig(env: WorkerEnv): GatewayConfig {
             legacyStablecoinMints,
             swapAssetMints,
           },
-    redis:
-      redisUrl.length > 0 && redisToken.length > 0
-        ? { url: redisUrl, token: redisToken }
-        : null,
     corsAllowedOrigins,
   };
 }

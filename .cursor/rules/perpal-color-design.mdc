@@ -1,0 +1,5 @@
+---
+description: Require Perpal's colour and visual design skill for colour, surface, and decoration changes and reviews.
+alwaysApply: true
+---
+For work that adds or edits colours, surfaces, borders, button states, gradients, opacity, shadows, illustrations, or decorative backgrounds, open `.agents/skills/perpal-color-design/SKILL.md` from the repository root before editing or reviewing. Use the roles in `src/theme/palette.ts`, follow the skill's rules and review checklist, and report measured contrast for changed pairings. Selected, pressed, hover, and dragged fills are state layers by default: the accent at `stateLayerOpacity` (8/12/12/16%) composited over the surface, stored as an opaque role, no border, label at 4.5:1 or more. Apply the verification limits in `AGENTS.md`.

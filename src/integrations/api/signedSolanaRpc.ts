@@ -37,6 +37,9 @@ type SignedRpcRequest = {
   readonly idempotencyKey?: string;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  readonly traceId?: string;
+  /** An interactive preview may handle expected simulation rejections itself. */
+  readonly logSimulationFailure?: boolean;
 };
 
 export type SignedRpcBatchEntry = {
@@ -53,6 +56,8 @@ export class SolanaRpcError extends Error {
     message: string,
     readonly code: string,
     readonly diagnostic: SolanaRpcDiagnostic | null = null,
+    readonly traceId: string | null = null,
+    readonly serverTiming: string | null = null,
   ) {
     super(message);
     this.name = 'SolanaRpcError';
@@ -67,6 +72,8 @@ export async function signedSolanaRpc<T>({
   idempotencyKey,
   signal,
   timeoutMs,
+  traceId,
+  logSimulationFailure = true,
 }: SignedRpcRequest): Promise<T> {
   // A write's idempotency key also fixes its JSON-RPC correlation id. Recovery then recreates the exact
   // body hash—same signed bytes, options and id—instead of deterministically conflicting at the gateway
@@ -89,10 +96,11 @@ export async function signedSolanaRpc<T>({
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       ...(signal === undefined ? {} : { signal }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(traceId === undefined ? {} : { traceId }),
     });
   } catch (cause) {
     if (cause instanceof GatewayError) {
-      throw new SolanaRpcError(cause.message, cause.code);
+      throw new SolanaRpcError(cause.message, cause.code, null, cause.traceId, cause.serverTiming);
     }
 
     throw new SolanaRpcError('Solana request failed.', 'rpc_unavailable');
@@ -115,7 +123,7 @@ export async function signedSolanaRpc<T>({
   }
 
   const result = response.result as T;
-  if (method === 'simulateTransaction') {
+  if (method === 'simulateTransaction' && logSimulationFailure && !signal?.aborted) {
     const diagnostic = createSolanaSimulationDiagnostic(result);
     if (diagnostic !== null) {
       console.error('[Perpal RPC simulation]', JSON.stringify({
@@ -135,6 +143,7 @@ export async function signedSolanaRpcBatch<T>(input: {
   readonly signer: GatewayRequestSigner;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  readonly traceId?: string;
 }): Promise<readonly SignedRpcBatchResult<T>[]> {
   if (
     input.requests.length === 0
@@ -160,10 +169,11 @@ export async function signedSolanaRpcBatch<T>(input: {
       url: input.rpcUrl,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+      ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
     });
   } catch (cause) {
     if (cause instanceof GatewayError) {
-      throw new SolanaRpcError(cause.message, cause.code);
+      throw new SolanaRpcError(cause.message, cause.code, null, cause.traceId, cause.serverTiming);
     }
 
     throw new SolanaRpcError('Solana request failed.', 'rpc_unavailable');

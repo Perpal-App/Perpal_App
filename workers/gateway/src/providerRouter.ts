@@ -82,7 +82,7 @@ export class ProviderRouter {
 
   constructor(
     private readonly endpoints: readonly ProviderEndpoint[],
-    private readonly options: RouterOptions = DEFAULT_ROUTER_OPTIONS,
+    readonly options: RouterOptions = DEFAULT_ROUTER_OPTIONS,
     private readonly now: Clock = () => Date.now(),
   ) {
     if (endpoints.length === 0) {
@@ -184,6 +184,12 @@ export class ProviderRouter {
       state.breaker = 'open';
       state.openedAtMs = this.now();
     }
+  }
+
+  cancelAttempt(id: ProviderId): void {
+    const state = this.runtimeFor(id);
+    state.inFlight = Math.max(0, state.inFlight - 1);
+    state.halfOpenProbeInFlight = false;
   }
 
   snapshot(): readonly {

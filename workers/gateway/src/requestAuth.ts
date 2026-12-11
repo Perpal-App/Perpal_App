@@ -5,8 +5,9 @@ import {
   isValidGatewayNonce,
 } from '../../../src/integrations/api/gatewayProtocol';
 
-import type { ResolvedCluster } from './env';
-import { RedisStore } from './redisStore';
+import type { ResolvedCluster, WorkerEnv } from './env';
+import type { RequestState } from './requestState';
+import { isIdempotencyKey, type IdempotencyStart } from './idempotency';
 
 const AUTH_WINDOW_MS = 60_000;
 const NONCE_TTL_SECONDS = 120;
@@ -17,6 +18,8 @@ type AuthenticationFailure = {
     | 'auth_expired'
     | 'auth_invalid'
     | 'auth_missing'
+    | 'request_cancelled'
+    | 'rate_limited'
     | 'replay_detected'
     | 'state_unavailable';
   readonly status: number;
@@ -25,9 +28,10 @@ type AuthenticationFailure = {
 export type AuthenticationResult =
   | {
       readonly ok: true;
-      readonly actorHash: string;
-      readonly actorPublicKey: Uint8Array;
       readonly bodyHash: string;
+      readonly actorHash: string;
+      readonly state: RequestState;
+      readonly idempotency?: IdempotencyStart;
     }
   | AuthenticationFailure;
 
@@ -48,15 +52,26 @@ export async function authenticateRequest({
   nowMs,
   operation,
   request,
-  redis,
+  security,
+  signal,
+  timings,
+  idempotent,
 }: {
   readonly body: string;
   readonly cluster: ResolvedCluster;
   readonly nowMs: number;
   readonly operation: string;
   readonly request: Request;
-  readonly redis: RedisStore;
+  readonly signal?: AbortSignal;
+  readonly timings?: Record<string, number>;
+  readonly idempotent?: true;
+  readonly security: {
+    readonly state: NonNullable<WorkerEnv['REQUEST_STATE']>;
+    readonly rateLimiter: NonNullable<WorkerEnv['RATE_LIMITER']>;
+    readonly globalRateLimiter: NonNullable<WorkerEnv['GLOBAL_RATE_LIMITER']>;
+  };
 }): Promise<AuthenticationResult> {
+  const signatureStarted = performance.now();
   const network = request.headers.get(gatewayHeaders.network);
   const nonce = request.headers.get(gatewayHeaders.nonce);
   const publicKeyHex = request.headers.get(gatewayHeaders.publicKey);
@@ -97,10 +112,12 @@ export async function authenticateRequest({
   let actorHash: string;
   let nonceHash: string;
   let importedKey: CryptoKey;
+  let writeKeyHash: string | null;
+  const writeKey = request.headers.get(gatewayHeaders.idempotencyKey);
   try {
     // These four operations are independent. Running them together removes three serial WebCrypto
     // barriers from every authenticated request without caching wallet keys across requests.
-    [bodyHash, actorHash, nonceHash, importedKey] = await Promise.all([
+    [bodyHash, actorHash, nonceHash, importedKey, writeKeyHash] = await Promise.all([
       sha256Hex(body),
       sha256Hex(publicKeyHex),
       sha256Hex(nonce),
@@ -111,6 +128,7 @@ export async function authenticateRequest({
         false,
         ['verify'],
       ),
+      idempotent && isIdempotencyKey(writeKey) ? sha256Hex(writeKey) : null,
     ]);
   } catch {
     return { ok: false, code: 'auth_invalid', status: 401 };
@@ -118,8 +136,7 @@ export async function authenticateRequest({
 
   const signingMessage = buildGatewaySigningMessage({
     bodyHash,
-    idempotencyKey:
-      request.headers.get(gatewayHeaders.idempotencyKey) ?? '',
+    idempotencyKey: writeKey ?? '',
     network: cluster,
     nonce,
     operation,
@@ -141,30 +158,40 @@ export async function authenticateRequest({
     return { ok: false, code: 'auth_invalid', status: 401 };
   }
 
+  if (timings !== undefined) timings['auth-signature'] = performance.now() - signatureStarted;
+  if (signal?.aborted) return { ok: false, code: 'request_cancelled', status: 499 };
   try {
-    const fresh = await redis.reserve(
-      `nonce:${cluster}:${actorHash}:${nonceHash}`,
-      '1',
-      NONCE_TTL_SECONDS,
-    );
+    const route = new URL(request.url).pathname;
+    const limitsStarted = performance.now();
+    const [actorLimit, globalLimit] = await Promise.all([
+      security.rateLimiter.limit({ key: `${cluster}:${actorHash}:${route}` }),
+      security.globalRateLimiter.limit({ key: `${cluster}:${route}` }),
+    ]);
+    if (timings !== undefined) timings['auth-limits'] = performance.now() - limitsStarted;
+    if (signal?.aborted) return { ok: false, code: 'request_cancelled', status: 499 };
+    if (!actorLimit.success || !globalLimit.success) {
+      return { ok: false, code: 'rate_limited', status: 429 };
+    }
+
+    const nonceStarted = performance.now();
+    const state = security.state.getByName(`${cluster}:${actorHash}`);
+    const nonceKey = `nonce:${nonceHash}`;
+    const idempotency = writeKeyHash === null ? undefined : await state.authorizeWrite({
+      nonceKey, nonceTtlSeconds: NONCE_TTL_SECONDS, bodyHash, storageKey: `idempotency:${writeKeyHash}`,
+    });
+    const fresh = idempotency === undefined ? await state.reserve(nonceKey, '1', NONCE_TTL_SECONDS) : idempotency !== null;
+    if (timings !== undefined) timings[writeKeyHash === null ? 'auth-nonce' : 'auth-write-state'] = performance.now() - nonceStarted;
 
     return fresh
       ? {
           ok: true,
-          actorHash,
-          actorPublicKey: publicKeyBytes,
           bodyHash,
+          actorHash,
+          state,
+          ...(idempotent ? { idempotency: idempotency ?? { status: 'invalid-key' } } : {}),
         }
       : { ok: false, code: 'replay_detected', status: 409 };
   } catch {
     return { ok: false, code: 'state_unavailable', status: 503 };
   }
-}
-
-export async function hashIdempotencyKey(
-  cluster: ResolvedCluster,
-  actorHash: string,
-  idempotencyKey: string,
-): Promise<string> {
-  return `idempotency:${cluster}:${actorHash}:${await sha256Hex(idempotencyKey)}`;
 }

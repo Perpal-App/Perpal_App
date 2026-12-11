@@ -1,13 +1,25 @@
 import { base58 } from '@scure/base';
+import { MAX_V0_SWAP_ACCOUNT_LOCKS } from '../../../src/integrations/solana/stablecoinSwapTypes';
+import { readBoundedText } from './http';
 
 import type { GatewayConfig } from './env';
 import { errorResponse, JSON_HEADERS } from './gatewayResponses';
+import { isJupiterNoRoute } from './jupiterNoRoute';
+import { jupiterRateLimitResponse, observeJupiterRateLimit } from './jupiterRateLimit';
+
+import { PublicReadCache } from './publicReadCache';
+
+const buildReads = new PublicReadCache<{ readonly ok: boolean; readonly status: number; readonly body: string | null }>();
 
 export const SWAP_BUILD_PATH = '/v1/swap/build';
 
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const MAX_U64 = (1n << 64n) - 1n;
+const MAX_BUILD_ATTEMPTS = 3;
+// Leave room for the compute-unit limit Perpal adds to Jupiter's transaction.
+const JUPITER_BUILD_MAX_BYTES = 1_200;
+const COMPUTE_BUDGET_PROGRAM_ID = 'ComputeBudget111111111111111111111111111111';
 
 type SwapSymbol = 'SOL' | 'USDC' | 'USDT';
 type SwapMode = 'legacy-stablecoin' | 'native-sol';
@@ -32,6 +44,7 @@ type ParsedPayload =
 export async function handleSwapBuildRequest(input: {
   readonly config: NonNullable<GatewayConfig['jupiter']>;
   readonly payload: unknown;
+  readonly signal?: AbortSignal;
   readonly traceId: string;
 }): Promise<{
   readonly response: Response;
@@ -56,7 +69,7 @@ export async function handleSwapBuildRequest(input: {
     amount: payload.amount,
     computeUnitPricePercentile: 'medium',
     inputMint: payload.inputMint,
-    maxAccounts: '64',
+    maxBytes: String(JUPITER_BUILD_MAX_BYTES),
     outputMint: payload.outputMint,
     payer: payload.taker,
     slippageBps: '50',
@@ -67,55 +80,87 @@ export async function handleSwapBuildRequest(input: {
   url.search = new URLSearchParams(query).toString();
 
   const started = performance.now();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+  const signal = input.signal === undefined ? deadline : AbortSignal.any([deadline, input.signal]);
 
   try {
-    const response = await fetch(url, {
-      headers: { 'x-api-key': input.config.apiKey },
-      signal: controller.signal,
-    });
-    const body = await response.text();
-    const upstreamMs = performance.now() - started;
-    if (!response.ok) {
-      const noRoute = response.status === 400 && isNoRouteResponse(body);
-      return {
-        response: errorResponse(
-          noRoute ? 400 : 502,
-          noRoute ? 'swap_route_unavailable' : 'swap_build_failed',
-          noRoute
-            ? 'Jupiter has no route for this amount. Change the amount and try again.'
-            : 'The token swap could not be prepared.',
-          input.traceId,
-        ),
-        outcome: noRoute ? 'rejected' : 'error',
-        upstreamMs,
-      };
-    }
+    let maxAccounts = MAX_V0_SWAP_ACCOUNT_LOCKS;
+    for (let attempt = 0; attempt < MAX_BUILD_ATTEMPTS; attempt += 1) {
+      signal.throwIfAborted();
+      const limited = jupiterRateLimitResponse(url.origin, input.traceId);
+      if (limited !== null) return { response: limited, outcome: 'rejected' };
+      url.searchParams.set('maxAccounts', String(maxAccounts));
+      const routeUrl = url.toString();
+      const response = await buildReads.get(routeUrl, async (caller) => {
+        const upstream = await fetch(routeUrl, { headers: { 'x-api-key': input.config.apiKey }, signal: caller });
+        observeJupiterRateLimit(url.origin, upstream);
+        const read = upstream.ok || upstream.status === 400
+          ? await readBoundedText(upstream, MAX_RESPONSE_BYTES, caller) : null;
+        if (read === null) void upstream.body?.cancel().catch(() => undefined);
+        return { ok: upstream.ok, status: upstream.status, body: read?.ok === true ? read.body : null };
+      }, signal);
+      signal.throwIfAborted();
+      const upstreamMs = performance.now() - started;
+      if (!response.ok) {
+        if (response.status === 429) {
+          return {
+            response: jupiterRateLimitResponse(url.origin, input.traceId) ??
+              errorResponse(429, 'rate_limited', 'Jupiter is busy. Retrying shortly.', input.traceId),
+            outcome: 'error',
+            upstreamMs,
+          };
+        }
+        const noRoute = response.status === 400 && response.body !== null && isJupiterNoRoute(response.body);
+        return {
+          response: errorResponse(
+            noRoute ? 400 : 502,
+            noRoute ? 'swap_route_unavailable' : 'swap_build_failed',
+            noRoute
+              ? 'Jupiter has no route for this amount. Change the amount and try again.'
+              : 'The token swap could not be prepared.',
+            input.traceId,
+          ),
+          outcome: noRoute ? 'rejected' : 'error',
+          upstreamMs,
+        };
+      }
 
-    if (
-      new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES ||
-      !validUpstreamResponse(body, payload)
-    ) {
-      return {
-        response: errorResponse(
-          502,
-          'swap_build_failed',
-          'The token swap could not be prepared.',
-          input.traceId,
-        ),
-        outcome: 'error',
-        upstreamMs,
-      };
+      const body = response.body;
+      const shape = body === null ? null : readBuildShape(body, payload);
+      if (shape === null) {
+        return {
+          response: errorResponse(502, 'swap_build_failed', 'The token swap could not be prepared.', input.traceId),
+          outcome: 'error',
+          upstreamMs,
+        };
+      }
+      if (shape.accountLocks <= MAX_V0_SWAP_ACCOUNT_LOCKS && shape.validRouteSigners) {
+        return {
+          response: new Response(body, { status: 200, headers: JSON_HEADERS }),
+          outcome: 'ok',
+          upstreamMs,
+        };
+      }
+      if (maxAccounts === 1) break;
+      // Ask for a simpler route when the current route grants the payer extra privileges.
+      maxAccounts = shape.validRouteSigners
+        ? Math.max(1, maxAccounts - (shape.accountLocks - MAX_V0_SWAP_ACCOUNT_LOCKS) - 2)
+        : Math.max(1, Math.min(maxAccounts - 8, 32));
     }
 
     return {
-      response: new Response(body, { status: 200, headers: JSON_HEADERS }),
-      outcome: 'ok',
-      upstreamMs,
+      response: errorResponse(400, 'swap_route_unavailable', 'No compatible swap route found.', input.traceId),
+      outcome: 'rejected',
+      upstreamMs: performance.now() - started,
     };
   } catch {
-    const timedOut = controller.signal.aborted;
+    if (input.signal?.aborted) {
+      return {
+        response: errorResponse(499, 'request_cancelled', 'Swap preparation cancelled.', input.traceId),
+        outcome: 'rejected',
+      };
+    }
+    const timedOut = deadline.aborted;
     return {
       response: errorResponse(
         502,
@@ -128,8 +173,6 @@ export async function handleSwapBuildRequest(input: {
       outcome: 'error',
       upstreamMs: performance.now() - started,
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -235,26 +278,23 @@ function swapPair(
   if (
     typeof payload.inputMint !== 'string' ||
     typeof payload.outputMint !== 'string' ||
-    payload.inputMint === payload.outputMint
+    payload.inputMint === payload.outputMint ||
+    !isPublicKey(payload.inputMint) || !isPublicKey(payload.outputMint)
   ) {
     return null;
   }
-  const rule = rules.find(({ firstMint, secondMint }) =>
-    (payload.inputMint === firstMint && payload.outputMint === secondMint) ||
-    (payload.inputMint === secondMint && payload.outputMint === firstMint));
-  return rule === undefined
-    ? null
-    : {
-        inputMint: payload.inputMint,
-        mode: rule.mode,
-        outputMint: payload.outputMint,
-      };
+  return {
+    inputMint: payload.inputMint,
+    mode: payload.inputMint === mints.swapAssetMints.SOL || payload.outputMint === mints.swapAssetMints.SOL
+      ? 'native-sol' : 'legacy-stablecoin',
+    outputMint: payload.outputMint,
+  };
 }
 
-function validUpstreamResponse(body: string, request: SwapBuildPayload): boolean {
+function readBuildShape(body: string, request: SwapBuildPayload) {
   try {
     const value = JSON.parse(body) as Record<string, unknown>;
-    return (
+    const validQuote =
       value.inputMint === request.inputMint &&
       value.outputMint === request.outputMint &&
       value.inAmount === request.amount &&
@@ -264,29 +304,46 @@ function validUpstreamResponse(body: string, request: SwapBuildPayload): boolean
       /^\d+$/u.test(value.otherAmountThreshold) &&
       value.swapMode === 'ExactIn' &&
       value.slippageBps === 50 &&
-      typeof value.swapInstruction === 'object' &&
-      value.swapInstruction !== null &&
       typeof value.blockhashWithMetadata === 'object' &&
-      value.blockhashWithMetadata !== null
-    );
-  } catch {
-    return false;
-  }
-}
+      value.blockhashWithMetadata !== null;
+    if (!validQuote || !Array.isArray(value.computeBudgetInstructions) ||
+      !Array.isArray(value.setupInstructions) || !Array.isArray(value.otherInstructions)) return null;
 
-function isNoRouteResponse(body: string): boolean {
-  try {
-    const value = JSON.parse(body) as Record<string, unknown>;
-    const code = typeof value.errorCode === 'string'
-      ? value.errorCode
-      : typeof value.code === 'string'
-        ? value.code
-        : '';
-    return code === 'COULD_NOT_FIND_ANY_ROUTE' ||
-      code === 'ROUTE_PLAN_DOES_NOT_CONSUME_ALL_THE_AMOUNT' ||
-      code === 'NO_ROUTES_FOUND';
+    const instructions: unknown[] = [
+      ...value.computeBudgetInstructions,
+      ...value.setupInstructions,
+      value.swapInstruction,
+      ...value.otherInstructions,
+    ];
+    if (value.cleanupInstruction != null) instructions.push(value.cleanupInstruction);
+    if (value.tipInstruction != null) instructions.push(value.tipInstruction);
+
+    // SetComputeUnitLimit is inserted on the client. Lookup tables change encoding, not lock count.
+    const keys = new Set([request.taker, COMPUTE_BUDGET_PROGRAM_ID]);
+    let routeSigners = 0;
+    let validRouteSigners = true;
+    for (const instruction of instructions) {
+      if (instruction === null || typeof instruction !== 'object') return null;
+      const { programId, accounts } = instruction as Record<string, unknown>;
+      if (typeof programId !== 'string' || !Array.isArray(accounts)) return null;
+      keys.add(programId);
+      for (const account of accounts as unknown[]) {
+        if (account === null || typeof account !== 'object' ||
+          !('pubkey' in account) || typeof account.pubkey !== 'string' ||
+          !('isSigner' in account) || typeof account.isSigner !== 'boolean' ||
+          !('isWritable' in account) || typeof account.isWritable !== 'boolean') return null;
+        const { pubkey, isSigner, isWritable } = account;
+        keys.add(pubkey);
+        if (instruction !== value.swapInstruction) continue;
+        if (isSigner) routeSigners += 1;
+        if ((isSigner && pubkey !== request.taker) || (isWritable && pubkey === request.taker)) {
+          validRouteSigners = false;
+        }
+      }
+    }
+    return { accountLocks: keys.size, validRouteSigners: validRouteSigners && routeSigners === 1 };
   } catch {
-    return false;
+    return null;
   }
 }
 

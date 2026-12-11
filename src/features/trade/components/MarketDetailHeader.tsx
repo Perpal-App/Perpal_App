@@ -1,382 +1,134 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-
+import Svg, { Path } from 'react-native-svg';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { Skeleton, SkeletonText } from '@/components/feedback/Skeleton';
 import { RiseInView } from '@/components/motion/RiseInView';
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { formatCompactUsd, type Amount } from '@/domain/money/amount';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
-import { formatPositionPrice, tickPlaces } from '@/features/trade/components/positionText';
-import { formatPacificaRatePercent } from '@/integrations/perps/pacifica/pacificaMarketData';
-import type {
-  PacificaMarket,
-  PacificaMarketSnapshot,
-} from '@/integrations/perps/pacifica/pacificaMarketData';
-import {
-  colors,
-  fonts,
-  gradients,
-  interfaceType,
-  layout,
-  motion,
-  radii,
-  spacing,
-  typography,
-} from '@/theme/tokens';
+import type { PhoenixMarket } from '@/integrations/perps/phoenix/phoenixMarketData';
+import { colors, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-/** Placeholder shape shared with the markets table and the order ticket. */
-const UNAVAILABLE = '--.--';
+const SIDE = layout.minTouchTarget;
+const CHEVRON = dp(24);
+const LOGO_SIZE = dp(28);
+/** The badge's raised edge, the chips' and buttons' depth language. */
+const BADGE_LIP = dp(3);
+const BOOK_ICON = dp(32);
 
 /**
- * The back control's own size, and the chevron inside it.
- *
- * 36 so it sits beside the 30pt asset mark rather than over it, which leaves the identity block 198pt
- * on a 360pt screen against the 135pt the longest ticker in the catalog — `CRUDEOIL-USD` — needs. The
- * header has the room; what it did not have was a control.
- */
-const BACK_SIZE = 36;
-const BACK_GLYPH = 20;
-
-/** Placeholder widths for the figure row, near each real value's own width. Four cells, not five. */
-const FIGURE_WIDTHS = [56, 48, 55, 55] as const;
-
-/**
- * What the instrument is, what it costs, and the venue's headline figures.
- *
- * Split out of `MarketDetailScreen`, which had crossed the file-size ceiling. The seam is the fold: this
- * is everything above the trading workspace, and it is the part that has both a live form and a loading
- * one — keeping the two in one file is what makes them provably share a style sheet, which is why the
- * row does not shift when the catalog lands.
+ * The top bar, laid out the way Phantom's token page is: a bare back chevron at the left edge and the
+ * instrument centred over the page (its mark, its pair, its leverage), balanced by an empty slot of
+ * the same width on the right so the title sits on the true centre line. The name, the live price and
+ * the move sit large under it at the head of the chart (`MarketPriceChart`). The loading form uses the
+ * same styles, so nothing moves when the market lands.
  */
 export function MarketDetailHeader({
+  backLabel = 'Back to markets',
   market,
-  snapshot,
+  trailing = null,
 }: {
-  readonly market: PacificaMarket;
-  readonly snapshot: PacificaMarketSnapshot | null;
+  readonly backLabel?: string;
+  readonly market: PhoenixMarket;
+  /** The right slot (the order book's button); empty, it still balances the back control. */
+  readonly trailing?: ReactNode;
 }) {
-  const price = snapshot !== null && !snapshot.priceStale ? snapshot.price : null;
-  const change = snapshot?.change24hBps ?? null;
-  const openInterest = snapshot?.openInterest ?? null;
-  // No snapshot yet means the request is still out, which is what shimmers. A snapshot that omits a
-  // value shows the placeholder instead.
-  const pending = snapshot === null;
-  const pricePending = snapshot === null || snapshot.priceStale;
-
   return (
-    <>
-      {/* Instrument, figures and the section below rise in one cascade, the same reveal the onboarding
-          and sign-in screens use. Each layer already sits in its final slot, so the travel is
-          composited and nothing reflows. */}
-      <RiseInView style={styles.instrument}>
-        <BackButton />
-        <MarketLogo size={30} symbol={market.baseAsset} url={market.iconUrl} />
-        {/* The pair and its leverage on one line, the badge at the size it always had. The pair may give
-            a little of its size to fit a long ticker beside it, but never a character. */}
-        <View style={styles.identity}>
-          <Text
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            numberOfLines={1}
-            style={styles.symbol}
-          >
-            {market.baseAsset}-USD
-          </Text>
-          <View
-            accessibilityLabel={`Up to ${market.maxLeverage} times leverage`}
-            accessible
-            style={styles.leverageBadge}
-          >
-            <Text style={styles.leverage}>{market.maxLeverage}×</Text>
-          </View>
+    <RiseInView style={styles.bar}>
+      <BackButton label={backLabel} />
+      <View accessibilityRole="header" accessible accessibilityLabel={`${market.baseAsset}-USD, up to ${market.maxLeverage} times leverage`} style={styles.title}>
+        <MarketLogo size={LOGO_SIZE} symbol={market.baseAsset} url={market.iconUrl} />
+        <FitText containerStyle={styles.pairBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.pair}>
+          {`${market.baseAsset}-USD`}
+        </FitText>
+        <View style={styles.leverage}>
+          <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.leverageText}>{market.maxLeverage}×</Text>
         </View>
-        {/* What the price is, then the price and its day's move under it, in the system face with
-            tabular figures: a price read digit by digit, and one that ticks, holds its width. Quoted at
-            the market's own tick, so SOL reads `$121.50`, not `$121.5`. The move is the mark against
-            yesterday's mark, never the oracle, so one name covers both numbers honestly. */}
-        <View
-          accessibilityLabel={price === null
-            ? 'Mark price unavailable'
-            : `Mark price ${markText(price, market.tickSize)}, ${spokenChange(change)} over 24 hours`}
-          accessible
-          style={styles.priceSummary}
-        >
-          <Text numberOfLines={1} style={styles.priceTitle}>Mark price</Text>
-          {pricePending ? (
-            <PriceLinePlaceholder />
-          ) : (
-            <View style={styles.priceLine}>
-              <Text numberOfLines={1} selectable style={styles.price}>
-                {price === null ? UNAVAILABLE : markText(price, market.tickSize)}
-              </Text>
-              <Text numberOfLines={1} style={[styles.change, toneStyle(change)]}>
-                {formatChange(change)}
-              </Text>
-            </View>
-          )}
-        </View>
-      </RiseInView>
-
-      <RiseInView delay={motion.rise.stagger} style={styles.figureGrid}>
-        <Figure
-          label="24H VOL"
-          pending={pending}
-          pendingWidth={56}
-          value={snapshot?.volume24h == null ? UNAVAILABLE : formatCompactUsd(snapshot.volume24h)}
-        />
-        <Figure
-          label="OI"
-          pending={pending}
-          pendingWidth={48}
-          value={openInterest === null ? UNAVAILABLE : formatCompactUsd(openInterest)}
-        />
-        {/* The oracle price used to sit here and no longer does. It is a real, different quantity — the
-            index Pacifica aggregates from spot venues, against which funding and liquidation are
-            computed — but two prices a few cents apart in one header read as one number disagreeing
-            with itself, and the one a reader acts on is the mark. The funding rate it drives is still
-            two cells over, and the full-screen chart's metric strip still carries it for anyone who
-            wants the basis.
-            Nothing about the data changed: both values always came from the same array element of the
-            same message, stamped with one timestamp. There was never a sync to fix. */}
-        <Figure
-          label="FUNDING"
-          pending={pending}
-          pendingWidth={55}
-          value={snapshot === null ? UNAVAILABLE : formatPacificaRatePercent(snapshot.fundingRate)}
-        />
-        {/* "NEXT" rather than "NEXT RATE": the longer label was wider than any value in the row, so it
-            — not the data — decided the column's width. The Market info tab spells both funding
-            figures out in full. */}
-        <Figure
-          label="NEXT"
-          pending={pending}
-          pendingWidth={55}
-          value={snapshot === null
-            ? UNAVAILABLE
-            : formatPacificaRatePercent(snapshot.nextFundingRate)}
-        />
-      </RiseInView>
-    </>
+      </View>
+      <View style={[styles.side, styles.trailing]}>{trailing}</View>
+    </RiseInView>
   );
 }
 
 /**
- * The same two blocks before the venue has said which instrument this is.
- *
- * Built from the same style objects as the live header, so each value fills in exactly where its
- * placeholder was. That is why this replaced a centred spinner: a spinner sits in the middle of the
- * screen and then vanishes, moving every piece of content into place from nowhere.
+ * Opens the market's order book on its own screen: the 3D book, the full slot, pressed down a touch
+ * on the shared press scale like every gamified control.
  */
-export function MarketDetailHeaderSkeleton() {
-  return (
-    <>
-      <View
-        accessibilityLabel="Loading market"
-        accessibilityRole="progressbar"
-        style={styles.instrument}
-      >
-        <BackButton />
-        <Skeleton height={30} radius={15} width={30} />
-        <View style={styles.identity}>
-          <SkeletonText role="heading" width={136} />
-        </View>
-        <View style={styles.priceSummary}>
-          <Text numberOfLines={1} style={styles.priceTitle}>Mark price</Text>
-          <PriceLinePlaceholder />
-        </View>
-      </View>
-
-      <View style={styles.figureGrid}>
-        {FIGURE_WIDTHS.map((width, index) => (
-          <View key={width * 100 + index} style={styles.figure}>
-            <SkeletonText role="eyebrow" width={width * 0.7} />
-            <SkeletonText role="caption" width={width} />
-          </View>
-        ))}
-      </View>
-    </>
-  );
-}
-
-function Figure({
-  label,
-  pending = false,
-  pendingWidth,
-  value,
-}: {
-  readonly label: string;
-  readonly pending?: boolean;
-  /** Width of the placeholder, set near the value's own so the row holds its shape. */
-  readonly pendingWidth: number;
-  readonly value: string;
-}) {
-  return (
-    <View style={styles.figure}>
-      <Text numberOfLines={1} style={styles.figureLabel}>{label}</Text>
-      {pending ? (
-        <SkeletonText role="caption" width={pendingWidth} />
-      ) : (
-        <Text
-          numberOfLines={1}
-          selectable
-          style={[styles.figureValue, value === UNAVAILABLE && styles.absent]}
-        >
-          {value}
-        </Text>
-      )}
-    </View>
-  );
-}
-
-/** The price line's placeholder, on the figure's own line height so nothing moves when it lands. */
-function PriceLinePlaceholder() {
-  return (
-    <View style={styles.pricePlaceholder}>
-      <Skeleton height={14} width={116} />
-    </View>
-  );
-}
-
-/** The mark at its market's tick: `$121.50`, `$0.070806`. */
-function markText(price: Amount, tickSize: string): string {
-  return formatPositionPrice(price, tickPlaces(tickSize));
-}
-
-function percentText(absoluteBps: number): string {
-  return `${Math.floor(absoluteBps / 100)}.${String(absoluteBps % 100).padStart(2, '0')}`;
-}
-
-/** The day's move with its direction and a true minus: `+0.30%`, `−1.12%`. */
-function formatChange(value: number | null): string {
-  if (value === null) return UNAVAILABLE;
-  return `${value >= 0 ? '+' : '\u2212'}${percentText(Math.abs(value))}%`;
-}
-
-function spokenChange(value: number | null): string {
-  if (value === null) return 'change unavailable';
-  return `${value < 0 ? 'down' : 'up'} ${percentText(Math.abs(value))} percent`;
-}
-
-function toneStyle(value: number | null) {
-  if (value === null) return styles.absent;
-  return value < 0 ? styles.negative : styles.positive;
-}
-
-/**
- * Leaving the screen, on the app's raised material.
- *
- * What was here was the character `‹` — U+2039, a single angle quotation mark — set in Poppins Bold at
- * the title size. That is a punctuation mark standing in for an icon, and it showed: the glyph's
- * advance at 26pt is 8.8pt, so the whole control was under nine points of hairline ink floating in a
- * 26pt box with no surface behind it. A quote mark's ink is also not centred in its advance the way an
- * icon's is, so it sat off-centre in that box as well.
- *
- * It is now the same object as every other icon control in the app: `gradients.surfaceRaise` under a
- * 1pt rim, a real glyph from the icon font, and `PressableScale`'s compression on press. Ionicons'
- * `chevron-back` inks symmetrically about its em centre, so it needs no optical nudge.
- *
- * Shared by the real header and the loading one, so the control occupies the same slot in both and the
- * row does not shift sideways when the instrument arrives. It also has to work while the catalog is
- * still out: leaving is the one action that must never depend on data.
- */
-function BackButton() {
+export function OrderBookButton({ venueRef }: { readonly venueRef: string }) {
   const router = useRouter();
-
   return (
     <PressableScale
-      accessibilityLabel="Back to markets"
+      accessibilityHint="Opens the live order book"
+      accessibilityLabel="Order book"
       accessibilityRole="button"
-      // Derived, not chosen: the visible button is 36pt and the target it answers to is
-      // `layout.minTouchTarget`, so the slop is exactly the difference. It sits outside layout, which
-      // is what lets the header spend 36pt while the finger gets all 48.
-      hitSlop={(layout.minTouchTarget - BACK_SIZE) / 2}
-      onPress={() => router.back()}
-      pressedScale={0.94}
-      style={styles.back}
+      onPress={() => router.push({ pathname: '/order-book/[venueRef]', params: { venueRef } })}
+      style={styles.trailingButton}
     >
-      <LinearGradient
-        colors={gradients.surfaceRaise.colors}
-        end={{ x: 0.5, y: 1 }}
-        locations={gradients.surfaceRaise.locations}
-        start={{ x: 0.5, y: 0 }}
-        style={styles.backFill}
-      >
-        <Ionicons color={colors.textPrimary} name="chevron-back" size={BACK_GLYPH} />
-      </LinearGradient>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name="book" size={BOOK_ICON} />
+      </View>
+    </PressableScale>
+  );
+}
+
+export function MarketDetailHeaderSkeleton() {
+  return (
+    <View accessibilityLabel="Loading market" accessibilityRole="progressbar" style={styles.bar}>
+      <BackButton label="Back" />
+      <View style={styles.title}>
+        <Skeleton height={LOGO_SIZE} radius={LOGO_SIZE / 2} width={LOGO_SIZE} />
+        <SkeletonText role="label" width={dp(96)} />
+      </View>
+      <View style={styles.side} />
+    </View>
+  );
+}
+
+/** Leaving the screen: a bare line chevron, as on iOS and Phantom, with a full 48pt target. */
+function BackButton({ label }: { readonly label: string }) {
+  const router = useRouter();
+  return (
+    <PressableScale
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      onPress={() => router.back()}
+      style={styles.side}
+    >
+      <Svg height={CHEVRON} viewBox="0 0 24 24" width={CHEVRON}>
+        <Path d="M15 4.5 7.5 12l7.5 7.5" fill="none" stroke={colors.textPrimary} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} />
+      </Svg>
     </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
-  instrument: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  // Clipped so the ramp takes the corners, and rimmed at a full point rather than a hairline — that is
-  // what makes the edge read as the side of a raised surface instead of an outline drawn around a flat
-  // one, and it is the same construction as the activity filter button and the search fields.
-  //
-  // `radii.sm` rather than a circle: the asset mark immediately beside it is a 30pt disc, and two
-  // circles side by side read as a pair of tokens rather than as a control next to the thing it
-  // describes. A rounded square keeps them different kinds of object.
-  back: {
-    width: BACK_SIZE,
-    height: BACK_SIZE,
+  bar: { minHeight: SIDE, flexDirection: 'row', alignItems: 'center' },
+  // The chevron sits on the page's edge line, not inset by its target's padding.
+  side: { width: SIDE, height: SIDE, flexShrink: 0, alignItems: 'flex-start', justifyContent: 'center' },
+  trailing: { alignItems: 'flex-end' },
+  trailingButton: { width: SIDE, height: SIDE, alignItems: 'flex-end', justifyContent: 'center' },
+  title: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  // The pair as the screen's title: Poppins Bold 20, 16.8:1 on the page.
+  // Its own width while it fits, so the group stays centred; it gives way (and scales) on a narrow bar.
+  pairBox: { flexShrink: 1, alignSelf: 'center' },
+  pair: { ...typography.navTitle, color: colors.textPrimary },
+  // The leverage as a raised violet key, the chosen filter chip's material: the pale violet fill on a
+  // deeper violet lip along its foot, a squircle pill, its figure in violet ink at 7.02:1. It sits on
+  // the title's centre line, the figure a step under the title so the pair still leads.
+  leverage: {
     flexShrink: 0,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderRadius: radii.sm,
-    borderCurve: 'continuous',
-    borderColor: colors.border,
-  },
-  backFill: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  // The pair and its badge on one line: the pair shrinks first, the badge never does.
-  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  symbol: { ...typography.heading, flexShrink: 1, color: colors.textPrimary },
-  leverageBadge: {
-    flexShrink: 0,
-    paddingHorizontal: spacing.xxs,
-    borderRadius: radii.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.accent,
-  },
-  leverage: { ...typography.eyebrow, letterSpacing: 0, color: colors.accentSoft },
-  priceSummary: { flexShrink: 0, alignItems: 'flex-end' },
-  priceTitle: { ...interfaceType.caption, color: colors.textMuted },
-  // The price leads and the move follows it on the same baseline, a step smaller.
-  priceLine: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs },
-  price: { ...interfaceType.figureLead, color: colors.textPrimary },
-  change: interfaceType.figureStrong,
-  pricePlaceholder: {
-    height: interfaceType.figureLead.lineHeight,
-    alignItems: 'flex-end',
+    minHeight: dp(28) + BADGE_LIP,
     justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    paddingTop: 1,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    borderBottomWidth: BADGE_LIP,
+    borderBottomColor: light.filterTone.violet.lip,
+    backgroundColor: light.filterTone.violet.fill,
   },
-  // All five figures on one row. Each cell is only as wide as its own content and the leftover space is
-  // shared between them, so the row reads as evenly spaced without any cell being cut off — measured,
-  // the five come to 279pt against 296pt of content width on the narrowest screen the app supports.
-  //
-  // `wrap` is the safety valve rather than the layout: at normal text size everything fits one line,
-  // and if the reader scales type up the cells drop to a second row instead of clipping.
-  figureGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    columnGap: spacing.xs,
-    rowGap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  figure: { minWidth: 0 },
-  figureLabel: { ...typography.eyebrow, letterSpacing: 0.5, color: colors.textMuted },
-  // Caption size so five figures clear one row, but on the semibold face: these are numbers to scan,
-  // and the medium weight caption reads as body copy.
-  figureValue: {
-    ...typography.caption,
-    fontFamily: fonts.semiBold,
-    color: colors.textPrimary,
-  },
-  positive: { color: colors.positive },
-  negative: { color: colors.negative },
-  absent: { color: colors.textMuted },
+  leverageText: { ...typography.badgeFigure, color: light.filterTone.violet.ink, fontVariant: ['tabular-nums'] },
 });

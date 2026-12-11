@@ -12,6 +12,8 @@ import {
   signedSolanaRpc,
   SolanaRpcError,
 } from '@/integrations/api/signedSolanaRpc';
+import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -30,12 +32,19 @@ export {
 export { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 /** Transaction authority is separate from the signer that authenticates gateway RPC calls. */
-export type LegacyTransactionAuthority = {
-  readonly publicKey: Uint8Array;
-  readonly signTransaction: (transaction: Transaction) => Promise<Transaction>;
-};
+export type LegacyTransactionAuthority = WalletTransactionAuthority<Transaction>;
+
+const VERIFIED_PREFLIGHT_WINDOW_MS = 8_000;
+
+export function hasFreshTransactionPreflight(startedAtMs: number): boolean {
+  const elapsed = performance.now() - startedAtMs;
+  return elapsed >= 0 && elapsed < VERIFIED_PREFLIGHT_WINDOW_MS;
+}
 
 export async function signAndSubmitLegacyTransaction(input: {
+  readonly guardedFeeLimitLamports?: bigint;
+  readonly fastConfirmation?: true;
+  readonly confirmationWindowMs?: number;
   readonly idempotencyKey: string;
   readonly owner: string;
   readonly rpcUrl: string;
@@ -47,6 +56,9 @@ export async function signAndSubmitLegacyTransaction(input: {
     signedTransactionBase64: string,
   ) => Promise<void>;
   readonly onSubmissionRejected?: () => Promise<void>;
+  readonly onConfirmedSlot?: (slot: number) => void;
+  /** Null delegates rebroadcast to the node for the transaction's full blockhash lifetime. */
+  readonly providerMaxRetries?: number | null;
   /**
    * Replaces the reviewed transaction's old blockhash immediately before its authority signs.
    *
@@ -56,7 +68,14 @@ export async function signAndSubmitLegacyTransaction(input: {
    */
   readonly refreshBlockhashBeforeSigning?: boolean;
   readonly signal?: AbortSignal;
+  readonly submissionTimeoutMs?: number;
+  readonly waitForConfirmation?: boolean;
+  /** Simulate the exact signed message here so the broadcast node can skip duplicate preflight. */
+  readonly skipBroadcastPreflight?: true;
+  /** Monotonic start time of a successful preflight of these exact unsigned bytes. */
+  readonly verifiedUnsignedAtMs?: number;
   readonly tradeTiming?: TradeTimingContext;
+  readonly validateBeforeSigning?: () => Promise<void>;
   /** Independently verifies the final message, including after a blockhash refresh. */
   readonly verifyTransaction?: (transaction: Transaction) => void;
 }): Promise<SubmittedTransactionResult> {
@@ -86,39 +105,31 @@ export async function signAndSubmitLegacyTransaction(input: {
     );
   }
 
-  if (input.refreshBlockhashBeforeSigning === true) {
-    // Fetch, install, re-verify, then sign. The previous order only asked whether the review-time
-    // blockhash was alive and then handed that aging message to Privy; a slow approval could consume its
-    // remaining lifetime after the check had passed. The fresh hash starts its life beside the signature.
-    const latest = await signedSolanaRpc<{
-      readonly value: { readonly blockhash: string };
-    }>({
-      method: 'getLatestBlockhash',
-      params: [{ commitment: 'confirmed' }],
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    });
-    transaction.recentBlockhash = latest.value.blockhash;
-  } else {
-    const blockhash = await signedSolanaRpc<{
-      readonly context: { readonly slot: number };
-      readonly value: boolean;
-    }>({
-      method: 'isBlockhashValid',
-      params: [transaction.recentBlockhash, { commitment: 'confirmed' }],
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    });
-
-    if (!blockhash.value) {
-      throw new TransactionSigningError(
-        'The transaction expired. Prepare it again.',
-        'blockhash_expired',
-      );
-    }
+  const rpc = {
+    rpcUrl: input.rpcUrl,
+    signer: input.signer,
+    ...(input.tradeTiming?.traceId === undefined ? {} : { traceId: input.tradeTiming.traceId }),
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  };
+  const blockhash = transaction.recentBlockhash;
+  const hasFreshPreflight = () => input.verifiedUnsignedAtMs !== undefined &&
+    input.refreshBlockhashBeforeSigning !== true && hasFreshTransactionPreflight(input.verifiedUnsignedAtMs);
+  const blockhashCheck = hasFreshPreflight() ? Promise.resolve(blockhash)
+    : input.refreshBlockhashBeforeSigning === true
+    ? signedSolanaRpc<{ readonly value: { readonly blockhash: string } }>({
+        ...rpc, method: 'getLatestBlockhash', params: [{ commitment: 'confirmed' }],
+      }).then((latest) => latest.value.blockhash)
+    : signedSolanaRpc<{ readonly value: boolean }>({
+        ...rpc, method: 'isBlockhashValid', params: [blockhash, { commitment: 'confirmed' }],
+      }).then(({ value }) => value === true ? blockhash : null);
+  const [checkedBlockhash] = await Promise.all([blockhashCheck, input.validateBeforeSigning?.()]);
+  if (checkedBlockhash === null) {
+    throw new TransactionSigningError(
+      'The transaction expired. Prepare it again.',
+      'blockhash_expired',
+    );
   }
+  transaction.recentBlockhash = checkedBlockhash;
 
   // The operation owner knows the intent; this signer boundary knows only bytes. Run its decoder on the
   // exact transaction about to be signed, after the only mutation this boundary is allowed to make.
@@ -128,18 +139,32 @@ export async function signAndSubmitLegacyTransaction(input: {
     verifySignatures: false,
   });
   const message = transaction.serializeMessage();
-  const signed = await authority.signTransaction(Transaction.from(refreshedUnsigned));
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
+  const walletSignStartedAtMs = performance.now();
+  const allowGuards = input.guardedFeeLimitLamports !== undefined && authority.supportsLighthouseGuards === true;
+  let signed: Transaction;
+  let walletSignOutcome: 'ok' | 'error' = 'error';
+  try {
+    signed = await authority.signTransaction(Transaction.from(refreshedUnsigned), allowGuards);
+    walletSignOutcome = 'ok';
+  } finally {
+    if (input.tradeTiming !== undefined) {
+      logTradeTiming(input.tradeTiming, 'wallet_sign', walletSignStartedAtMs, walletSignOutcome);
+    }
+  }
+  const signedAtMs = performance.now();
+  const returned = signed.compileMessage();
+  const guarded = assertReviewedWalletMessage(message, returned, allowGuards);
   const ownerSignature = signed.signatures.find((entry) => entry.publicKey.equals(owner));
   const signature = ownerSignature?.signature;
 
   if (
-    !Buffer.from(signed.serializeMessage()).equals(Buffer.from(message)) ||
     !signed.feePayer?.equals(owner) ||
     signed.signatures.length !== 1 ||
     signature === null ||
     signature === undefined ||
     signature.length !== 64 ||
-    !ed25519.verify(signature, message, authority.publicKey)
+    !ed25519.verify(signature, returned.serialize(), authority.publicKey)
   ) {
     throw new TransactionSigningError(
       'The wallet returned an invalid transaction signature.',
@@ -151,9 +176,27 @@ export async function signAndSubmitLegacyTransaction(input: {
   const signedTransactionBase64 = base64.encode(
     signed.serialize({ requireAllSignatures: true, verifySignatures: true }),
   );
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
+  if (guarded || (input.skipBroadcastPreflight === true && !hasFreshPreflight())) {
+    const started = performance.now();
+    let outcome: 'ok' | 'error' = 'error';
+    try {
+      await assertSignedTransactionSimulation({
+        ...rpc, signedTransactionBase64, timeoutMs: 5_000,
+        ...(input.guardedFeeLimitLamports === undefined ? {} : {
+          feeLimit: { messageBase64: base64.encode(returned.serialize()), lamports: input.guardedFeeLimitLamports },
+        }),
+      });
+      outcome = 'ok';
+    } finally {
+      if (input.tradeTiming !== undefined) logTradeTiming(input.tradeTiming, 'signed_preflight', started, outcome);
+    }
+  }
+  if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
   const submissionStartedAtMs = performance.now();
   if (input.tradeTiming !== undefined) {
+    logTradeTiming(input.tradeTiming, 'signed_to_broadcast', signedAtMs, 'ok');
     logTradeTiming(
       input.tradeTiming,
       'intent_to_submission',
@@ -169,15 +212,16 @@ export async function signAndSubmitLegacyTransaction(input: {
         signedTransactionBase64,
         {
           encoding: 'base64',
-          maxRetries: SEND_TRANSACTION_MAX_RETRIES,
+          ...providerRetryOptions(input.providerMaxRetries),
           preflightCommitment: 'confirmed',
-          skipPreflight: false,
+          skipPreflight: input.skipBroadcastPreflight === true,
         },
       ],
       rpcUrl: input.rpcUrl,
       signer: input.signer,
       idempotencyKey: input.idempotencyKey,
-      timeoutMs: 12_000,
+      ...(input.tradeTiming?.traceId === undefined ? {} : { traceId: input.tradeTiming.traceId }),
+      timeoutMs: input.submissionTimeoutMs ?? 12_000,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
 
@@ -202,7 +246,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     }
   } catch (cause) {
     if (cause instanceof SolanaRpcError) {
-      if (cause.code.startsWith('rpc_-')) {
+      if (cause.code.startsWith('rpc_-') && input.skipBroadcastPreflight !== true) {
         await input.onSubmissionRejected?.();
         throw new TransactionSigningError(
           'Solana rejected the signed transaction before submission.',
@@ -232,25 +276,37 @@ export async function signAndSubmitLegacyTransaction(input: {
     throw cause;
   }
 
-  return {
+  const acknowledgedAtMs = performance.now();
+  if (input.waitForConfirmation === false) return { signature: expectedSignature, status: 'submitted' };
+  const status = await confirmSignature({
+    fastConfirmation: input.fastConfirmation === true,
+    failureMessage: 'The transaction failed on-chain.',
+    rpcUrl: input.rpcUrl,
     signature: expectedSignature,
-    status: await confirmSignature({
-      failureMessage: 'The transaction failed on-chain.',
-      rpcUrl: input.rpcUrl,
-      signature: expectedSignature,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    }),
-  };
+    signer: input.signer,
+    ...(input.tradeTiming?.traceId === undefined ? {} : { traceId: input.tradeTiming.traceId }),
+    ...(input.onConfirmedSlot === undefined ? {} : { onConfirmedSlot: input.onConfirmedSlot }),
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.confirmationWindowMs === undefined ? {} : { confirmationWindowMs: input.confirmationWindowMs }),
+  });
+  if (input.tradeTiming !== undefined) {
+    logTradeTiming(input.tradeTiming, 'acknowledgement_to_confirmation', acknowledgedAtMs,
+      status === 'confirmed' ? 'ok' : 'unknown');
+  }
+  return { signature: expectedSignature, status };
 }
 
 export async function submitSignedLegacyTransaction(input: {
   readonly expectedSignature: string;
   readonly idempotencyKey: string;
   readonly owner: string;
+  readonly providerMaxRetries?: number | null;
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
+  readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly skipBroadcastPreflight?: true;
+  readonly timeoutMs?: number;
   /** Recovery owners already poll status; false avoids nesting a 20-second confirmation loop. */
   readonly waitForConfirmation?: boolean;
 }): Promise<SubmittedTransactionResult> {
@@ -283,15 +339,16 @@ export async function submitSignedLegacyTransaction(input: {
       input.signedTransactionBase64,
       {
         encoding: 'base64',
-        maxRetries: SEND_TRANSACTION_MAX_RETRIES,
+        ...providerRetryOptions(input.providerMaxRetries),
         preflightCommitment: 'confirmed',
-        skipPreflight: false,
+        skipPreflight: input.skipBroadcastPreflight === true,
       },
     ],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
     idempotencyKey: input.idempotencyKey,
-    timeoutMs: 12_000,
+    timeoutMs: input.timeoutMs ?? 12_000,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
 
   return {
@@ -307,6 +364,10 @@ export async function submitSignedLegacyTransaction(input: {
         })
       : 'unknown',
   };
+}
+
+function providerRetryOptions(maxRetries: number | null | undefined) {
+  return maxRetries === null ? {} : { maxRetries: maxRetries ?? SEND_TRANSACTION_MAX_RETRIES };
 }
 
 function localAuthority(signer: GatewayRequestSigner): LegacyTransactionAuthority {
@@ -330,7 +391,9 @@ function localAuthority(signer: GatewayRequestSigner): LegacyTransactionAuthorit
 export async function storedLegacyTransactionIsCurrent(input: {
   readonly rpcUrl: string;
   readonly signedTransactionBase64: string;
+  readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
+  readonly timeoutMs?: number;
 }): Promise<boolean> {
   const transaction = Transaction.from(base64.decode(input.signedTransactionBase64));
   if (transaction.recentBlockhash === undefined) return false;
@@ -339,87 +402,8 @@ export async function storedLegacyTransactionIsCurrent(input: {
     params: [transaction.recentBlockhash, { commitment: 'confirmed' }],
     rpcUrl: input.rpcUrl,
     signer: input.signer,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   return result.value;
-}
-
-export async function signAndSubmitMultiSignerLegacyTransaction(input: {
-  readonly idempotencyKey: string;
-  readonly requestSigner: GatewayRequestSigner;
-  readonly rpcUrl: string;
-  readonly signers: readonly GatewayRequestSigner[];
-  readonly unsignedTransaction: Uint8Array;
-  readonly onSigned?: (signature: string) => Promise<void>;
-}): Promise<SubmittedTransactionResult> {
-  const transaction = Transaction.from(input.unsignedTransaction);
-  if (transaction.feePayer === undefined || transaction.recentBlockhash === undefined) {
-    throw new TransactionSigningError('The multi-signer transaction is invalid.', 'transaction_invalid');
-  }
-  const signerByAddress = new Map(input.signers.map((signer) => [
-    base58.encode(signer.publicKey),
-    signer,
-  ]));
-  const required = transaction.signatures.map((entry) => entry.publicKey.toBase58());
-  if (
-    required.length !== input.signers.length ||
-    required.some((address) => !signerByAddress.has(address)) ||
-    transaction.signatures.some((entry) => entry.signature !== null)
-  ) {
-    throw new TransactionSigningError(
-      'The transaction requested an unexpected signer.',
-      'signer_mismatch',
-    );
-  }
-  const valid = await signedSolanaRpc<{ readonly value: boolean }>({
-    method: 'isBlockhashValid',
-    params: [transaction.recentBlockhash, { commitment: 'confirmed' }],
-    rpcUrl: input.rpcUrl,
-    signer: input.requestSigner,
-  });
-  if (!valid.value) {
-    throw new TransactionSigningError('The transaction expired.', 'blockhash_expired');
-  }
-  const message = transaction.serializeMessage();
-  for (const address of required) {
-    const signer = signerByAddress.get(address)!;
-    const signature = await signer.sign(message);
-    if (signature.length !== 64 || !ed25519.verify(signature, message, signer.publicKey)) {
-      throw new TransactionSigningError('A local signature was invalid.', 'signature_invalid');
-    }
-    transaction.addSignature(new PublicKey(address), Buffer.from(signature));
-  }
-  const feePayerSignature = transaction.signatures.find((entry) =>
-    entry.publicKey.equals(transaction.feePayer!),
-  )?.signature;
-  if (feePayerSignature === null || feePayerSignature === undefined) {
-    throw new TransactionSigningError('The fee-payer signature is missing.', 'signature_invalid');
-  }
-  const expected = base58.encode(feePayerSignature);
-  await input.onSigned?.(expected);
-  const submitted = await signedSolanaRpc<string>({
-    method: 'sendTransaction',
-    params: [
-      base64.encode(transaction.serialize({ requireAllSignatures: true, verifySignatures: true })),
-      {
-        encoding: 'base64',
-        maxRetries: SEND_TRANSACTION_MAX_RETRIES,
-        preflightCommitment: 'confirmed',
-        skipPreflight: false,
-      },
-    ],
-    rpcUrl: input.rpcUrl,
-    signer: input.requestSigner,
-    idempotencyKey: input.idempotencyKey,
-    timeoutMs: 12_000,
-  });
-  if (submitted !== expected) return { signature: expected, status: 'unknown' };
-  return {
-    signature: expected,
-    status: await confirmSignature({
-      failureMessage: 'The transaction failed on-chain.',
-      rpcUrl: input.rpcUrl,
-      signature: expected,
-      signer: input.requestSigner,
-    }),
-  };
 }

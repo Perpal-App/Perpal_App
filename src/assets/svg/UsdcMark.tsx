@@ -1,4 +1,5 @@
 import Svg, { Circle, Path } from 'react-native-svg';
+import { dp } from '@/theme/density';
 
 /**
  * Circle's own colours for the mark. Artwork rather than interface: they belong to USDC, not to the
@@ -36,7 +37,7 @@ const ARCS_PATH =
  * costs no request on the trade path, has nothing to fail or show half-loaded, and stays crisp at any
  * size. Decorative — whatever sits beside it already says "USDC" in words.
  */
-export function UsdcMark({ size = 22 }: { readonly size?: number }) {
+export function UsdcMark({ size = dp(22) }: { readonly size?: number }) {
   return (
     <Svg height={size} viewBox="0 0 2000 2000" width={size}>
       <Circle cx={1000} cy={1000} fill={USDC_BLUE} r={1000} />

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 
 import {
-  fetchPacificaMarginSettings,
-  type PacificaMarketSetting,
-} from '@/integrations/perps/pacifica/pacificaOrderReconciliation';
+  fetchPhoenixMarginSettings,
+  type PhoenixMarketSetting,
+} from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 
 type SharedRead = {
   readonly abort: AbortController;
   holders: number;
-  readonly request: Promise<ReadonlyMap<string, PacificaMarketSetting>>;
+  readonly request: Promise<ReadonlyMap<string, PhoenixMarketSetting>>;
 };
 
 /**
@@ -25,7 +25,7 @@ function holdRead(account: string, apiOrigin: string, symbols: string) {
   let read = reads.get(key);
   if (read === undefined) {
     const abort = new AbortController();
-    const request = fetchPacificaMarginSettings({ account, apiOrigin, signal: abort.signal });
+    const request = fetchPhoenixMarginSettings({ account, apiOrigin, signal: abort.signal });
     const created: SharedRead = { abort, holders: 0, request };
     reads.set(key, created);
     // Settled reads are not kept: the next set of positions, or the next visit, reads afresh.
@@ -61,9 +61,9 @@ export function useMarginSettings(input: {
   readonly apiOrigin: string;
   /** The positions' symbols, joined: a change in the set is what warrants a new read. */
   readonly symbols: string;
-}): ReadonlyMap<string, PacificaMarketSetting> | null {
+}): ReadonlyMap<string, PhoenixMarketSetting> | null {
   const { account, apiOrigin, symbols } = input;
-  const [settings, setSettings] = useState<ReadonlyMap<string, PacificaMarketSetting> | null>(null);
+  const [settings, setSettings] = useState<ReadonlyMap<string, PhoenixMarketSetting> | null>(null);
 
   useEffect(() => {
     if (account === null || apiOrigin.length === 0 || symbols.length === 0) return undefined;

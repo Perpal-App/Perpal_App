@@ -82,15 +82,12 @@ export function useDirectWithdrawalRecovery({
         setPhase('pending');
         showAppToast({
           outcome: 'info',
-          message: 'Withdrawal is confirming on Solana.',
+          message: 'Send confirming on Solana.',
         });
         return;
       }
       setPhase('idle');
-      showAppToast({
-        outcome: 'info',
-        message: 'Transfer expired. Funds unmoved.',
-      });
+      publishExpired(notificationScope, correlationSignature);
     }).catch((cause) => {
       if (abort.signal.aborted) return;
       setPhase('idle');
@@ -179,10 +176,7 @@ export function useDirectWithdrawalRecovery({
         // Honest now in a way it was not: `reconcilePendingTradeAction` has read the signature status and
         // found nothing on chain, and read the blockhash and found it dead. The transfer cannot land, so
         // the amount really is where it started.
-        settle(() => showAppToast({
-          outcome: 'info',
-          message: 'Transfer expired. Funds unmoved.',
-        }));
+        settle(() => publishExpired(notificationScope, signature));
         return;
       }
 
@@ -206,6 +200,25 @@ export function useDirectWithdrawalRecovery({
   }, [onBalancesChanged, owner, phase, rpcUrl, setPhase, signer]);
 }
 
+/**
+ * An expired send is a failed one: nothing landed and nothing can. Publishing it against the same
+ * signature turns the history's "Sending" row into "Send failed" instead of leaving it pending; a toast
+ * alone told the reader once and left the record saying it was still in flight.
+ */
+function publishExpired(scopeToken: InAppNotificationScopeToken | null, signature: string | null): void {
+  if (signature === null) {
+    showAppToast({ outcome: 'info', message: 'Send expired. Nothing sent.' });
+    return;
+  }
+  publishResult(scopeToken, signature, {
+    outcome: 'error',
+    status: 'failed',
+    title: 'Direct withdrawal expired',
+    message: 'The send expired before it confirmed. Nothing was sent.',
+    toast: 'Send expired. Nothing sent.',
+  });
+}
+
 function publishResult(
   scopeToken: InAppNotificationScopeToken | null,
   signature: string | null,
@@ -214,6 +227,7 @@ function publishResult(
     readonly outcome: 'error' | 'success';
     readonly status: 'failed' | 'settled';
     readonly title: string;
+    readonly toast?: string;
   },
 ): void {
   publishInAppNotification({

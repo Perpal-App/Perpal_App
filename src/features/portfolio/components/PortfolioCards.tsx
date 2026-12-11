@@ -3,8 +3,10 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton } from '@/components/ui/ActionButton';
-import type { PacificaOpenOrder } from '@/integrations/perps/pacifica/pacificaPortfolio';
+import { FitText } from '@/components/ui/FitText';
+import type { PhoenixOpenOrder } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { colors, gradients, interfaceType, radii, spacing } from '@/theme/tokens';
+import { textCap } from '@/theme/density';
 
 /**
  * An open order, on the same raised material as the action buttons. Positions have their own card,
@@ -39,7 +41,7 @@ export function OrderCard({
   order,
 }: {
   readonly onCancel: () => void;
-  readonly order: PacificaOpenOrder;
+  readonly order: PhoenixOpenOrder;
 }) {
   const bid = order.side === 'bid';
 
@@ -49,7 +51,7 @@ export function OrderCard({
         <Text accessibilityRole="header" numberOfLines={1} style={styles.symbol}>
           {order.symbol}
         </Text>
-        <Text numberOfLines={1} style={styles.mode}>Pacifica</Text>
+        <FitText containerStyle={styles.modeBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.mode}>Phoenix</FitText>
         <Text style={bid ? styles.long : styles.short}>{bid ? 'Buy' : 'Sell'}</Text>
       </View>
 
@@ -85,9 +87,10 @@ function Figure({
 }) {
   return (
     <View style={styles.figure}>
-      <Text numberOfLines={1} style={styles.figureLabel}>{label}</Text>
-      <Text
-        numberOfLines={1}
+      <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.figureLabel}>{label}</FitText>
+      <FitText
+        maxFontSizeMultiplier={textCap(1.15)}
+        minScale={0.8}
         selectable
         style={[
           styles.figureValue,
@@ -97,7 +100,7 @@ function Figure({
         ]}
       >
         {value}
-      </Text>
+      </FitText>
     </View>
   );
 }
@@ -133,8 +136,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  symbol: { ...interfaceType.cardTitle, flexShrink: 1, color: colors.textPrimary },
-  mode: { ...interfaceType.caption, flex: 1, minWidth: 0, color: colors.textMuted },
+  symbol: { ...interfaceType.cardTitle, flexShrink: 1, minWidth: 0, color: colors.textPrimary },
+  mode: { ...interfaceType.caption, color: colors.textMuted },
+  modeBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
   long: { ...interfaceType.control, flexShrink: 0, color: colors.positive },
   short: { ...interfaceType.control, flexShrink: 0, color: colors.negative },
   // Each cell is only as wide as its own content and the leftover space is shared, so the row reads
@@ -148,7 +152,7 @@ const styles = StyleSheet.create({
     columnGap: spacing.sm,
     rowGap: spacing.sm,
   },
-  figure: { minWidth: 0, gap: 1 },
+  figure: { flexShrink: 1, minWidth: 0, maxWidth: '100%', gap: 1 },
   // The position cards' grid pair — a quiet label over a semibold tabular value — so an order and a
   // position read as the same kind of card.
   figureLabel: { ...interfaceType.fieldLabel, color: colors.textMuted },

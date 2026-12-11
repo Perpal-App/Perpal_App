@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "hooks": {
+    "stop": [{ "command": "node scripts/task-commit.mjs --hook" }]
+  }
+}

@@ -9,30 +9,33 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { ActionButton } from '@/components/ui/ActionButton';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { colors, interfaceType, motion, spacing } from '@/theme/tokens';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { PortfolioTabs } from '@/features/portfolio/components/PortfolioTabs';
+import { colors, motion, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-export type PortfolioSection = 'activity' | 'positions';
+export type PortfolioSection = 'assets' | 'positions';
 
 /**
- * The lower half of the portfolio: its history, and what is open now — one at a time, under a segmented
- * control. Activity first, as the view the screen opens on; positions second, with their count on the
- * segment so an open position is never out of sight just because its list is.
+ * The lower half of the portfolio: what is held and what is open now, one at a time under a segmented
+ * control. Assets first, as the view the screen opens on; positions second, with their count on the
+ * segment so an open position is never out of sight just because its list is. History lives on its own
+ * screen.
  *
- * Both lists stay mounted and the one not chosen is taken out of the layout, so switching back finds the
- * activity where it was left — its search, its filter, how far it was read — rather than fetched afresh.
+ * Both lists stay mounted and the one not chosen is taken out of the layout, so switching back finds
+ * it where it was left.
  * The one arriving fades in with a few points of travel from the side the thumb went, which is what makes
  * the control and the content read as one movement.
  */
 export function PortfolioSections({
-  activity,
+  assets,
   onSectionChange,
   positionCount,
   positions,
   section,
 }: {
-  readonly activity: ReactNode;
+  readonly assets: ReactNode;
   readonly onSectionChange: (section: PortfolioSection) => void;
   readonly positionCount: number;
   /** What is open, or `null` when nothing is, for the empty state. */
@@ -41,17 +44,19 @@ export function PortfolioSections({
 }) {
   return (
     <View style={styles.sections}>
-      <SegmentedControl
+      <PortfolioTabs
         accessibilityLabel="Portfolio view"
         onSelect={onSectionChange}
         options={[
-          { id: 'activity', label: 'Activity' },
+          { id: 'assets', label: 'Assets' },
           { count: positionCount, id: 'positions', label: 'Positions' },
         ]}
         selected={section}
       />
-      <Pane active={section === 'activity'} side={-1}>{activity}</Pane>
-      <Pane active={section === 'positions'} side={1}>{positions ?? <NoPositions />}</Pane>
+      <Pane active={section === 'assets'} grow side={-1}>{assets}</Pane>
+      <Pane active={section === 'positions'} grow={positions === null} side={1}>
+        {positions ?? <NoPositions />}
+      </Pane>
     </View>
   );
 }
@@ -64,10 +69,13 @@ export function PortfolioSections({
 function Pane({
   active,
   children,
+  grow = false,
   side,
 }: {
   readonly active: boolean;
   readonly children: ReactNode;
+  /** Fills the rest of the screen, so an empty state can centre in it. */
+  readonly grow?: boolean;
   readonly side: -1 | 1;
 }) {
   const reduceMotion = useReducedMotion();
@@ -94,40 +102,46 @@ function Pane({
     <Animated.View
       accessibilityElementsHidden={!active}
       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
-      style={[arrivalStyle, !active && styles.hidden]}
+      style={[arrivalStyle, grow && styles.grow, !active && styles.hidden]}
     >
       {children}
     </Animated.View>
   );
 }
 
-/** Nothing open: what will land here, and the one way to get something there. */
+/** Nothing open: the markets mark, one line, and the way to find a trade, centred in the space below. */
 function NoPositions() {
   const router = useRouter();
-
   return (
     <View style={styles.empty}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon3D name="trend" size={EMPTY_ICON} />
+      </View>
       <Text accessibilityRole="header" style={styles.emptyTitle}>No open positions</Text>
-      <Text style={styles.emptyMessage}>
-        Positions you open show here, valued live, and close from their card.
-      </Text>
-      <ActionButton
-        gooey
+      <ChunkyButton
         label="Explore markets"
-        labelStyle={interfaceType.control}
         onPress={() => router.navigate('/(tabs)/trade')}
+        size="compact"
         style={styles.emptyAction}
-        tone="neutral"
       />
     </View>
   );
 }
 
+const EMPTY_ICON = dp(48);
+
 const styles = StyleSheet.create({
-  sections: { gap: spacing.md },
+  // Grows into the screen below the summary, so an empty pane can centre in what is left.
+  sections: { flexGrow: 1, gap: spacing.sm },
   hidden: { display: 'none' },
-  empty: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl },
-  emptyTitle: { ...interfaceType.headline, color: colors.textPrimary },
-  emptyMessage: { ...interfaceType.caption, maxWidth: 260, color: colors.textMuted, textAlign: 'center' },
-  emptyAction: { minWidth: 180, marginTop: spacing.sm },
+  grow: { flexGrow: 1 },
+  empty: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xl,
+  },
+  emptyTitle: { ...typography.rowLabel, color: colors.textPrimary },
+  emptyAction: { minWidth: dp(200), marginTop: spacing.xs },
 });

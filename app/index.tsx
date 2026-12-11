@@ -1,1 +1,5 @@
-export { OnboardingLandingScreen as default } from '@/features/onboarding/screens/OnboardingLandingScreen';
+import { Redirect } from 'expo-router';
+
+export default function Index() {
+  return <Redirect href="/access" />;
+}

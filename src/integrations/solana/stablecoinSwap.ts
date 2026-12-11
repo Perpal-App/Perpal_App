@@ -1,8 +1,8 @@
-import { base64 } from '@scure/base';
 import { Buffer } from 'buffer';
 import { NATIVE_MINT } from '@solana/spl-token';
 import {
   ComputeBudgetProgram,
+  PACKET_DATA_SIZE,
   PublicKey,
   TransactionMessage,
   type AddressLookupTableAccount,
@@ -14,24 +14,28 @@ import {
   type GatewayRequestSigner,
 } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { logTradeTiming } from '@/integrations/observability/tradeTiming';
+import { isJupiterSlippage, jupiterRouteIndex, SWAP_PRICE_MOVED, SWAP_PRICE_MOVED_MESSAGE } from '@/integrations/solana/jupiterSwapFailure';
 import {
-  readNativeSolBalance,
-  readSwapTokenAccount,
-  readTokenAccountRent,
+  readSwapSubmissionAccounts,
+  verifySwapPairMints,
 } from '@/integrations/solana/stablecoinSwapBalances';
 import {
   decodeStablecoinSwapBuildResponse,
   type DecodedStablecoinSwapBuild,
   type SwapBuildResponse,
 } from '@/integrations/solana/stablecoinSwapBuildResponse';
+import { readSwapPreview, swapFeeRequest, swapRpcValue } from '@/integrations/solana/stablecoinSwapPreview';
 import { readVerifiedStablecoinSwapLookupTables } from '@/integrations/solana/stablecoinSwapLookupTables';
 import {
+  MAX_V0_SWAP_ACCOUNT_LOCKS,
   StablecoinSwapError,
   swapAssetDecimals,
   type StablecoinSwapPlan,
   type SwapAsset,
   type SwapTokenAccountSnapshot,
 } from '@/integrations/solana/stablecoinSwapTypes';
+import { describeTransactionFailure } from '@/integrations/solana/transactionConfirmation';
 
 const MAX_COMPUTE_UNITS = 1_400_000;
 export const MAX_SWAP_NETWORK_FEE_LAMPORTS = 2_000_000n;
@@ -39,14 +43,17 @@ export const MAX_SWAP_NETWORK_FEE_LAMPORTS = 2_000_000n;
 type PrepareSwapInput = {
   readonly amountBaseUnits: bigint;
   readonly inputMint: string;
-  readonly inputSymbol: SwapAsset;
+  readonly inputSymbol: string;
+  readonly inputDecimals?: number;
   readonly outputMint: string;
-  readonly outputSymbol: SwapAsset;
+  readonly outputSymbol: string;
+  readonly outputDecimals?: number;
   readonly owner: string;
   readonly rpcUrl: string;
   readonly signal?: AbortSignal;
   readonly signer: GatewayRequestSigner;
   readonly swapBuildUrl: string;
+  readonly traceId?: string;
 };
 
 export {
@@ -64,125 +71,79 @@ export { hasValidSwapRouteWeights } from '@/integrations/solana/stablecoinSwapBu
 
 export async function prepareStablecoinSwap(
   input: PrepareSwapInput,
+  verifiedAccounts?: Awaited<ReturnType<typeof readStablecoinSwapAccounts>>,
 ): Promise<StablecoinSwapPlan> {
   validateSwapIntent(input);
   const owner = publicKey(input.owner);
   const inputMint = publicKey(input.inputMint);
   const outputMint = publicKey(input.outputMint);
-  const inputDecimals = swapAssetDecimals(input.inputSymbol);
-  const outputDecimals = swapAssetDecimals(input.outputSymbol);
-  const [inputTokenAccount, outputTokenAccount] = await Promise.all([
-    readSwapTokenAccount({
-      decimals: inputDecimals,
-      mint: input.inputMint,
-      owner: input.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    }),
-    readSwapTokenAccount({
-      decimals: outputDecimals,
-      mint: input.outputMint,
-      owner: input.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    }),
+  const inputDecimals = input.inputDecimals ?? swapAssetDecimals(input.inputSymbol as SwapAsset);
+  const outputDecimals = input.outputDecimals ?? swapAssetDecimals(input.outputSymbol as SwapAsset);
+  const timing = input.traceId === undefined ? null : { action: 'swap', provider: 'wallet', traceId: input.traceId } as const;
+  const buildStarted = performance.now();
+  const [{ inputTerms, outputTerms, inputTokenAccount, outputTokenAccount, solBalanceLamports },
+    { response, lookupTables, quoteRequestedAtMs }] = await Promise.all([
+    verifiedAccounts ?? readStablecoinSwapAccounts(input),
+    requestSwapBuild(input),
   ]);
+  if (timing !== null) logTradeTiming(timing, 'swap_accounts_and_route', buildStarted, 'ok');
+  if (solBalanceLamports === 0n) throw new StablecoinSwapError('Add SOL for the fee.', 'insufficient_sol');
+  if (!inputMint.equals(NATIVE_MINT) && inputTokenAccount.amountBaseUnits < input.amountBaseUnits) {
+    throw new StablecoinSwapError('Not enough tokens to swap.', 'insufficient_balance');
+  }
   assertWrappedSolAccountEmpty(input, inputTokenAccount, outputTokenAccount);
 
-  const response = await postSignedGatewayRequest<SwapBuildResponse>({
-    body: {
-      amount: input.amountBaseUnits.toString(),
-      inputMint: input.inputMint,
-      inputSymbol: input.inputSymbol,
-      outputMint: input.outputMint,
-      outputSymbol: input.outputSymbol,
-      taker: input.owner,
-    },
-    cluster: 'mainnet',
-    operation: 'swap.build',
-    signer: input.signer,
-    timeoutMs: 10_000,
-    url: input.swapBuildUrl,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
   const decoded = decodeStablecoinSwapBuildResponse({
     amountBaseUnits: input.amountBaseUnits,
     inputMint,
     inputMintAddress: input.inputMint,
     inputSymbol: input.inputSymbol,
+    inputTokenProgram: inputTerms.program,
     inputTokenAccount,
     outputMint,
     outputMintAddress: input.outputMint,
     outputSymbol: input.outputSymbol,
+    outputTokenProgram: outputTerms.program,
     outputTokenAccount,
     owner,
     response,
   });
-  const lookupTables = await readVerifiedStablecoinSwapLookupTables({
-    mappings: response.addressesByLookupTableAddress,
-    rpcUrl: input.rpcUrl,
-    signer: input.signer,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
-  const rent = await resolveSwapRent({
-    decoded,
-    input,
-    inputTokenAccount,
-    outputTokenAccount,
-  });
-  const previewTransaction = buildTransaction(
-    decoded,
-    lookupTables,
-    owner,
-    MAX_COMPUTE_UNITS,
+  // Measure compute without charging the temporary maximum compute limit at the route's priority price.
+  const previewTransaction = buildTransaction({
+    ...decoded,
+    instructions: decoded.instructions.filter(({ programId }) => !programId.equals(ComputeBudgetProgram.programId)),
+  }, lookupTables, owner, MAX_COMPUTE_UNITS);
+  const previewBytes = serializeSwapPreview(previewTransaction);
+  const previewStarted = performance.now();
+  const preview = await readSwapPreview(
+    input, previewTransaction, previewBytes,
+    decoded.createsInputTokenAccount && !inputTokenAccount.exists ? inputTerms.accountBytes : null,
+    decoded.createsOutputTokenAccount && !outputTokenAccount.exists ? outputTerms.accountBytes : null,
   );
-  const [previewFee, solBalanceLamports] = await Promise.all([
-    feeForMessage(previewTransaction, input),
-    readNativeSolBalance({
-      owner: input.owner,
-      rpcUrl: input.rpcUrl,
-      signer: input.signer,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    }),
-  ]);
-  const nativeInputLamports = input.inputSymbol === 'SOL'
-    ? input.amountBaseUnits
-    : 0n;
-  assertStablecoinSwapSolFunding(
-    previewFee,
-    solBalanceLamports,
-    rent.total,
-    nativeInputLamports,
-  );
+  const temporary = inputMint.equals(NATIVE_MINT) ? preview.inputRent : outputMint.equals(NATIVE_MINT) ? preview.outputRent : 0n;
+  const totalRent = preview.inputRent + preview.outputRent;
+  const rent = { temporary, total: totalRent, persistent: totalRent - temporary };
+  const feePayerRentMinimumLamports = preview.feePayerRent;
+  const nativeInputLamports = inputMint.equals(NATIVE_MINT) ? input.amountBaseUnits : 0n;
+  const wrapped = wrappedSolSnapshot(input, inputTokenAccount, outputTokenAccount);
+  const refundableRentLamports = wrapped?.exists ? wrapped.lamports : rent.temporary;
+  const conservativeSolProceeds = outputMint.equals(NATIVE_MINT) ? decoded.minimumOutputBaseUnits : 0n;
+  const creditedLamports = refundableRentLamports + conservativeSolProceeds;
+  const feePayer = { minimumRentLamports: feePayerRentMinimumLamports, creditedLamports };
 
-  const simulation = await signedSolanaRpc<{
+  assertStablecoinSwapSolFunding(preview.fee, solBalanceLamports, rent.total, nativeInputLamports, feePayer);
+  const simulation = swapRpcValue<{
     readonly value: { readonly err: unknown; readonly unitsConsumed?: number };
-  }>({
-    method: 'simulateTransaction',
-    params: [
-      base64.encode(previewTransaction.serialize()),
-      {
-        commitment: 'confirmed',
-        encoding: 'base64',
-        replaceRecentBlockhash: true,
-        sigVerify: false,
-      },
-    ],
-    rpcUrl: input.rpcUrl,
-    signer: input.signer,
-    timeoutMs: 12_000,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
+  }>(preview.simulation);
+  assertSwapSimulationSuccess(previewTransaction, simulation.value.err);
+  if (timing !== null) logTradeTiming(timing, 'swap_preview_checks', previewStarted, 'ok');
   if (
-    simulation.value.err !== null ||
     simulation.value.unitsConsumed === undefined ||
     !Number.isSafeInteger(simulation.value.unitsConsumed) ||
     simulation.value.unitsConsumed <= 0
   ) {
     throw new StablecoinSwapError(
-      'The token-swap preview failed. No transaction was signed.',
+      'Preview failed. Nothing signed.',
       'simulation_failed',
     );
   }
@@ -192,54 +153,86 @@ export async function prepareStablecoinSwap(
     Math.ceil(simulation.value.unitsConsumed * 1.15),
   );
   const transaction = buildTransaction(decoded, lookupTables, owner, computeUnits);
+  const feeStarted = performance.now();
   const feeLamports = feeNumberToBigInt(await feeForMessage(transaction, input));
-  assertStablecoinSwapSolFunding(
-    feeLamports,
-    solBalanceLamports,
-    rent.total,
-    nativeInputLamports,
-  );
+  if (timing !== null) logTradeTiming(timing, 'swap_final_fee', feeStarted, 'ok');
+  assertStablecoinSwapSolFunding(feeLamports, solBalanceLamports, rent.total, nativeInputLamports, feePayer);
   const requiredSolLamports = feeLamports + rent.total + nativeInputLamports;
-  const wrapped = wrappedSolSnapshot(
-    input,
-    inputTokenAccount,
-    outputTokenAccount,
-  );
-  const refundableRentLamports = wrapped.exists
-    ? wrapped.lamports
-    : rent.temporary;
-  const conservativeSolProceeds = input.outputSymbol === 'SOL'
-    ? decoded.minimumOutputBaseUnits
-    : 0n;
 
   return {
     amountBaseUnits: input.amountBaseUnits,
     createsTokenAccount:
       decoded.createsInputTokenAccount || decoded.createsOutputTokenAccount,
-    estimatedEndingSolLamports:
-      solBalanceLamports - requiredSolLamports +
-      refundableRentLamports + conservativeSolProceeds,
+    estimatedEndingSolLamports: solBalanceLamports - requiredSolLamports + creditedLamports,
     expectedOutputBaseUnits: decoded.expectedOutputBaseUnits,
     feeLamports,
+    feePayerRentMinimumLamports,
     inputDecimals,
     inputMint: input.inputMint,
+    inputTokenProgram: inputTerms.program.toBase58(),
     inputSymbol: input.inputSymbol,
     inputTokenAccount,
     lastValidBlockHeight: decoded.lastValidBlockHeight,
     minimumOutputBaseUnits: decoded.minimumOutputBaseUnits,
     outputDecimals,
     outputMint: input.outputMint,
+    outputTokenProgram: outputTerms.program.toBase58(),
     outputSymbol: input.outputSymbol,
     outputTokenAccount,
     persistentRentLamports: rent.persistent,
+    quoteRequestedAtMs,
     refundableRentLamports,
     rentLamports: rent.total,
     reviewedMessage: transaction.message.serialize(),
-    requiredSolLamports,
+    slippageBps: response.slippageBps,
     solBalanceLamports,
     temporaryRentLamports: rent.temporary,
     transaction,
   };
+}
+
+export async function readStablecoinSwapAccounts(input: Omit<PrepareSwapInput, 'amountBaseUnits'>) {
+  const inputDecimals = input.inputDecimals ?? swapAssetDecimals(input.inputSymbol as SwapAsset);
+  const outputDecimals = input.outputDecimals ?? swapAssetDecimals(input.outputSymbol as SwapAsset);
+  const [inputTerms, outputTerms] = await verifySwapPairMints({
+    ...input,
+    from: { mint: input.inputMint, decimals: inputDecimals },
+    to: { mint: input.outputMint, decimals: outputDecimals },
+  });
+  const { from, to, solBalance } = await readSwapSubmissionAccounts({
+    ...input,
+    from: { mint: input.inputMint, program: inputTerms.program.toBase58() },
+    to: { mint: input.outputMint, program: outputTerms.program.toBase58() },
+  });
+  return {
+    inputTerms, outputTerms, inputTokenAccount: from, outputTokenAccount: to, solBalanceLamports: solBalance,
+  };
+}
+
+async function requestSwapBuild(input: PrepareSwapInput) {
+  const quoteRequestedAtMs = Date.now();
+  const response = await postSignedGatewayRequest<SwapBuildResponse>({
+    body: {
+      amount: input.amountBaseUnits.toString(),
+      inputMint: input.inputMint,
+      outputMint: input.outputMint,
+      taker: input.owner,
+    },
+    cluster: 'mainnet',
+    operation: 'swap.build',
+    signer: input.signer,
+    timeoutMs: 10_000,
+    url: input.swapBuildUrl,
+    ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+  if (response == null || response.inputMint !== input.inputMint || response.outputMint !== input.outputMint ||
+    response.inAmount !== input.amountBaseUnits.toString()) throw invalidPlan();
+
+  const lookupTables = await readVerifiedStablecoinSwapLookupTables({
+    ...input, mappings: response.addressesByLookupTableAddress,
+  });
+  return { response, lookupTables, quoteRequestedAtMs };
 }
 
 export function assertStablecoinSwapTransactionUnchanged(
@@ -251,7 +244,7 @@ export function assertStablecoinSwapTransactionUnchanged(
     )
   ) {
     throw new StablecoinSwapError(
-      'The token swap changed after review. Request a fresh quote.',
+      'Quote changed. Try again.',
       'transaction_mismatch',
     );
   }
@@ -262,6 +255,7 @@ export function assertStablecoinSwapSolFunding(
   solBalanceLamports: number | bigint,
   rentLamports: number | bigint,
   nativeInputLamports: bigint = 0n,
+  feePayer?: { readonly minimumRentLamports: bigint; readonly creditedLamports: bigint },
 ): asserts feeLamports is number | bigint {
   const fee = safeLamports(feeLamports);
   const balance = safeLamports(solBalanceLamports);
@@ -274,55 +268,52 @@ export function assertStablecoinSwapSolFunding(
     fee > MAX_SWAP_NETWORK_FEE_LAMPORTS
   ) {
     throw new StablecoinSwapError(
-      'The network fee could not be verified.',
+      'Couldn’t check the fee.',
       'fee_invalid',
     );
   }
-  if (balance < fee + rent + nativeInputLamports) {
+  const upfront = fee + rent + nativeInputLamports;
+  if (balance < upfront) {
     throw new StablecoinSwapError(
       nativeInputLamports > 0n
-        ? 'The wallet does not have enough SOL for this amount, rent, and fee.'
+        ? 'Not enough SOL with the fee.'
         : rent > 0n
-          ? 'The wallet needs more SOL for token-account rent and the fee.'
-          : 'The wallet needs more SOL for the network fee.',
+          ? 'Add SOL for rent and fee.'
+          : 'Add SOL for the fee.',
       'insufficient_sol',
     );
   }
+  if (feePayer !== undefined) {
+    const afterFee = balance - fee;
+    const afterSwap = balance - upfront + feePayer.creditedLamports;
+    if (violatesRentMinimum(balance, afterFee, feePayer.minimumRentLamports) ||
+      violatesRentMinimum(afterFee, afterSwap, feePayer.minimumRentLamports)) {
+      throw new StablecoinSwapError('Add SOL for rent and fee.', 'insufficient_sol');
+    }
+  }
 }
 
-async function resolveSwapRent(input: {
-  readonly decoded: DecodedStablecoinSwapBuild;
-  readonly input: PrepareSwapInput;
-  readonly inputTokenAccount: SwapTokenAccountSnapshot;
-  readonly outputTokenAccount: SwapTokenAccountSnapshot;
-}): Promise<{
-  readonly persistent: bigint;
-  readonly temporary: bigint;
-  readonly total: bigint;
-}> {
-  const createsMissingInput =
-    input.decoded.createsInputTokenAccount && !input.inputTokenAccount.exists;
-  const createsMissingOutput =
-    input.decoded.createsOutputTokenAccount && !input.outputTokenAccount.exists;
-  if (!createsMissingInput && !createsMissingOutput) {
-    return { persistent: 0n, temporary: 0n, total: 0n };
+function violatesRentMinimum(before: bigint, after: bigint, minimum: bigint): boolean {
+  // A legacy rent-paying account can spend down, but a funded account cannot enter that state.
+  return after > 0n && after < minimum && (before >= minimum || after > before);
+}
+
+export function assertSwapSimulationSuccess(transaction: VersionedTransaction, error: unknown): void {
+  if (error === null) return;
+  const failure = describeTransactionFailure(error);
+  if (typeof error === 'object' && 'InsufficientFundsForRent' in error) {
+    const rent = error.InsufficientFundsForRent;
+    if (typeof rent === 'object' && rent !== null && 'account_index' in rent && rent.account_index === 0) {
+      throw new StablecoinSwapError('Add SOL for rent and fee.', 'insufficient_sol');
+    }
   }
-  const accountRent = await readTokenAccountRent({
-    rpcUrl: input.input.rpcUrl,
-    signer: input.input.signer,
-    ...(input.input.signal === undefined ? {} : { signal: input.input.signal }),
-  });
-  const temporary =
-    (input.input.inputSymbol === 'SOL' && createsMissingInput) ||
-    (input.input.outputSymbol === 'SOL' && createsMissingOutput)
-      ? accountRent
-      : 0n;
-  const persistent =
-    (input.input.inputSymbol === 'USDC' && createsMissingInput) ||
-    (input.input.outputSymbol === 'USDC' && createsMissingOutput)
-      ? accountRent
-      : 0n;
-  return { persistent, temporary, total: persistent + temporary };
+  if (failure.errorType === 'InsufficientFundsForFee' || failure.errorType === 'AccountNotFound') {
+    throw new StablecoinSwapError('Add SOL for the fee.', 'insufficient_sol');
+  }
+  if (isJupiterSlippage(failure, jupiterRouteIndex(transaction))) {
+    throw new StablecoinSwapError(SWAP_PRICE_MOVED_MESSAGE, SWAP_PRICE_MOVED);
+  }
+  throw new StablecoinSwapError('Preview failed. Nothing signed.', 'simulation_failed');
 }
 
 function buildTransaction(
@@ -331,42 +322,54 @@ function buildTransaction(
   owner: PublicKey,
   computeUnits: number,
 ): VersionedTransaction {
+  const hasPrice = build.instructions.some(({ programId }) => programId.equals(ComputeBudgetProgram.programId));
   const message = new TransactionMessage({
     instructions: [
       ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnits }),
+      // Keep the reviewed fee in the signed message when Jupiter supplies no priority price.
+      ...(hasPrice ? [] : [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0n })]),
       ...build.instructions,
     ],
     payerKey: owner,
     recentBlockhash: build.blockhash,
   }).compileToV0Message([...lookupTables]);
+  if (message.staticAccountKeys.length + message.numAccountKeysFromLookups > MAX_V0_SWAP_ACCOUNT_LOCKS) {
+    throw new StablecoinSwapError('No swap route fits.', 'swap_route_unavailable');
+  }
   return new VersionedTransaction(message);
 }
 
 async function feeForMessage(
   transaction: VersionedTransaction,
-  input: Pick<PrepareSwapInput, 'rpcUrl' | 'signal' | 'signer'>,
-): Promise<number | null> {
+  input: Pick<PrepareSwapInput, 'rpcUrl' | 'signal' | 'signer' | 'traceId'>,
+): Promise<number> {
   const fee = await signedSolanaRpc<{ readonly value: number | null }>({
-    method: 'getFeeForMessage',
-    params: [
-      base64.encode(transaction.message.serialize()),
-      { commitment: 'confirmed' },
-    ],
+    ...swapFeeRequest(transaction),
     rpcUrl: input.rpcUrl,
     signer: input.signer,
+    ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
+  if (fee.value === null) {
+    throw new StablecoinSwapError('Quote expired. Refreshing.', 'quote_stale');
+  }
   return fee.value;
 }
 
+function serializeSwapPreview(transaction: VersionedTransaction): Uint8Array {
+  try {
+    const bytes = transaction.serialize();
+    if (bytes.length <= PACKET_DATA_SIZE) return bytes;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  throw new StablecoinSwapError('No swap route fits.', 'swap_route_unavailable');
+}
+
 function validateSwapIntent(input: PrepareSwapInput): void {
-  const nativeMint = NATIVE_MINT.toBase58();
   if (
     input.amountBaseUnits <= 0n ||
-    input.inputSymbol === input.outputSymbol ||
-    input.inputMint === input.outputMint ||
-    (input.inputSymbol === 'SOL') !== (input.inputMint === nativeMint) ||
-    (input.outputSymbol === 'SOL') !== (input.outputMint === nativeMint)
+    input.inputMint === input.outputMint
   ) {
     throw invalidPlan();
   }
@@ -378,9 +381,9 @@ function assertWrappedSolAccountEmpty(
   outputAccount: SwapTokenAccountSnapshot,
 ): void {
   const wrapped = wrappedSolSnapshot(input, inputAccount, outputAccount);
-  if (wrapped.amountBaseUnits !== 0n) {
+  if (wrapped !== null && wrapped.amountBaseUnits !== 0n) {
     throw new StablecoinSwapError(
-      'Unwrap the existing WSOL balance before using native SOL swap.',
+      'Unwrap your WSOL first.',
       'wsol_balance_present',
     );
   }
@@ -390,8 +393,9 @@ function wrappedSolSnapshot(
   input: PrepareSwapInput,
   inputAccount: SwapTokenAccountSnapshot,
   outputAccount: SwapTokenAccountSnapshot,
-): SwapTokenAccountSnapshot {
-  return input.inputSymbol === 'SOL' ? inputAccount : outputAccount;
+): SwapTokenAccountSnapshot | null {
+  if (input.inputMint === NATIVE_MINT.toBase58()) return inputAccount;
+  return input.outputMint === NATIVE_MINT.toBase58() ? outputAccount : null;
 }
 
 function publicKey(value: string): PublicKey {
@@ -406,7 +410,7 @@ function feeNumberToBigInt(value: number | null): bigint {
   const fee = safeLamports(value);
   if (fee === null) {
     throw new StablecoinSwapError(
-      'The network fee could not be verified.',
+      'Couldn’t check the fee.',
       'fee_invalid',
     );
   }
@@ -422,7 +426,7 @@ function safeLamports(value: number | bigint | null): bigint | null {
 
 function invalidPlan(): StablecoinSwapError {
   return new StablecoinSwapError(
-    'The token swap does not match the confirmed intent.',
+    'Swap changed. Try again.',
     'plan_invalid',
   );
 }

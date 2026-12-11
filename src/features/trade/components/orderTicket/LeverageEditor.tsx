@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { positionSizeEstimate } from '@/features/trade/components/PacificaOrderTicketFormatting';
+import { positionSizeEstimate } from '@/features/trade/components/PhoenixOrderTicketFormatting';
 import { LeverageSlider } from '@/features/trade/components/orderTicket/LeverageSlider';
 import { LeverageStepper } from '@/features/trade/components/orderTicket/LeverageStepper';
 import { TicketChips, type ChipOption } from '@/features/trade/components/orderTicket/TicketChips';
 import { TicketFigure } from '@/features/trade/components/orderTicket/TicketFigure';
 import type { TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
-import type { PacificaMarginMode } from '@/integrations/perps/pacifica/pacificaOrder';
-import { colors, interfaceType, spacing } from '@/theme/tokens';
+import type { PhoenixMarginMode } from '@/integrations/perps/phoenix/phoenixOrder';
+import { spacing } from '@/theme/tokens';
 
 /** Round figures below the market's ceiling, offered as one-tap picks alongside the ceiling itself. */
 const ROUND_PICKS = [2, 5, 10] as const;
@@ -26,21 +26,16 @@ const ROUND_PICKS = [2, 5, 10] as const;
  * `10.0×` would promise a precision the venue does not take.
  */
 export function LeverageEditor({
-  baseAsset,
   collateral,
-  hasExposure,
   marginMode,
   max,
   onChange,
   tone,
   value,
 }: {
-  readonly baseAsset: string;
   /** What is entered on the ticket, for the position size this leverage would make of it. */
   readonly collateral: string;
-  /** An open position or order on this market, which pins leverage at the venue. */
-  readonly hasExposure: boolean;
-  readonly marginMode: PacificaMarginMode;
+  readonly marginMode: PhoenixMarginMode;
   readonly max: number;
   readonly onChange: (next: number) => void;
   readonly tone: TicketTone;
@@ -58,19 +53,12 @@ export function LeverageEditor({
   return (
     <View style={styles.editor}>
       <LeverageStepper max={max} onChange={commit} value={shown} />
-      <LeverageSlider max={max} min={1} onChange={commit} onScrub={setScrub} tone={tone} value={shown} />
-      <TicketChips onSelect={commit} options={picks} selected={shown} tone={tone} />
+      <LeverageSlider max={max} min={1} onChange={commit} onScrub={setScrub} value={shown} />
+      <TicketChips onSelect={commit} options={picks} selected={shown} surface="field" tone={tone} />
       <View style={styles.figures}>
         <TicketFigure label="Position size" value={positionSizeEstimate(collateral, shown)} />
         <TicketFigure label="Margin mode" value={marginMode === 'cross' ? 'Cross' : 'Isolated'} />
       </View>
-      {/* Said here, before it can fail, rather than only as the error review would raise. The venue keeps a
-          market's leverage fixed while there is exposure on it. */}
-      {hasExposure ? (
-        <Text style={styles.note}>
-          {`Open ${baseAsset} positions or orders fix leverage until they close. Review rejects a value that doesn't match them.`}
-        </Text>
-      ) : null}
     </View>
   );
 }
@@ -86,5 +74,4 @@ const styles = StyleSheet.create({
   // stepper its 48pt buttons, so a larger gap only doubled room that was already there.
   editor: { gap: spacing.sm },
   figures: { gap: spacing.xxs },
-  note: { ...interfaceType.caption, color: colors.textMuted },
 });

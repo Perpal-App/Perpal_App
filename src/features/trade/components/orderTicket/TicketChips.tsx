@@ -1,5 +1,4 @@
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
@@ -11,19 +10,26 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { PressableScale } from '@/components/ui/PressableScale';
-import { TICKET_TONES, type TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
-import { colors, gradients, interfaceType, motion, radii, spacing } from '@/theme/tokens';
+import type { TicketTone } from '@/features/trade/components/orderTicket/ticketTone';
+import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-const CHIP_HEIGHT = 36;
-const GAP = spacing.xs;
-
+const CHIP_HEIGHT = dp(40);
+/** The chosen chip's raised edge: the filter chips' and buttons' depth language. */
+const LIP = dp(3);
 /**
- * How strongly the chosen chip is tinted. A wash light enough that the chip's own material still reads
- * through it, and a rim at half strength: together they say "this one" without turning the chip into a
- * solid block of the side's colour.
+ * The chosen chip as the side's own raised button: its solid face on its deeper lip, the label white
+ * (4.70:1 green, 5.02:1 red, 5.30:1 violet), so the choice stands out at a glance.
  */
-const WASH_OPACITY = 0.14;
-const RIM_OPACITY = 0.55;
+const KEYS = {
+  positive: { fill: light.button.green.face, lip: light.button.green.lip, ink: light.button.green.label },
+  negative: { fill: light.button.red.face, lip: light.button.red.lip, ink: light.button.red.label },
+  accent: { fill: light.button.violet.face, lip: light.button.violet.lip, ink: light.button.violet.label },
+} as const;
+const GAP = spacing.xs;
+/** Chip labels are short presets on one line in a fixed-height pill, so their text scale is capped. */
+const LABEL_CAP = textCap(1.1);
+
 /** A first choice grows into place from just under full size; a cleared one shrinks away. */
 const ENTER_SCALE = 0.9;
 /** The app's morph spring: settled in about a third of a second, with no visible overshoot at this size. */
@@ -54,15 +60,21 @@ export function TicketChips({
   onSelect,
   options,
   selected,
+  surface = 'page',
   tone,
 }: {
   readonly onSelect: (value: number) => void;
   readonly options: readonly ChipOption[];
   readonly selected: number | null;
+  /**
+   * What the row sits on: the card's own surface (`page`, grey pills) or a grey field inside it (`field`,
+   * white pills), so the unchosen chips never blend into what is behind them.
+   */
+  readonly surface?: 'page' | 'field';
   readonly tone: TicketTone;
 }) {
   const reduceMotion = useReducedMotion();
-  const marked = TICKET_TONES[tone];
+  const marked = KEYS[tone];
   const index = options.findIndex((option) => option.value === selected);
   const [chipWidth, setChipWidth] = useState(0);
   // Chip width plus the gap: how far the highlight travels per chip.
@@ -105,21 +117,12 @@ export function TicketChips({
   return (
     <View onLayout={onLayout} style={styles.row}>
       {options.map((option) => (
-        <View key={option.value} style={styles.pill}>
-          <LinearGradient
-            colors={gradients.surfaceRaise.colors}
-            end={{ x: 0.5, y: 1 }}
-            locations={gradients.surfaceRaise.locations}
-            start={{ x: 0.5, y: 0 }}
-            style={StyleSheet.absoluteFill}
-          />
-        </View>
+        <View key={option.value} style={[styles.pill, surface === 'field' && styles.pillOnField]} />
       ))}
 
       {chipWidth > 0 ? (
         <Animated.View pointerEvents="none" style={[styles.highlight, { width: chipWidth }, highlightStyle]}>
-          <View style={[styles.wash, { backgroundColor: marked.rim }]} />
-          <View style={[styles.rim, { borderColor: marked.rim }]} />
+          <View style={[styles.key, { backgroundColor: marked.fill, borderBottomColor: marked.lip }]} />
         </Animated.View>
       ) : null}
 
@@ -179,8 +182,8 @@ function ChipLabel({
       style={styles.cell}
     >
       <View>
-        <Animated.Text numberOfLines={1} style={[styles.label, plainStyle]}>{label}</Animated.Text>
-        <Animated.Text numberOfLines={1} style={[styles.label, styles.tint, { color: ink }, tintStyle]}>
+        <Animated.Text maxFontSizeMultiplier={LABEL_CAP} numberOfLines={1} style={[styles.label, plainStyle]}>{label}</Animated.Text>
+        <Animated.Text maxFontSizeMultiplier={LABEL_CAP} numberOfLines={1} style={[styles.label, styles.tint, { color: ink }, tintStyle]}>
           {label}
         </Animated.Text>
       </View>
@@ -199,23 +202,25 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: GAP },
   // The pill is a plain view holding the clip and the rim; the gradient inside it never changes. Corners and
   // clipping on a third-party native view are the least reliable path on Android, on a `View` the most.
+  // Flat raised grey, the ticket's field material.
   pill: {
     flex: 1,
     minWidth: 0,
     height: CHIP_HEIGHT,
-    overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     borderRadius: radii.pill,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceElevated,
   },
+  // White on a grey field.
+  pillOnField: { backgroundColor: light.sheet },
   highlight: { position: 'absolute', top: 0, left: 0, height: CHIP_HEIGHT },
-  wash: { position: 'absolute', inset: 0, borderRadius: radii.pill, opacity: WASH_OPACITY },
-  rim: { position: 'absolute', inset: 0, borderWidth: 1, borderRadius: radii.pill, opacity: RIM_OPACITY },
+  // The chosen chip as a raised tonal key that slides between them: the side's pale fill on a deeper lip.
+  key: { position: 'absolute', inset: 0, borderRadius: radii.pill, borderCurve: 'continuous', borderBottomWidth: LIP },
   // Over the pills and the highlight, laid out exactly as the pills are, so each label and its touch target
   // sit on their own chip.
   labels: { position: 'absolute', inset: 0, flexDirection: 'row', gap: GAP },
   cell: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
-  label: { ...interfaceType.chip, color: colors.textPrimary, textAlign: 'center' },
+  label: { ...typography.chipLabel, color: colors.textPrimary, textAlign: 'center' },
   // Exactly over the plain copy: same face, same box.
   tint: { position: 'absolute', top: 0, left: 0, right: 0 },
 });

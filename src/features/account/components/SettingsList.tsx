@@ -1,13 +1,11 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Children, Fragment, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
-import {
-  ProfileGlyph,
-  type ProfileGlyphName,
-} from '@/features/account/components/ProfileGlyph';
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
 /**
  * Width reserved for the glyph.
@@ -20,24 +18,17 @@ import { colors, radii, spacing, typography } from '@/theme/tokens';
  * The slot is narrower than the tile was, so the label and the separator inset both move left with it
  * — a bare 22pt glyph floating in the middle of a 34pt box reads as a mark that lost its container.
  */
-const GLYPH_SLOT = 26;
+/** The row's leading icon. The slot is the icon's own size, so nothing pads or shrinks it. */
+const ROW_ICON = dp(32);
+const GLYPH_SLOT = ROW_ICON;
 
-/**
- * Kept at the size the drawn chevron used, because the replacement occupies the same box.
- *
- * Ionicons' `chevron-forward` inks about 38% of its em width and 66% of its height at stroke 48/512;
- * the path this replaces inked 39% and 68% at stroke 2.4/24. Near enough that the row's right edge
- * does not move, and the weight now comes from the same font as every other glyph on the screen
- * rather than from a literal stroke width kept in agreement by hand.
- */
-const CHEVRON_SIZE = 16;
 
 /**
  * Ceiling on the OS text size for a row's headline.
  *
  * The row still scales with the reader's setting, but the label no longer shrinks to absorb overflow,
  * so an uncapped multiplier would put the cropping back — at 2x the label alone is wider than the
- * space between the glyph and the chevron, and being unshrinkable it would push the value out of the
+ * space between the glyph and the right edge, and being unshrinkable it would push the value out of the
  * row entirely rather than losing a few characters. Capped, the pair always has somewhere to go.
  *
  * Exported because an `accessory` has to scale on the same ceiling. A capped label beside an uncapped
@@ -48,28 +39,9 @@ export const SETTINGS_ROW_TEXT_SCALE = 1.25;
 
 export type SettingsTone = 'accent' | 'negative';
 
-/**
- * What colour a glyph takes.
- *
- * Two tones, and only one of them is a colour: a destructive row's mark is red because that is
- * information, and everything else matches the label beside it. Previously both were saturated
- * gradient fills, which spent the panel's entire colour budget on marks that all said "this is a
- * setting".
- *
- * Each tone is the exact colour of the text it opens — `textPrimary` against the label, `negative`
- * against a destructive one. At `textSecondary` the marks read as dull rather than as quiet, and the
- * reason is that a stroked glyph puts far less ink on the screen than a word does: Ionicons' outline
- * stroke is 32 of 512 em units, about 1.4pt at this size, which is roughly one stem of Poppins Medium
- * at 15. A mark carrying a fraction of the ink also has to carry the same value, or it looks switched
- * off next to its own label.
- */
-const GLYPH_TONES = {
-  accent: colors.textPrimary,
-  negative: colors.negative,
-} as const;
 
 /**
- * A grouped run of settings rows: an inset rounded surface, a caps header above it, and hairline
+ * A grouped run of settings rows: the app's raised card, a sentence-case name above it, and hairline
  * separators between rows.
  *
  * The group owns the separators rather than each row declaring one, which is what keeps them
@@ -114,7 +86,7 @@ export function SettingsGroup({
  * space beside a label is a single budget, and two things sharing it means each gets half of an
  * amount that was already the tight part of the row.
  *
- * Without `onPress` the row grows no chevron and takes no touches, so a value that cannot be
+ * Without `onPress` the row takes no touches, so a value that cannot be
  * acted on never looks like it can.
  */
 export function SettingsRow({
@@ -122,7 +94,6 @@ export function SettingsRow({
   accessibilityLabel,
   accessory,
   icon,
-  iconTone = 'accent',
   label,
   loading = false,
   onPress = null,
@@ -140,8 +111,7 @@ export function SettingsRow({
    * screen, and a node that holds its intrinsic width would push the label out of the row.
    */
   readonly accessory?: ReactNode;
-  readonly icon: ProfileGlyphName;
-  readonly iconTone?: SettingsTone;
+  readonly icon: 'info' | 'mail' | 'retry' | 'signOut' | 'x';
   readonly label: string;
   readonly loading?: boolean;
   readonly onPress?: (() => void) | null;
@@ -156,19 +126,20 @@ export function SettingsRow({
         pointerEvents="none"
         style={styles.glyph}
       >
-        <ProfileGlyph name={icon} tone={GLYPH_TONES[iconTone]} />
+        <Icon3D name={icon} size={ROW_ICON} />
       </View>
       <View style={styles.headline}>
-        <Text
-          maxFontSizeMultiplier={SETTINGS_ROW_TEXT_SCALE}
-          numberOfLines={1}
+        <FitText
+          containerStyle={styles.labelBox}
+          maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)}
+          minScale={0.8}
           style={[styles.label, tone === 'destructive' && styles.destructive]}
         >
           {label}
-        </Text>
+        </FitText>
         {accessory ?? (value === undefined ? null : (
           <Text
-            maxFontSizeMultiplier={SETTINGS_ROW_TEXT_SCALE}
+            maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)}
             numberOfLines={1}
             style={styles.value}
           >
@@ -180,13 +151,7 @@ export function SettingsRow({
             color={tone === 'destructive' ? colors.negative : colors.accent}
             size="small"
           />
-        ) : onPress === null ? null : (
-          <Ionicons
-            color={colors.textMuted}
-            name="chevron-forward"
-            size={CHEVRON_SIZE}
-          />
-        )}
+        ) : null}
       </View>
     </>
   );
@@ -214,29 +179,26 @@ export function SettingsRow({
 }
 
 const styles = StyleSheet.create({
+  // The group's name in sentence case, small and secondary, 8 over its card.
   groupTitle: {
-    ...typography.eyebrow,
+    ...typography.label,
     marginBottom: spacing.xs,
-    paddingHorizontal: spacing.xs,
-    color: colors.textMuted,
+    paddingHorizontal: spacing.xxs,
+    color: colors.textSecondary,
   },
   // One surface for the whole group, clipped so the first and last rows take its corners. The rows
   // themselves carry no fill, which is what lets the separators between them read as rules on one
   // panel rather than as gaps between several.
-  group: {
-    overflow: 'hidden',
-    borderRadius: radii.md,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceTinted,
-  },
+  // Flat: one white face on the page, no edge, no lip, no shadow, the 24 corner.
+  group: { overflow: 'hidden', borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet },
+  // 56 high on the 8pt grid: 16 in, the 32 object, 16 to the label.
   row: {
+    minHeight: dp(56),
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
   },
   glyph: {
     width: GLYPH_SLOT,
@@ -257,7 +219,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
   },
-  // Grows to fill when the row carries nothing on the right, so a lone label still pushes the chevron
+  // Grows to fill when the row carries nothing on the right, so a lone label still pushes the value
   // to the edge. Does not shrink, which is the more important half: the label had `flex: 1` and the
   // value `flexShrink: 0`, so whenever the two together overran the row the label absorbed the whole
   // deficit and "Email support" came out as "Email supp…". The row's own name is the last thing on it
@@ -268,11 +230,17 @@ const styles = StyleSheet.create({
   // address it shares the row with, so the value outweighed its own heading) and then SemiBold 14
   // (heavier than everything, so the whole column shouted). Medium 15 is the one that reads as a list:
   // lighter than SemiBold, larger than either, and still a step above the value beside it.
-  label: {
-    ...typography.rowLabel,
+  //
+  // Never wider than the row, though: a label that alone overruns it (a narrow phone at the largest text
+  // size) shrinks a little to fit (`FitText`) rather than pushing past the edge.
+  labelBox: {
     flexGrow: 1,
     flexShrink: 0,
-    minWidth: 0,
+    maxWidth: '100%',
+    alignSelf: 'center',
+  },
+  label: {
+    ...typography.rowLabel,
     color: colors.textPrimary,
   },
   // `caption`, a step under the label rather than level with it.
@@ -297,8 +265,8 @@ const styles = StyleSheet.create({
   // rule running the full width would cut the icons off from their own rows. Derived from the slot, so
   // it followed the tile's removal on its own.
   separator: {
-    marginLeft: spacing.sm + GLYPH_SLOT + spacing.sm,
+    marginLeft: spacing.md + GLYPH_SLOT + spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: neutral[5],
   },
 });

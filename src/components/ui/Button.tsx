@@ -1,8 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { IOSLoader } from '@/components/feedback/IOSLoader';
+import { Loader } from '@/components/feedback/Loader';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { colors, layout, motion, radii, spacing, typography } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
 type ButtonVariant = 'primary' | 'secondary';
 
@@ -52,7 +53,7 @@ export function Button({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <IOSLoader
+          <Loader
             color={
               variant === 'primary' ? colors.onAccent : colors.textPrimary
             }
@@ -74,7 +75,7 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 56,
+    minHeight: dp(56),
     minWidth: layout.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',

@@ -1,84 +1,85 @@
-import { LinearGradient } from 'expo-linear-gradient';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import {
-  AnchoredMenu,
-  anchorAbove,
-  type MenuAnchor,
-  type MenuOption,
-} from '@/components/ui/AnchoredMenu';
+import { useActionCardLayer, useActionCardStack } from '@/components/ui/ActionCard';
 import { PressableScale } from '@/components/ui/PressableScale';
-import {
-  formatTokenAmount,
-  type WithdrawableToken,
-} from '@/features/portfolio/components/withdrawalAssets';
-import { WITHDRAW_RADIUS } from '@/features/portfolio/components/withdrawSheetStyles';
-import { colors, gradients, layout, spacing, typography } from '@/theme/tokens';
+import { StackedCard } from '@/components/ui/StackedCard';
+import { shortBalance } from '@/features/portfolio/components/cardForm/amountEntry';
+import type { WithdrawalOption } from '@/features/portfolio/components/directWithdrawPanelSupport';
+import { TokenLogo } from '@/features/portfolio/components/TokenLogo';
+import { TokenPickerRow } from '@/features/portfolio/components/TokenPickerRow';
+import type { TokenMetadataMap } from '@/integrations/solana/tokenMetadata';
+import { colors, light, radii, spacing, typography } from '@/theme/tokens';
+import { dp, textCap } from '@/theme/density';
 
-const MIN_MENU_WIDTH = 196;
+const CHIP_HEIGHT = dp(40);
+/** The logo in the chip: 24 in a 40 pill, 8 in from its edge, so the two circles are concentric. */
+const LOGO_SIZE = dp(24);
 
+/**
+ * The token chip beside the amount, and the picker it opens: a card centred over the Send card
+ * (`StackedCard`), listing each token with its logo, wallet, and balance. Choosing one closes it.
+ */
 export function WithdrawalTokenSelector({
   disabled,
+  metadata,
   onSelect,
   selectedMint,
   symbol,
   tokens,
 }: {
   readonly disabled: boolean;
+  /** Token identity from the wallet's metadata read: logos come only from here, never bundled. */
+  readonly metadata: TokenMetadataMap | null;
   readonly onSelect: (mint: string) => void;
   readonly selectedMint: string;
   readonly symbol: string;
-  readonly tokens: readonly WithdrawableToken[];
+  readonly tokens: readonly WithdrawalOption[];
 }) {
-  const anchorRef = useRef<View>(null);
-  const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const [open, setOpen] = useState(false);
-  const options = useMemo<readonly MenuOption<string>[]>(
-    () => tokens.map((token) => ({
-      id: token.id ?? token.asset.mint,
-      label: token.asset.symbol,
-      ...(token.baseUnits === null
-        ? {}
-        : {
-            detail: formatTokenAmount(
-              token.displayBaseUnits ?? token.baseUnits,
-              token.asset.decimals,
-            ),
-          }),
-    })),
-    [tokens],
+  const close = useCallback(() => setOpen(false), []);
+  const stack = useActionCardStack();
+  const logoOf = (token: WithdrawalOption) => metadata?.get(token.asset.mint)?.imageUrl ?? null;
+  const selectedToken = tokens.find((token) => token.id === selectedMint);
+  const logoUrl = selectedToken === undefined ? null : logoOf(selectedToken);
+
+  useActionCardLayer(
+    <StackedCard label="Select token" onClose={close} stack={stack} visible={open}>
+      {tokens.map((token) => (
+        <TokenPickerRow
+          balance={token.baseUnits === null ? null : shortBalance(token.baseUnits, token.asset.decimals)}
+          key={token.id}
+          logoUrl={logoOf(token)}
+          onPress={() => {
+            onSelect(token.id);
+            close();
+          }}
+          selected={token.id === selectedMint}
+          source={token.balanceLabel ?? null}
+          symbol={token.asset.symbol}
+        />
+      ))}
+    </StackedCard>,
   );
 
-  const openMenu = () => {
-    anchorRef.current?.measureInWindow((x, y, width) => {
-      setAnchor(anchorAbove(x, y, width, Math.max(width, MIN_MENU_WIDTH)));
-      setOpen(true);
-    });
-  };
-
   return (
-    <View ref={anchorRef}>
+    <View>
       <PressableScale
         accessibilityHint="Chooses which token to send"
         accessibilityLabel={`Token, ${symbol}`}
         accessibilityRole="button"
         accessibilityState={{ disabled, expanded: open }}
         disabled={disabled}
-        onPress={openMenu}
+        hitSlop={4}
+        onPress={() => setOpen(true)}
         pressedScale={0.97}
         style={[styles.control, disabled && styles.disabled]}
       >
-        <LinearGradient
-          colors={gradients.surfaceRaise.colors}
-          end={{ x: 0.5, y: 1 }}
-          locations={gradients.surfaceRaise.locations}
-          start={{ x: 0.5, y: 0 }}
-          style={styles.fill}
-        >
-          <Text numberOfLines={1} style={styles.label}>{symbol}</Text>
-          <Svg height={14} viewBox="0 0 24 24" width={14}>
+        <View style={[styles.fill, logoUrl !== null && styles.fillWithLogo]}>
+          <TokenLogo size={LOGO_SIZE} url={logoUrl} />
+          <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.label}>{symbol}</Text>
+          <Svg height={dp(14)} viewBox="0 0 24 24" width={dp(14)}>
             <Path
               d="M6 9.5 12 15.5 18 9.5"
               fill="none"
@@ -88,36 +89,22 @@ export function WithdrawalTokenSelector({
               strokeWidth={2.2}
             />
           </Svg>
-        </LinearGradient>
+        </View>
       </PressableScale>
 
-      <AnchoredMenu
-        anchor={anchor}
-        onClose={() => setOpen(false)}
-        onSelect={(next) => {
-          onSelect(next);
-          setOpen(false);
-        }}
-        options={options}
-        selected={selectedMint}
-        title="Token"
-        visible={open}
-      />
     </View>
   );
 }
 
+// A white pill on the amount field's grey, matching the field's other chips: flat, no gradient.
 const styles = StyleSheet.create({
-  // `WITHDRAW_RADIUS`, not `radii.sm`: this sits between the amount field and the Max button, and a
-  // tighter corner than either of them made the row read as three unrelated controls.
+  // 40 tall with 4 of slop: a 48 target that sits level with the 48 amount line beside it.
   control: {
-    minHeight: layout.minTouchTarget,
+    height: CHIP_HEIGHT,
     flexShrink: 0,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: WITHDRAW_RADIUS,
+    borderRadius: radii.pill,
     borderCurve: 'continuous',
+    backgroundColor: light.sheet,
   },
   disabled: { opacity: 0.4 },
   fill: {
@@ -125,7 +112,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xxs,
-    paddingHorizontal: spacing.sm,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm,
   },
+  fillWithLogo: { gap: spacing.xs, paddingLeft: spacing.xs },
   label: { ...typography.label, color: colors.textPrimary },
 });

@@ -3,11 +3,20 @@ import {
   resolveFearGreedUrl,
   type WorkerEnv,
 } from './env';
-import { isOriginAllowed } from './http';
+import { isOriginAllowed, readBoundedText } from './http';
+
+import { PublicReadCache } from './publicReadCache';
+
+const sentimentReads = new PublicReadCache<ReturnType<typeof normalizeFearGreed>>(60_000);
 
 export const FEAR_GREED_PATH = '/v1/sentiment/fear-greed';
 
-const MAX_RESPONSE_BYTES = 8 * 1024;
+// Thirty-one daily readings (today and the thirty days before it) come to about 4 KB.
+const MAX_RESPONSE_BYTES = 16 * 1024;
+/** Readings kept: today, yesterday, a week and a month back, and the 30-day line between them. */
+const MAX_HISTORY = 31;
+/** The provider updates once a day; anything beyond two days is not a countdown to trust. */
+const MAX_NEXT_UPDATE_SECONDS = 2 * 24 * 60 * 60;
 const UPSTREAM_TIMEOUT_MS = 5_000;
 const JSON_HEADERS = {
   'cache-control': 'public, max-age=300, s-maxage=900',
@@ -46,24 +55,19 @@ export async function handleFearGreedRequest(
   }
 
   const started = performance.now();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-
   try {
-    const response = await fetch(resolveFearGreedUrl(env), {
-      headers: { accept: 'application/json' },
-      signal: controller.signal,
-    });
-
-    if (!response.ok) throw new Error(`Sentiment provider returned HTTP ${response.status}.`);
-
-    const body = await response.text();
-
-    if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
-      throw new Error('Sentiment provider returned an oversized response.');
-    }
-
-    const normalized = normalizeFearGreed(JSON.parse(body) as unknown);
+    const url = resolveFearGreedUrl(env);
+    const normalized = await sentimentReads.get(String(url), async (caller) => {
+      const signal = AbortSignal.any([caller, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]);
+      const response = await fetch(url, { headers: { accept: 'application/json' }, signal });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new Error(`Sentiment provider returned HTTP ${response.status}.`);
+      }
+      const read = await readBoundedText(response, MAX_RESPONSE_BYTES, signal);
+      if (!read.ok) throw new Error('Sentiment provider returned an oversized response.');
+      return normalizeFearGreed(JSON.parse(read.body) as unknown);
+    }, request.signal);
     return result(
       new Response(JSON.stringify(normalized), { status: 200, headers: JSON_HEADERS }),
       'ok',
@@ -80,27 +84,55 @@ export async function handleFearGreedRequest(
       'error',
       performance.now() - started,
     );
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
+type NormalizedReading = {
+  readonly update_time: string;
+  readonly value: number;
+  readonly value_classification: string;
+};
+
+/**
+ * The latest reading (`data`, unchanged for older app builds), the daily history newest first, and the
+ * seconds until the provider's next update. The latest reading fails closed; a malformed history entry is
+ * dropped rather than failing the whole response, and the history stays newest first and one per day.
+ */
 function normalizeFearGreed(value: unknown): {
-  readonly data: {
-    readonly update_time: string;
-    readonly value: number;
-    readonly value_classification: string;
-  };
+  readonly data: NormalizedReading;
+  readonly history: readonly NormalizedReading[];
+  readonly next_update_seconds: number | null;
   readonly source: 'Alternative.me';
 } {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Sentiment provider returned an invalid response.');
   }
   const root = value as Record<string, unknown>;
-  const entry = Array.isArray(root.data) ? root.data[0] : null;
-  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-    throw new Error('Sentiment provider returned an invalid response.');
+  const entries = Array.isArray(root.data) ? root.data : [];
+  const latest = reading(entries[0]);
+  if (latest === null) throw new Error('Sentiment provider returned an invalid response.');
+  const history: NormalizedReading[] = [];
+  let previous = Number.POSITIVE_INFINITY;
+  for (const entry of entries.slice(0, MAX_HISTORY)) {
+    const next = reading(entry);
+    if (next === null) continue;
+    const at = Date.parse(next.update_time);
+    if (at >= previous) continue;
+    previous = at;
+    history.push(next);
   }
+  const first = entries[0] as Record<string, unknown>;
+  const until = typeof first.time_until_update === 'string' ? Number(first.time_until_update) : NaN;
+  return {
+    data: latest,
+    history,
+    next_update_seconds: Number.isSafeInteger(until) && until >= 0 && until <= MAX_NEXT_UPDATE_SECONDS ? until : null,
+    source: 'Alternative.me',
+  };
+}
+
+function reading(entry: unknown): NormalizedReading | null {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
   const record = entry as Record<string, unknown>;
   const score = typeof record.value === 'string' ? Number(record.value) : NaN;
   const timestamp = typeof record.timestamp === 'string' ? Number(record.timestamp) : NaN;
@@ -110,15 +142,12 @@ function normalizeFearGreed(value: unknown): {
     record.value_classification.length === 0 || record.value_classification.length > 32 ||
     !Number.isSafeInteger(timestamp) || timestamp <= 0
   ) {
-    throw new Error('Sentiment provider returned an invalid response.');
+    return null;
   }
   return {
-    data: {
-      update_time: new Date(timestamp * 1_000).toISOString(),
-      value: score,
-      value_classification: record.value_classification,
-    },
-    source: 'Alternative.me',
+    update_time: new Date(timestamp * 1_000).toISOString(),
+    value: score,
+    value_classification: record.value_classification,
   };
 }
 

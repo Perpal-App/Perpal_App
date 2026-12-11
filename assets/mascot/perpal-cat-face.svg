@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="34 16 232 236" width="232" height="236" role="img" aria-label="Perpal cat">
+  <!--
+    Perpal's cat, face only, for the splash screen. The same head as perpal-cat-waving.svg, with the
+    same shape, colours and shading: rounded ears with an inner ear, the round head with its cel
+    shade along the lower right, the glasses that meet in the middle, bright open eyes under arched
+    brows, a small pink nose and a closed cat smile. Only the body, the arms and the legs are left out.
+
+    Each part has its own id, so the splash animation can move it alone: pc-ears, pc-head, pc-brows,
+    pc-eye-l, pc-eye-r, pc-glasses, pc-mouth.
+      light #C9B8FD   base #B9A2FB   shade #A38AF4   deep #957CEB
+      inner ear #EDC7F6   lens #D4C6FD   ink #2B2442
+  -->
+  <defs>
+    <radialGradient id="pcf-g-head" gradientUnits="userSpaceOnUse" cx="110" cy="96" r="160">
+      <stop offset="0" stop-color="#C9B8FD"/>
+      <stop offset="0.55" stop-color="#B9A2FB"/>
+      <stop offset="1" stop-color="#B39CF9"/>
+    </radialGradient>
+    <linearGradient id="pcf-g-shade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A58DF5"/>
+      <stop offset="1" stop-color="#957CEB"/>
+    </linearGradient>
+    <linearGradient id="pcf-g-ear" gradientUnits="userSpaceOnUse" x1="0" y1="32" x2="0" y2="96">
+      <stop offset="0" stop-color="#C7B5FD"/>
+      <stop offset="1" stop-color="#B9A2FB"/>
+    </linearGradient>
+    <linearGradient id="pcf-g-ear-inner" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="86">
+      <stop offset="0" stop-color="#F0C9F5"/>
+      <stop offset="1" stop-color="#DBBEF8"/>
+    </linearGradient>
+    <radialGradient id="pcf-g-lens" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#DED4FE"/>
+      <stop offset="1" stop-color="#CEC0FD"/>
+    </radialGradient>
+    <linearGradient id="pcf-g-white" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.6" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#ECE6FF"/>
+    </linearGradient>
+    <path id="pcf-head-shape" d="M48 150 A102 92 0 1 0 252 150 A102 92 0 1 0 48 150 Z"/>
+    <clipPath id="pcf-head-clip"><use href="#pcf-head-shape"/></clipPath>
+    <clipPath id="pcf-lens-l"><circle cx="102" cy="148" r="48"/></clipPath>
+    <clipPath id="pcf-lens-r"><circle cx="198" cy="148" r="48"/></clipPath>
+  </defs>
+
+  <!-- Ears: rounded at the tips, each with an inner ear -->
+  <g id="pc-ears">
+    <g fill="url(#pcf-g-ear)" stroke="url(#pcf-g-ear)" stroke-width="26" stroke-linejoin="round">
+      <path d="M80 98 L90 42 L132 72 Z"/>
+      <path d="M220 98 L210 42 L168 72 Z"/>
+    </g>
+    <g fill="url(#pcf-g-ear-inner)" stroke="url(#pcf-g-ear-inner)" stroke-width="12" stroke-linejoin="round">
+      <path d="M92 86 L97 58 L118 74 Z"/>
+      <path d="M208 86 L203 58 L182 74 Z"/>
+    </g>
+  </g>
+
+  <!-- Head, with the cel shade along the lower right -->
+  <g id="pc-head">
+    <use href="#pcf-head-shape" fill="url(#pcf-g-shade)"/>
+    <g clip-path="url(#pcf-head-clip)">
+      <use href="#pcf-head-shape" fill="url(#pcf-g-head)" transform="translate(-9 -8)"/>
+    </g>
+  </g>
+
+  <!-- Brows, arched above the glasses -->
+  <path id="pc-brows" d="M76 90 Q98 76 120 85 M180 85 Q202 76 224 90" fill="none" stroke="#9178E9" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Eyes: a white eye, a ringed iris, a big catchlight at the top left and a small one at the
+       bottom right, behind the tinted lens -->
+  <g id="pc-eye-l" clip-path="url(#pcf-lens-l)">
+    <circle cx="102" cy="148" r="48" fill="url(#pcf-g-lens)"/>
+    <circle cx="102" cy="150" r="34" fill="url(#pcf-g-white)"/>
+    <circle cx="104" cy="146" r="24" fill="#4A3790"/>
+    <circle cx="104" cy="146" r="16" fill="#241B3D"/>
+    <circle cx="95" cy="137" r="8" fill="#FFFFFF"/>
+    <circle cx="113" cy="156" r="3.5" fill="#FFFFFF"/>
+    <rect x="-70" y="-9" width="140" height="18" fill="#FFFFFF" opacity="0.22" transform="translate(116 140) rotate(-55)"/>
+  </g>
+  <g id="pc-eye-r" clip-path="url(#pcf-lens-r)">
+    <circle cx="198" cy="148" r="48" fill="url(#pcf-g-lens)"/>
+    <circle cx="198" cy="150" r="34" fill="url(#pcf-g-white)"/>
+    <circle cx="196" cy="146" r="24" fill="#4A3790"/>
+    <circle cx="196" cy="146" r="16" fill="#241B3D"/>
+    <circle cx="187" cy="137" r="8" fill="#FFFFFF"/>
+    <circle cx="205" cy="156" r="3.5" fill="#FFFFFF"/>
+    <rect x="-70" y="-9" width="140" height="18" fill="#FFFFFF" opacity="0.22" transform="translate(212 140) rotate(-55)"/>
+  </g>
+  <g id="pc-glasses" fill="none" stroke="#2B2442" stroke-width="8">
+    <circle cx="102" cy="148" r="48"/>
+    <circle cx="198" cy="148" r="48"/>
+  </g>
+
+  <!-- A small pink nose and a closed cat smile under it -->
+  <path id="pc-mouth" d="M137 210 Q143.5 218 150 210 Q156.5 218 163 210" fill="none" stroke="#2B2442" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

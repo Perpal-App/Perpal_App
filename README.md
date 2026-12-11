@@ -1,336 +1,215 @@
 # Perpal
 
-Perpal is a non-custodial mobile client for Pacifica perpetual futures on Solana. You sign in with Privy, trade from a second wallet whose key stays on the phone, and fund it publicly or privately through Umbra.
+Perpal is a self-custody finance app for managing your savings, learning about markets, and trading. The Android app supports Solana Mobile Seeker.
 
-Built with Expo SDK 57, React Native 0.86, Expo Router and Reanimated 4, for Android and iOS (`com.perpal.app`). It runs in a custom dev client. Expo Go is not supported.
+**Live on Solana mainnet** · [Mainnet gateway status](https://perpal-gateway-mainnet.perpal-app.workers.dev/health)
 
-## Features
+**Source version** `0.1.2` · **App ID** `com.perpal.app`
 
-- Sign in with an email code, Google or X.
-- Two wallets: **Public** (M, a Privy embedded wallet) and **Private** (T, derived and kept on the device).
-- Live Pacifica markets: chart with your position lines, order book, trades, liquidations and funding.
-- Market orders with leverage and optional take profit and stop loss.
-- Close a position in one tap from its card, or from the chart's × after a confirmation.
-- Fast or private (Umbra) deposits, direct or private withdrawals, and USDC/SOL swaps.
-- Home feed: account overview, Fear and Greed, market movers, news and major U.S. events.
+## What you can do
 
-## Screens
+| Feature | What it does |
+| --- | --- |
+| **Home and search** | Follow market news and economic events. Search for tokens by name, symbol, or mint. |
+| **Token profiles** | Open a social-style profile with a price chart cover, token logo, bio, social links, and a copyable mint address. Check price, liquidity, pool age, holder concentration, and recent trading activity where data is available. |
+| **Swaps** | Swap supported Solana tokens through Jupiter. Review the output, minimum received, and network costs before approving. |
+| **Perps** | Browse Phoenix markets and review an order with its collateral, leverage, and risk. Manage open orders, positions, and take-profit or stop-loss triggers. |
+| **Portfolio** | See wallet assets, Phoenix positions, and account activity. The weekly digest shows balance changes, money in and out, and realized perps results for the data it can verify. |
+| **Price alerts** | Set a target above or below the current price. The gateway checks for crossings and can send a push notification when permission is enabled. |
 
-| Route | Screen | Contents |
-| --- | --- | --- |
-| `/` | Onboarding | Intro, shown until it has been seen |
-| `(auth)/access` | Sign in | Email code, Google, X |
-| Home tab | `HomeScreen` | Account overview, notifications, Fear and Greed, movers, news and events |
-| Markets tab | `TradeScreen` | Search and the live market table |
-| `market/[venueRef]` | `MarketDetailScreen` | Price header, chart, Positions and History, order book, trades, liquidations, funding, market info, Buy/Sell ticket |
-| `market-chart/[venueRef]` | `MarketChartScreen` | Full-screen chart with a landscape toggle |
-| Portfolio tab | `PortfolioScreen` | Public and private balances, Deposit, Swap, Withdraw, Assets, live unrealized PnL, Activity and Positions, open orders |
-| Profile tab | `AccountScreen` | Wallets (rotate, retry, recovery), support, log out, version |
+On Android, use **Connect wallet** and approve the sign-in message in your Solana wallet. Google and X sign-in create or restore a Privy embedded wallet. Use **+ → Receive** to find your address. Perps use USDC as collateral and SOL for network fees and account setup.
 
-Route files in `app/` only select a screen from `src/features/`.
+### Recent changes
+
+- **Trade ticket** keeps your draft open through a temporary price gap, reconnects the live price stream, and refreshes the quote when a price returns or a quote becomes invalid. Buy and Sell use a loader while the quote prepares.
+- **Swaps** batch the preview fee, rent, and simulation reads. The app checks the final fee and revalidates balances and the transaction before signing. The gateway can try a second RPC provider if an unsigned simulation stalls.
+- **Phoenix transfers** warm a short-lived blockhash during review and batch fresh account and quote checks where possible. The app verifies the wallet credit on-chain before marking a withdrawal complete and refreshes Portfolio from the confirmed slot.
+
+## How CoinGecko API is used
+
+- **Token research and swap details** use CoinGecko market and profile data and GeckoTerminal on-chain data for Solana discovery, liquidity pools, recent trades, and holder data where coverage is available. [Token catalog and context](workers/gateway/src/swapTokenCatalogHandler.ts)
+- **Price alerts and charts** use CoinGecko spot prices to evaluate target crossings and historical prices for charts. The weekly Portfolio Digest uses historical USD prices to value wallet activity. [Alert prices](workers/gateway/src/priceAlertQuotes.ts) · [Chart history](workers/gateway/src/goalHistoryHandler.ts) · [Digest prices](workers/gateway/src/portfolioDigestPrices.ts)
+- **Market Briefing** includes CoinGecko crypto news alongside publisher feeds and the economic calendar. [Market Briefing handler](workers/gateway/src/marketBriefingHandler.ts)
+
+The mobile app requests data through Perpal’s Cloudflare Worker gateway. On mainnet, the Worker calls CoinGecko Pro with the `x-cg-pro-api-key` header, using the `COINGECKO_API_KEY` Worker secret. The Expo build receives only the gateway URL and returned data. The gateway caches eligible discovery, history, and briefing responses and applies deadlines to upstream requests. [Worker bindings](workers/gateway/wrangler.toml) · [API configuration](workers/gateway/src/env.ts) · [CoinGecko authentication](https://docs.coingecko.com/reference/authentication)
+
+[Powered by CoinGecko API](https://www.coingecko.com/en/api/) · [On-chain data provided by GeckoTerminal](https://www.geckoterminal.com/)
+
+## How Solana Mobile is used
+
+On Android, Perpal uses Mobile Wallet Adapter for Sign In With Solana and transaction approval in a compatible wallet, including Seed Vault Wallet on Seeker. [Mobile Wallet Adapter](https://docs.solanamobile.com/developers/mobile-wallet-adapter) · [Android wallet adapter](src/integrations/mwa/mobileWallet.android.ts)
+
+Perpal’s Android project started from Solana Mobile CLI 0.6.0 and its official **Expo Web3.js Wallet** template, `gh:solana-mobile/templates/mobile/expo-web3js-wallet`. The original scaffold is recorded in commit `6aac72cf143a78815e0aedf52e1ff47873d05c4d`. Perpal retains Expo Router and `@solana/web3.js` and adds its own screens, wallet integration, and gateway. [Solana Mobile templates](https://github.com/solana-mobile/templates) · [Scaffold license](licenses/solana-mobile-scaffold.txt)
+
+The scaffold command below pins the CLI to the recorded version.
+
+```sh
+npx solana-mobile@0.6.0 create perpal-seeker --template expo-web3js-wallet --pm npm --skip-install --skip-git
+```
+
+The current stack uses Expo SDK 57, React Native 0.86, TypeScript, and a Cloudflare Worker. [App dependencies](package.json) · [Gateway dependencies](workers/gateway/package.json)
+
+## Attributions
+
+| Used for | Source |
+| --- | --- |
+| Token research, prices, pools, and crypto news | [CoinGecko API](https://www.coingecko.com/en/api/) · [GeckoTerminal](https://www.geckoterminal.com/) |
+| Perps markets, mark prices, trading accounts, and orders | [Phoenix Trade](https://docs.phoenix.trade/) · [Ellipsis Labs Rise SDK](https://github.com/Ellipsis-Labs/rise-public) |
+| Swap routing and quotes, token lookup, and current wallet valuations | [Jupiter](https://developers.jup.ag/) |
+| Solana RPC and finalized wallet activity for the digest | [Helius](https://www.helius.dev/docs) · [Alchemy](https://www.alchemy.com/solana) for RPC |
+| Gateway market-price feeds and historical benchmarks | [Pyth](https://docs.pyth.network/api-reference) |
+| Crypto market sentiment | [Alternative.me Fear & Greed Index](https://alternative.me/crypto/fear-and-greed-index/) |
+| Publisher feeds and the U.S. economic calendar | [CoinDesk](https://www.coindesk.com/) · [MarketWatch](https://www.marketwatch.com/) · [Federal Reserve](https://www.federalreserve.gov/newsevents/pressreleases/monetary.htm) · [FXMacroData](https://fxmacrodata.com/documentation/quickstart) |
+| Mobile scaffold, Android wallet handoff, and Solana transactions | [Solana Mobile](https://docs.solanamobile.com/) · [Solana Web3.js](https://solana-foundation.github.io/solana-web3.js/) |
+| Embedded wallet sign-in through Google or X | [Privy](https://docs.privy.io/) |
+| App framework, navigation, and Android push delivery | [React Native](https://reactnative.dev/) · [Expo and EAS](https://docs.expo.dev/) · [Expo Router](https://docs.expo.dev/router/introduction/) · [Expo Push Service and FCM](https://docs.expo.dev/push-notifications/fcm-credentials/) |
+| Data gateway, scheduled alerts, and request state | [Cloudflare Workers](https://developers.cloudflare.com/workers/) · [Durable Objects](https://developers.cloudflare.com/durable-objects/) |
+
+The app bundles [Poppins](assets/fonts/poppins/OFL.txt) and [Inter](assets/fonts/inter/OFL.txt) under the SIL Open Font License. Fallback liquidity-pool marks are sourced from Raydium, Stonk.fun, and DexScreener as listed in the [gateway configuration](workers/gateway/wrangler.toml).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  App["Perpal app<br/>T key in SecureStore"]
-  Privy["Privy<br/>sign-in and wallet M"]
-  Pacifica["Pacifica<br/>REST and WebSocket"]
-  Umbra["Umbra<br/>indexer, relayer, proving files"]
-  GW["Perpal gateway<br/>Cloudflare Worker"]
-  RPC["Solana RPC<br/>Helius, Alchemy"]
-  Jup["Jupiter<br/>prices and swap routes"]
-  Feeds["News, U.S. calendar,<br/>Fear and Greed"]
-  App -->|"M signatures"| Privy
-  App -->|"market data, orders signed by T"| Pacifica
-  App -->|"private deposits and exits"| Umbra
-  App -->|"requests signed by T"| GW
-  GW --> RPC
-  GW --> Jup
-  GW --> Feeds
-```
-
-- **Privy** handles sign-in and holds the key for wallet M.
-- **Pacifica** is the venue. The app reads market data over REST and WebSocket and sends T-signed operations to its REST API.
-- **Umbra** provides the private deposit and exit routes. Proofs are generated on the device.
-- **Gateway** (`workers/gateway`) keeps provider keys off the phone. It fronts Solana RPC, Jupiter and the news feeds. The app sends every Solana transaction through it, including Pacifica deposits.
-
-## App start
-
-```mermaid
-flowchart TD
-  Launch(["Launch"]) --> Config{"Config valid?"}
-  Config -->|"no"| ConfigError["Config error screen"]
-  Config -->|"yes"| Session{"Signed in with Privy?"}
-  Session -->|"yes"| Tabs["Tabs: Home, Markets, Portfolio, Profile"]
-  Session -->|"no, intro seen"| Access["Sign in: email code, Google or X"]
-  Session -->|"no, first launch"| Intro["Onboarding"]
-  Intro --> Access
-  Access --> Tabs
-  Tabs -.->|"background"| Wallet["Create or recover wallet M"]
-  Wallet -.-> Activate["Restore or activate wallet T"]
-```
-
-`app/_layout.tsx` validates config, then mounts the providers (Privy, wallet provisioning, trading session, private funding, private exit, preferences) and the Pacifica account monitor. `src/navigation/rootRouteMode.ts` picks the route group.
-
-## Wallets and keys
-
-| | Wallet M ("Public") | Wallet T ("Private") |
-| --- | --- | --- |
-| Key | Privy embedded wallet, Privy recovery | On the device, in SecureStore |
-| Created | After sign-in | Derived from M's signature of a fixed message |
-| Signs | The derivation message, deposits from M, public withdrawals, swaps in M | Pacifica operations and deposits, gateway requests, Umbra exits, transfers and swaps from T |
-| Shown as | Public funds | Private funds: T's tokens plus Pacifica equity |
-
-T's seed is HKDF-SHA512 over M's signature of `DERIVATION_MESSAGE`, salted with M's address (`src/wallet/trading/derivation.ts`). Ed25519 signatures are deterministic, so the same Privy account always derives the same T. The app activates T automatically the first time. Until that succeeds, Home and Portfolio show **Activate private trading**.
-
-```mermaid
-sequenceDiagram
-  participant App
-  participant Store as SecureStore
-  participant M as Privy wallet M
-  App->>Store: Read saved T for M
-  alt T saved
-    Store-->>App: T
-    App->>Store: Check the identity record
-    App->>App: Select the current rotation generation
-  else Nothing saved
-    App->>M: Sign the fixed derivation message
-    M-->>App: Signature
-    App->>App: Verify it, derive T with HKDF-SHA512
-    App->>Store: Check the identity record, then save T
+  subgraph Device["Perpal mobile app"]
+    Screens["Expo Router and feature screens"]
+  Protocol["Wallet and transaction adapters"]
+  Research["Token research, news, alerts, Portfolio Digest"]
+    Storage["SecureStore and MMKV"]
+    Screens --> Protocol
+  Screens --> Research
+    Protocol --> Storage
   end
-  Note over App: ready if the identity matches, otherwise recovery-required
+
+  Wallet["Connected Solana wallet or Privy"]
+  Gateway["Cloudflare Worker gateway"]
+  State["Durable Objects for request state and alerts"]
+  Phoenix["Phoenix REST and WebSocket"]
+  Solana["Solana RPC via Helius and Alchemy"]
+  Jupiter["Jupiter swap routes and valuations"]
+  CoinGecko["CoinGecko Pro and GeckoTerminal data"]
+  News["Publisher feeds and economic calendar"]
+  Push["Expo Push Service"]
+
+  Protocol <-->|"Wallet approval and signing"| Wallet
+  Protocol <-->|"Live prices and trading account"| Phoenix
+  Protocol <-->|"Signed API requests"| Gateway
+  Research -->|"Feature data requests"| Gateway
+  Gateway --> State
+  Gateway --> Solana
+  Gateway --> Jupiter
+  Gateway -->|"Server-side Pro API key"| CoinGecko
+  Gateway --> News
+  Gateway -->|"Perps history for the digest"| Phoenix
+  State -->|"Triggered price alerts"| Push
+  Push --> Screens
 ```
 
-**Rotate wallet** (Profile) derives the next generation of T, moves T's tokens and SOL to it, and switches only once the old wallet is empty. An interrupted rotation can be resumed from Profile.
+The wallet signs Solana transactions. A separate device credential signs requests to the gateway. The Worker supplies research data and stores price-alert state, while Phoenix supplies the live mark price for the trade ticket. SecureStore holds device credentials and pending transaction records. MMKV holds small app state such as preferences, bookmarks, and notification history. [App entry point](app/_layout.tsx) · [Gateway entry point](workers/gateway/src/index.ts)
 
-## Funding
-
-Balances are read through the gateway, and USD values come from Jupiter prices.
-
-### Deposits
-
-```mermaid
-flowchart TD
-  subgraph Fast["Fast: one public transaction"]
-    F1["Create T's USDC account if needed, move USDC from M to T, deposit to Pacifica"]
-    F2["Signed by M through Privy and by T"]
-    F3["Poll Pacifica for the credit, every 1.5 s for up to 90 s"]
-    F1 --> F2 --> F3
-  end
-  subgraph Private["Private: through Umbra"]
-    P1["Register with Umbra if needed, check proving files"]
-    P2["M deposits a USDC note and a SOL fee-reserve note, proofs made on device"]
-    P3["Indexer finds the notes, app proves the claims"]
-    P4["Relayer claims both notes to T"]
-    P5["T deposits the USDC to Pacifica"]
-    P1 --> P2 --> P3 --> P4 --> P5
-  end
-  Pick{"Deposit route"}
-  Pick -->|"Fast"| F1
-  Pick -->|"Private"| P1
-```
-
-- **Fast** is quick but public: the transaction links M and T on chain.
-- **Private** costs about 0.35% of each note plus a relayer fee in SOL. Proofs use Rapidsnark with an Arkworks fallback and are verified on the device before they are sent. Proving files come from the Umbra manifest and are size-checked.
-- If Pacifica has never been funded, the trade ticket turns into a first-deposit form (minimum 10 USDC).
-
-### Withdrawals
-
-```mermaid
-flowchart TD
-  From{"Withdraw from"}
-  From -->|"Public funds"| Pub["M sends to an external address, signed through Privy"]
-  From -->|"Private funds"| Enough{"Enough USDC in T?"}
-  Enough -->|"no"| Release["Withdraw from Pacifica to T first"]
-  Enough -->|"yes"| Route{"Route"}
-  Release --> Route
-  Route -->|"Direct"| Direct["T sends to M or an external address"]
-  Route -->|"Private"| Exit["Umbra exit: T deposits a note, relayer claims it to the destination"]
-```
-
-A Pacifica withdrawal pays the venue fee (`EXPO_PUBLIC_PACIFICA_WITHDRAWAL_FEE_USDC`) and is confirmed over WebSocket, with balance polling as a fallback.
-
-### Swaps
-
-USDC and SOL, in either wallet. The gateway fetches a Jupiter route (`/v1/swap/build`). Before signing, the device checks the mints, the amount, a 0.5% slippage limit, the instructions and a fee cap of 0.002 SOL.
-
-### Interruptions
-
-Funding steps and orders save their progress to SecureStore before each send, and resume from the last confirmed stage after a crash or app switch. A lost Solana send is retried with the same signed bytes. A lost order reply is matched by its client order id.
-
-## Trading
-
-The ticket places **market orders** only: side, USDC margin, leverage up to the market maximum, and optional take profit and stop loss. Margin is isolated on isolated-only markets and cross otherwise. Limit and stop orders exist in the order builder, but no screen sends them.
+### From review to confirmation
 
 ```mermaid
 sequenceDiagram
   actor User
-  participant App
-  participant Solana
-  participant Pacifica
-  User->>App: Side, margin, leverage, optional TP and SL
-  User->>App: Review
-  alt Cached data fresh
-    App->>App: Build the plan on device
-  else Data stale
-    App->>Pacifica: Read market, account and settings
-    App->>App: Build the plan
-  end
-  opt Pacifica margin short
-    User->>App: Confirm deposit
-    App->>Solana: T deposits USDC to Pacifica
-  end
-  User->>App: Confirm order
-  App->>App: Plan under 5 s old, save pending command
-  opt Margin mode or leverage differs
-    App->>Pacifica: update_margin_mode and update_leverage
-  end
-  App->>App: Live price within 0.5 percent slippage
-  App->>Pacifica: create_market_order with TP and SL, signed by T
-  Pacifica-->>App: Order id
+  participant App as Perpal
+  participant Wallet as Wallet signer
+  participant Gateway as Gateway
+  participant RPC as Solana RPC
+
+  App->>Gateway: Fetch transaction data and preview checks
+  User->>App: Review and approve the action
+  App->>App: Validate the transaction against the approved action
+  App->>Wallet: Request a signature
+  Wallet-->>App: Return the signed transaction
+  App->>App: Save the pending submission
+  App->>Gateway: Submit with an idempotency key
+  Gateway->>RPC: Broadcast the same signed bytes
+  RPC-->>Gateway: Return the transaction signature
+  App->>Gateway: Check the transaction status
+  Gateway->>RPC: Read confirmation
+  RPC-->>Gateway: Return the result
+  Gateway-->>App: Return confirmation or failure
+  App->>App: Reconcile balances, positions, and activity
 ```
 
-- **Review** is instant when the portfolio is under 10 s old, the account settings under 60 s old, and there is no margin shortfall or pending recovery.
-- **Margin short**: the app offers a deposit from T's USDC. If T is short too, **Add funds** opens the Portfolio deposit flow.
-- **Plan age**: a plan is valid for 5 s. After that the ticket offers a refresh instead of sending.
-- **Signing**: Pacifica operations are canonical JSON (`data`, `expiry_window`, `timestamp`, `type`) signed by T. Timestamps follow Pacifica's clock (from its `Date` header), with a 15 s expiry and one retry if the venue reports an expired signature.
+The gateway limits RPC methods, checks signed requests for replay, and stores the result of each new write against its idempotency key. If a submission is interrupted, the app can resume checking the same transaction. Gateway responses provide a trace ID and a `Server-Timing` header for diagnosing delays. [RPC routing](workers/gateway/src/rpcDispatch.ts) · [Request authentication](workers/gateway/src/requestAuth.ts)
 
-## Closing positions
+## Build from source
 
-```mermaid
-flowchart TD
-  Card["Close on a position card"] --> Read["Read market and account afresh"]
-  Chart["× on the chart line"] --> Dialog{"Confirm dialog"}
-  Dialog -->|"Close"| Read
-  Dialog -->|"Cancel"| Cancel(["Nothing sent"])
-  Read --> Open{"Position still open?"}
-  Open -->|"no"| Closed(["Toast: already closed"])
-  Open -->|"yes"| Same{"Same side and size as shown?"}
-  Same -->|"no"| Changed(["Toast: changed, nothing sent"])
-  Same -->|"yes"| Send["Reduce-only market order for the full size, signed by T"]
-  Send --> Notify(["Notification and portfolio refresh"])
-```
-
-The card's Close is one tap, because the card already shows the side and size and the app refuses to send if either changed. The chart × asks first. Both use one shared closer, so only one close runs at a time.
-
-## Market data
-
-| Data | Source | Updates |
-| --- | --- | --- |
-| Prices | Pacifica REST, then the WebSocket `prices` channel | At most every 250 ms, kept 20 s after leaving a screen |
-| Order book, trades | Pacifica REST snapshot, then WebSocket | Live |
-| Candles | Pacifica REST | Every 30 s |
-| Account, activity | Pacifica REST, through `PacificaAccountLifecycleMonitor` | Every 5 s in the foreground, 30 s after errors |
-
-The chart is Lightweight Charts 5.2 in a WebView. Its HTML is generated from `scripts/chart/` into `src/features/trade/generated/` by `npm run generate:chart`.
-
-## Gateway
-
-`workers/gateway` deploys as the Worker `perpal-gateway-mainnet`.
-
-| Route | Access | Purpose |
-| --- | --- | --- |
-| `POST /v1/rpc` | Signed | Solana RPC with Helius/Alchemy failover, a method allowlist and idempotent writes |
-| `POST /v1/swap/build` | Signed | Jupiter swap route |
-| `POST /v1/telemetry` | Signed | Client telemetry into Workers Analytics Engine |
-| `/v1/token-prices` | Public | Jupiter USD prices |
-| `/v1/sentiment/fear-greed` | Public | Fear and Greed index |
-| `/v1/market-briefing` | Public | CoinDesk, MarketWatch and Fed feeds plus the U.S. economic calendar |
-| `GET /health` | Public | Health check |
-| `/v1/markets` (and `/history`, `/stream`), `/v1/rpc/public` | Public | Pyth markets and public RPC. Not used by the app |
-
-Signed requests carry `x-perpal-network`, `-nonce`, `-public-key` (T), `-signature` and `-timestamp`, plus `-idempotency-key` on writes. The Worker rejects timestamps outside 60 s, keeps nonces in Upstash Redis for 120 s, and rate-limits each wallet to 120 requests a minute per route (3000 a minute per route overall). It returns 503 when Redis or the limiters are unavailable.
-
-Secrets: `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `JUPITER_API_KEY`, and `PYTH_API_KEY` (only for the unused Pyth routes). Other settings are vars in `wrangler.toml`.
+Use Node.js and npm with Android Studio for Android or Xcode for iOS. Wallet and push integrations require a native development or release build.
 
 ```sh
-cd workers/gateway
-npm install
-npx wrangler secret put HELIUS_API_KEY --env mainnet   # repeat for each secret
-npm run deploy:mainnet
-npm run tail:mainnet                                   # live logs
+npm ci
+cp .env.example .env.mainnet
 ```
 
-## Configuration
-
-`src/config/appConfig.ts` validates the 26 `EXPO_PUBLIC_*` variables in `.env.example` at launch and shows the config error screen if any is missing or malformed. They cover the Privy app and client IDs, the gateway origin and paths, Pacifica origins, program accounts and withdrawal fee, the USDC and USDT mints, the cluster (`mainnet`), the Umbra URLs, and telemetry (off unless `EXPO_PUBLIC_TELEMETRY_ENABLED=true`). Provider keys are Worker secrets and never go in these variables.
-
-Local storage:
-
-- **MMKV**: preferences, notifications, bookmarks, the account monitor checkpoint and the telemetry queue.
-- **SecureStore**: T's seed and identity, rotation state, pending orders and trade actions, withdrawal records, and the Umbra seed and funding records.
-
-## Getting started
-
-You need Node.js, and Android Studio or Xcode.
+Set the public Privy app and client IDs and `EXPO_PUBLIC_API_ORIGIN` in `.env.mainnet`. For Android wallet sign-in, set `EXPO_PUBLIC_MWA_IDENTITY_ORIGIN` to the HTTPS origin that serves the app’s Digital Asset Links statement. The production EAS profiles already set this origin to `https://wallet.perpal.xyz`. Keep provider credentials in Worker secrets. [Environment template](.env.example) · [App configuration](src/config/appConfig.ts)
 
 ```sh
-npm install                      # also applies patches/ through patch-package
-cp .env.example .env.mainnet     # fill in the Privy IDs and EXPO_PUBLIC_API_ORIGIN
-npm run env:mainnet              # writes .env from .env.mainnet
-npm run android                  # or npm run ios: builds and installs the dev client
-npm start                        # Metro, once the dev client is installed
+npm run env:mainnet
+npm run android
 ```
 
-| Command | What it does |
+Use `npm run ios` for the iOS development build. Run `npm run typecheck` and `npm test` to check the app.
+
+## Gateway deployment
+
+The gateway deploys to Cloudflare as `perpal-gateway-mainnet`. Configure the mainnet bindings and the provider secrets for Helius, Alchemy, Jupiter, CoinGecko, and Pyth as needed. The Worker also runs a scheduled price-alert check. Android push delivery needs Firebase credentials in EAS and notification permission on the device. [Worker configuration](workers/gateway/wrangler.toml) · [Expo Android push setup](https://docs.expo.dev/push-notifications/fcm-credentials/)
+
+```sh
+npm --prefix workers/gateway ci
+npm --prefix workers/gateway run typecheck
+npm --prefix workers/gateway run deploy:mainnet
+```
+
+Check `GET /health` after deploying. Use `npm run smoke:gateway -- <https-rpc-url>` with the full signed RPC URL ending in `/v1/rpc`. Use `npm --prefix workers/gateway run tail:mainnet` to inspect request timing during a live check.
+
+| Routes | Purpose |
 | --- | --- |
-| `npm run typecheck` | TypeScript check |
-| `npm run lint` | ESLint |
-| `npm test` | Jest (`tests/unit`, `tests/integrations`) |
-| `npm run validate` | Typecheck, lint, Expo dependency check and the 500-line file limit |
-| `npm run generate:chart` | Rebuild the chart HTML |
-| `npm run smoke:gateway -- <url>` | Smoke-test a deployed gateway |
-| `npm run clean` (`:deep`, `:native`, `:modules`) | Clear caches and build output |
-| `npm run doctor` | Run `expo-doctor` |
+| `/v1/rpc`, `/v1/rpc/public` | Signed Solana RPC and a separate public read allowlist |
+| `/v1/swap/*` | Token search and research, quotes, and unsigned swap builds |
+| `/v1/portfolio/digest` | Weekly wallet and Phoenix results |
+| `/v1/alerts/price` | Price targets, watchlist prices, and push device registration |
+| `/v1/token-prices`, `/v1/market-briefing`, `/v1/goal-history` | Wallet valuation, news, economic events, and historical prices |
+| `/v1/sentiment/fear-greed`, `/v1/markets*` | Market sentiment and Pyth market-data routes |
 
-## Builds (EAS)
+## App versions and updates
 
-| Profile | Output |
+The user-facing version is set in app.config.ts and mirrored in package.json. Profile shows the version of the installed app. [App version](app.config.ts) · [Package version](package.json) · [Profile screen](src/features/account/screens/AccountScreen.tsx)
+
+1. For a store release, bump the user-facing version in both files and keep the root package lock in sync.
+2. Build with the appropriate EAS profile. EAS manages the Android `versionCode` remotely. The production profiles auto-increment it, so check the artifact has a higher code than the last published release. [EAS profiles](eas.json) · [Expo version management](https://docs.expo.dev/build-reference/app-versions/)
+3. For a Seeker release, use the signed `production-apk` artifact. Keep package ID `com.perpal.app` and the existing release signing key. Upload the APK under **Releases → New Version** in the Solana Mobile Publisher Portal and fill out **What’s New**. [Solana Mobile update guide](https://docs.solanamobile.com/dapp-store/submit-an-update)
+
+| EAS profile | Android artifact |
 | --- | --- |
-| `development` | Dev client APK, internal |
-| `preview` | APK, internal |
-| `production` | AAB, build number auto-incremented |
-| `production-apk` | APK with production settings |
+| `development` | Development client APK |
+| `preview` | Standalone internal APK |
+| `production` | Android App Bundle |
+| `production-apk` | Release APK with production settings |
 
 ```sh
-npx eas-cli@latest env:push production --path .env.mainnet   # once per environment
-npx eas-cli@latest build -p android --profile production
+npx eas-cli@latest build --platform android --profile production-apk
 ```
 
-Each profile reads the EAS environment of the same name, except `production-apk`, which reads `production`. Android builds target arm64-v8a with R8 and resource shrinking. The runtime version comes from the native fingerprint, so a native change needs a new build, not an OTA update.
+Set the public environment variables for the selected EAS profile before building. EAS Update can deliver JavaScript and assets to builds with a matching runtime fingerprint. Native changes require a new build. Deploy the gateway separately from app releases. [Expo runtime versions](https://docs.expo.dev/eas-update/runtime-versions/)
 
-## Project layout
+## Repository layout
 
 ```text
-app/                 Expo Router routes (thin, each selects a screen)
+app/                Expo Router routes and layouts
 src/
-  components/        shared UI, layout (AppScreen), motion
-  config/            typed, validated EXPO_PUBLIC_* config
-  domain/            money and portfolio maths in bigint
-  features/          onboarding, auth, home, trade, portfolio, account, diagnostics
-  integrations/      Privy, Pacifica, Umbra, Solana, gateway client, market data, telemetry
-  navigation/        route gate and tabs
-  storage/           MMKV and SecureStore adapters
-  theme/             design tokens, fonts, motion
-  wallet/trading/    wallet T derivation, session and rotation
-workers/gateway/     Cloudflare Worker
-scripts/             env switch, clean, chart generator, smoke test, file-size check
-tests/               unit and integration tests
-plugins/, patches/   Android release tuning plugin, patch-package patch
+  features/         Screens, hooks, and feature state
+  integrations/     Wallet, Solana, Phoenix, and gateway clients
+  domain/           Token amounts and portfolio calculations
+  wallet/trading/   Wallet session and signing adapters
+  storage/          SecureStore and MMKV adapters
+  components/       Shared UI and motion
+  theme/            Colors, typography, and motion tokens
+workers/gateway/    Cloudflare Worker and scheduled alerts
+plugins/, patches/  Native build configuration and dependency patches
+tests/              App and gateway tests
 ```
 
-Engineering rules (file size, money maths, safe areas, signing) are in [AGENTS.md](AGENTS.md).
-
-## Privacy limits
-
-Perpal keeps your trading wallet separate from your login wallet. It does not make you anonymous.
-
-- Privy holds M's key. If Privy can see the derivation signature, it could derive T (noted in `derivation.ts`).
-- A Fast deposit moves funds from M to T in one public transaction, which links them.
-- A Private deposit has no direct M-to-T transfer, but amounts and timing can still be matched.
-- The app signs gateway RPC requests with T, including balance reads for M, so the gateway operator can link the two.
-- Rotation moves funds directly from the old T to the new T on chain.
-- Pacifica sees every order and position of T.
-- Telemetry is off by default.
+[Engineering guide](AGENTS.md)

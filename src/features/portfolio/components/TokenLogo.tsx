@@ -3,8 +3,9 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useState } from 'react';
 
 import { colors, radii } from '@/theme/tokens';
+import { dp } from '@/theme/density';
 
-export const TOKEN_LOGO_SIZE = 28;
+export const TOKEN_LOGO_SIZE = dp(28);
 
 /** Remote token mark returned by the wallet metadata RPC. Deliberately has no fallback artwork. */
 export function TokenLogo({

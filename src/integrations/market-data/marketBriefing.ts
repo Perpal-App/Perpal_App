@@ -1,5 +1,8 @@
 import { fetch } from 'expo/fetch';
 
+import { EVENTS_FEED_VERSION, EVENTS_FEED_VERSION_PARAM } from './eventsFeedProtocol';
+import { NEWS_TOKEN_LIMIT, type NewsToken } from './newsTokenProtocol';
+
 export type NewsCategory = 'crypto' | 'perps' | 'us-crypto' | 'fed' | 'markets';
 
 export type MarketNewsArticle = {
@@ -9,6 +12,10 @@ export type MarketNewsArticle = {
   readonly source: string;
   readonly summary: string | null;
   readonly url: string;
+  readonly author: string | null;
+  readonly imageUrl: string | null;
+  readonly relatedTokens: readonly NewsToken[];
+  readonly provider: 'coingecko' | null;
 };
 
 export type MajorFinanceEvent = {
@@ -31,7 +38,9 @@ export async function fetchMarketBriefing(
   url: string,
   signal: AbortSignal,
 ): Promise<MarketBriefing> {
-  const response = await fetch(url, {
+  const requestUrl = new URL(url);
+  requestUrl.searchParams.set(EVENTS_FEED_VERSION_PARAM, EVENTS_FEED_VERSION);
+  const response = await fetch(requestUrl.toString(), {
     headers: { accept: 'application/json' },
     signal,
   });
@@ -47,7 +56,7 @@ export function parseMarketBriefing(value: unknown): MarketBriefing {
   const root = record(value);
   const source = string(root.source, 80);
   const fetchedAtMs = number(root.fetchedAtMs);
-  const news = array(root.news).map(parseArticle);
+  const news = array(root.news).map(parseMarketNewsArticle);
   const events = array(root.events).map(parseEvent);
 
   if (source === null || fetchedAtMs === null || news.length === 0) {
@@ -57,7 +66,7 @@ export function parseMarketBriefing(value: unknown): MarketBriefing {
   return { events, fetchedAtMs, news, source };
 }
 
-function parseArticle(value: unknown): MarketNewsArticle {
+export function parseMarketNewsArticle(value: unknown): MarketNewsArticle {
   const item = record(value);
   const category = item.category;
   const headline = string(item.headline, 240);
@@ -71,7 +80,7 @@ function parseArticle(value: unknown): MarketNewsArticle {
       typeof category === 'string' ? category : '',
     ) ||
     headline === null ||
-    publishedAtMs === null ||
+    publishedAtMs === null || publishedAtMs <= 0 || publishedAtMs > 8.64e15 ||
     source === null ||
     summary === undefined ||
     url === null
@@ -80,16 +89,43 @@ function parseArticle(value: unknown): MarketNewsArticle {
   }
 
   return {
+    author: string(item.author, 120),
     category: category as NewsCategory,
     headline,
+    imageUrl: httpsUrl(item.imageUrl),
+    provider: item.provider === 'coingecko' ? item.provider : null,
     publishedAtMs,
+    relatedTokens: parseNewsTokens(item.relatedTokens),
     source,
     summary,
     url,
   };
 }
 
-function parseEvent(value: unknown): MajorFinanceEvent {
+function parseNewsTokens(value: unknown): readonly NewsToken[] {
+  if (!Array.isArray(value)) return [];
+  return (value.slice(0, NEWS_TOKEN_LIMIT) as unknown[]).flatMap((item): NewsToken[] => {
+    if (typeof item !== 'object' || item === null) return [];
+    const { id, name, symbol, priceUsd, change24hBps, observedAtMs } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/u.test(id) ||
+        typeof name !== 'string' || name.length === 0 || name.length > 80 ||
+        typeof symbol !== 'string' || !/^[A-Z0-9][A-Z0-9+.-]{0,14}$/u.test(symbol)) return [];
+    return [{
+      id,
+      name,
+      symbol,
+      priceUsd: typeof priceUsd === 'string' && /^\d{1,15}\.\d{18}$/u.test(priceUsd) ? priceUsd : null,
+      change24hBps: typeof change24hBps === 'number' && Number.isSafeInteger(change24hBps) ? change24hBps : null,
+      observedAtMs: typeof observedAtMs === 'number' && Number.isSafeInteger(observedAtMs) && observedAtMs > 0 ? observedAtMs : null,
+    }];
+  });
+}
+
+export function hasCoinGeckoNewsData(article: MarketNewsArticle): boolean {
+  return article.provider === 'coingecko' || article.relatedTokens.some((token) => token.observedAtMs !== null);
+}
+
+export function parseEvent(value: unknown): MajorFinanceEvent {
   const item = record(value);
   const event = string(item.event, 160);
   const scheduledAtMs = number(item.scheduledAtMs);
@@ -127,10 +163,10 @@ function string(value: unknown, maxLength: number): string | null {
 }
 
 function httpsUrl(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+  if (typeof value !== 'string' || value.length > 2_048) return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' ? url.toString() : null;
+    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.toString() : null;
   } catch {
     return null;
   }
