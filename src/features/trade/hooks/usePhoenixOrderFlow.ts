@@ -324,6 +324,7 @@ export function usePhoenixOrderFlow(input: {
       }
       const prepared = warm.prepared;
       if (prepared === null || !isPhoenixPreparedOrderCurrent(prepared, readMarketMark())) {
+        warm.refreshStaleQuote();
         showAppToast({ outcome: 'info', message: 'Refreshing trade quote…' });
         return;
       }

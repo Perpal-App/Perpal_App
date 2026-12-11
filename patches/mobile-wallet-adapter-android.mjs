@@ -5,12 +5,17 @@ const { version } = JSON.parse(readFileSync(new URL('package.json', adapter), 'u
 
 if (version !== '3.0.2') throw new Error(`Review the Mobile Wallet Adapter compatibility patch for ${version}.`);
 
+function replaceSource(source, relativePath, original, replacement) {
+  if (source.includes(replacement)) return source;
+  if (source.split(original).length !== 2) throw new Error(`Review the Mobile Wallet Adapter patch for ${relativePath}.`);
+  return source.replace(original, replacement);
+}
+
 function replace(relativePath, original, replacement) {
   const file = new URL(relativePath, adapter);
   const source = readFileSync(file, 'utf8');
-  if (source.includes(replacement)) return;
-  if (source.split(original).length !== 2) throw new Error(`Review the Mobile Wallet Adapter patch for ${relativePath}.`);
-  writeFileSync(file, source.replace(original, replacement));
+  const patched = replaceSource(source, relativePath, original, replacement);
+  if (source !== patched) writeFileSync(file, patched);
 }
 
 // Android Gradle Plugin 8 requires the library namespace in Gradle.
@@ -28,11 +33,27 @@ replace(
   'TurboModuleRegistry.get("SolanaMobileWalletAdapter")',
 );
 
-const bridge = 'android/src/main/java/com/solanamobile/mobilewalletadapter/reactnative/SolanaMobileWalletAdapterModule.kt';
+const bridgePath = 'android/src/main/java/com/solanamobile/mobilewalletadapter/reactnative/SolanaMobileWalletAdapterModule.kt';
+const bridgeFile = new URL(bridgePath, adapter);
+const installedBridge = readFileSync(bridgeFile, 'utf8');
+const hasSessionTeardown = installedBridge.includes('private suspend fun finishAssociationActivity(');
+let bridgeSource = installedBridge;
+
+function patchBridge(original, replacement) {
+  if (!hasSessionTeardown) bridgeSource = replaceSource(bridgeSource, bridgePath, original, replacement);
+}
+
+function patchBridgeSection(start, end, replacement) {
+  if (hasSessionTeardown) return;
+  const first = bridgeSource.indexOf(start);
+  const last = bridgeSource.indexOf(end, first + start.length);
+  if (first < 0 || last < 0) throw new Error(`Review the Mobile Wallet Adapter bridge section: ${start.trim()}`);
+  patchBridge(bridgeSource.slice(first, last), replacement);
+}
 
 // Android can return RESULT_CANCELED for a wallet launched into a separate task.
 // Keep the verified caller identity, and use the socket for the entire session outcome.
-replace(bridge, `                reactApplicationContext.currentActivity?.apply {
+patchBridge(`                reactApplicationContext.currentActivity?.apply {
                     startActivityForResult(intent, REQUEST_LOCAL_ASSOCIATION)
                 } ?: throw NullPointerException(
                     "Could not find a current activity from which to launch a local association"
@@ -42,9 +63,9 @@ replace(bridge, `                reactApplicationContext.currentActivity?.apply 
                     }
                     caller.startActivityForResult(intent, REQUEST_LOCAL_ASSOCIATION)
                 }`);
-replace(bridge, 'import android.app.Activity\nimport android.content.ActivityNotFoundException\nimport android.content.Intent\nimport android.net.Uri',
+patchBridge('import android.app.Activity\nimport android.content.ActivityNotFoundException\nimport android.content.Intent\nimport android.net.Uri',
   'import android.content.ActivityNotFoundException\nimport android.net.Uri');
-replace(bridge, `    private var sessionState: SessionState? = null
+patchBridge(`    private var sessionState: SessionState? = null
     private var associationResultCallback: ((Int) -> Unit)? = null
 
     private val mActivityEventListener: ActivityEventListener =
@@ -65,7 +86,7 @@ replace(bridge, `    private var sessionState: SessionState? = null
 
     private val sessionBackgroundTaskConfig
 `);
-replace(bridge, `            true
+patchBridge(`            true
         )
 
     init {
@@ -76,7 +97,7 @@ replace(bridge, `            true
         )
 
     override fun getName(): String {`);
-replace(bridge, `                    sessionTaskId = headlessJsTaskContext.startTask(sessionBackgroundTaskConfig)
+patchBridge(`                    sessionTaskId = headlessJsTaskContext.startTask(sessionBackgroundTaskConfig)
                 }
                 associationResultCallback = { resultCode ->
                     if (resultCode == Activity.RESULT_CANCELED) {
@@ -96,9 +117,9 @@ replace(bridge, `                    sessionTaskId = headlessJsTaskContext.start
                 withContext(Dispatchers.Main) {`, `                    sessionTaskId = headlessJsTaskContext.startTask(sessionBackgroundTaskConfig)
                 }
                 withContext(Dispatchers.Main) {`);
-replace(bridge, '        sessionState = null\n        associationResultCallback = null\n        if (mutex.isLocked)',
+patchBridge('        sessionState = null\n        associationResultCallback = null\n        if (mutex.isLocked)',
   '        sessionState = null\n        if (mutex.isLocked)');
-replace(bridge, `                val client = localAssociation.start()
+patchBridge(`                val client = localAssociation.start()
                     .get(ASSOCIATION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)`, `                val client = try {
                     localAssociation.start().get(ASSOCIATION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
                 } catch (e: Exception) {
@@ -113,23 +134,23 @@ replace('lib/esm/index.native.js', `AppRegistry.registerHeadlessTask("SolanaMobi
 });`, `AppRegistry.registerHeadlessTask("SolanaMobileWalletAdapterSessionBackgroundTask", () => {
 	return () => new Promise(() => {});
 });`);
-replace(bridge, `            Arguments.createMap(),
+patchBridge(`            Arguments.createMap(),
             0,
             true`, `            Arguments.createMap(),
             5 * 60 * 1000L,
             true`);
-replace(bridge, `        val localAssociation: LocalAssociationScenario,
+patchBridge(`        val localAssociation: LocalAssociationScenario,
     )`, `        val localAssociation: LocalAssociationScenario,
         val backgroundTaskId: Int?,
         val closeAfterApproval: Boolean,
     )`);
-replace(bridge, '                val uriPrefix = config?.getString("baseUri")?.let { Uri.parse(it) }',
+patchBridge('                val uriPrefix = config?.getString("baseUri")?.let { Uri.parse(it) }',
   `                val uriPrefix = config?.getString("baseUri")?.let { Uri.parse(it) }
                 val closeAfterApproval = config?.hasKey("closeAfterApproval") == true &&
                     config.getBoolean("closeAfterApproval")`);
-replace(bridge, '                sessionState = SessionState(client, localAssociation)',
+patchBridge('                sessionState = SessionState(client, localAssociation)',
   '                sessionState = SessionState(client, localAssociation, sessionTaskId, closeAfterApproval)');
-replace(bridge, `            val headlessJsTaskContext = HeadlessJsTaskContext.getInstance(reactApplicationContext)
+patchBridge(`            val headlessJsTaskContext = HeadlessJsTaskContext.getInstance(reactApplicationContext)
             val finishHeadlessTask = { taskId: Int? ->
                 try {
                     if (taskId != null && headlessJsTaskContext.isTaskRunning(taskId)) {
@@ -145,7 +166,7 @@ replace(bridge, `            val headlessJsTaskContext = HeadlessJsTaskContext.g
             }
             try {`, `            val headlessJsTaskContext = HeadlessJsTaskContext.getInstance(reactApplicationContext)
             try {`);
-replace(bridge, '    private fun cleanup() {', `    private fun finishHeadlessTask(taskId: Int?) {
+patchBridge('    private fun cleanup() {', `    private fun finishHeadlessTask(taskId: Int?) {
         if (taskId == null) return
         HeadlessJsTaskContext.getInstance(reactApplicationContext).finishTask(taskId)
     }
@@ -154,7 +175,7 @@ replace(bridge, '    private fun cleanup() {', `    private fun finishHeadlessTa
 
 // Wait on IO so a wallet prompt cannot block React Native's native-module thread.
 // Close terminal requests natively, including declines, transport failures and timeouts.
-replace(bridge, `    override fun invoke(method: String, params: ReadableMap?, promise: Promise): Unit =
+patchBridge(`    override fun invoke(method: String, params: ReadableMap?, promise: Promise): Unit =
         sessionState?.let {
             Log.d(TAG, "invoke \`\u0024method\` with params \u0024params")
             try {
@@ -232,7 +253,7 @@ replace(bridge, `    override fun invoke(method: String, params: ReadableMap?, p
 
 // The SDK closes the MWA session in transact's finally block. Surface the wallet's
 // result while native teardown completes, keeping the mutex until the socket closes.
-replace(bridge, `                try {
+patchBridge(`                try {
                     it.localAssociation
                         .close()
                         .get(ASSOCIATION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
@@ -263,4 +284,166 @@ replace(bridge, `                try {
                 }`);
 
 // The original arguments can contain wallet authorization tokens.
-replace(bridge, 'Log.d(TAG, "startSession with config $config")', 'Log.d(TAG, "startSession")');
+patchBridge('Log.d(TAG, "startSession with config $config")', 'Log.d(TAG, "startSession")');
+
+patchBridge('import android.content.ActivityNotFoundException\nimport android.net.Uri',
+  'import android.app.Activity\nimport android.content.ActivityNotFoundException\nimport android.content.Intent\nimport android.net.Uri\nimport android.os.Build');
+patchBridge('import java.util.concurrent.ExecutionException',
+  'import java.lang.ref.WeakReference\nimport java.util.concurrent.ExecutionException');
+patchBridge(`        val closeAfterApproval: Boolean,
+    )`, `        val closeAfterApproval: Boolean,
+        val caller: WeakReference<Activity>,
+        val needsFreshAuthorization: Boolean,
+    ) {
+        var closing: Deferred<Unit>? = null
+    }`);
+patchBridge('private const val REQUEST_LOCAL_ASSOCIATION = 0', `private const val REQUEST_LOCAL_ASSOCIATION = 0x4D57
+        private const val ERROR_AUTHORIZATION_FAILED = -1`);
+
+patchBridge(`            var sessionTaskId: Int? = null
+            val headlessJsTaskContext = HeadlessJsTaskContext.getInstance(reactApplicationContext)
+            try {`, `            var sessionTaskId: Int? = null
+            var association: LocalAssociationScenario? = null
+            var caller: WeakReference<Activity>? = null
+            var needsFreshAuthorization = false
+            try {
+                val headlessJsTaskContext = HeadlessJsTaskContext.getInstance(reactApplicationContext)`);
+patchBridgeSection('                val intent =', '                val sessionPropertiesMap', `                association = localAssociation
+                withContext(Dispatchers.Main) {
+                    val activity = checkNotNull(reactApplicationContext.currentActivity) {
+                        "Could not find a current activity from which to launch a local association"
+                    }
+                    sessionTaskId = headlessJsTaskContext.startTask(sessionBackgroundTaskConfig)
+                    needsFreshAuthorization = launchAssociation(activity, uriPrefix, localAssociation)
+                    caller = WeakReference(activity)
+                }
+                val client = localAssociation.start()
+                    .get(ASSOCIATION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+`);
+patchBridgeSection('                promise.resolve(sessionPropertiesMap)', '    @ReactMethod\n    override fun invoke', `                sessionState = SessionState(
+                    client, localAssociation, sessionTaskId, closeAfterApproval,
+                    checkNotNull(caller), needsFreshAuthorization,
+                )
+                promise.resolve(sessionPropertiesMap)
+            } catch (error: Exception) {
+                try {
+                    association?.let { closeAssociation(it, caller) }
+                } finally {
+                    releaseSession(sessionTaskId)
+                }
+                val cause = (error as? ExecutionException)?.cause ?: error
+                Log.w(TAG, "Wallet association failed: \u0024{cause.javaClass.simpleName}")
+                when (cause) {
+                    is ActivityNotFoundException ->
+                        promise.reject("ERROR_WALLET_NOT_FOUND", "No compatible wallet found.")
+                    is TimeoutException ->
+                        promise.reject("ERROR_SESSION_TIMEOUT", "Wallet connection timed out.")
+                    is java.util.concurrent.CancellationException ->
+                        promise.reject("ERROR_SESSION_CLOSED", "Wallet connection closed.")
+                    else ->
+                        promise.reject("ERROR_ILLEGAL_TRANSPORT_STATE", "Wallet connection interrupted.")
+                }
+            }
+        }
+    }
+
+    private fun launchAssociation(caller: Activity, uri: Uri?, association: LocalAssociationScenario): Boolean {
+        if (uri?.scheme == "https" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val appLink = LocalAssociationIntentCreator
+                .createAssociationIntent(uri, association.port, association.session)
+                .addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER or Intent.FLAG_ACTIVITY_REQUIRE_DEFAULT)
+            try {
+                caller.startActivityForResult(appLink, REQUEST_LOCAL_ASSOCIATION)
+                return false
+            } catch (_: ActivityNotFoundException) {
+                // An unavailable app link must not open a browser for a wallet request.
+            }
+        }
+        val walletIntent = LocalAssociationIntentCreator
+            .createAssociationIntent(null, association.port, association.session)
+        caller.startActivityForResult(walletIntent, REQUEST_LOCAL_ASSOCIATION)
+        return uri != null
+    }
+
+`);
+
+patchBridge('        val signing = method == "sign_transactions" || method == "sign_messages"', `        val hasAuthToken = (method == "authorize" || method == "reauthorize") &&
+            params?.hasKey("auth_token") == true
+        if (state.needsFreshAuthorization && hasAuthToken) {
+            // The standard handoff may open a different wallet. Renew access without sharing the old token.
+            val userInfo = Arguments.createMap()
+            userInfo.putInt("jsonRpcErrorCode", ERROR_AUTHORIZATION_FAILED)
+            promise.reject("JSON_RPC_ERROR", "Wallet access needs renewal.", userInfo)
+            return
+        }
+        val signing = method == "sign_transactions" || method == "sign_messages" ||
+            method == "sign_and_send_transactions"`);
+patchBridge('if (state.closeAfterApproval && signing) closeWalletAssociation(state)', `val canRenew = cause.code == ERROR_AUTHORIZATION_FAILED && hasAuthToken
+                    if (state.closeAfterApproval && !canRenew) closeWalletAssociation(state)`);
+patchBridgeSection('    private fun closeWalletAssociation(', '\n}', `    // The wallet result and the SDK's finally block share one teardown.
+    private fun closeWalletAssociation(state: SessionState): Deferred<Unit> = synchronized(state) {
+        state.closing ?: async {
+            closeAssociation(state.localAssociation, state.caller)
+        }.also { state.closing = it }
+    }
+
+    private suspend fun closeAssociation(
+        association: LocalAssociationScenario,
+        caller: WeakReference<Activity>?,
+    ) {
+        try {
+            association.close().get(ASSOCIATION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        } catch (error: Exception) {
+            Log.w(TAG, "Wallet association teardown failed: \u0024{error.javaClass.simpleName}")
+        } finally {
+            finishAssociationActivity(caller)
+        }
+    }
+
+    private suspend fun finishAssociationActivity(caller: WeakReference<Activity>?) {
+        withContext(NonCancellable + Dispatchers.Main) {
+            val activity = caller?.get()
+            if (activity == null || activity.isDestroyed) return@withContext
+            try {
+                // Close only the activity Android associated with this launch.
+                activity.finishActivity(REQUEST_LOCAL_ASSOCIATION)
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Wallet activity teardown failed: \u0024{error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun endSession(promise: Promise) {
+        val state = sessionState
+        if (state == null) {
+            promise.resolve(true)
+            return
+        }
+        launch {
+            Log.d(TAG, "endSession")
+            try {
+                closeWalletAssociation(state).await()
+            } finally {
+                synchronized(state) {
+                    if (sessionState === state) releaseSession(state.backgroundTaskId)
+                }
+                promise.resolve(true)
+            }
+        }
+    }
+
+    private fun releaseSession(taskId: Int?) {
+        try {
+            if (taskId != null) {
+                HeadlessJsTaskContext.getInstance(reactApplicationContext).finishTask(taskId)
+            }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Wallet background task teardown failed: \u0024{error.javaClass.simpleName}")
+        } finally {
+            sessionState = null
+            mutex.unlock()
+        }
+    }`);
+
+if (bridgeSource !== installedBridge) writeFileSync(bridgeFile, bridgeSource);

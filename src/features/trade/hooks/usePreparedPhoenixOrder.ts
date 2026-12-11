@@ -154,6 +154,9 @@ export function usePreparedPhoenixOrder(input: Input) {
     refresh() {
       setRetry((current) => current + 1);
     },
+    refreshStaleQuote() {
+      refreshSoon.current?.();
+    },
     activationQuote() {
       const candidate = activation.current;
       return candidate !== null && candidate.owner === input.account && Date.now() < candidate.expiresAtMs
