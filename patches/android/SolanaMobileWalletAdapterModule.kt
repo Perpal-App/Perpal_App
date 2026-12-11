@@ -186,7 +186,7 @@ class SolanaMobileWalletAdapterModule(private val context: ReactApplicationConte
                     if (!(usesToken && protocolError.code == AUTHORIZATION_FAILED)) stop(attempt)
                     rejectProtocol(promise, protocolError.code)
                 } else {
-                    val failure = failureFor(attempt, cause, "Wallet approval timed out.")
+                    val failure = failureFor(attempt, error, "Wallet approval timed out.")
                     stop(attempt, failure)
                     promise.reject(failure.code, failure.message)
                 }
@@ -287,7 +287,7 @@ class SolanaMobileWalletAdapterModule(private val context: ReactApplicationConte
             val scenario = attempt.scenario
             val taskId = attempt.taskId
             val caller = attempt.caller
-            scope.async {
+            scope.async<Unit> {
                 val startedAt = SystemClock.elapsedRealtime()
                 try {
                     pending?.cancel(false)
