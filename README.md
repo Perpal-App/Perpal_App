@@ -1,6 +1,6 @@
 # Perpal
 
-Perpal is a self-custody Solana app for researching tokens, swapping through Jupiter, trading perpetuals on Phoenix, and tracking wallet and trading activity. It runs on Solana mainnet and supports Solana Mobile Seeker.
+Perpal is a self-custody finance app for managing your savings, learning about markets, and trading. It runs on Solana mainnet and supports Solana Mobile Seeker.
 
 **Source version** `0.1.2` · **App ID** `com.perpal.app`
 
