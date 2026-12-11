@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { patchWalletHandoff } from './mobile-wallet-adapter-handoff.mjs';
 
 const adapter = new URL('../node_modules/@solana-mobile/mobile-wallet-adapter-protocol/', import.meta.url);
 const { version } = JSON.parse(readFileSync(new URL('package.json', adapter), 'utf8'));
@@ -446,4 +447,6 @@ patchBridgeSection('    private fun closeWalletAssociation(', '\n}', `    // The
         }
     }`);
 
+bridgeSource = patchWalletHandoff(bridgeSource, (source, original, replacement) =>
+  replaceSource(source, bridgePath, original, replacement));
 if (bridgeSource !== installedBridge) writeFileSync(bridgeFile, bridgeSource);

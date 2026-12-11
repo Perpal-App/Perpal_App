@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { DISCRIMINANTS } from '@ellipsis-labs/rise';
 import { Buffer } from 'buffer';
 import { ComputeBudgetProgram, PublicKey } from '@solana/web3.js';
+import { randomUUID } from 'expo-crypto';
 import { AppState } from 'react-native';
 
 import { readAppConfig } from '@/config/appConfig';
@@ -32,6 +33,8 @@ type Access = {
   readonly granted: boolean;
 };
 
+const AUTHORITY_READ_RETRY_MS = [1_000, 2_500] as const;
+
 export function usePhoenixOneTapSession(wallet: MobileWalletSession | null, trading: TradingSession | null) {
   const config = readAppConfig();
   const apiOrigin = config.ok ? config.value.perps.phoenixApiOrigin : null;
@@ -48,25 +51,28 @@ export function usePhoenixOneTapSession(wallet: MobileWalletSession | null, trad
   }, [wallet]);
 
   const refresh = useCallback(async (signal: AbortSignal) => {
-    if (wallet === null || apiOrigin === null || rpcUrl === null || program === null) return false;
-    const localKey = await readPhoenixPositionKey(wallet.address, program);
-    const pending = localKey === null || signal.aborted ? null : await readPendingTradeAction(wallet.address, 'phoenix');
-    const changing = pending?.phoenixDelegation !== undefined;
+    if (wallet === null || apiOrigin === null || rpcUrl === null || program === null) return 'done';
+    let localKey: string | null = null;
+    let changing = false;
     try {
+      localKey = await readPhoenixPositionKey(wallet.address, program);
+      const pending = localKey === null || signal.aborted ? null : await readPendingTradeAction(wallet.address, 'phoenix');
+      changing = pending?.phoenixDelegation !== undefined;
       const trader = localKey === null || signal.aborted ? null :
         await readPhoenixCrossTrader({ account: wallet.address, apiOrigin, rpcUrl, signer: wallet.signer, signal });
       if (!signal.aborted && currentWallet.current === wallet) {
         const granted = trader !== null && trader.positionAuthority === localKey;
         setAccess({ wallet, localKey, granted, active: !changing && granted && trader.disablePositionAuthoritySwap });
       }
-      return changing;
+      return changing ? 'pending' : 'done';
     } catch {
       if (!signal.aborted && currentWallet.current === wallet) {
         setAccess((previous) => ({
-          wallet, localKey, active: false, granted: previous?.wallet === wallet && previous.granted,
+          wallet, localKey, active: false,
+          granted: localKey !== null && previous?.wallet === wallet && previous.localKey === localKey && previous.granted,
         }));
       }
-      return changing;
+      return changing ? 'pending' : 'retry';
     }
   }, [apiOrigin, program, rpcUrl, wallet]);
 
@@ -82,9 +88,13 @@ export function usePhoenixOneTapSession(wallet: MobileWalletSession | null, trad
     const start = () => {
       stop();
       const signal = (abort = new AbortController()).signal;
+      let retries = 0;
       const check = async () => {
-        const changing = await refresh(signal).catch(() => false);
-        if (changing && !signal.aborted) timer = setTimeout(() => void check(), 2_000);
+        if (signal.aborted) return;
+        const outcome = await refresh(signal);
+        if (signal.aborted) return;
+        const delay = outcome === 'pending' ? 2_000 : outcome === 'retry' ? AUTHORITY_READ_RETRY_MS[retries++] : undefined;
+        if (delay !== undefined) timer = setTimeout(() => void check(), delay);
       };
       void check();
     };
@@ -102,7 +112,7 @@ export function usePhoenixOneTapSession(wallet: MobileWalletSession | null, trad
       const account = wallet.address;
       const delegate = await readPhoenixPositionKey(account, program, enable);
       if (delegate === null || signal.aborted || currentWallet.current !== wallet) return false;
-      const input = { account, apiOrigin, delegate, rpcUrl, signal, signer: wallet.signer };
+      const input = { account, apiOrigin, delegate, rpcUrl, signal, signer: wallet.signer, traceId: randomUUID() };
       const review = await reviewPhoenixDelegation({ ...input, enable });
       if (!await approve(review) || signal.aborted || currentWallet.current !== wallet) return false;
       await applyPhoenixDelegation({

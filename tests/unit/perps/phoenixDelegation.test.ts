@@ -2,14 +2,13 @@
 import { Keypair, SystemInstruction, SystemProgram, type TransactionInstruction } from '@solana/web3.js';
 
 import { readAppConfig } from '@/config/appConfig';
-import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
+import { signedSolanaRpcBatch } from '@/integrations/api/signedSolanaRpc';
 import { applyPhoenixDelegation, reviewPhoenixDelegation } from '@/integrations/perps/phoenix/phoenixDelegation';
 import { submitPhoenixCommand } from '@/integrations/perps/phoenix/phoenixOrderLifecycle';
 import {
-  assertPhoenixPositionAuthority, readPhoenixCrossTrader, supportsPhoenixOneTap,
+  assertPhoenixPositionAuthority, decodePhoenixCrossTrader, readPhoenixCrossTrader, supportsPhoenixOneTap,
 } from '@/integrations/perps/phoenix/phoenixPositionAuthority';
 import { verifiedPhoenixClient } from '@/integrations/perps/phoenix/phoenixTransactions';
-import { readNativeSolBalance } from '@/integrations/solana/stablecoinSwapBalances';
 
 jest.mock('@ellipsis-labs/rise', () => ({
   TraderPreferenceToggleTarget: { PositionAuthoritySwap: 1 },
@@ -28,12 +27,13 @@ jest.mock('@ellipsis-labs/rise', () => ({
   }),
 }));
 jest.mock('@/config/appConfig', () => ({ readAppConfig: jest.fn() }));
-jest.mock('@/integrations/api/signedSolanaRpc', () => ({ signedSolanaRpc: jest.fn() }));
+jest.mock('@/integrations/api/signedSolanaRpc', () => ({ signedSolanaRpcBatch: jest.fn() }));
+jest.mock('@/integrations/observability/clientTelemetry', () => ({ recordClientTelemetry: jest.fn() }));
 jest.mock('@/integrations/perps/phoenix/phoenixOrderLifecycle', () => ({ submitPhoenixCommand: jest.fn() }));
-jest.mock('@/integrations/solana/stablecoinSwapBalances', () => ({ readNativeSolBalance: jest.fn() }));
 jest.mock('@/integrations/perps/phoenix/phoenixPositionAuthority', () => ({
   ...jest.requireActual('@/integrations/perps/phoenix/phoenixPositionAuthority'),
   readPhoenixCrossTrader: jest.fn(),
+  decodePhoenixCrossTrader: jest.fn(),
 }));
 jest.mock('@/integrations/perps/phoenix/phoenixClient', () => ({ phoenixClient: jest.fn() }));
 jest.mock('@/integrations/perps/phoenix/phoenixTransactions', () => ({
@@ -54,6 +54,16 @@ const localSigner = { publicKey: Keypair.fromSeed(new Uint8Array(32).fill(2)).pu
 const walletSigner = jest.fn().mockResolvedValue({ publicKey: new Uint8Array(32), signTransaction: jest.fn() });
 const submit = jest.mocked(submitPhoenixCommand);
 const readTrader = jest.mocked(readPhoenixCrossTrader);
+const decodeTrader = jest.mocked(decodePhoenixCrossTrader);
+const batch = jest.mocked(signedSolanaRpcBatch);
+
+function replies(balance = 0, rent = 890_880) {
+  return [
+    { ok: true, value: { value: { owner: program, data: ['AA==', 'base64'] } } },
+    { ok: true, value: { value: balance } },
+    { ok: true, value: rent },
+  ] as const;
+}
 
 function trader(positionAuthority: string, collateral = 1n) {
   return { positionAuthority, disablePositionAuthoritySwap: positionAuthority === delegate,
@@ -66,12 +76,12 @@ beforeEach(() => {
   jest.mocked(verifiedPhoenixClient).mockResolvedValue({
     client: { pda: {
       getProgramAddress: () => program,
+      getTraderAddress: async () => address(6),
       getLogAuthorityAddress: async () => address(4),
       getGlobalConfigurationAddress: async () => address(5),
     } },
   } as unknown as Awaited<ReturnType<typeof verifiedPhoenixClient>>);
-  jest.mocked(signedSolanaRpc).mockResolvedValue(890_880);
-  jest.mocked(readNativeSolBalance).mockResolvedValue(0n);
+  batch.mockResolvedValue(replies());
 });
 
 it('permits funded cross orders with the same rule for open and close', () => {
@@ -86,8 +96,12 @@ it('permits funded cross orders with the same rule for open and close', () => {
 });
 
 it('enables the cross authority with one wallet signature, a reviewed reserve, and delegated swaps disabled', async () => {
-  readTrader.mockResolvedValue(trader(account));
+  decodeTrader.mockReturnValue(trader(account));
   const review = await reviewPhoenixDelegation({ ...rpc, enable: true });
+  expect(batch).toHaveBeenCalledTimes(1);
+  expect(batch.mock.calls[0]?.[0].requests.map(({ method }) => method)).toEqual([
+    'getAccountInfo', 'getBalance', 'getMinimumBalanceForRentExemption',
+  ]);
   submit.mockImplementationOnce(async (input, build, _key, _trace, _expiry, _fee, _order, recheck) => {
     const { instructions } = await build(false);
     expect(input.delegation).toBe('enable');
@@ -105,13 +119,15 @@ it('enables the cross authority with one wallet signature, a reviewed reserve, a
     return { status: 'confirmed', signature: 'enable' };
   });
   await applyPhoenixDelegation({ ...rpc, review, walletSigner, localSigner });
+  expect(batch).toHaveBeenCalledTimes(3);
   expect(walletSigner).toHaveBeenCalledTimes(1);
 });
 
 it('revokes to the Phantom owner and refunds the reviewed reserve in the same transaction', async () => {
-  readTrader.mockResolvedValue(trader(delegate));
-  jest.mocked(readNativeSolBalance).mockResolvedValue(900_000n);
+  decodeTrader.mockReturnValue(trader(delegate));
+  batch.mockResolvedValue(replies(900_000).slice(0, 2));
   const review = await reviewPhoenixDelegation({ ...rpc, enable: false });
+  expect(batch.mock.calls[0]?.[0].requests.map(({ method }) => method)).toEqual(['getAccountInfo', 'getBalance']);
   submit.mockImplementationOnce(async (input, build) => {
     expect(input.delegation).toBe('revoke');
     expect(input.refundSigner).toBe(localSigner);
@@ -132,9 +148,28 @@ it('revokes to the Phantom owner and refunds the reviewed reserve in the same tr
 });
 
 it('rejects an unfunded account and preserves a third-party delegate', async () => {
-  readTrader.mockResolvedValueOnce(trader(account, 0n)).mockResolvedValueOnce(trader(address(7)));
+  decodeTrader.mockReturnValueOnce(trader(account, 0n)).mockReturnValueOnce(trader(address(7)));
   await expect(reviewPhoenixDelegation({ ...rpc, enable: true })).rejects.toThrow('Fund your trading account.');
   await expect(reviewPhoenixDelegation({ ...rpc, enable: true })).rejects.toThrow('A different trading key is active.');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('stops preparation before signing if the delegate balance changed after review', async () => {
+  decodeTrader.mockReturnValue(trader(account));
+  const review = await reviewPhoenixDelegation({ ...rpc, enable: true });
+  batch.mockResolvedValue(replies(10));
+  submit.mockImplementationOnce(async (_input, build) => {
+    await build(false);
+    throw new Error('An outdated review must fail before signing.');
+  });
+  await expect(applyPhoenixDelegation({ ...rpc, review, walletSigner, localSigner }))
+    .rejects.toThrow('Trading access changed. Review again.');
+  expect(walletSigner).not.toHaveBeenCalled();
+});
+
+it('rejects an incomplete batch instead of treating missing rent as zero', async () => {
+  batch.mockResolvedValue(replies().slice(0, 2));
+  await expect(reviewPhoenixDelegation({ ...rpc, enable: true })).rejects.toThrow('Trading account check unavailable.');
   expect(submit).not.toHaveBeenCalled();
 });
 

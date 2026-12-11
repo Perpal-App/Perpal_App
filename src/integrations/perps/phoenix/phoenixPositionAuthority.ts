@@ -28,20 +28,24 @@ export async function readPhoenixCrossTrader(input: PhoenixRpc & {
   readonly apiOrigin: string;
 }) {
   const { client } = await verifiedPhoenixClient(input.apiOrigin);
-  const address = await client.pda.getTraderAddress({
-    authority: input.account as Authority, traderPdaIndex: 0, subaccountIndex: 0,
-  });
-  const { value } = await signedSolanaRpc<{ readonly value: null | {
-    readonly owner: string;
-    readonly data: readonly [string, 'base64'];
-  } }>({
+  const address = await phoenixCrossTraderAddress(client, input.account);
+  const { value } = await signedSolanaRpc<{ readonly value: PhoenixCrossTraderAccountInfo | null }>({
     ...input, method: 'getAccountInfo', params: [address, { encoding: 'base64', commitment: 'confirmed' }],
   });
   return decodePhoenixCrossTrader(value, input.account, client.pda.getProgramAddress());
 }
 
+export function phoenixCrossTraderAddress(client: Awaited<ReturnType<typeof verifiedPhoenixClient>>['client'], account: string) {
+  return client.pda.getTraderAddress({ authority: account as Authority, traderPdaIndex: 0, subaccountIndex: 0 });
+}
+
+export type PhoenixCrossTraderAccountInfo = {
+  readonly owner: string;
+  readonly data: readonly [string, string];
+};
+
 export function decodePhoenixCrossTrader(
-  value: { readonly owner: string; readonly data: readonly [string, string] } | null,
+  value: PhoenixCrossTraderAccountInfo | null,
   account: string,
   program: string,
 ) {
