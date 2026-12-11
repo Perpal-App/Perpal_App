@@ -2,7 +2,7 @@
 
 Perpal is a self-custody finance app for managing your savings, learning about markets, and trading. The Android app supports Solana Mobile Seeker.
 
-**Live on Solana mainnet** · [Mainnet gateway status](https://perpal-gateway-mainnet.perpal-app.workers.dev/health)
+**Live on Solana mainnet** · [Perpal system status](https://status.perpal.xyz/)
 
 **Source version** `0.1.2` · **App ID** `com.perpal.app`
 
