@@ -117,6 +117,7 @@ export async function submitWalletStablecoinSwap(input: {
   let acknowledged = false;
   try {
     const result = await signAndSubmitVersionedTransaction({
+      approvalExpiresAtMs: plan.expiresAtMs,
       idempotencyKey: plan.idempotencyKey,
       onSigned: async (signature, signedTransactionBase64, lastValidBlockHeight) => {
         const verifiedAtMs = performance.now();

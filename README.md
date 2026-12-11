@@ -215,6 +215,12 @@ npx eas-cli@latest build --platform android --profile production-apk
 
 Set the public environment variables for the selected EAS profile before building. EAS Update can deliver JavaScript and assets to builds with a matching runtime fingerprint. Native changes require a new build. Deploy the gateway separately from app releases. [Expo runtime versions](https://docs.expo.dev/eas-update/runtime-versions/)
 
+### Android wallet release checks
+
+- Verify the signing certificate of the APK users install against the public [Digital Asset Links statement](https://wallet.perpal.xyz/.well-known/assetlinks.json). Use the release certificate for Solana Mobile and the Play app signing certificate for Play Store installs. Keep local debug certificates out of the production statement. [Phantom app identity guidance](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings#app-identity-verification-warning)
+- Check a fresh install with Phantom and Solflare, then repeat with both apps already open. Cover approval, rejection, Back before approval, an expired review, and slow connectivity. Verify that one press creates one wallet request and that any failed or expired review returns control without a submission.
+- For a persistent transaction simulation warning on a certificate-matched build, record the wallet version, operation, and redacted simulation result. Use Phantom’s official review channel if a locally verified transaction still triggers the warning. [Phantom transaction warning guidance](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings#transaction-simulation-warning)
+
 ## Repository layout
 
 ```text

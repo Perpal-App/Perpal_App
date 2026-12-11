@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AuthLegalLinks, PrivyFooter } from '@/features/auth/components/AuthFormPrimitives';
 import { AuthMethodsForm } from '@/features/auth/components/AuthMethodsForm';
+import { mobileWalletSupported } from '@/integrations/mwa/mobileWallet';
+import { usePrivyInitRetry } from '@/integrations/privy/privyInitRetry';
 import {
   usePrivyAuth,
   type PrivyAuthErrorKind,
@@ -43,6 +45,7 @@ type AuthFlowCardProps = {
 export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   const auth = usePrivyAuth();
   const mobile = useMobileWalletSession();
+  const { retry: retrySocialInit } = usePrivyInitRetry();
   const actionInFlight = useRef(false);
   const [pending, setPending] = useState<'wallet' | SocialAuthProvider | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -56,11 +59,12 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   const [lastSocialProvider, setLastSocialProvider] =
     useState<SocialAuthProvider>('google');
   const oauthState = auth.oauthState;
+  const canOpenWalletSignIn = mobileWalletSupported && mobile.ready;
   // Once the unauthenticated flow has appeared, keep that exact subtree mounted
   // through Privy's transient readiness/user changes during an OAuth handoff.
   // The root guard performs the post-login route replacement once the session
   // becomes authoritative.
-  const shouldPresentAuthFlow = auth.isReady && !auth.isAuthenticated;
+  const shouldPresentAuthFlow = (auth.isReady && !auth.isAuthenticated) || canOpenWalletSignIn;
   const [hasPresentedAuthFlow, setHasPresentedAuthFlow] = useState(
     shouldPresentAuthFlow,
   );
@@ -70,12 +74,10 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   }
 
   const keepAuthFlowMounted = hasPresentedAuthFlow || pending !== null;
-  const isBusy =
-    !auth.isReady ||
-    !mobile.ready ||
-    auth.initializationError !== null ||
-    pending !== null ||
-    oauthState.status === 'loading';
+  const activeMethod = pending ?? (mobile.connecting ? 'wallet' : null);
+  const authInProgress = activeMethod !== null || oauthState.status === 'loading';
+  const walletDisabled = !canOpenWalletSignIn || authInProgress;
+  const socialDisabled = !mobile.ready || (!auth.isReady && auth.initializationError === null) || authInProgress;
 
   // Privy reports some OAuth failures by moving `oauthState` to `error` rather than by rejecting
   // `login()`. Nothing read that state, so those attempts ended with the sheet exactly as it was:
@@ -99,7 +101,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
     return () => clearTimeout(timer);
   }, [message]);
 
-  if (auth.initializationError && !keepAuthFlowMounted) {
+  if (auth.initializationError && !keepAuthFlowMounted && !canOpenWalletSignIn) {
     return (
       <View accessibilityRole="alert" style={styles.centeredState}>
         <Text style={styles.title}>Sign in is unavailable</Text>
@@ -115,7 +117,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   // The card already reads as part of the screen's entrance, and neither wait is
   // long enough to be worth announcing: a spinner that appears and disappears
   // inside a card is noise, not feedback.
-  if (!auth.isReady && !keepAuthFlowMounted) {
+  if (!auth.isReady && !keepAuthFlowMounted && !canOpenWalletSignIn) {
     return <View accessibilityLabel="Preparing secure sign in" style={styles.pending} />;
   }
 
@@ -126,7 +128,11 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   }
 
   const handleSocialLogin = async (provider: SocialAuthProvider) => {
-    if (isBusy || actionInFlight.current) return;
+    if (socialDisabled || actionInFlight.current) return;
+    if (auth.initializationError !== null) {
+      retrySocialInit();
+      return;
+    }
     actionInFlight.current = true;
     setPending(provider);
     setLastSocialProvider(provider);
@@ -156,7 +162,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
   };
 
   const handleConnectWallet = async () => {
-    if (isBusy || actionInFlight.current) return;
+    if (walletDisabled || actionInFlight.current) return;
     actionInFlight.current = true;
     setPending('wallet');
     setMessage(null);
@@ -165,7 +171,7 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
     } catch (cause) {
       const code = cause instanceof Error && 'code' in cause ? cause.code : null;
       if (code === 'ERROR_WALLET_NOT_FOUND') setMessage('Install a Solana wallet.');
-      else if (code !== 'ERROR_ASSOCIATION_CANCELLED' && code !== -1 && code !== -3) {
+      else if (code !== 'wallet_cancelled' && code !== 'ERROR_ASSOCIATION_CANCELLED' && code !== -1 && code !== -3) {
         setMessage('Wallet didn’t connect. Retry.');
       }
     } finally {
@@ -178,10 +184,11 @@ export function AuthFlowCard({ onMessageChange }: AuthFlowCardProps) {
     <View style={styles.screen}>
       <Text accessibilityRole="header" style={styles.title}>Get Started</Text>
       <AuthMethodsForm
-        isBusy={isBusy}
+        walletDisabled={walletDisabled}
+        socialDisabled={socialDisabled}
         onConnectWallet={() => void handleConnectWallet()}
         onSocialLogin={(provider) => void handleSocialLogin(provider)}
-        pending={pending}
+        pending={activeMethod}
       />
       <View>
         <AuthLegalLinks onOpenError={() => setMessage('Couldn’t open the PDF.')} />

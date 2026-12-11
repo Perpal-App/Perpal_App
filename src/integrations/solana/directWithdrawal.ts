@@ -297,6 +297,7 @@ export async function submitDirectWithdrawal(input: {
 
   try {
     const submission = {
+      approvalExpiresAtMs: input.plan.expiresAtMs,
       confirmationWindowMs: SEND_CONFIRMATION_WINDOW_MS,
       idempotencyKey: input.plan.idempotencyKey,
       onConfirmedSlot: (slot: number) => {

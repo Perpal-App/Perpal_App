@@ -8,7 +8,8 @@ jest.mock('react-native/Libraries/TurboModule/TurboModuleRegistry', () => {
   const registry = jest.requireActual('react-native/Libraries/TurboModule/TurboModuleRegistry');
   return {
     ...registry,
-    get: (name: string) => name === 'SolanaMobileWalletAdapter' ? {} : registry.get(name),
+    get: (name: string) => name === 'SolanaMobileWalletAdapter'
+      ? { endSession: async () => true } : registry.get(name),
   };
 });
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
@@ -58,7 +59,7 @@ beforeEach(() => {
 
 it('reuses the wallet authorization silently and requests exactly one transaction signature', async () => {
   await expect(signMobileWalletTransaction(grant, transaction, save)).resolves.toEqual(signed);
-  expect(transact).toHaveBeenCalledWith(expect.any(Function), { baseUri: grant.walletUri, closeAfterApproval: true });
+  expect(transact).toHaveBeenCalledWith(expect.any(Function), { baseUri: grant.walletUri });
   expect(wallet.authorize).toHaveBeenCalledTimes(1);
   expect(wallet.authorize.mock.calls[0]?.[0]).toEqual({
     chain: 'solana:mainnet', identity: expect.any(Object), auth_token: grant.token,
@@ -107,4 +108,47 @@ it.each([
   expect(wallet.signTransactions).toHaveBeenCalledTimes(1);
   expect(wallet.authorize).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenLastCalledWith({ ...grant, token });
+});
+
+it('keeps the saved authorization scoped when Android chooses the wallet', async () => {
+  wallet.authorize.mockRejectedValueOnce(Object.assign(new Error('Renew access.'), { code: 'ERROR_WALLET_AUTH_REQUIRED' }));
+  await expect(signMobileWalletTransaction(grant, transaction, save)).resolves.toEqual(signed);
+  expect(wallet.authorize.mock.calls[1]?.[0]).not.toHaveProperty('auth_token');
+  expect(save).toHaveBeenCalledWith({ address: grant.address, signInOrigin: grant.signInOrigin, token: authorization.auth_token });
+  expect(transact).toHaveBeenCalledTimes(1);
+});
+
+it('rejects an expired review before initiating a wallet handoff', async () => {
+  await expect(signMobileWalletTransaction(grant, transaction, save, { expiresAtMs: Date.now() - 1 }))
+    .rejects.toMatchObject({ code: 'wallet_approval_expired' });
+  expect(transact).not.toHaveBeenCalled();
+});
+
+it('rejects a signature that arrives after the reviewed transaction expires', async () => {
+  let time = 1000;
+  const now = jest.spyOn(Date, 'now').mockImplementation(() => time);
+  wallet.signTransactions.mockImplementationOnce(async () => {
+    time = 2000;
+    return { signed_payloads: [base64urlnopad.encode(signed)] };
+  });
+  try {
+    await expect(signMobileWalletTransaction(grant, transaction, save, { expiresAtMs: 2000 }))
+      .rejects.toMatchObject({ code: 'wallet_approval_expired' });
+    expect(transact).toHaveBeenCalledWith(expect.any(Function), { baseUri: grant.walletUri, approvalExpiresAtMs: 2000 });
+    expect(wallet.signTransactions).toHaveBeenCalledTimes(1);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('stops before signing if the caller cancels while authorization is pending', async () => {
+  const abort = new AbortController();
+  wallet.authorize.mockImplementationOnce(async () => {
+    abort.abort();
+    return authorization;
+  });
+  await expect(signMobileWalletTransaction(grant, transaction, save, { signal: abort.signal }))
+    .rejects.toMatchObject({ code: 'wallet_cancelled' });
+  expect(wallet.signTransactions).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
 });

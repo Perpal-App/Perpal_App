@@ -12,8 +12,8 @@ import {
   signedSolanaRpc,
   SolanaRpcError,
 } from '@/integrations/api/signedSolanaRpc';
-import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
-import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
+import { assertReviewedWalletMessage, assertWalletApprovalCurrent, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation, assertUnsignedWalletSimulation, hasFreshTransactionPreflight } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -34,14 +34,10 @@ export { TransactionSigningError } from '@/integrations/solana/transactionSignin
 /** Transaction authority is separate from the signer that authenticates gateway RPC calls. */
 export type LegacyTransactionAuthority = WalletTransactionAuthority<Transaction>;
 
-const VERIFIED_PREFLIGHT_WINDOW_MS = 8_000;
-
-export function hasFreshTransactionPreflight(startedAtMs: number): boolean {
-  const elapsed = performance.now() - startedAtMs;
-  return elapsed >= 0 && elapsed < VERIFIED_PREFLIGHT_WINDOW_MS;
-}
+export { hasFreshTransactionPreflight } from '@/integrations/solana/simulateSignedTransaction';
 
 export async function signAndSubmitLegacyTransaction(input: {
+  readonly approvalExpiresAtMs?: number;
   readonly guardedFeeLimitLamports?: bigint;
   readonly fastConfirmation?: true;
   readonly confirmationWindowMs?: number;
@@ -81,6 +77,8 @@ export async function signAndSubmitLegacyTransaction(input: {
 }): Promise<SubmittedTransactionResult> {
   const owner = new PublicKey(input.owner);
   const authority = input.transactionAuthority ?? localAuthority(input.signer);
+  const approval = { expiresAtMs: input.approvalExpiresAtMs, signal: input.signal };
+  if (authority.externalWallet) assertWalletApprovalCurrent(approval);
 
   if (!new PublicKey(authority.publicKey).equals(owner)) {
     throw new TransactionSigningError(
@@ -114,7 +112,8 @@ export async function signAndSubmitLegacyTransaction(input: {
   const blockhash = transaction.recentBlockhash;
   const hasFreshPreflight = () => input.verifiedUnsignedAtMs !== undefined &&
     input.refreshBlockhashBeforeSigning !== true && hasFreshTransactionPreflight(input.verifiedUnsignedAtMs);
-  const blockhashCheck = hasFreshPreflight() ? Promise.resolve(blockhash)
+  const blockhashCheck = hasFreshPreflight() || (authority.externalWallet && !input.refreshBlockhashBeforeSigning)
+    ? Promise.resolve(blockhash)
     : input.refreshBlockhashBeforeSigning === true
     ? signedSolanaRpc<{ readonly value: { readonly blockhash: string } }>({
         ...rpc, method: 'getLatestBlockhash', params: [{ commitment: 'confirmed' }],
@@ -140,12 +139,18 @@ export async function signAndSubmitLegacyTransaction(input: {
   });
   const message = transaction.serializeMessage();
   if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
+  if (authority.externalWallet && !hasFreshPreflight()) {
+    await assertUnsignedWalletSimulation({ ...rpc, transactionBase64: base64.encode(refreshedUnsigned), approval });
+  }
   const walletSignStartedAtMs = performance.now();
   const allowGuards = input.guardedFeeLimitLamports !== undefined && authority.supportsLighthouseGuards === true;
   let signed: Transaction;
   let walletSignOutcome: 'ok' | 'error' = 'error';
   try {
-    signed = await authority.signTransaction(Transaction.from(refreshedUnsigned), allowGuards);
+    const signingTransaction = Transaction.from(refreshedUnsigned);
+    signed = authority.externalWallet
+      ? await authority.signTransaction(signingTransaction, allowGuards, approval)
+      : await authority.signTransaction(signingTransaction, allowGuards);
     walletSignOutcome = 'ok';
   } finally {
     if (input.tradeTiming !== undefined) {
@@ -193,6 +198,7 @@ export async function signAndSubmitLegacyTransaction(input: {
     }
   }
   if (input.signal?.aborted) throw new Error('Transaction cancelled before submission.');
+  if (authority.externalWallet) assertWalletApprovalCurrent(approval);
   await input.onSigned?.(expectedSignature, signedTransactionBase64);
   const submissionStartedAtMs = performance.now();
   if (input.tradeTiming !== undefined) {

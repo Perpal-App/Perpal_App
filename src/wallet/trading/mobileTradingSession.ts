@@ -1,6 +1,7 @@
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 
 import type { MobileWalletSession } from '@/integrations/mwa/MobileWalletSessionProvider';
+import type { WalletApproval } from '@/integrations/solana/reviewedWalletMessage';
 import {
   createWalletLegacyTransactionAuthority,
   createWalletMultiAuthorityLegacySigner,
@@ -21,16 +22,19 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
     mainWalletAddress: address,
     phoenixSigner: async (coSignerAddress) => {
       const provider = {
-        request: async ({ params: { transaction } }: { params: { transaction: Transaction } }) => ({
+        request: async ({ params: { transaction, approval } }: {
+          params: { transaction: Transaction; approval?: WalletApproval | undefined };
+        }) => ({
           signedTransaction: Transaction.from(await wallet.signTransaction(transaction.serialize({
             requireAllSignatures: false,
             verifySignatures: false,
-          }))),
+          }), approval)),
         }),
       };
+      const options = { address, provider, externalWallet: true, supportsLighthouseGuards: true } as const;
       return coSignerAddress === undefined
-        ? createWalletLegacyTransactionAuthority({ address, provider, supportsLighthouseGuards: true })
-        : createWalletMultiAuthorityLegacySigner({ address, provider, coSignerAddress, supportsLighthouseGuards: true });
+        ? createWalletLegacyTransactionAuthority(options)
+        : createWalletMultiAuthorityLegacySigner({ ...options, coSignerAddress });
     },
     previousWalletSigner: null,
     priceAlertSigner: wallet.signer,
@@ -43,10 +47,11 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
       if (owner !== address) throw new Error('The active wallet changed.');
       return createWalletVersionedTransactionAuthority({
         address,
+        externalWallet: true,
         supportsLighthouseGuards: true,
         provider: {
-          request: async ({ params: { transaction } }) => ({
-            signedTransaction: VersionedTransaction.deserialize(await wallet.signTransaction(transaction.serialize())),
+          request: async ({ params: { transaction, approval } }) => ({
+            signedTransaction: VersionedTransaction.deserialize(await wallet.signTransaction(transaction.serialize(), approval)),
           }),
         },
       });

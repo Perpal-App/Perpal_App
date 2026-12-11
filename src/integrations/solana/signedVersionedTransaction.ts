@@ -4,8 +4,8 @@ import { PublicKey, VersionedTransaction } from '@solana/web3.js';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 import { signedSolanaRpc } from '@/integrations/api/signedSolanaRpc';
-import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
-import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
+import { assertReviewedWalletMessage, assertWalletApprovalCurrent, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation, hasFreshTransactionPreflight } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -26,6 +26,7 @@ export type VersionedBlockhashLifetime = {
 };
 
 export async function signAndSubmitVersionedTransaction(input: {
+  readonly approvalExpiresAtMs?: number;
   readonly idempotencyKey: string;
   readonly owner: string;
   readonly operationLabel?: string;
@@ -47,6 +48,8 @@ export async function signAndSubmitVersionedTransaction(input: {
   ) => Promise<void>;
 }): Promise<SubmittedTransactionResult> {
   const owner = new PublicKey(input.owner);
+  const approval = { expiresAtMs: input.approvalExpiresAtMs };
+  const verifiedAtMs = performance.now();
   const [authority, lifetime] = await Promise.all([
     input.transactionAuthority,
     input.validateBeforeSigning(),
@@ -57,7 +60,11 @@ export async function signAndSubmitVersionedTransaction(input: {
   unsigned.message.recentBlockhash = lifetime.blockhash;
   const message = unsigned.message.serialize();
   const allowGuards = authority.supportsLighthouseGuards === true;
-  const signed = await authority.signTransaction(unsigned, allowGuards);
+  assertWalletApprovalCurrent(approval);
+  const signed = authority.externalWallet
+    ? await authority.signTransaction(unsigned, allowGuards, approval)
+    : await authority.signTransaction(unsigned, allowGuards);
+  assertWalletApprovalCurrent(approval);
   const guarded = assertReviewedWalletMessage(message, signed.message, allowGuards);
   const signedMessage = signed.message.serialize();
   const signature = signed.signatures[0];
@@ -76,12 +83,13 @@ export async function signAndSubmitVersionedTransaction(input: {
 
   const expectedSignature = base58.encode(signature);
   const signedTransactionBase64 = base64.encode(signed.serialize());
-  if (guarded) {
+  if (guarded || (authority.externalWallet && !hasFreshTransactionPreflight(verifiedAtMs))) {
     await assertSignedTransactionSimulation({
       ...input, signedTransactionBase64, timeoutMs: 5_000,
-      feeLimit: { messageBase64: base64.encode(signedMessage), lamports: input.reviewedFeeLamports },
+      ...(guarded ? { feeLimit: { messageBase64: base64.encode(signedMessage), lamports: input.reviewedFeeLamports } } : {}),
     });
   }
+  assertWalletApprovalCurrent(approval);
   await input.onSigned(expectedSignature, signedTransactionBase64, lifetime.lastValidBlockHeight);
   // Every submitted message passed simulation with its final instruction list.
   return sendVerifiedVersionedTransaction({

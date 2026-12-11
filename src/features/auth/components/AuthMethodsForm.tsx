@@ -6,14 +6,16 @@ import type { SocialAuthProvider } from '@/integrations/privy/usePrivyAuth';
 import { light, spacing, typography } from '@/theme/tokens';
 
 type AuthMethodsFormProps = {
-  isBusy: boolean;
+  walletDisabled: boolean;
+  socialDisabled: boolean;
   pending: 'wallet' | SocialAuthProvider | null;
   onConnectWallet: () => void;
   onSocialLogin: (provider: SocialAuthProvider) => void;
 };
 
 export function AuthMethodsForm({
-  isBusy,
+  walletDisabled,
+  socialDisabled,
   pending,
   onConnectWallet,
   onSocialLogin,
@@ -23,7 +25,7 @@ export function AuthMethodsForm({
       {mobileWalletSupported ? (
         <>
           <ChunkyButton
-            disabled={isBusy}
+            disabled={walletDisabled}
             label="Connect wallet"
             loading={pending === 'wallet'}
             onPress={onConnectWallet}
@@ -37,13 +39,13 @@ export function AuthMethodsForm({
       ) : null}
       <View style={styles.socialRow}>
         <AuthProviderButton
-          disabled={isBusy}
+          disabled={socialDisabled}
           loading={pending === 'google'}
           onPress={() => onSocialLogin('google')}
           provider="google"
         />
         <AuthProviderButton
-          disabled={isBusy}
+          disabled={socialDisabled}
           loading={pending === 'twitter'}
           onPress={() => onSocialLogin('twitter')}
           provider="twitter"

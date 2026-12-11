@@ -96,6 +96,7 @@ export async function ensurePhoenixCollateralInWallet(
     logTradeTiming(timing, 'prepare_transaction', timing.intentStartedAtMs, 'ok');
     const idempotencyKey = Crypto.randomUUID();
     const result = await signAndSubmitPhoenixTransaction({
+      ...(input.reviewedUntilMs === undefined ? {} : { approvalExpiresAtMs: input.reviewedUntilMs }),
       operation: 'phoenix_release',
       confirmationWindowMs: 8_000,
       ...(input.feePayer === input.account ? {} : {

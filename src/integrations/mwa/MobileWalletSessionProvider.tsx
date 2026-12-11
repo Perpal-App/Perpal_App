@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import type { WalletApproval } from '@/integrations/solana/reviewedWalletMessage';
 import {
   clearMobileWalletGrant,
   readMobileWalletGrant,
@@ -14,10 +15,11 @@ import { MobileWalletReconnectError, type MobileWalletGrant } from './mobileWall
 export type MobileWalletSession = {
   readonly address: string;
   readonly signer: GatewayRequestSigner;
-  signTransaction(transaction: Uint8Array): Promise<Uint8Array>;
+  signTransaction(transaction: Uint8Array, approval?: WalletApproval): Promise<Uint8Array>;
 };
 
 type WalletConnection = {
+  readonly connecting: boolean;
   readonly ready: boolean;
   readonly session: MobileWalletSession | null;
   connect(): Promise<void>;
@@ -34,10 +36,13 @@ type ActiveWallet = {
 export function MobileWalletSessionProvider({ children }: { readonly children: ReactNode }) {
   const active = useRef<ActiveWallet | null>(null);
   const busy = useRef(false);
+  const grantWrite = useRef<Promise<void>>(Promise.resolve());
   const [ready, setReady] = useState(!mobileWalletSupported);
+  const [connecting, setConnecting] = useState(false);
   const [session, setSession] = useState<MobileWalletSession | null>(null);
 
   const close = useCallback(async () => {
+    await grantWrite.current;
     await clearMobileWalletGrant();
     active.current?.gateway.dispose();
     active.current = null;
@@ -49,22 +54,22 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
     setSession({
       address: wallet.grant.address,
       signer: wallet.gateway.signer,
-      signTransaction: async (transaction) => {
+      signTransaction: async (transaction, approval) => {
         if (active.current !== wallet) throw new MobileWalletReconnectError();
         if (busy.current) throw new Error('Wallet approval in progress.');
         busy.current = true;
         try {
-          const signed = await signMobileWalletTransaction(wallet.grant, transaction, async (grant) => {
-            if (active.current !== wallet) throw new MobileWalletReconnectError();
+          const signed = await signMobileWalletTransaction(wallet.grant, transaction, (grant) => {
+            if (active.current !== wallet) return;
             if (grant.token !== wallet.grant.token || grant.walletUri !== wallet.grant.walletUri) {
               wallet.grant = grant;
-              try {
-                await saveMobileWalletGrant(grant);
-              } catch {
+              grantWrite.current = grantWrite.current.then(async () => {
+                if (active.current === wallet) await saveMobileWalletGrant(grant);
+              }).catch(() => {
                 console.warn('[Perpal wallet] Could not save renewed wallet access.');
-              }
+              });
             }
-          });
+          }, approval);
           if (active.current !== wallet) throw new MobileWalletReconnectError();
           return signed;
         } finally {
@@ -97,6 +102,7 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
   const connect = useCallback(async () => {
     if (!ready || busy.current || active.current !== null) return;
     busy.current = true;
+    setConnecting(true);
     try {
       const grant = await connectMobileWallet();
       const gateway = await createDeviceGatewaySession(grant.address, 'mwa');
@@ -109,6 +115,7 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
       open({ grant, gateway });
     } finally {
       busy.current = false;
+      setConnecting(false);
     }
   }, [open, ready]);
 
@@ -122,7 +129,8 @@ export function MobileWalletSessionProvider({ children }: { readonly children: R
     }
   }, [close]);
 
-  const value = useMemo(() => ({ ready, session, connect, disconnect }), [ready, session, connect, disconnect]);
+  const value = useMemo(() => ({ connecting, ready, session, connect, disconnect }),
+    [connecting, ready, session, connect, disconnect]);
   return <MobileWalletContext.Provider value={value}>{children}</MobileWalletContext.Provider>;
 }
 

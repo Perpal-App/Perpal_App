@@ -33,9 +33,10 @@ export function parseWalletGrant(value: unknown): MobileWalletGrant {
   const address = new PublicKey(value.address).toBase58();
   if (address !== value.address) throw new MobileWalletReconnectError();
 
-  const uri = 'walletUri' in value && typeof value.walletUri === 'string'
-    ? new URL(value.walletUri)
-    : null;
+  let uri: URL | null = null;
+  if ('walletUri' in value && typeof value.walletUri === 'string') {
+    try { uri = new URL(value.walletUri); } catch { /* The wallet may omit a usable App Link. */ }
+  }
   return {
     address,
     token: value.token,

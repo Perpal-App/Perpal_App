@@ -23,7 +23,7 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
 /**
  * Owns the route tree for both authenticated and unauthenticated sessions.
  *
- * Restores the wallet grant and Privy session before treating the user as signed out.
+ * Wallet sign-in can open as soon as the native wallet grant finishes restoring.
  * The last resolved session is kept
  * while readiness is transient (for example during an OAuth browser handoff).
  *
@@ -31,15 +31,20 @@ type ResolvedSession = 'authenticated' | 'unauthenticated';
  * stack transitions to the first allowed route. The tabs open at Home.
  */
 export function AuthNavigationGate() {
-  const { initializationError, isAuthenticated, isReady } = useAppAuth();
+  const { canOpenWalletSignIn, initializationError, isAuthenticated, isReady, walletConnected, walletConnecting } = useAppAuth();
   const { attempt, retry } = usePrivyInitRetry();
   const currentSession: ResolvedSession | null = isAuthenticated
     ? 'authenticated'
-    : isReady && initializationError === null
+    : canOpenWalletSignIn || (isReady && initializationError === null)
       ? 'unauthenticated'
       : null;
   const [lastResolvedSession, setLastResolvedSession] =
     useState<ResolvedSession | null>(currentSession);
+  const signedOutAfterRestore = isReady && initializationError === null && !isAuthenticated && !walletConnecting;
+  const [sawRestoredSignOut, setSawRestoredSignOut] = useState(signedOutAfterRestore);
+  useEffect(() => { if (signedOutAfterRestore) setSawRestoredSignOut(true); }, [signedOutAfterRestore]);
+  const isEnteringAuthenticatedSession = currentSession === 'authenticated' &&
+    lastResolvedSession === 'unauthenticated' && (walletConnected || sawRestoredSignOut);
   // Set only for a sign-in that happens while the app is running, never for a
   // restored session, so a restart still goes straight to the tab shell.
   const [pendingEntry, setPendingEntry] = useState(false);
@@ -49,31 +54,26 @@ export function AuthNavigationGate() {
       return;
     }
 
-    setPendingEntry(
-      lastResolvedSession === 'unauthenticated' &&
-        currentSession === 'authenticated',
-    );
+    setPendingEntry(isEnteringAuthenticatedSession);
     setLastResolvedSession(currentSession);
-  }, [currentSession, lastResolvedSession]);
+  }, [currentSession, isEnteringAuthenticatedSession, lastResolvedSession]);
 
   const reduceMotion = useReducedMotion();
   const confirmEntry = useCallback(() => setPendingEntry(false), []);
   const session = currentSession ?? lastResolvedSession;
-  // Retrying initialization remounts the provider. Only do so before a session is resolved.
+  // Retrying Privy remounts its children. Let the native wallet finish before a retry.
   const startupError = session === null ? initializationError : null;
+  const socialInitError = !walletConnecting && session !== 'authenticated' ? initializationError : null;
   const retryDelay = PRIVY_INIT_RETRY_DELAYS_MS[attempt];
   useEffect(() => {
-    if (startupError === null) return undefined;
-    logPrivyInitFailure(startupError, attempt);
+    if (socialInitError === null) return undefined;
+    logPrivyInitFailure(socialInitError, attempt);
     if (retryDelay === undefined) return undefined;
     const timer = setTimeout(retry, retryDelay);
     return () => clearTimeout(timer);
-  }, [attempt, retry, retryDelay, startupError]);
+  }, [attempt, retry, retryDelay, socialInitError]);
   // Include the transition render itself. Waiting for the effect would mount
   // the authenticated tree for one frame before returning to the handoff.
-  const isEnteringAuthenticatedSession =
-    currentSession === 'authenticated' &&
-    lastResolvedSession === 'unauthenticated';
   const isAwaitingEntry =
     (pendingEntry || isEnteringAuthenticatedSession) &&
     session === 'authenticated';

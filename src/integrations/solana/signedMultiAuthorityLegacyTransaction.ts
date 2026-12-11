@@ -8,8 +8,8 @@ import {
   signedSolanaRpc,
   SolanaRpcError,
 } from '@/integrations/api/signedSolanaRpc';
-import { assertReviewedWalletMessage, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
-import { assertSignedTransactionSimulation } from '@/integrations/solana/simulateSignedTransaction';
+import { assertReviewedWalletMessage, assertWalletApprovalCurrent, type WalletTransactionAuthority } from '@/integrations/solana/reviewedWalletMessage';
+import { assertSignedTransactionSimulation, assertUnsignedWalletSimulation } from '@/integrations/solana/simulateSignedTransaction';
 import {
   confirmSignature,
   SEND_TRANSACTION_MAX_RETRIES,
@@ -32,6 +32,7 @@ export type PublicMultiAuthorityLegacySigner = WalletTransactionAuthority<Transa
  * The first signer pays the fee and the second authorizes the operation.
  */
 export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
+  readonly approvalExpiresAtMs?: number;
   readonly onConfirmedSlot?: (slot: number) => void;
   readonly guardedFeeLimitLamports?: bigint;
   readonly confirmationWindowMs?: number;
@@ -64,6 +65,8 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   const localSigner = input.localSigner ?? input.requestSigner;
   const localKey = new PublicKey(localSigner.publicKey);
   const transaction = Transaction.from(input.unsignedTransaction);
+  const approval = { expiresAtMs: input.approvalExpiresAtMs, signal: input.signal };
+  if (input.publicSigner.externalWallet) assertWalletApprovalCurrent(approval);
 
   if (!publicKey.equals(feePayer) || !localKey.equals(tradingOwner)) {
     throw new TransactionSigningError('The transaction signers changed.', 'signer_mismatch');
@@ -93,7 +96,16 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
   if (input.signal?.aborted) throw new Error('Transaction cancelled before signing.');
   const allowGuards = input.guardedFeeLimitLamports !== undefined &&
     input.publicSigner.supportsLighthouseGuards === true;
-  const publicSigned = await input.publicSigner.signTransaction(Transaction.from(unsigned), allowGuards);
+  const signingTransaction = Transaction.from(unsigned);
+  if (input.publicSigner.externalWallet) {
+    await assertUnsignedWalletSimulation({
+      approval, transactionBase64: base64.encode(unsigned), rpcUrl: input.rpcUrl,
+      signer: input.requestSigner,
+    });
+  }
+  const publicSigned = input.publicSigner.externalWallet
+    ? await input.publicSigner.signTransaction(signingTransaction, allowGuards, approval)
+    : await input.publicSigner.signTransaction(signingTransaction, allowGuards);
   assertSignerSlots(publicSigned, feePayer, tradingOwner, true);
   const returned = publicSigned.compileMessage();
   const guarded = assertReviewedWalletMessage(reviewedMessage, returned, allowGuards);
@@ -141,6 +153,7 @@ export async function signAndSubmitMultiAuthorityLegacyTransaction(input: {
     } : {}),
   });
 
+  if (input.publicSigner.externalWallet) assertWalletApprovalCurrent(approval);
   await input.onSigned?.(expectedSignature, signedTransactionBase64, latest.value.lastValidBlockHeight);
 
   try {

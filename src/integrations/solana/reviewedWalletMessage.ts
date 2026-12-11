@@ -5,9 +5,22 @@ import { TransactionSigningError } from './transactionSigningError';
 
 export type WalletTransactionAuthority<T> = {
   readonly publicKey: Uint8Array;
+  readonly externalWallet?: true;
   readonly supportsLighthouseGuards?: true;
-  readonly signTransaction: (transaction: T, allowLighthouseGuards?: boolean) => Promise<T>;
+  readonly signTransaction: (transaction: T, allowLighthouseGuards?: boolean, approval?: WalletApproval) => Promise<T>;
 };
+
+export type WalletApproval = {
+  readonly expiresAtMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
+};
+
+export function assertWalletApprovalCurrent(approval?: WalletApproval) {
+  if (approval?.signal?.aborted) throw new TransactionSigningError('Signing cancelled.', 'wallet_cancelled');
+  if (approval?.expiresAtMs !== undefined && Date.now() >= approval.expiresAtMs) {
+    throw new TransactionSigningError('Review expired. Open it again.', 'wallet_approval_expired');
+  }
+}
 
 const computeBudgetProgram = ComputeBudgetProgram.programId.toBase58();
 

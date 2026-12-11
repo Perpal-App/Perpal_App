@@ -3,6 +3,7 @@ import { readPrivyProfile, usePrivySession } from '@/integrations/privy/usePrivy
 import { readProfileName, subscribeProfileName } from '@/storage/profileName';
 import { readOrRecordProfileJoin } from '@/storage/profileStats';
 import { useMobileWalletSession } from './MobileWalletSessionProvider';
+import { mobileWalletSupported } from './mobileWallet';
 
 export const FALLBACK_PROFILE_NAME = 'Perpal member';
 
@@ -18,11 +19,13 @@ export function useAppAuth() {
 
   return {
     accountKey,
+    canOpenWalletSignIn: mobileWalletSupported && mobile.ready,
     initializationError: walletConnected || !mobile.ready ? null : privy.initializationError,
-    isAuthenticated: walletConnected || (mobile.ready && user !== null),
+    isAuthenticated: walletConnected || (mobile.ready && !mobile.connecting && user !== null),
     isReady: walletConnected || (mobile.ready && privy.isReady),
     logout: walletConnected ? mobile.disconnect : privy.logout,
     user,
+    walletConnecting: mobile.connecting,
     walletConnected,
   };
 }

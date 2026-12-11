@@ -410,6 +410,7 @@ export async function submitPhoenixCommand(
       if (order !== undefined) logTradeTiming(order.timing, 'prepare_transaction', preparationStartedAt, 'ok');
       const signingStartedAt = performance.now();
       const result = await signAndSubmitPhoenixTransaction({
+        approvalExpiresAtMs: expiresAtMs,
         operation: 'phoenix_order',
         guardedFeeLimitLamports: feeLamports,
         feePayerAddress: input.feePayer,

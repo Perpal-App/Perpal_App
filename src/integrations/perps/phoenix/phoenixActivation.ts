@@ -72,7 +72,9 @@ export function submitPhoenixActivation(input: ActivationInput & {
     if (!blockhash.value || input.signal?.aborted) throw new Error('Review activation again.');
     const message = transaction.serializeMessage();
     const allowGuards = signer.supportsLighthouseGuards === true;
-    const signed = await signer.signTransaction(transaction, allowGuards);
+    const signed = signer.externalWallet
+      ? await signer.signTransaction(transaction, allowGuards, { signal: input.signal })
+      : await signer.signTransaction(transaction, allowGuards);
     const guarded = assertReviewedWalletMessage(message, signed.compileMessage(), allowGuards);
     const payer = signed.signatures[0];
     const coSigner = signed.signatures[1];

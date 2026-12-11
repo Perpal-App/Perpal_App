@@ -4,20 +4,20 @@ import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import type { LegacyTransactionAuthority } from '@/integrations/solana/signedLegacyTransaction';
 import type { PublicMultiAuthorityLegacySigner } from '@/integrations/solana/signedMultiAuthorityLegacyTransaction';
 import type { VersionedTransactionAuthority } from '@/integrations/solana/signedVersionedTransaction';
-import { assertReviewedWalletMessage } from '@/integrations/solana/reviewedWalletMessage';
+import { assertReviewedWalletMessage, type WalletApproval } from '@/integrations/solana/reviewedWalletMessage';
 import { TransactionSigningError } from '@/integrations/solana/transactionSigningError';
 
 type VersionedWalletProvider = {
   request(input: {
     readonly method: 'signTransaction';
-    readonly params: { readonly transaction: VersionedTransaction };
+    readonly params: { readonly transaction: VersionedTransaction; readonly approval?: WalletApproval | undefined };
   }): Promise<{ readonly signedTransaction: VersionedTransaction }>;
 };
 
 type LegacyWalletProvider = {
   request(input: {
     readonly method: 'signTransaction';
-    readonly params: { readonly transaction: Transaction };
+    readonly params: { readonly transaction: Transaction; readonly approval?: WalletApproval | undefined };
   }): Promise<{ readonly signedTransaction: Transaction }>;
 };
 
@@ -28,6 +28,7 @@ type LegacyWalletProvider = {
 export function createWalletVersionedTransactionAuthority(input: {
   readonly address: string;
   readonly provider: VersionedWalletProvider;
+  readonly externalWallet?: true;
   readonly supportsLighthouseGuards?: true;
 }): VersionedTransactionAuthority {
   const publicKey = new PublicKey(input.address);
@@ -35,8 +36,9 @@ export function createWalletVersionedTransactionAuthority(input: {
 
   return {
     publicKey: publicKeyBytes,
+    ...(input.externalWallet ? { externalWallet: true } : {}),
     ...(input.supportsLighthouseGuards === true ? { supportsLighthouseGuards: true } : {}),
-    signTransaction: async (transaction, allowGuards) => {
+    signTransaction: async (transaction, allowGuards, approval) => {
       const message = transaction.message.serialize();
       const requiredSigners = transaction.message.staticAccountKeys.slice(
         0,
@@ -50,7 +52,7 @@ export function createWalletVersionedTransactionAuthority(input: {
 
       const { signedTransaction } = await input.provider.request({
         method: 'signTransaction',
-        params: { transaction },
+        params: { transaction, ...(approval === undefined ? {} : { approval }) },
       });
       const returned = signedTransaction.message;
       assertReviewedWalletMessage(message, returned, allowGuards && input.supportsLighthouseGuards, true);
@@ -73,6 +75,7 @@ export function createWalletVersionedTransactionAuthority(input: {
 export function createWalletLegacyTransactionAuthority(input: {
   readonly address: string;
   readonly provider: LegacyWalletProvider;
+  readonly externalWallet?: true;
   readonly supportsLighthouseGuards?: true;
 }): LegacyTransactionAuthority {
   const publicKey = new PublicKey(input.address);
@@ -80,8 +83,9 @@ export function createWalletLegacyTransactionAuthority(input: {
 
   return {
     publicKey: publicKeyBytes,
+    ...(input.externalWallet ? { externalWallet: true } : {}),
     ...(input.supportsLighthouseGuards === true ? { supportsLighthouseGuards: true } : {}),
-    signTransaction: async (transaction, allowGuards) => {
+    signTransaction: async (transaction, allowGuards, approval) => {
       const message = transaction.serializeMessage();
       if (
         transaction.signatures.length !== 1 ||
@@ -92,7 +96,7 @@ export function createWalletLegacyTransactionAuthority(input: {
 
       const { signedTransaction } = await input.provider.request({
         method: 'signTransaction',
-        params: { transaction },
+        params: { transaction, ...(approval === undefined ? {} : { approval }) },
       });
       const returned = signedTransaction.compileMessage();
       assertReviewedWalletMessage(message, returned, allowGuards && input.supportsLighthouseGuards, true);
@@ -125,6 +129,7 @@ export function createWalletMultiAuthorityLegacySigner(input: {
   readonly address: string;
   readonly coSignerAddress: string;
   readonly provider: LegacyWalletProvider;
+  readonly externalWallet?: true;
   readonly supportsLighthouseGuards?: true;
 }): PublicMultiAuthorityLegacySigner {
   const publicKey = new PublicKey(input.address);
@@ -133,8 +138,9 @@ export function createWalletMultiAuthorityLegacySigner(input: {
 
   return {
     publicKey: publicKeyBytes,
+    ...(input.externalWallet ? { externalWallet: true } : {}),
     ...(input.supportsLighthouseGuards === true ? { supportsLighthouseGuards: true } : {}),
-    signTransaction: async (transaction, allowGuards) => {
+    signTransaction: async (transaction, allowGuards, approval) => {
       const message = transaction.serializeMessage();
       const [publicSlot, coSignerSlot] = transaction.signatures;
       if (
@@ -149,7 +155,7 @@ export function createWalletMultiAuthorityLegacySigner(input: {
 
       const { signedTransaction } = await input.provider.request({
         method: 'signTransaction',
-        params: { transaction },
+        params: { transaction, ...(approval === undefined ? {} : { approval }) },
       });
       const returned = signedTransaction.compileMessage();
       assertReviewedWalletMessage(message, returned, allowGuards && input.supportsLighthouseGuards, true);
