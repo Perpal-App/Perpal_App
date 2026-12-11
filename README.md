@@ -19,11 +19,24 @@ Perpal is a self-custody finance app for managing your savings, learning about m
 
 On Android, use **Connect wallet** and approve the sign-in message in your Solana wallet. Google and X sign-in create or restore a Privy embedded wallet. Use **+ → Receive** to find your address. Perps use USDC as collateral and SOL for network fees and account setup.
 
-### Recent changes
+## Screenshots
 
-- **Trade ticket** keeps your draft open through a temporary price gap, reconnects the live price stream, and refreshes the quote when a price returns or a quote becomes invalid. Buy and Sell use a loader while the quote prepares.
-- **Swaps** batch the preview fee, rent, and simulation reads. The app checks the final fee and revalidates balances and the transaction before signing. The gateway can try a second RPC provider if an unsigned simulation stalls.
-- **Phoenix transfers** warm a short-lived blockhash during review and batch fresh account and quote checks where possible. The app verifies the wallet credit on-chain before marking a withdrawal complete and refreshes Portfolio from the confirmed slot.
+| Token profile | Global search |
+| :---: | :---: |
+| _Screenshot to add_ | _Screenshot to add_ |
+| **Phoenix trading** | **Weekly Portfolio Digest** |
+| _Screenshot to add_ | _Screenshot to add_ |
+
+## What we built since 1 December 2026
+
+Perpal was an existing app before December. This update brought the following changes.
+
+- **Token research and discovery.** Added social-style token profiles, global search, trending Solana tokens, and token research inside the swap flow. Expanded Market Briefing with CoinGecko news and economic events. Added watchlists and push price alerts driven by timestamped CoinGecko prices.
+- **Solana Mobile and wallet flows.** Moved Android onto the official Solana Mobile Expo Web3.js Wallet scaffold and added Sign In With Solana through Mobile Wallet Adapter. Simplified onboarding and wallet actions around one main wallet and removed legacy Umbra flows.
+- **Phoenix trading on mainnet.** Added live markets and order book depth, order and position history, and editable take-profit and stop-loss triggers. Improved price recovery on slow connections and kept the trade draft intact while the ticket refreshes its quote.
+- **Portfolio and transfers.** Added a reconciled weekly digest for holdings, wallet activity, and realized perps results. Phoenix withdrawals verify the wallet credit on-chain, and confirmed transfers, swaps, and trades trigger Portfolio refreshes.
+- **App design and interactions.** Refreshed Home, Markets, Portfolio, and Profile with a light theme, cat avatars, 3D icons, and quick-action cards. Improved layout on smaller phones and used a loader during order preparation so Buy and Sell labels stay stable.
+- **Transaction reliability and performance.** Batched swap and withdrawal preparation reads, added a fallback RPC for stalled unsigned swap simulations, and added gateway request deadlines, replay protection, and idempotent submissions. The app revalidates quotes and transactions before signing.
 
 ## How CoinGecko API is used
 
