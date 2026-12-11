@@ -47,11 +47,97 @@ Perpal was an existing app before December. This update brought the following ch
 
 ## How CoinGecko API is used
 
-- **Token research and swap details** use CoinGecko market and profile data and GeckoTerminal on-chain data for Solana discovery, liquidity pools, recent trades, and holder data where coverage is available. [Token catalog and context](workers/gateway/src/swapTokenCatalogHandler.ts)
-- **Price alerts and charts** use CoinGecko spot prices to evaluate target crossings and historical prices for charts. The weekly Portfolio Digest uses historical USD prices to value wallet activity. [Alert prices](workers/gateway/src/priceAlertQuotes.ts) · [Chart history](workers/gateway/src/goalHistoryHandler.ts) · [Digest prices](workers/gateway/src/portfolioDigestPrices.ts)
-- **Market Briefing** includes CoinGecko crypto news alongside publisher feeds and the economic calendar. [Market Briefing handler](workers/gateway/src/marketBriefingHandler.ts)
+Perpal uses CoinGecko Pro for market data, price history and news, plus the API’s GeckoTerminal-powered on-chain data for Solana tokens and pools. The Expo app calls Perpal’s mainnet Cloudflare Worker. The Worker keeps `COINGECKO_API_KEY` in a secret binding, sends it in the `x-cg-pro-api-key` header, and validates the responses before returning data to the app. Shared reads use the Workers Cache API where appropriate, with deadlines on upstream requests. [Worker bindings](workers/gateway/wrangler.toml) · [API configuration](workers/gateway/src/env.ts) · [CoinGecko authentication](https://docs.coingecko.com/reference/authentication)
 
-The mobile app requests data through Perpal’s Cloudflare Worker gateway. On mainnet, the Worker calls CoinGecko Pro with the `x-cg-pro-api-key` header, using the `COINGECKO_API_KEY` Worker secret. The Expo build receives only the gateway URL and returned data. The gateway caches eligible discovery, history, and briefing responses and applies deadlines to upstream requests. [Worker bindings](workers/gateway/wrangler.toml) · [API configuration](workers/gateway/src/env.ts) · [CoinGecko authentication](https://docs.coingecko.com/reference/authentication)
+### Token profiles and charts
+
+Open a social-style profile from a Solana mint to see its chart, bio, social links, copyable mint address, market snapshot, liquidity pools, and recent trade activity. The Worker looks up on-chain token and pool data by mint, uses historical prices for the chart, and enriches listed tokens with CoinGecko profile metadata. Holder count, concentration, and other fields appear when the data is available. [Profile screen](src/features/home/screens/TokenDetailsScreen.tsx) · [Token profile data](workers/gateway/src/swapTokenProfile.ts) · [Chart history](workers/gateway/src/goalHistoryHandler.ts)
+
+```mermaid
+flowchart LR
+  Onchain["GeckoTerminal tokens, pools and trades"] --> Worker["Perpal Worker"]
+  CoinGecko["CoinGecko metadata and prices"] --> Worker
+  Worker --> Profile["Token profile and chart"]
+```
+
+### Global search and memecoin discovery
+
+Search by token name, ticker, or mint. CoinGecko’s Solana meme category and GeckoTerminal’s trending pools supply candidates for the Memecoins tab. The Worker matches those candidates to Jupiter token entries by mint and screens them before returning the list. General token lookup and the default Trending and Top traded lists use Jupiter. Phoenix supplies the perps results displayed in the same search screen. [Search screen](src/features/home/screens/SearchScreen.tsx) · [Discovery pipeline](workers/gateway/src/swapTokenCatalogHandler.ts)
+
+```mermaid
+flowchart LR
+  CoinGecko["CoinGecko categories and trending pools"] --> Worker["Perpal Worker"]
+  Jupiter["Jupiter token lookup"] --> Worker
+  Worker --> Search["Token search and Memecoins"]
+```
+
+### Swap insights
+
+Open **Details** on a swap to see the token’s 30-day move, worst week, pool liquidity, and holder concentration where available. CoinGecko historical prices power the performance figures, while GeckoTerminal supplies pool and holder data. The same panel shows Jupiter’s quote, minimum received, and swap-back estimate. Perpal uses Solana RPC to verify mint and freeze authority when available. [Swap details](src/features/portfolio/components/BuyExitCheck.tsx) · [Token checks](src/features/portfolio/hooks/useSwapTokenChecks.ts)
+
+```mermaid
+flowchart LR
+  CoinGecko["CoinGecko prices and GeckoTerminal data"] --> Details["Swap details"]
+  Jupiter["Jupiter quote"] --> Details
+  Solana["Solana RPC mint checks"] --> Details
+```
+
+### Spot watchlist
+
+Bookmark tokens in search and check their latest USD price and 24-hour move on Home. Perpal stores the bookmark list on the device with MMKV. The app makes a signed request to the Worker for recent quotes. The Worker serves fresh samples from its price-alert state or fetches CoinGecko prices by coin ID or Solana mint. [Watchlist screen](src/features/price-alerts/SpotBookmarks.tsx) · [Bookmark storage](src/storage/marketBookmarks.ts) · [Spot price lookup](workers/gateway/src/priceAlertQuotes.ts)
+
+```mermaid
+flowchart LR
+  Bookmarks["MMKV bookmarks"] --> Watchlist["Spot watchlist"]
+  CoinGecko["CoinGecko spot prices"] --> Worker["Perpal Worker"]
+  Worker --> Watchlist
+```
+
+### Price alerts and Android push
+
+Set a USD target above or below the current token price. A Cloudflare Cron Trigger runs every minute. The Worker batches CoinGecko price reads and uses a SQLite-backed Durable Object to store targets, reject stale samples, and queue a notification when a fresh sample crosses a target. On Android, `expo-notifications` obtains the Expo push token after the user grants permission. The Worker sends through Expo Push Service, which hands delivery to Firebase Cloud Messaging (FCM). The Worker tracks push receipts and retires invalid device tokens. [Alert state and delivery](workers/gateway/src/priceAlertsState.ts) · [App push registration](src/integrations/price-alerts/push.ts) · [Expo and FCM](https://docs.expo.dev/push-notifications/overview/)
+
+```mermaid
+flowchart TD
+  App["Perpal app"] -->|"Target and push registration"| Alerts["Scheduled Worker and Durable Object"]
+  CoinGecko["CoinGecko timestamped prices"] --> Alerts
+  Alerts -->|"Target crossed"| Expo["Expo Push Service"]
+  Expo --> FCM["Firebase Cloud Messaging"]
+  FCM --> App
+```
+
+### Market Briefing and token news
+
+Market Briefing combines CoinGecko Pro crypto news with publisher feeds from CoinDesk, MarketWatch, and the Federal Reserve. The Worker adds available market data for coins mentioned in stories. Token profiles request a separate news feed scoped to the token’s CoinGecko coin ID. Perpal keeps the publisher name and article link so readers can open the original story. [Briefing aggregation](workers/gateway/src/marketBriefingHandler.ts) · [News market data](workers/gateway/src/newsTokenMarkets.ts) · [Token news](src/features/home/components/TokenProfileNews.tsx)
+
+```mermaid
+flowchart LR
+  CoinGecko["CoinGecko news and coin data"] --> Worker["Perpal Worker"]
+  Publishers["Publisher feeds"] --> Worker
+  Worker --> News["Market Briefing and token news"]
+```
+
+### Economic events and the Bitcoin chart
+
+The Events view shows upcoming and past U.S. releases beside Bitcoin’s historical price. The Worker gets release times and figures from FXMacroData and Bitcoin price history from CoinGecko. The app puts event markers on the price timeline to show what happened around each release. [Economic calendar](workers/gateway/src/marketBriefingHandler.ts) · [Events view](src/features/home/components/EventsPanel.tsx)
+
+```mermaid
+flowchart LR
+  Calendar["FXMacroData releases"] --> Worker["Perpal Worker"]
+  CoinGecko["CoinGecko Bitcoin history"] --> Worker
+  Worker --> Events["Events timeline and price chart"]
+```
+
+### Weekly Portfolio Digest
+
+The digest explains the past week’s wallet value changes, transfers, and realized Phoenix results where history is available. The Worker combines finalized wallet activity from Solana RPC with Phoenix trading records. It uses CoinGecko market history for listed assets and GeckoTerminal candles for other covered Solana mints, choosing a recent USD price at or before each valuation time. If prices or ledger data are missing, the report marks its coverage as partial and leaves unverifiable totals blank. [Digest handler](workers/gateway/src/portfolioDigestHandler.ts) · [Historical valuations](workers/gateway/src/portfolioDigestPrices.ts) · [Reconciliation](workers/gateway/src/portfolioDigestReport.ts)
+
+```mermaid
+flowchart LR
+  History["Solana wallet and Phoenix activity"] --> Worker["Perpal Worker reconciles the week"]
+  CoinGecko["CoinGecko historical USD prices"] --> Worker
+  Worker --> Digest["Weekly Portfolio Digest"]
+```
 
 [Powered by CoinGecko API](https://www.coingecko.com/en/api/) · [On-chain data provided by GeckoTerminal](https://www.geckoterminal.com/)
 
