@@ -1,6 +1,0 @@
----
-description: Require Perpal's mobile layout skill for UI changes and reviews.
-alwaysApply: true
----
-
-For mobile work that affects layout, sizing, controls, scrolling, or insets, open `.agents/skills/perpal-mobile-layout/SKILL.md` from the repository root before editing or reviewing. Follow the implementation rules and verification matrix in that skill. Apply the server and verification limits in `AGENTS.md`.

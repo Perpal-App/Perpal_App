@@ -1,5 +1,0 @@
----
-description: Require Perpal's typography skill for text, font, and lettering changes and reviews.
-alwaysApply: true
----
-For work that adds or restyles text, chooses or adds a font, or creates or edits the wordmark or any lettering, open `.agents/skills/perpal-typography/SKILL.md` from the repository root before editing or reviewing. Use the styles in `typography`, write no filler subtext (remove restating lines when found), follow the skill's rules and review checklist, and apply the verification limits in `AGENTS.md`.

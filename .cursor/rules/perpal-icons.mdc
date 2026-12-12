@@ -1,5 +1,0 @@
----
-description: Require Perpal's game icon style for every in-app icon.
-alwaysApply: true
----
-Every new or changed in-app icon is a 3D object from `Icon3D` in `src/assets/svg/icons3d/`, with no container, at the full size of its slot: one upper-left light, a dropped side, a soft contact shadow, gradient-only shading. A plate only where the mark always has one (the X logo). Open `.agents/skills/perpal-icons/SKILL.md` before adding, redrawing, or reviewing an icon.

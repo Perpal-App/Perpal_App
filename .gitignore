@@ -49,6 +49,16 @@ yarn-error.*
 /google-services.json
 /*-firebase-adminsdk-*.json
 
+# Local editor and assistant configuration
+/.claude/
+/.codex/
+/.cursor/
+/.gemini/
+/.mcp.json
+/opencode.json
+/CLAUDE.md
+/GEMINI.md
+
 # internal docs (not shipped)
 /docs/
 perpal_docs_gitignore_it/
