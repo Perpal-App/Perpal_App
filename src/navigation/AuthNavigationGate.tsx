@@ -123,6 +123,7 @@ export function AuthNavigationGate() {
                 <Stack.Screen name="search" />
                 <Stack.Screen name="token/[mint]" />
                 <Stack.Screen name="news/index" />
+                <Stack.Screen name="perps-arena" />
               </Stack.Protected>
             </Stack>
           </View>

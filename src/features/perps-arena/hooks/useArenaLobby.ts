@@ -1,0 +1,101 @@
+import { useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { GatewayError, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
+import { arenaMessage, requestArena } from '@/integrations/perps-arena/client';
+import type { ArenaLobby, ArenaRequest } from '@/integrations/perps-arena/protocol';
+import { useAppActive } from '@/navigation/useAppActive';
+import { usePushLanded } from '@/navigation/usePushLanded';
+
+export type ArenaAction = Exclude<ArenaRequest, { action: 'status' } | { action: 'renew' | 'leave' }>
+  | { action: 'leave'; id: string };
+
+type Flight = { controller: AbortController; userAction: boolean };
+type View = { lobby: ArenaLobby | null; error: string | null; busy: boolean; offline: boolean };
+const initial: View = { lobby: null, error: null, busy: false, offline: false };
+
+export function useArenaLobby(signer: GatewayRequestSigner | null) {
+  const focused = useIsFocused();
+  const active = useAppActive();
+  const landed = usePushLanded();
+  const enabled = focused && active && landed && signer !== null;
+  const [view, setView] = useState<View>(initial);
+  const flight = useRef<Flight | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef<ArenaLobby | null>(null);
+
+  const clear = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    flight.current?.controller.abort();
+    flight.current = null;
+  }, []);
+
+  const run = useCallback(async function run(request: ArenaRequest, userAction = false): Promise<boolean> {
+    if (!enabled || !signer || flight.current?.userAction) return false;
+    clear();
+    const controller = new AbortController();
+    const { signal } = controller;
+    flight.current = { controller, userAction };
+    if (userAction) setView((prev) => ({ ...prev, busy: true, error: null }));
+
+    let delay = 0;
+    try {
+      const lobby = await requestArena(signer, request, signal);
+      if (signal.aborted) return false;
+      const previous = latest.current?.seat;
+      const ended = previous && !lobby.seat && request.action !== 'leave';
+      latest.current = lobby;
+      setView((prev) => ({
+        lobby, busy: false, offline: false,
+        error: ended ? 'The other player left or your reservation expired.'
+          : userAction || previous?.phase !== lobby.seat?.phase ? null : prev.error,
+      }));
+      delay = lobby.seat ? 2_500 : 12_000;
+      return true;
+    } catch (cause) {
+      if (signal.aborted) return false;
+      const conflict = cause instanceof GatewayError && cause.status === 409;
+      // A changed offer or an expired seat must be reconciled before another action.
+      if (conflict) {
+        try {
+          const lobby = await requestArena(signer, { action: 'status' }, signal);
+          if (signal.aborted) return false;
+          latest.current = lobby;
+          setView({ lobby, error: arenaMessage(cause), busy: false, offline: false });
+          delay = lobby.seat ? 2_500 : 12_000;
+          return false;
+        } catch {
+          if (signal.aborted) return false;
+        }
+      }
+      setView({ lobby: null, busy: false, offline: true, error: arenaMessage(cause) });
+      return false;
+    } finally {
+      if (!signal.aborted) {
+        flight.current = null;
+        if (delay) {
+          timer.current = setTimeout(() => {
+            const snapshot = latest.current;
+            const seat = snapshot?.seat;
+            const renew = snapshot && seat?.phase === 'searching' && seat.expiresAt - snapshot.now < 13_000;
+            void run(renew ? { action: 'renew', id: seat.id } : { action: 'status' });
+          }, delay);
+        }
+      }
+    }
+  }, [clear, enabled, signer]);
+
+  useEffect(() => {
+    latest.current = null;
+    setView(initial);
+    if (enabled) void run({ action: 'status' });
+    return clear;
+  }, [enabled, run, clear]);
+
+  return {
+    ...view,
+    send: (action: ArenaAction) => run(action, true),
+    refresh: () => run({ action: 'status' }, true),
+  };
+}

@@ -43,7 +43,7 @@ const ICON = dp(40);
 const PLUS_BAR = dp(4);
 const PLUS_LENGTH = dp(24);
 
-export type QuickAction = 'receive' | 'swap' | 'withdraw' | 'price-alerts';
+export type QuickAction = 'receive' | 'swap' | 'withdraw' | 'price-alerts' | 'perps-arena';
 export type QuickActionsHandle = { close: () => void };
 
 // 3D objects with no container (perpal-icons): the slot is the icon's own size.
@@ -52,6 +52,7 @@ const ACTIONS: readonly { id: QuickAction; label: string; icon: Icon3DName }[] =
   { id: 'swap', label: 'Swap', icon: 'swap' },
   { id: 'withdraw', label: 'Withdraw', icon: 'withdraw' },
   { id: 'price-alerts', label: 'Price alerts', icon: 'bell' },
+  { id: 'perps-arena', label: 'Perps Arena', icon: 'crown' },
 ];
 
 /**

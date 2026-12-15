@@ -1,10 +1,11 @@
-import { useSegments } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import { TabList, TabSlot, TabTrigger, Tabs } from 'expo-router/ui';
 import { memo, useCallback } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 
 import type { QuickAction } from '@/navigation/tabs/QuickActions';
 import { NotificationsHost } from '@/features/home/public';
+import { PERPS_ARENA_ROUTE } from '@/features/perps-arena/public';
 import { ActionCardHost } from '@/features/portfolio/actionCards';
 import { PriceAlertsProvider } from '@/features/price-alerts/public';
 import { TabBar, type TabItem } from '@/navigation/tabs/TabBar';
@@ -76,8 +77,11 @@ const TabShell = memo(function TabShell({ onLayout }: {
     (segments[0] !== '(tabs)' || segments.length > 1) &&
     TABS.every((tab) => tab.name !== leafSegment);
 
-  // Receive, swap, and send open as a card over the current screen, not a separate screen.
-  const openQuickAction = useCallback((action: QuickAction) => openActionCard(action), []);
+  const router = useRouter();
+  const openQuickAction = useCallback((action: QuickAction) => {
+    if (action === 'perps-arena') router.push(PERPS_ARENA_ROUTE);
+    else openActionCard(action);
+  }, [router]);
   // A card open inside a screen (TP/SL) takes the floating bar away, so it never covers the card.
   const barHeld = useTabBarHeld();
 
