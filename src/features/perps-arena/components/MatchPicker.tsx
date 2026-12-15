@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { ARENA_TIERS, type ArenaLobby, type Tier } from '@/integrations/perps-arena/protocol';
-import { colors, dp, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, dp, layout, light, radii, spacing, typography } from '@/theme/tokens';
+
+import { StakeTile } from './StakeTile';
+
+const HEADING_ICON = dp(28);
+const ROOM_ICON = dp(40);
 
 type Props = {
   waiting: ArenaLobby['waiting'] | null;
@@ -29,39 +34,26 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
   return (
     <>
       <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.title}>Quick match</Text>
-        <Text style={styles.detail}>Choose one or more stakes in USDC.</Text>
+        <View style={styles.heading}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Icon3D name="bolt" size={HEADING_ICON} />
+          </View>
+          <Text accessibilityRole="header" style={styles.title}>Quick match</Text>
+        </View>
+        <Text style={styles.detail}>Choose one or more stakes.</Text>
         <View style={styles.grid}>
-          {ARENA_TIERS.map((tier) => {
-            const checked = selected.includes(tier);
-            const count = waiting?.[tier];
-            const activity = count === undefined ? (offline ? 'Unavailable' : 'Checking…') : `${count} waiting`;
-            return (
-              <Pressable
-                key={tier}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked, disabled: busy }}
-                accessibilityLabel={`${tier} USDC, ${activity}`}
-                disabled={busy}
-                onPress={() => toggle(tier)}
-                style={({ pressed }) => [styles.choice, (checked || pressed) && styles.tinted]}
-              >
-                {({ pressed }) => (
-                  <>
-                    <View style={styles.figures}>
-                      <Text style={[styles.stake, (checked || pressed) && styles.on]}>{tier} USDC</Text>
-                      <Text style={styles.count}>{activity}</Text>
-                    </View>
-                    {checked && (
-                      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                        <Icon3D name="bolt" size={dp(24)} />
-                      </View>
-                    )}
-                  </>
-                )}
-              </Pressable>
-            );
-          })}
+          {ARENA_TIERS.map((tier, index) => (
+            <StakeTile
+              checked={selected.includes(tier)}
+              count={waiting?.[tier]}
+              disabled={busy}
+              index={index}
+              key={tier}
+              offline={offline}
+              onPress={() => toggle(tier)}
+              tier={tier}
+            />
+          ))}
         </View>
         {invalid || error ? (
           <Text accessibilityRole="alert" style={styles.error}>{invalid ? 'Choose a stake to search.' : error}</Text>
@@ -78,8 +70,15 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
         />
       </View>
       <View style={styles.room}>
-        <Text accessibilityRole="header" style={styles.title}>Private room</Text>
-        <Text style={styles.detail}>Invite a friend. Set a stake from 1 USDC.</Text>
+        <View style={styles.roomHead}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Icon3D name="door" size={ROOM_ICON} />
+          </View>
+          <View style={styles.roomCopy}>
+            <Text accessibilityRole="header" style={styles.title}>Private room</Text>
+            <Text style={styles.detail}>Invite a friend. Set a stake from 1 USDC.</Text>
+          </View>
+        </View>
         <View style={styles.buttons}>
           <ChunkyButton
             accessibilityHint="Set the room stake and get an invite code"
@@ -107,26 +106,19 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
 
 const styles = StyleSheet.create({
   section: { gap: spacing.xs },
-  title: { ...typography.cardTitle, color: light.text },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  title: { ...typography.cardTitle, flexShrink: 1, color: light.text },
   detail: { ...typography.bodyCompact, color: colors.textSecondary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs },
-  choice: {
-    flexBasis: '45%', flexGrow: 1, minHeight: layout.minTouchTarget,
-    flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
-    borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.sheet,
-    padding: spacing.md,
-  },
-  tinted: { backgroundColor: light.chipPressedFill },
-  figures: { flex: 1, minWidth: 0, gap: spacing.xxs },
-  stake: { ...interfaceType.figureLead, color: light.text },
-  on: { color: light.link },
-  count: { ...interfaceType.figureCaption, color: colors.textSecondary },
   action: { marginTop: spacing.xs },
+  // A white card on the page; its pill buttons are centred on its width, so they take no corner radius.
   room: {
-    backgroundColor: light.sheet, gap: spacing.xs, padding: spacing.md,
+    backgroundColor: light.sheet, gap: spacing.md, padding: spacing.md,
     borderRadius: radii.panel, borderCurve: 'continuous',
   },
-  buttons: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs },
+  roomHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  roomCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
+  buttons: { flexDirection: 'row', gap: spacing.xs },
   half: { flex: 1, minHeight: layout.minTouchTarget },
   error: { ...typography.bodyCompact, color: colors.negative },
 });
