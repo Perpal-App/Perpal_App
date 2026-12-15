@@ -4,9 +4,11 @@ import { readAppConfig } from '@/config/appConfig';
 import { GatewayError, postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 
 import { ARENA_OPERATION, ARENA_PATH, parseArenaLobby, type ArenaNetwork, type ArenaRequest } from './protocol';
+import type { Approval, Participant } from './funds';
 
 export async function requestArena(
   signer: GatewayRequestSigner, action: ArenaRequest, signal: AbortSignal, network?: ArenaNetwork,
+  person?: Participant, proof?: Approval,
 ) {
   const config = readAppConfig();
   if (!config.ok) throw new GatewayError('Arena unavailable.', 503, 'arena_unavailable');
@@ -14,7 +16,8 @@ export async function requestArena(
   const body = action.action === 'status' ? action : { ...action, network };
   const key = body.action === 'status' ? null : randomUUID();
   const request = () => postSignedGatewayRequest<unknown>({
-    body, signer, signal, cluster: config.value.cluster, operation: ARENA_OPERATION,
+    body: { ...body, ...(person ? { person } : {}), ...(proof ? { proof } : {}) },
+    signer, signal, cluster: config.value.cluster, operation: ARENA_OPERATION,
     url: new URL(ARENA_PATH, config.value.api.origin).toString(),
     ...(key === null ? {} : { idempotencyKey: key }),
     timeoutMs: action.action === 'move' || action.action === 'status' ? 2_000 : 5_000,
@@ -35,6 +38,11 @@ export async function requestArena(
 export function arenaMessage(error: unknown): string {
   if (error instanceof GatewayError) {
     switch (error.code) {
+      case 'arena_rpc': return 'Devnet is unavailable. Check your connection and try again.';
+      case 'arena_sol': return 'You need more devnet SOL to cover the temporary reserve.';
+      case 'arena_usdc': return 'You need more devnet USDC for this stake.';
+      case 'arena_simulation': return 'Funding simulation failed. Both wallets need devnet SOL and USDC.';
+      case 'arena_cancelled': return 'Wallet approval stopped. No stake was submitted by this device.';
       case 'arena_room_unavailable': return 'That room is full or expired. Check the code.';
       case 'arena_changed': return 'The stake changed. Check the latest terms.';
       case 'arena_network_changed': return 'Arena switched networks. Review the match again.';

@@ -10,6 +10,11 @@ use ephemeral_rollups_sdk::{
 
 include!(concat!(env!("OUT_DIR"), "/network.rs"));
 
+mod score;
+mod escrow;
+use score::*;
+use escrow::*;
+
 const SESSION: &[u8] = b"arena-v1";
 const PERMISSIONS: Pubkey = pubkey!("ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1");
 const MAGIC: Pubkey = pubkey!("Magic11111111111111111111111111111111111111");
@@ -19,6 +24,38 @@ const VAULT: Pubkey = pubkey!("MagicVau1t999999999999999999999999999999999");
 #[program]
 pub mod perps_arena {
     use super::*;
+
+    pub fn lock_stakes(ctx: Context<Fund>, round: [u8; 16], amount: u64, expires: i64, keys: [Pubkey; 2]) -> Result<()> {
+        escrow::fund(ctx, round, amount, expires, keys)
+    }
+
+    pub fn delegate_game(ctx: Context<DelegateBoard>) -> Result<()> {
+        escrow::delegate_board(ctx)
+    }
+
+    pub fn open_round(ctx: Context<PrivateBoard>) -> Result<()> {
+        score::open(ctx)
+    }
+
+    pub fn tick(ctx: Context<Step>, tick: u8, slot: u64, price: u64, observed: i64) -> Result<()> {
+        let board = &mut ctx.accounts.board;
+        board.check_private(&ctx.accounts.permission, board.key())?;
+        board.step(tick, slot, price, observed)
+    }
+
+    pub fn play(ctx: Context<Input>, tick: u8, sequence: u8, action: u8) -> Result<()> {
+        let board = &mut ctx.accounts.board;
+        board.check_private(&ctx.accounts.permission, board.key())?;
+        board.act(ctx.accounts.player.key(), tick, sequence, action)
+    }
+
+    pub fn commit_round(ctx: Context<PrivateBoard>) -> Result<()> {
+        score::finish(ctx)
+    }
+
+    pub fn payout(ctx: Context<Settle>) -> Result<()> {
+        escrow::settle(ctx)
+    }
 
     pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
         ctx.accounts.session.recorder = ctx.accounts.recorder.key();
@@ -148,4 +185,5 @@ pub enum ArenaError {
     AlreadyPrivate,
     PermissionRequired,
     Conflict,
+    Stale,
 }

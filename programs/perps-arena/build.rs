@@ -9,6 +9,13 @@ fn main() {
     };
     let program = value("ARENA_PROGRAM_ID");
     let tee = value("ARENA_TEE_VALIDATOR");
+    let usdc = value("ARENA_USDC");
+    let recorder = value("ARENA_RECORDER");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("network.rs");
-    fs::write(out, format!(r#"declare_id!("{program}"); const TEE: Pubkey = pubkey!("{tee}");"#)).unwrap();
+    fs::write(out, format!(r#"
+        declare_id!("{program}");
+        const TEE: Pubkey = pubkey!("{tee}");
+        const USDC: Pubkey = pubkey!("{usdc}");
+        const RECORDER: Pubkey = pubkey!("{recorder}");
+    "#)).unwrap();
 }

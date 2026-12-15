@@ -25,7 +25,7 @@ export function PerpsArenaScreen() {
 
 function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const gutter = useContentGutter();
-  const { lobby, busy, offline, error, refresh, send } = useArenaLobby(session.signer);
+  const { lobby, busy, offline, error, refresh, send } = useArenaLobby(session);
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
   const seat = lobby?.seat;
@@ -48,7 +48,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
         {seat?.phase !== 'game' && <MatchRules />}
         {lobby && (
           <Text style={styles.detail}>
-            {lobby.network === 'devnet' ? 'Devnet' : 'Mainnet'} · Paper match · No funds move
+            {lobby.network === 'devnet' ? 'Devnet · Test USDC and SOL only' : 'Mainnet · Paper match'}
           </Text>
         )}
         {session.signer === null ? (
@@ -72,7 +72,8 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
           />
         ) : seat && seat.phase !== 'game' ? (
           <Reservation
-            busy={busy}
+            now={lobby.now}
+            busy={busy || offline}
             error={error}
             key={seat.id}
             seat={seat}
@@ -125,7 +126,7 @@ const MatchRules = memo(function MatchRules() {
           <Icon3D name="crown" size={dp(72)} />
         </View>
       </View>
-      <Text style={styles.detail}>3 entries · 50× paper leverage · Moves fill on the next mark</Text>
+      <Text style={styles.detail}>3 entries · 50× paper leverage · Moves fill on the first mark after acceptance</Text>
     </View>
   );
 });

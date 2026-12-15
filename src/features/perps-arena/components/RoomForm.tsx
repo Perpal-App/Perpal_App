@@ -75,7 +75,7 @@ export function RoomForm({ task, busy, error, onSubmit }: {
           </Text>
         </CardField>
       )}
-      <Text style={styles.note}>Paper match · No USDC will move.</Text>
+      <Text style={styles.note}>Both players approve the same stake before any transfer.</Text>
       {issue || error ? <Text accessibilityRole="alert" style={styles.error}>{issue ?? error}</Text> : null}
       <ChunkyButton
         label={task.mode === 'join' ? 'Join room' : task.mode === 'create' ? 'Create room' : 'Propose stake'}

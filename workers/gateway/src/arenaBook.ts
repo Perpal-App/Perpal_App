@@ -4,22 +4,25 @@ import {
 } from '../../../src/integrations/perps-arena/protocol';
 import { advance, newRound, play, viewRound, type Mark, type Round } from './arenaRound';
 import type { ArenaJournal } from './arenaPer';
+import type { ArenaDeals } from './arenaDeals';
+import type { Approval, Participant } from '../../../src/integrations/perps-arena/funds';
 
 const QUEUE_LEASE = 20_000;
 const INVITE_LIFETIME = 5 * 60_000;
 const REVIEW_LIFETIME = 2 * 60_000;
 const REPLAY_LIFETIME = 10 * 60_000;
 
-type Room = {
+export type Room = {
   id: string; host: string; guest: string | null; code: string | null; stake: string | null;
   expires: number; revision: number; host_ok: number; guest_ok: number;
 };
-type Rejection = 'arena_busy' | 'arena_expired' | 'arena_room_unavailable' | 'arena_changed'
+export type Rejection = 'arena_busy' | 'arena_expired' | 'arena_room_unavailable' | 'arena_changed'
   | 'arena_move_rejected' | 'arena_round_changed' | 'arena_recording_busy'
   | 'idempotency_conflict';
 type Result = ArenaLobby | { error: Rejection };
 export type ArenaCall = {
   owner: string; request: ArenaRequest; key: string; bodyHash: string;
+  person?: Participant; proof?: Approval;
 };
 
 function inviteCode(): string {
@@ -32,6 +35,7 @@ export class ArenaBook {
   constructor(
     private readonly sql: SqlStorage, private readonly network: ArenaNetwork,
     private readonly journal?: ArenaJournal,
+    private readonly deals?: ArenaDeals,
   ) {
     sql.exec(`
       CREATE TABLE IF NOT EXISTS rooms (
@@ -85,6 +89,10 @@ export class ArenaBook {
   }
 
   prune(now: number): number | null {
+    if (this.deals) this.sql.exec(`
+      DELETE FROM identities WHERE seen < ? AND NOT EXISTS (
+        SELECT 1 FROM rooms WHERE host = identities.actor OR guest = identities.actor
+      )`, now - REPLAY_LIFETIME);
     this.sql.exec('DELETE FROM rooms WHERE expires <= ?', now);
     this.sql.exec('DELETE FROM receipts WHERE expires <= ?', now);
     return this.sql.exec<{ next: number | null }>(`
@@ -96,6 +104,7 @@ export class ArenaBook {
 
   execute(call: ArenaCall, now: number): Result {
     const { key, owner, bodyHash, request } = call;
+    if (this.deals && !this.deals.register(call, now)) return { error: 'arena_changed' };
     this.tick(now);
     if (request.action === 'status') return this.snapshot(owner, now);
     this.prune(now);
@@ -104,7 +113,7 @@ export class ArenaBook {
     ).toArray()[0];
     if (replay) return replay.hash === bodyHash ? JSON.parse(replay.result) as Result : { error: 'idempotency_conflict' };
 
-    const error = this.change(owner, request, now);
+    const error = this.change(owner, request, now, call.proof);
     const result = error ? { error } : this.snapshot(owner, now);
     this.sql.exec('INSERT INTO receipts VALUES (?,?,?,?,?)',
       owner, key, bodyHash, JSON.stringify(result), now + REPLAY_LIFETIME);
@@ -117,10 +126,16 @@ export class ArenaBook {
     ).toArray()[0];
   }
 
-  private change(owner: string, req: Exclude<ArenaRequest, { action: 'status' }>, now: number): Rejection | null {
+  private change(owner: string, req: Exclude<ArenaRequest, { action: 'status' }>, now: number, proof?: Approval): Rejection | null {
     const current = this.room(owner, now);
     if ('id' in req) {
       if (!current || current.id !== req.id) return 'arena_expired';
+      if (this.deals && current.guest) {
+        const deal = this.deals.read(current.id);
+        if (!deal) return 'arena_expired';
+        return this.deals.change(current, deal, current.host === owner ? 0 : 1, req, now, proof);
+      }
+      if (req.action === 'fund' || req.action === 'dismiss' || req.action === 'retry') return 'arena_changed';
       const round = this.round(current.id);
       const host = current.host === owner;
       if ((req.action === 'ready' || req.action === 'rematch') && this.journal && !this.journal.canStart()) {
@@ -181,7 +196,9 @@ export class ArenaBook {
       const invite = this.sql.exec<Room>(
         'SELECT * FROM rooms WHERE code = ? AND guest IS NULL', req.code,
       ).toArray()[0];
-      if (!invite || !invite.stake) return 'arena_room_unavailable';
+      if (!invite || !invite.stake || (this.deals && !this.deals.canPair(invite.host, owner))) {
+        return 'arena_room_unavailable';
+      }
       this.pair(invite.id, owner, invite.stake, now);
       return null;
     }
@@ -192,11 +209,11 @@ export class ArenaBook {
     }
 
     const placeholders = req.stakes.map(() => '?').join(',');
-    const other = this.sql.exec<{ id: string; tier: Tier }>(`
-      SELECT r.id, q.tier FROM rooms r JOIN queue q ON q.room = r.id
+    const other = this.sql.exec<{ id: string; tier: Tier; host: string }>(`
+      SELECT r.id, q.tier, r.host FROM rooms r JOIN queue q ON q.room = r.id
       WHERE q.tier IN (${placeholders}) AND r.host != ? AND r.guest IS NULL AND r.code IS NULL
-      ORDER BY r.created, r.rowid, length(q.tier), q.tier LIMIT 1
-    `, ...req.stakes, owner).toArray()[0];
+      ORDER BY r.created, r.rowid, length(q.tier), q.tier LIMIT 12
+    `, ...req.stakes, owner).toArray().find(r => !this.deals || this.deals.canPair(r.host, owner));
     if (other) {
       this.pair(other.id, owner, other.tier, now);
     } else {
@@ -208,6 +225,10 @@ export class ArenaBook {
   }
 
   private pair(id: string, guest: string, stake: string, now: number) {
+    if (this.deals) {
+      const { host } = this.sql.exec<{ host: string }>('SELECT host FROM rooms WHERE id = ?', id).one();
+      this.deals.create(id, stake, 0, host, guest);
+    }
     this.sql.exec('DELETE FROM queue WHERE room = ?', id);
     this.sql.exec('UPDATE rooms SET guest = ?, stake = ?, expires = ? WHERE id = ?',
       guest, stake, now + REVIEW_LIFETIME, id);
@@ -228,6 +249,8 @@ export class ArenaBook {
     const { id, code, stake, expires: expiresAt, revision } = room;
     if (room.guest && stake) {
       const host = room.host === owner;
+      const deal = this.deals?.read(id);
+      if (deal && this.deals) return this.deals.view(deal, room, host ? 0 : 1);
       const round = this.round(id);
       if (round) return {
         phase: 'game', id, stake, expiresAt, game: viewRound(round, host ? 'host' : 'guest'),

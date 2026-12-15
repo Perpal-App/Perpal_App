@@ -1,0 +1,162 @@
+import { base64 } from '@scure/base';
+import { PublicKey } from '@solana/web3.js';
+import { Buffer } from 'buffer';
+
+import { accounts, actionTx, controlIx, profile, tickIx } from '../../../src/integrations/perps-arena/instructions';
+import { OPENING_EQUITY, RESULT_WINDOW_MS } from '../../../src/integrations/perps-arena/game';
+import { ArenaChain, ChainDelay, readBoard, type Score } from './arenaChain';
+import { ArenaDeals, type Deal } from './arenaDeals';
+import { ArenaPayout } from './arenaPayout';
+
+const safetyWindow = 180_000;
+const unscored = () => ({
+  equity: OPENING_EQUITY, entry: null, side: null, sequence: 0, entries: 0, pending: null,
+});
+
+export class ArenaDriver {
+  private readonly payouts: ArenaPayout;
+  private recent: { at: number; hash: string } | null = null;
+  private gettingHash: Promise<string> | null = null;
+
+  constructor(private readonly deals: ArenaDeals, private readonly chain: ArenaChain) {
+    this.payouts = new ArenaPayout(deals, chain);
+  }
+
+  private async hash() {
+    if (this.recent && Date.now() - this.recent.at < 4_000) return this.recent.hash;
+    this.gettingHash ??= this.chain.latest(true).then(b => {
+      this.recent = { at: Date.now(), hash: b.blockhash };
+      return b.blockhash;
+    }).finally(() => { this.gettingHash = null; });
+    return this.gettingHash;
+  }
+
+  async run(d: Deal) {
+    const change = (fn: (state: Deal) => void) => this.deals.update(d.id, d.revision, fn);
+    const now = Date.now();
+    change(live => { live.retry = now + (d.phase === 'preparing' ? 8_000 : d.phase === 'playing' ? 260 : 900); });
+    try {
+      switch (d.phase) {
+        case 'preparing': await this.payouts.quote(d); break;
+        case 'review':
+          if (d.quote && now >= d.quote.expires * 1_000) this.payouts.fail(d);
+          break;
+        case 'broadcast': await this.payouts.broadcast(d); break;
+        case 'playing':
+        case 'delegating':
+        case 'result': await this.progress(d, now); break;
+        case 'settling': await this.payouts.settle(d); break;
+        case 'refresh': await this.payouts.refresh(d); break;
+      }
+      change(live => {
+        live.failures = 0;
+        if (live.issue?.startsWith('Connection')) live.issue = null;
+      });
+    } catch (error) {
+      change(live => {
+        live.failures = Math.min(6, live.failures + 1);
+        const quick = live.phase === 'playing' || live.phase === 'delegating';
+        live.retry = Date.now() + Math.min(quick ? 850 : 12_000, 160 * 2 ** live.failures) + Math.random() * 100;
+        if (live.failures > 1) {
+          const step = error instanceof ChainDelay ? error.stage : live.phase;
+          live.issue = 'Connection delayed (' + step + '). Retrying from the last confirmed state.';
+        }
+      });
+    }
+  }
+
+  private setScore(d: Deal, score: Score, returned: boolean, hash: string | null) {
+    this.deals.update(d.id, d.revision, live => {
+      if (live.score && live.score.prices.length > score.prices.length && !returned) return;
+      live.score = score;
+      live.returned = returned;
+      live.blockhash = hash;
+      live.issue = null;
+      if (score.outcome) {
+        if (!live.until) live.until = score.ended + RESULT_WINDOW_MS;
+        live.phase = returned && Date.now() >= live.until ? 'settling' : 'result';
+        live.inputs = [null,null];
+        live.retry = returned ? Math.max(Date.now(), live.until) : Date.now() + 750;
+      } else {
+        live.phase = 'playing';
+        for (const i of [0,1]) {
+          const action = live.inputs[i];
+          if (!action || action.move === 'forfeit') continue;
+          if (score.players[i]!.sequence > action.sequence) live.inputs[i] = null;
+          else if (score.prices.length - 1 > action.tick) {
+            live.inputs[i] = null;
+            live.issue = 'The move missed its tick. Check your position.';
+          }
+        }
+      }
+    });
+  }
+
+  private async progress(d: Deal, now: number) {
+    const board = accounts(d.id).board;
+    if (d.returned) {
+      this.deals.update(d.id, d.revision, live => {
+        if (now >= live.until) live.phase = 'settling';
+        live.retry = live.until;
+      });
+      return;
+    }
+    // Check base ownership even when the PER is unavailable or its access token expired.
+    if (d.phase === 'result' || now > d.funded + 65_000) {
+      const { value: [base] } = await this.chain.read(false, [board]);
+      if (!base) return this.payouts.recover(d);
+      if (base?.owner === profile.program) {
+        const score = readBoard(d.id, base, d.quote!, d.funded);
+        if (score.outcome) {
+          this.setScore(d, score, true, null);
+          return;
+        }
+      }
+      if (now >= d.funded + safetyWindow && base?.owner === profile.protocol.delegation) {
+        const returned: Score = {
+          start: 0, ended: now - RESULT_WINDOW_MS, outcome: 4, reason: 3,
+          prices: [], slot: 0, players: [unscored(),unscored()],
+        };
+        this.setScore(d, returned, true, null);
+        return;
+      }
+    }
+    const [snapshot, hash] = await Promise.all([this.chain.read(true, [board]), this.hash()]);
+    const er = snapshot.value[0];
+    if (!er || er.owner !== profile.program) return;
+    const score = readBoard(d.id, er, d.quote!, d.funded);
+    if (!score.start && !score.outcome) {
+      await this.chain.send(true, this.chain.tx(controlIx(d.id,'open_round'), hash));
+      return;
+    }
+    this.setScore(d, score, false, hash);
+    const state = this.deals.read(d.id);
+    if (!state) return;
+    const next = score.prices.length;
+    const due = score.start + next * 1_000;
+    if (score.outcome || now > due + 5_000) {
+      await this.chain.send(true, this.chain.tx(controlIx(d.id,'commit_round'), hash));
+      return;
+    }
+    for (const i of [0,1] as const) {
+      const action = state.inputs[i];
+      if (!action || (action.move !== 'forfeit' &&
+          (action.sequence !== score.players[i]!.sequence || action.tick !== next - 1))) continue;
+      const key = state.pair[i].key;
+      const tx = actionTx(d.id, key, action.blockhash, action.tick, action.sequence, action.move);
+      tx.addSignature(new PublicKey(key), Buffer.from(base64.decode(action.signature)));
+      try {
+        await this.chain.send(true, this.chain.sign(tx));
+      } catch {
+        // Resolve ambiguous submissions via the next authenticated board read.
+        // Never let a late user packet block the shared price clock.
+        this.recent = null;
+      }
+      if (action.move === 'forfeit') return;
+    }
+    const mark = state.marks[next];
+    if (mark && now >= due) {
+      await this.chain.send(true, this.chain.tx(tickIx(d.id, next, mark), hash));
+    }
+  }
+}

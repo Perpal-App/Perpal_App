@@ -20,6 +20,7 @@ custom-panic = []
 
 [dependencies]
 anchor-lang = "=1.2.2"
+spl-token-interface = "=2.0.0"
 ephemeral-rollups-sdk = { version = "=0.18.2", features = ["anchor", "access-control"] }
 
 [profile.release]

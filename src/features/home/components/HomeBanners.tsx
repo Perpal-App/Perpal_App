@@ -8,7 +8,7 @@ import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { HOME_BANNERS, liveBanners, type HomeBanner } from '@/features/home/components/bannerContent';
 import { LoopCarousel } from '@/features/home/components/LoopCarousel';
-import { PERPS_ARENA_ROUTE } from '@/features/perps-arena/public';
+import { PERPS_ARENA_ROUTE, useArenaActivity } from '@/features/perps-arena/public';
 import { showAppToast } from '@/storage/appToast';
 import type { MarketBriefing } from '@/integrations/market-data/marketBriefing';
 import { light, radii, spacing, typography } from '@/theme/tokens';
@@ -48,7 +48,12 @@ export const HomeBanners = memo(function HomeBanners({ briefing, gutter }: {
   // On a narrow phone the object gives up room before the headline does.
   const art = width < ART_COMPACT_BELOW ? ICON_COMPACT : ICON;
   // Rebuilt only when the briefing changes (its countdown is the briefing's age, at most a few minutes).
-  const items = useMemo(() => [...HOME_BANNERS, ...liveBanners(briefing, Date.now())], [briefing]);
+  const arena = useArenaActivity();
+  const items = useMemo(() => [
+    ...HOME_BANNERS.map(item => item.action === 'perps-arena' && arena
+      ? { ...item, status: 'Devnet', body: arena } : item),
+    ...liveBanners(briefing, Date.now()),
+  ], [arena, briefing]);
   return (
     <LoopCarousel
       accessibilityLabel="Highlights"

@@ -7,6 +7,7 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { showAppToast } from '@/storage/appToast';
 import { colors, dp, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
+import { StakeApproval } from './StakeApproval';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
 
@@ -18,8 +19,9 @@ function agreement(seat: Paired): string {
   return 'The countdown starts when both players are ready.';
 }
 
-export function Reservation({ seat, busy, error, onAction, onCounter }: {
+export function Reservation({ seat, busy, error, now, onAction, onCounter }: {
   seat: Exclude<ArenaSeat, { phase: 'game' }>;
+  now: number;
   busy: boolean;
   error: string | null;
   onAction: (action: ArenaAction) => void;
@@ -63,12 +65,14 @@ export function Reservation({ seat, busy, error, onAction, onCounter }: {
       ) : (
         <>
           <View style={styles.facts}>
-            <Text style={styles.note}>Paper stake per player</Text>
+            <Text style={styles.note}>{seat.funding ? 'Devnet stake per player' : 'Paper stake per player'}</Text>
             <Text style={styles.value} selectable>{seat.stake} USDC</Text>
-            <Text style={styles.pot}>Paper pot · {arenaPot(seat.stake)} USDC</Text>
+            <Text style={styles.pot}>Winner receives {arenaPot(seat.stake)} USDC</Text>
           </View>
-          <Text accessibilityLiveRegion="polite" style={styles.note}>{agreement(seat)}</Text>
-          {!seat.agreed && (
+          {seat.funding
+            ? <StakeApproval seat={seat} now={now} busy={busy} onAction={onAction} />
+            : <Text accessibilityLiveRegion="polite" style={styles.note}>{agreement(seat)}</Text>}
+          {!seat.funding && !seat.agreed && (
             <ChunkyButton
               accessibilityHint="Start a paper match once both players agree. No funds move."
               label="Ready to play"

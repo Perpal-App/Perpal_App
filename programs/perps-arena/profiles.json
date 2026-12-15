@@ -1,12 +1,27 @@
 {
   "devnet": {
+    "protocol": {
+      "token": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "associated": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "delegation": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh",
+      "permission": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1",
+      "magic": "Magic11111111111111111111111111111111111111",
+      "context": "MagicContext1111111111111111111111111111111",
+      "vault": "MagicVau1t999999999999999999999999999999999"
+    },
+    "usdc": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "recorder": "7QjJZbBs3DUxmWmgw8z4SGkszXdpPeXZZNyiZ5WpPBhn",
     "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
     "rpc": "https://api.devnet.solana.com",
+    "workerRpc": "https://devnet.helius-rpc.com",
+    "alchemyRpc": "https://solana-devnet.g.alchemy.com/v2/",
     "program": "4WPJdo2NoEQhctQarzJkN5cz1pXoP3pzNKZTTQVCjskH",
     "tee": "https://devnet-tee.magicblock.app",
     "validator": "MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo"
   },
   "mainnet": {
+    "usdc": null,
+    "recorder": null,
     "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
     "rpc": "https://api.mainnet-beta.solana.com",
     "program": null,

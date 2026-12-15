@@ -1,4 +1,5 @@
 import { isGameView, isMove, ROUND_SECONDS, type GameView, type RoundRequest } from './game';
+import { approval, isFunding, type Funding, type FundingAction } from './funds';
 
 export type ArenaNetwork = 'devnet' | 'mainnet';
 export function isArenaNetwork(value: unknown): value is ArenaNetwork {
@@ -21,9 +22,10 @@ export type ArenaRequest =
   | { action: 'leave' | 'renew'; id: string }
   | { action: 'counter'; id: string; revision: number; stake: string }
   | { action: 'ready'; id: string; revision: number }
+  | FundingAction
   | RoundRequest;
 
-type Reservation = { id: string; expiresAt: number };
+type Reservation = { id: string; expiresAt: number; funding?: Funding };
 export type ArenaSeat = Reservation & (
   | { phase: 'searching'; stakes: Tier[] }
   | { phase: 'inviting'; code: string; stake: string }
@@ -100,6 +102,10 @@ export function parseArenaRequest(value: unknown): ArenaRequest | null {
   const stake = arenaStake(data.stake);
   if (action === 'create' && fields === 2 && stake) return { action, stake };
   if (!isArenaId(id)) return null;
+  if ((action === 'dismiss' || action === 'retry') && fields === 2) return { action, id };
+  if (action === 'fund' && fields === 4 && natural(revision) && approval(data.approval)) {
+    return { action, id, revision, approval: data.approval };
+  }
   if ((action === 'leave' || action === 'renew') && fields === 2) return { action, id };
   if ((action === 'forfeit' || action === 'rematch' || action === 'finish') && fields === 2) return { action, id };
   if (action === 'move' && fields === 5 && isMove(data.move) && natural(data.sequence) &&
@@ -144,6 +150,11 @@ export function parseArenaLobby(value: unknown): ArenaLobby | null {
     waiting[tier] = count;
   }
   const seat = parseSeat(data.seat, data.now);
+  const funding = object(data.seat)?.funding;
+  if (funding !== undefined) {
+    if (!seat || !isFunding(funding) || data.network !== 'devnet') return null;
+    seat.funding = funding;
+  }
   if (!seat && data.seat !== null) return null;
   return { now: data.now, network: data.network, waiting, seat };
 }

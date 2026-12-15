@@ -7,7 +7,8 @@ const profiles = JSON.parse(await readFile(new URL('./profiles.json', import.met
 const [network, output] = process.argv.slice(2);
 const profile = profiles[network];
 const root = fileURLToPath(new URL('./', import.meta.url));
-if (!profile?.program || !isAbsolute(output ?? '') || resolve(output).startsWith(root)) {
+if (!profile?.program || !profile.usdc || !profile.recorder ||
+    !isAbsolute(output ?? '') || resolve(output).startsWith(root)) {
   throw new Error('Choose a configured network and a private output directory outside the checkout.');
 }
 const compiler = process.env.CARGO_BUILD_SBF || 'cargo-build-sbf';
@@ -16,6 +17,7 @@ const result = spawnSync(compiler, [
 ], {
   cwd: root, stdio: 'inherit', env: {
     ...process.env, ARENA_PROGRAM_ID: profile.program, ARENA_TEE_VALIDATOR: profile.validator,
+    ARENA_USDC: profile.usdc, ARENA_RECORDER: profile.recorder,
   },
 });
 if (result.error) throw result.error;

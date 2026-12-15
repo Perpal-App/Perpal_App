@@ -122,18 +122,21 @@ export function createWalletLegacyTransactionAuthority(input: {
 /**
  * Wallet signer for a two-authority transaction.
  *
- * Unlike the ordinary legacy adapter, this intentionally accepts exactly two required signer slots:
- * the wallet first as fee payer and the designated co-signer second. The wallet can fill only its own slot.
+ * Accepts exactly two required signers. The wallet pays by default. An Arena guest
+ * explicitly selects slot one and checks the designated host as fee payer.
  */
 export function createWalletMultiAuthorityLegacySigner(input: {
   readonly address: string;
   readonly coSignerAddress: string;
+  readonly signingSlot?: 0 | 1;
   readonly provider: LegacyWalletProvider;
   readonly externalWallet?: true;
   readonly supportsLighthouseGuards?: true;
 }): PublicMultiAuthorityLegacySigner {
   const publicKey = new PublicKey(input.address);
   const coSigner = new PublicKey(input.coSignerAddress);
+  const slot = input.signingSlot ?? 0;
+  const payer = slot === 0 ? publicKey : coSigner;
   const publicKeyBytes = publicKey.toBytes();
 
   return {
@@ -142,10 +145,11 @@ export function createWalletMultiAuthorityLegacySigner(input: {
     ...(input.supportsLighthouseGuards === true ? { supportsLighthouseGuards: true } : {}),
     signTransaction: async (transaction, allowGuards, approval) => {
       const message = transaction.serializeMessage();
-      const [publicSlot, coSignerSlot] = transaction.signatures;
+      const publicSlot = transaction.signatures[slot];
+      const coSignerSlot = transaction.signatures[1 - slot];
       if (
         transaction.signatures.length !== 2 ||
-        !transaction.feePayer?.equals(publicKey) ||
+        !transaction.feePayer?.equals(payer) ||
         !publicSlot?.publicKey.equals(publicKey) ||
         !coSignerSlot?.publicKey.equals(coSigner) ||
         transaction.signatures.some((entry) => entry.signature !== null)
@@ -159,11 +163,12 @@ export function createWalletMultiAuthorityLegacySigner(input: {
       });
       const returned = signedTransaction.compileMessage();
       assertReviewedWalletMessage(message, returned, allowGuards && input.supportsLighthouseGuards, true);
-      const [signedPublic, signedCoSigner] = signedTransaction.signatures;
+      const signedPublic = signedTransaction.signatures[slot];
+      const signedCoSigner = signedTransaction.signatures[1 - slot];
       const signature = signedPublic?.signature;
       if (
         signedTransaction.signatures.length !== 2 ||
-        !signedTransaction.feePayer?.equals(publicKey) ||
+        !signedTransaction.feePayer?.equals(payer) ||
         !signedPublic?.publicKey.equals(publicKey) ||
         !signedCoSigner?.publicKey.equals(coSigner) ||
         signedCoSigner.signature !== null ||
