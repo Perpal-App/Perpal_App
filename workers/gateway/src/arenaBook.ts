@@ -1,0 +1,172 @@
+import {
+  ARENA_CODE_ALPHABET, ARENA_CODE_LENGTH, ARENA_TIERS,
+  type ArenaLobby, type ArenaRequest, type ArenaSeat, type Tier,
+} from '../../../src/integrations/perps-arena/protocol';
+
+const QUEUE_LEASE = 20_000;
+const INVITE_LIFETIME = 5 * 60_000;
+const REVIEW_LIFETIME = 2 * 60_000;
+const REPLAY_LIFETIME = 10 * 60_000;
+
+type Room = {
+  id: string; host: string; guest: string | null; code: string | null; stake: string | null;
+  expires: number; revision: number; host_ok: number; guest_ok: number;
+};
+type Rejection = 'arena_busy' | 'arena_expired' | 'arena_room_unavailable' | 'arena_changed'
+  | 'idempotency_conflict';
+type Result = ArenaLobby | { error: Rejection };
+export type ArenaCall = {
+  owner: string; request: ArenaRequest; key: string; bodyHash: string;
+};
+
+function inviteCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(ARENA_CODE_LENGTH));
+  return Array.from(bytes, (byte) => ARENA_CODE_ALPHABET[byte % ARENA_CODE_ALPHABET.length]).join('');
+}
+
+/** One transaction per command. All tiers share one book so a multi-tier search can win only one seat. */
+export class ArenaBook {
+  constructor(private readonly sql: SqlStorage) {
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS rooms (
+        id TEXT PRIMARY KEY, host TEXT UNIQUE NOT NULL, guest TEXT UNIQUE, code TEXT UNIQUE,
+        stake TEXT, created INTEGER NOT NULL, expires INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
+        host_ok INTEGER NOT NULL DEFAULT 0, guest_ok INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS room_expiry ON rooms(expires);
+      CREATE TABLE IF NOT EXISTS queue (
+        room TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, tier TEXT NOT NULL,
+        PRIMARY KEY(room, tier)
+      );
+      CREATE INDEX IF NOT EXISTS queue_tier ON queue(tier,room);
+      CREATE TABLE IF NOT EXISTS receipts (
+        owner TEXT NOT NULL, request_id TEXT NOT NULL, hash TEXT NOT NULL, result TEXT NOT NULL,
+        expires INTEGER NOT NULL, PRIMARY KEY(owner,request_id)
+      );
+      CREATE INDEX IF NOT EXISTS receipt_expiry ON receipts(expires);
+    `);
+  }
+
+  prune(now: number): number | null {
+    this.sql.exec('DELETE FROM rooms WHERE expires <= ?', now);
+    this.sql.exec('DELETE FROM receipts WHERE expires <= ?', now);
+    return this.sql.exec<{ next: number | null }>(`
+      SELECT min(expiry) AS next FROM (
+        SELECT min(expires) AS expiry FROM rooms UNION ALL SELECT min(expires) FROM receipts
+      )
+    `).one().next;
+  }
+
+  execute(call: ArenaCall, now: number): Result {
+    const { key, owner, bodyHash, request } = call;
+    if (request.action === 'status') return this.snapshot(owner, now);
+    this.prune(now);
+    const replay = this.sql.exec<{ hash: string; result: string }>(
+      'SELECT hash, result FROM receipts WHERE owner = ? AND request_id = ?', owner, key,
+    ).toArray()[0];
+    if (replay) return replay.hash === bodyHash ? JSON.parse(replay.result) as Result : { error: 'idempotency_conflict' };
+
+    const error = this.change(owner, request, now);
+    const result = error ? { error } : this.snapshot(owner, now);
+    this.sql.exec('INSERT INTO receipts VALUES (?,?,?,?,?)',
+      owner, key, bodyHash, JSON.stringify(result), now + REPLAY_LIFETIME);
+    return result;
+  }
+
+  private room(owner: string, now: number) {
+    return this.sql.exec<Room>(
+      'SELECT * FROM rooms WHERE (host = ? OR guest = ?) AND expires > ?', owner, owner, now,
+    ).toArray()[0];
+  }
+
+  private change(owner: string, req: Exclude<ArenaRequest, { action: 'status' }>, now: number): Rejection | null {
+    const current = this.room(owner, now);
+    if ('id' in req) {
+      if (!current || current.id !== req.id) return 'arena_expired';
+      if (req.action === 'leave') {
+        this.sql.exec('DELETE FROM rooms WHERE id = ?', current.id);
+      } else if (req.action === 'renew') {
+        // A heartbeat arriving after pairing must never turn the match back into a search.
+        if (!current.guest && !current.code) {
+          this.sql.exec('UPDATE rooms SET expires = ? WHERE id = ?', now + QUEUE_LEASE, current.id);
+        }
+      } else if ('revision' in req) {
+        if (!current.guest || current.revision !== req.revision) return 'arena_changed';
+        if (req.action === 'counter') {
+          if (!current.code || req.stake === current.stake) return 'arena_changed';
+          this.sql.exec(`
+            UPDATE rooms SET stake = ?, revision = revision + 1, host_ok = 0, guest_ok = 0 WHERE id = ?
+          `, req.stake, current.id);
+        } else {
+          // Acknowledges proposed terms only. There is no wallet approval or transfer in this operation.
+          this.sql.exec(current.host === owner
+            ? 'UPDATE rooms SET host_ok = 1 WHERE id = ?'
+            : 'UPDATE rooms SET guest_ok = 1 WHERE id = ?', current.id);
+        }
+      }
+      return null;
+    }
+
+    if (current) return 'arena_busy';
+    if (req.action === 'join') {
+      const invite = this.sql.exec<Room>(
+        'SELECT * FROM rooms WHERE code = ? AND guest IS NULL', req.code,
+      ).toArray()[0];
+      if (!invite || !invite.stake) return 'arena_room_unavailable';
+      this.pair(invite.id, owner, invite.stake, now);
+      return null;
+    }
+    if (req.action === 'create') {
+      this.sql.exec('INSERT INTO rooms(id,host,code,stake,created,expires) VALUES (?,?,?,?,?,?)',
+        crypto.randomUUID(), owner, inviteCode(), req.stake, now, now + INVITE_LIFETIME);
+      return null;
+    }
+
+    const placeholders = req.stakes.map(() => '?').join(',');
+    const other = this.sql.exec<{ id: string; tier: Tier }>(`
+      SELECT r.id, q.tier FROM rooms r JOIN queue q ON q.room = r.id
+      WHERE q.tier IN (${placeholders}) AND r.host != ? AND r.guest IS NULL AND r.code IS NULL
+      ORDER BY r.created, r.rowid, length(q.tier), q.tier LIMIT 1
+    `, ...req.stakes, owner).toArray()[0];
+    if (other) {
+      this.pair(other.id, owner, other.tier, now);
+    } else {
+      const id = crypto.randomUUID();
+      this.sql.exec('INSERT INTO rooms(id,host,created,expires) VALUES (?,?,?,?)', id, owner, now, now + QUEUE_LEASE);
+      for (const tier of req.stakes) this.sql.exec('INSERT INTO queue VALUES (?,?)', id, tier);
+    }
+    return null;
+  }
+
+  private pair(id: string, guest: string, stake: string, now: number) {
+    this.sql.exec('DELETE FROM queue WHERE room = ?', id);
+    this.sql.exec('UPDATE rooms SET guest = ?, stake = ?, expires = ? WHERE id = ?',
+      guest, stake, now + REVIEW_LIFETIME, id);
+  }
+
+  private snapshot(owner: string, now: number): ArenaLobby {
+    const counts = this.sql.exec<{ tier: Tier; total: number }>(`
+      SELECT q.tier, count(*) AS total FROM queue q JOIN rooms r ON r.id = q.room
+      WHERE r.expires > ? AND r.host != ? AND r.guest IS NULL GROUP BY q.tier
+    `, now, owner).toArray();
+    const waiting = {} as Record<Tier, number>;
+    for (const tier of ARENA_TIERS) waiting[tier] = counts.find((row) => row.tier === tier)?.total ?? 0;
+    const room = this.room(owner, now);
+    return { now, waiting, seat: room ? this.view(room, owner) : null };
+  }
+
+  private view(room: Room, owner: string): ArenaSeat {
+    const { id, code, stake, expires: expiresAt, revision } = room;
+    if (room.guest && stake) {
+      const host = room.host === owner;
+      return {
+        phase: 'paired', id, expiresAt, stake, revision, mode: code ? 'private' : 'quick',
+        agreed: Boolean(host ? room.host_ok : room.guest_ok),
+        opponentAgreed: Boolean(host ? room.guest_ok : room.host_ok),
+      };
+    }
+    if (code && stake) return { phase: 'inviting', id, expiresAt, code, stake };
+    const choices = this.sql.exec<{ tier: Tier }>('SELECT tier FROM queue WHERE room = ?', id).toArray();
+    return { phase: 'searching', id, expiresAt, stakes: ARENA_TIERS.filter((t) => choices.some((q) => q.tier === t)) };
+  }
+}

@@ -3,6 +3,7 @@ import { base58 } from '@scure/base';
 import type { ProviderEndpoint } from './providerRouter';
 import type { MarketAsset, MarketDataConfig } from './marketData';
 import type { GatewayRequestState } from './requestState';
+import type { PerpsArenaState } from './perpsArenaState';
 import type { PriceAlertsState } from './priceAlertsState';
 
 /**
@@ -48,6 +49,7 @@ export type WorkerEnv = {
 
   // Bindings
   readonly REQUEST_STATE?: DurableObjectNamespace<GatewayRequestState>;
+  readonly PERPS_ARENA?: DurableObjectNamespace<PerpsArenaState>;
   readonly PRICE_ALERTS?: DurableObjectNamespace<PriceAlertsState>;
   readonly RATE_LIMITER?: {
     limit(input: { readonly key: string }): Promise<{ readonly success: boolean }>;
