@@ -3,17 +3,21 @@ import { randomUUID } from 'expo-crypto';
 import { readAppConfig } from '@/config/appConfig';
 import { GatewayError, postSignedGatewayRequest, type GatewayRequestSigner } from '@/integrations/api/gatewayClient';
 
-import { ARENA_OPERATION, ARENA_PATH, parseArenaLobby, type ArenaRequest } from './protocol';
+import { ARENA_OPERATION, ARENA_PATH, parseArenaLobby, type ArenaNetwork, type ArenaRequest } from './protocol';
 
-export async function requestArena(signer: GatewayRequestSigner, body: ArenaRequest, signal: AbortSignal) {
+export async function requestArena(
+  signer: GatewayRequestSigner, action: ArenaRequest, signal: AbortSignal, network?: ArenaNetwork,
+) {
   const config = readAppConfig();
   if (!config.ok) throw new GatewayError('Arena unavailable.', 503, 'arena_unavailable');
+  if (action.action !== 'status' && !network) throw new GatewayError('Refresh Arena.', 409, 'arena_network_changed');
+  const body = action.action === 'status' ? action : { ...action, network };
   const key = body.action === 'status' ? null : randomUUID();
   const request = () => postSignedGatewayRequest<unknown>({
     body, signer, signal, cluster: config.value.cluster, operation: ARENA_OPERATION,
     url: new URL(ARENA_PATH, config.value.api.origin).toString(),
     ...(key === null ? {} : { idempotencyKey: key }),
-    timeoutMs: 5_000,
+    timeoutMs: action.action === 'move' || action.action === 'status' ? 2_000 : 5_000,
   });
 
   const data = await request().catch((cause: unknown) => {
@@ -24,6 +28,7 @@ export async function requestArena(signer: GatewayRequestSigner, body: ArenaRequ
   });
   const lobby = parseArenaLobby(data);
   if (!lobby) throw new GatewayError('Invalid Arena response.', 502, 'arena_invalid_response');
+  if (network && network !== lobby.network) throw new GatewayError('Refresh Arena.', 409, 'arena_network_changed');
   return lobby;
 }
 
@@ -32,6 +37,10 @@ export function arenaMessage(error: unknown): string {
     switch (error.code) {
       case 'arena_room_unavailable': return 'That room is full or expired. Check the code.';
       case 'arena_changed': return 'The stake changed. Check the latest terms.';
+      case 'arena_network_changed': return 'Arena switched networks. Review the match again.';
+      case 'arena_move_rejected': return 'Move missed its tick. Check your position and try again.';
+      case 'arena_round_changed': return 'The round changed. Check the latest result.';
+      case 'arena_recording_busy': return 'MagicBlock is catching up. Try again shortly.';
       case 'arena_expired': return 'This reservation ended. Find another match.';
       case 'arena_busy': return 'You already have a seat. Refresh to see it.';
       case 'arena_invalid': return 'Check the stake or room code.';

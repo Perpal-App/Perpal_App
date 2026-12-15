@@ -1,4 +1,4 @@
-import { isArenaId, parseArenaRequest } from '../../../src/integrations/perps-arena/protocol';
+import { isArenaId, isArenaNetwork, parseArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 import type { WorkerEnv } from './env';
 import { errorResponse, jsonResponse } from './gatewayResponses';
 
@@ -9,20 +9,30 @@ export async function handlePerpsArena(input: {
   const reject = (status: number, code: string, message: string) => ({
     response: errorResponse(status, code, message, input.traceId), outcome: status >= 500 ? 'error' : 'rejected',
   });
-  const request = parseArenaRequest(input.payload);
+  const payload = input.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return reject(400, 'arena_invalid', 'Check the match details.');
+  }
+  const { network, ...body } = payload as Record<string, unknown>;
+  const request = parseArenaRequest(body);
   if (!request) return reject(400, 'arena_invalid', 'Check the match details.');
   if (request.action !== 'status' && !isArenaId(input.key)) {
     return reject(400, 'idempotency_key_required', 'A request key is required.');
   }
   if (input.signal.aborted) return reject(499, 'request_cancelled', 'Request cancelled.');
   const unavailable = () => reject(503, 'arena_unavailable', 'Perps Arena is unavailable.');
-  const { PERPS_ARENA, SOLANA_CLUSTER } = input.env;
-  if (!PERPS_ARENA || SOLANA_CLUSTER !== 'mainnet') return unavailable();
+  const { PERPS_ARENA, PERPS_ARENA_NETWORK: active } = input.env;
+  if (!PERPS_ARENA || !isArenaNetwork(active)) return unavailable();
+  // The signed body pins every mutation to the profile seen during discovery.
+  if (network !== active && (request.action !== 'status' || network !== undefined)) {
+    return reject(409, 'arena_network_changed', 'Refresh to review the current Arena network.');
+  }
   try {
-    const result = await PERPS_ARENA.getByName(SOLANA_CLUSTER).lobby({
+    const result = await PERPS_ARENA.getByName('arena:' + active).lobby({
       owner: input.owner, bodyHash: input.bodyHash, key: input.key ?? '', request,
     });
     if ('error' in result) return reject(409, result.error, 'Refresh the Arena and check the match details.');
+    if (result.network !== active) return unavailable();
     const response = jsonResponse(result);
     response.headers.set('cache-control', 'no-store');
     return { response, outcome: 'ok' };

@@ -1,7 +1,9 @@
 import {
   ARENA_CODE_ALPHABET, ARENA_CODE_LENGTH, ARENA_TIERS,
-  type ArenaLobby, type ArenaRequest, type ArenaSeat, type Tier,
+  type ArenaLobby, type ArenaNetwork, type ArenaRequest, type ArenaSeat, type Tier,
 } from '../../../src/integrations/perps-arena/protocol';
+import { advance, newRound, play, viewRound, type Mark, type Round } from './arenaRound';
+import type { ArenaJournal } from './arenaPer';
 
 const QUEUE_LEASE = 20_000;
 const INVITE_LIFETIME = 5 * 60_000;
@@ -13,6 +15,7 @@ type Room = {
   expires: number; revision: number; host_ok: number; guest_ok: number;
 };
 type Rejection = 'arena_busy' | 'arena_expired' | 'arena_room_unavailable' | 'arena_changed'
+  | 'arena_move_rejected' | 'arena_round_changed' | 'arena_recording_busy'
   | 'idempotency_conflict';
 type Result = ArenaLobby | { error: Rejection };
 export type ArenaCall = {
@@ -26,7 +29,10 @@ function inviteCode(): string {
 
 /** One transaction per command. All tiers share one book so a multi-tier search can win only one seat. */
 export class ArenaBook {
-  constructor(private readonly sql: SqlStorage) {
+  constructor(
+    private readonly sql: SqlStorage, private readonly network: ArenaNetwork,
+    private readonly journal?: ArenaJournal,
+  ) {
     sql.exec(`
       CREATE TABLE IF NOT EXISTS rooms (
         id TEXT PRIMARY KEY, host TEXT UNIQUE NOT NULL, guest TEXT UNIQUE, code TEXT UNIQUE,
@@ -34,6 +40,11 @@ export class ArenaBook {
         host_ok INTEGER NOT NULL DEFAULT 0, guest_ok INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS room_expiry ON rooms(expires);
+      CREATE TABLE IF NOT EXISTS rounds (
+        room TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+        body TEXT NOT NULL, deadline INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS active_deadline ON rounds(deadline);
       CREATE TABLE IF NOT EXISTS queue (
         room TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, tier TEXT NOT NULL,
         PRIMARY KEY(room, tier)
@@ -45,6 +56,32 @@ export class ArenaBook {
       );
       CREATE INDEX IF NOT EXISTS receipt_expiry ON receipts(expires);
     `);
+  }
+
+  private save(id: string, round: Round, record = true) {
+    const body = JSON.stringify(round);
+    this.sql.exec('INSERT OR REPLACE INTO rounds(room, body, deadline) VALUES (?,?,?)',
+      id, body, round.result ? null : round.deadline);
+    if (record && round.recording) this.journal?.append(id, body);
+  }
+
+  private round(id: string): Round | null {
+    const row = this.sql.exec<{ body: string }>('SELECT body FROM rounds WHERE room = ?', id).toArray()[0];
+    return row ? JSON.parse(row.body) as Round : null;
+  }
+
+  nextDeadline() {
+    return this.sql.exec<{ next: number | null }>('SELECT min(deadline) AS next FROM rounds').one().next;
+  }
+
+  tick(now: number, mark?: Mark) {
+    const rows = this.sql.exec<{ room: string; body: string }>(
+      'SELECT room, body FROM rounds WHERE deadline <= ?', mark ? Number.MAX_SAFE_INTEGER : now,
+    ).toArray();
+    for (const row of rows) {
+      const round = JSON.parse(row.body) as Round;
+      if (advance(round, now, mark)) this.save(row.room, round);
+    }
   }
 
   prune(now: number): number | null {
@@ -59,6 +96,7 @@ export class ArenaBook {
 
   execute(call: ArenaCall, now: number): Result {
     const { key, owner, bodyHash, request } = call;
+    this.tick(now);
     if (request.action === 'status') return this.snapshot(owner, now);
     this.prune(now);
     const replay = this.sql.exec<{ hash: string; result: string }>(
@@ -83,6 +121,34 @@ export class ArenaBook {
     const current = this.room(owner, now);
     if ('id' in req) {
       if (!current || current.id !== req.id) return 'arena_expired';
+      const round = this.round(current.id);
+      const host = current.host === owner;
+      if ((req.action === 'ready' || req.action === 'rematch') && this.journal && !this.journal.canStart()) {
+        return 'arena_recording_busy';
+      }
+      if (req.action === 'move' || req.action === 'forfeit' || req.action === 'rematch' || req.action === 'finish') {
+        if (!round) return 'arena_round_changed';
+        const change = play(round, host ? 'host' : 'guest', req, now);
+        if (change === 'arena_move_rejected' || change === 'arena_round_changed') return change;
+        if (change === 'restart') {
+          // Only the same two players and terms may rematch. Rotate the ID to fence delayed inputs.
+          const id = crypto.randomUUID();
+          this.sql.exec('DELETE FROM rounds WHERE room = ?', current.id);
+          this.sql.exec('UPDATE rooms SET id = ?, expires = ? WHERE id = ?', id, now + REPLAY_LIFETIME, current.id);
+          this.save(id, newRound(now, !!this.journal));
+        } else {
+          this.save(current.id, round, req.action === 'move' || req.action === 'forfeit');
+          if (change === 'dismiss') {
+            // Preserve the other player's result even if this player immediately joins a new game.
+            const other = host ? current.guest : current.host;
+            if (other?.startsWith('left:')) this.sql.exec('DELETE FROM rooms WHERE id = ?', current.id);
+            else this.sql.exec(host ? 'UPDATE rooms SET host = ? WHERE id = ?'
+              : 'UPDATE rooms SET guest = ? WHERE id = ?', 'left:' + current.id, current.id);
+          }
+        }
+        return null;
+      }
+      if (round) return 'arena_round_changed';
       if (req.action === 'leave') {
         this.sql.exec('DELETE FROM rooms WHERE id = ?', current.id);
       } else if (req.action === 'renew') {
@@ -98,10 +164,13 @@ export class ArenaBook {
             UPDATE rooms SET stake = ?, revision = revision + 1, host_ok = 0, guest_ok = 0 WHERE id = ?
           `, req.stake, current.id);
         } else {
-          // Acknowledges proposed terms only. There is no wallet approval or transfer in this operation.
-          this.sql.exec(current.host === owner
+          this.sql.exec(host
             ? 'UPDATE rooms SET host_ok = 1 WHERE id = ?'
             : 'UPDATE rooms SET guest_ok = 1 WHERE id = ?', current.id);
+          if (host ? current.guest_ok : current.host_ok) {
+            this.sql.exec('UPDATE rooms SET expires = ? WHERE id = ?', now + REPLAY_LIFETIME, current.id);
+            this.save(current.id, newRound(now, !!this.journal));
+          }
         }
       }
       return null;
@@ -152,13 +221,18 @@ export class ArenaBook {
     const waiting = {} as Record<Tier, number>;
     for (const tier of ARENA_TIERS) waiting[tier] = counts.find((row) => row.tier === tier)?.total ?? 0;
     const room = this.room(owner, now);
-    return { now, waiting, seat: room ? this.view(room, owner) : null };
+    return { now, network: this.network, waiting, seat: room ? this.view(room, owner) : null };
   }
 
   private view(room: Room, owner: string): ArenaSeat {
     const { id, code, stake, expires: expiresAt, revision } = room;
     if (room.guest && stake) {
       const host = room.host === owner;
+      const round = this.round(id);
+      if (round) return {
+        phase: 'game', id, stake, expiresAt, game: viewRound(round, host ? 'host' : 'guest'),
+        record: !round.recording ? 'paper' : !this.journal || this.journal.pending(id) ? 'pending' : 'confirmed',
+      };
       return {
         phase: 'paired', id, expiresAt, stake, revision, mode: code ? 'private' : 'quick',
         agreed: Boolean(host ? room.host_ok : room.guest_ok),

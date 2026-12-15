@@ -13,14 +13,13 @@ import type { ArenaAction } from '../hooks/useArenaLobby';
 type Paired = Extract<ArenaSeat, { phase: 'paired' }>;
 
 function agreement(seat: Paired): string {
-  if (seat.agreed && seat.opponentAgreed) return 'Stake agreed. Paid matches aren’t available yet.';
-  if (seat.agreed) return 'Waiting for your opponent to agree.';
-  if (seat.opponentAgreed) return 'Your opponent agreed to this stake.';
-  return 'Both players need to agree to the same stake.';
+  if (seat.agreed) return 'Waiting for your opponent to get ready.';
+  if (seat.opponentAgreed) return 'Your opponent is ready. Tap to start the countdown.';
+  return 'The countdown starts when both players are ready.';
 }
 
 export function Reservation({ seat, busy, error, onAction, onCounter }: {
-  seat: ArenaSeat;
+  seat: Exclude<ArenaSeat, { phase: 'game' }>;
   busy: boolean;
   error: string | null;
   onAction: (action: ArenaAction) => void;
@@ -64,17 +63,17 @@ export function Reservation({ seat, busy, error, onAction, onCounter }: {
       ) : (
         <>
           <View style={styles.facts}>
-            <Text style={styles.note}>Proposed stake per player</Text>
+            <Text style={styles.note}>Paper stake per player</Text>
             <Text style={styles.value} selectable>{seat.stake} USDC</Text>
-            <Text style={styles.pot}>Total pot · {arenaPot(seat.stake)} USDC</Text>
+            <Text style={styles.pot}>Paper pot · {arenaPot(seat.stake)} USDC</Text>
           </View>
           <Text accessibilityLiveRegion="polite" style={styles.note}>{agreement(seat)}</Text>
           {!seat.agreed && (
             <ChunkyButton
-              accessibilityHint="Agree to the proposed amount without sending funds"
-              label="Agree to stake"
+              accessibilityHint="Start a paper match once both players agree. No funds move."
+              label="Ready to play"
               loading={busy}
-              onPress={() => onAction({ action: 'agree', id: seat.id, revision: seat.revision })}
+              onPress={() => onAction({ action: 'ready', id: seat.id, revision: seat.revision })}
             />
           )}
           {seat.mode === 'private' && (

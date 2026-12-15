@@ -14,6 +14,15 @@ type Flight = { controller: AbortController; userAction: boolean };
 type View = { lobby: ArenaLobby | null; error: string | null; busy: boolean; offline: boolean };
 const initial: View = { lobby: null, error: null, busy: false, offline: false };
 
+function interval(lobby: ArenaLobby) {
+  const seat = lobby.seat;
+  if (seat?.phase === 'game') {
+    return seat.game.result && seat.game.result.until <= lobby.now && seat.record !== 'pending' ? 10_000 : 600;
+  }
+  if (seat?.phase === 'paired') return 900;
+  return seat ? 2_500 : 12_000;
+}
+
 export function useArenaLobby(signer: GatewayRequestSigner | null) {
   const focused = useIsFocused();
   const active = useAppActive();
@@ -23,6 +32,7 @@ export function useArenaLobby(signer: GatewayRequestSigner | null) {
   const flight = useRef<Flight | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<ArenaLobby | null>(null);
+  const retries = useRef(0);
 
   const clear = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -41,17 +51,19 @@ export function useArenaLobby(signer: GatewayRequestSigner | null) {
 
     let delay = 0;
     try {
-      const lobby = await requestArena(signer, request, signal);
+      const lobby = await requestArena(signer, request, signal, latest.current?.network);
       if (signal.aborted) return false;
       const previous = latest.current?.seat;
-      const ended = previous && !lobby.seat && request.action !== 'leave';
+      const ended = previous && !lobby.seat && request.action !== 'leave' && request.action !== 'finish';
+      retries.current = 0;
       latest.current = lobby;
       setView((prev) => ({
         lobby, busy: false, offline: false,
         error: ended ? 'The other player left or your reservation expired.'
-          : userAction || previous?.phase !== lobby.seat?.phase ? null : prev.error,
+          : userAction || prev.offline || previous?.phase !== lobby.seat?.phase ||
+            previous?.id !== lobby.seat?.id ? null : prev.error,
       }));
-      delay = lobby.seat ? 2_500 : 12_000;
+      delay = interval(lobby);
       return true;
     } catch (cause) {
       if (signal.aborted) return false;
@@ -63,13 +75,18 @@ export function useArenaLobby(signer: GatewayRequestSigner | null) {
           if (signal.aborted) return false;
           latest.current = lobby;
           setView({ lobby, error: arenaMessage(cause), busy: false, offline: false });
-          delay = lobby.seat ? 2_500 : 12_000;
+          delay = interval(lobby);
           return false;
         } catch {
           if (signal.aborted) return false;
         }
       }
-      setView({ lobby: null, busy: false, offline: true, error: arenaMessage(cause) });
+      const recover = latest.current?.seat?.phase === 'game';
+      if (recover) {
+        retries.current = Math.min(4, retries.current + 1);
+        delay = Math.min(5_000, 350 * 2 ** retries.current) + Math.random() * 200;
+      }
+      setView({ lobby: recover ? latest.current : null, busy: false, offline: true, error: arenaMessage(cause) });
       return false;
     } finally {
       if (!signal.aborted) {
@@ -88,6 +105,7 @@ export function useArenaLobby(signer: GatewayRequestSigner | null) {
 
   useEffect(() => {
     latest.current = null;
+    retries.current = 0;
     setView(initial);
     if (enabled) void run({ action: 'status' });
     return clear;

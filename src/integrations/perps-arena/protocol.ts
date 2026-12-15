@@ -1,3 +1,10 @@
+import { isGameView, isMove, ROUND_SECONDS, type GameView, type RoundRequest } from './game';
+
+export type ArenaNetwork = 'devnet' | 'mainnet';
+export function isArenaNetwork(value: unknown): value is ArenaNetwork {
+  return value === 'devnet' || value === 'mainnet';
+}
+
 /** Shared by the gateway and app. Stakes are exact display decimals over the wire. */
 export const ARENA_PATH = '/v1/perps-arena/lobby';
 export const ARENA_OPERATION = 'perps_arena.lobby';
@@ -13,12 +20,14 @@ export type ArenaRequest =
   | { action: 'join'; code: string }
   | { action: 'leave' | 'renew'; id: string }
   | { action: 'counter'; id: string; revision: number; stake: string }
-  | { action: 'agree'; id: string; revision: number };
+  | { action: 'ready'; id: string; revision: number }
+  | RoundRequest;
 
 type Reservation = { id: string; expiresAt: number };
 export type ArenaSeat = Reservation & (
   | { phase: 'searching'; stakes: Tier[] }
   | { phase: 'inviting'; code: string; stake: string }
+  | { phase: 'game'; stake: string; game: GameView; record: 'paper' | 'pending' | 'confirmed' }
   | {
       phase: 'paired';
       mode: 'quick' | 'private';
@@ -30,6 +39,7 @@ export type ArenaSeat = Reservation & (
 );
 
 export type ArenaLobby = {
+  network: ArenaNetwork;
   now: number;
   waiting: Record<Tier, number>;
   seat: ArenaSeat | null;
@@ -91,8 +101,13 @@ export function parseArenaRequest(value: unknown): ArenaRequest | null {
   if (action === 'create' && fields === 2 && stake) return { action, stake };
   if (!isArenaId(id)) return null;
   if ((action === 'leave' || action === 'renew') && fields === 2) return { action, id };
+  if ((action === 'forfeit' || action === 'rematch' || action === 'finish') && fields === 2) return { action, id };
+  if (action === 'move' && fields === 5 && isMove(data.move) && natural(data.sequence) &&
+      natural(data.tick) && data.tick < ROUND_SECONDS - 1) {
+    return { action, id, move: data.move, sequence: data.sequence, tick: data.tick };
+  }
   if (!natural(revision)) return null;
-  if (action === 'agree' && fields === 3) return { action, id, revision };
+  if (action === 'ready' && fields === 3) return { action, id, revision };
   if (action === 'counter' && fields === 4 && stake) return { action, id, revision, stake };
   return null;
 }
@@ -107,6 +122,10 @@ function parseSeat(input: unknown, now: number): ArenaSeat | null {
   }
   const stake = arenaStake(seat.stake);
   if (!stake || stake !== seat.stake) return null;
+  if (phase === 'game' && isGameView(seat.game) &&
+      (seat.record === 'paper' || seat.record === 'pending' || seat.record === 'confirmed')) {
+    return { phase, id, expiresAt, stake, game: seat.game, record: seat.record };
+  }
   if (phase === 'inviting' && validArenaCode(code)) return { phase, id, expiresAt, code, stake };
   if (phase !== 'paired' || (mode !== 'quick' && mode !== 'private') || !natural(revision) ||
       typeof agreed !== 'boolean' || typeof opponentAgreed !== 'boolean' ||
@@ -117,7 +136,7 @@ function parseSeat(input: unknown, now: number): ArenaSeat | null {
 export function parseArenaLobby(value: unknown): ArenaLobby | null {
   const data = object(value);
   const counts = object(data?.waiting);
-  if (!data || !natural(data.now) || !counts) return null;
+  if (!data || !natural(data.now) || !counts || !isArenaNetwork(data.network)) return null;
   const waiting = {} as Record<Tier, number>;
   for (const tier of ARENA_TIERS) {
     const count = counts[tier];
@@ -126,5 +145,5 @@ export function parseArenaLobby(value: unknown): ArenaLobby | null {
   }
   const seat = parseSeat(data.seat, data.now);
   if (!seat && data.seat !== null) return null;
-  return { now: data.now, waiting, seat };
+  return { now: data.now, network: data.network, waiting, seat };
 }

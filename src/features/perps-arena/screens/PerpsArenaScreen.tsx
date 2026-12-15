@@ -11,6 +11,7 @@ import { privateIdentifier } from '@/storage/privateIdentifier';
 import { colors, dp, layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
+import { LiveMatch } from '../components/LiveMatch';
 import { MatchPicker } from '../components/MatchPicker';
 import { Reservation } from '../components/Reservation';
 import { RoomForm, type RoomTask } from '../components/RoomForm';
@@ -31,7 +32,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const canEdit = task?.mode === 'counter'
     ? seat?.phase === 'paired' && seat.id === task.id && task.revision === seat.revision
     : !seat;
-  const visible = open && canEdit && session.signer !== null;
+  const visible = open && canEdit && session.signer !== null && !!lobby;
   const edit = (next: RoomTask) => {
     setTask(next);
     setOpen(true);
@@ -44,7 +45,12 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
         <HomeScreenHeader title="Perps Arena" fallback="/home" />
-        <MatchRules />
+        {seat?.phase !== 'game' && <MatchRules />}
+        {lobby && (
+          <Text style={styles.detail}>
+            {lobby.network === 'devnet' ? 'Devnet' : 'Mainnet'} · Paper match · No funds move
+          </Text>
+        )}
         {session.signer === null ? (
           <View style={styles.session}>
             <Text accessibilityLiveRegion="polite" style={styles.detail}>
@@ -54,7 +60,17 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
             </Text>
             {session.status === 'error' && <ChunkyButton label="Try again" onPress={session.retryRestore} />}
           </View>
-        ) : seat ? (
+        ) : seat?.phase === 'game' && lobby ? (
+          <LiveMatch
+            key={seat.id}
+            seat={seat}
+            now={lobby.now}
+            busy={busy}
+            offline={offline}
+            error={error}
+            onAction={(action) => void send(action)}
+          />
+        ) : seat && seat.phase !== 'game' ? (
           <Reservation
             busy={busy}
             error={error}
@@ -67,7 +83,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
           />
         ) : (
           <MatchPicker
-            busy={busy}
+            busy={busy || (!lobby && !offline)}
             error={error}
             offline={offline}
             waiting={lobby?.waiting ?? null}
@@ -109,7 +125,7 @@ const MatchRules = memo(function MatchRules() {
           <Icon3D name="crown" size={dp(72)} />
         </View>
       </View>
-      <Text style={styles.detail}>Lobby preview · No USDC will move.</Text>
+      <Text style={styles.detail}>3 entries · 50× paper leverage · Moves fill on the next mark</Text>
     </View>
   );
 });

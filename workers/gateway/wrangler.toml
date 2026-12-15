@@ -14,6 +14,8 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat", "enable_
 
 [env.mainnet.vars]
 SOLANA_CLUSTER = "mainnet"
+# Arena is isolated from the trading cluster. Both profiles run paper games only.
+PERPS_ARENA_NETWORK = "devnet"
 PERPS_PROVIDERS = "phoenix"
 CORS_ALLOWED_ORIGINS = ""
 PYTH_HERMES_ORIGIN = "https://hermes.pyth.network"

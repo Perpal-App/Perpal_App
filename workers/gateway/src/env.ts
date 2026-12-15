@@ -50,6 +50,9 @@ export type WorkerEnv = {
   // Bindings
   readonly REQUEST_STATE?: DurableObjectNamespace<GatewayRequestState>;
   readonly PERPS_ARENA?: DurableObjectNamespace<PerpsArenaState>;
+  readonly PERPS_ARENA_NETWORK?: string;
+  readonly PERPS_ARENA_DEVNET_SESSION?: string;
+  readonly PERPS_ARENA_MAINNET_SESSION?: string;
   readonly PRICE_ALERTS?: DurableObjectNamespace<PriceAlertsState>;
   readonly RATE_LIMITER?: {
     limit(input: { readonly key: string }): Promise<{ readonly success: boolean }>;

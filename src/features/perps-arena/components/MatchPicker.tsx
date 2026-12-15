@@ -83,7 +83,7 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
         <View style={styles.buttons}>
           <ChunkyButton
             accessibilityHint="Set the room stake and get an invite code"
-            interactionLocked={busy}
+            interactionLocked={busy || !waiting}
             label="Create"
             onPress={() => onRoom('create')}
             size="compact"
@@ -92,7 +92,7 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
           />
           <ChunkyButton
             accessibilityHint="Enter a private room code"
-            interactionLocked={busy}
+            interactionLocked={busy || !waiting}
             label="Join"
             onPress={() => onRoom('join')}
             size="compact"

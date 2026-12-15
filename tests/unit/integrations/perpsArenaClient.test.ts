@@ -13,7 +13,7 @@ jest.mock('@/integrations/api/gatewayClient', () => ({
 
 const post = jest.mocked(postSignedGatewayRequest);
 const signer = { publicKey: new Uint8Array(32), sign: jest.fn() };
-const lobby = { now: 100, seat: null, waiting: { '1': 0, '2': 3, '5': 1, '10': 0 } };
+const lobby = { network: 'devnet', now: 100, seat: null, waiting: { '1': 0, '2': 3, '5': 1, '10': 0 } };
 
 describe('Perps Arena gateway client', () => {
   it('authenticates a lobby read without an intent to join', async () => {
@@ -28,11 +28,22 @@ describe('Perps Arena gateway client', () => {
 
   it('reuses a single key when a create response times out', async () => {
     post.mockRejectedValueOnce(new GatewayError('Timeout', 0, 'request_timeout')).mockResolvedValueOnce(lobby);
-    await requestArena(signer, { action: 'create', stake: '2.5' }, new AbortController().signal);
+    await requestArena(signer, { action: 'create', stake: '2.5' }, new AbortController().signal, 'devnet');
+    expect(post.mock.calls[0]?.[0].body).toMatchObject({ network: 'devnet' });
     expect(post).toHaveBeenCalledTimes(2);
     const key = post.mock.calls[0]?.[0].idempotencyKey;
     expect(key).toBeDefined();
     expect(post.mock.calls[1]?.[0].idempotencyKey).toBe(key);
+  });
+
+  it('blocks actions without discovery and rejects a response from a different profile', async () => {
+    const { signal } = new AbortController();
+    await expect(requestArena(signer, { action: 'queue', stakes: ['1'] }, signal))
+      .rejects.toMatchObject({ code: 'arena_network_changed' });
+    expect(post).not.toHaveBeenCalled();
+    post.mockResolvedValueOnce({ ...lobby, network: 'mainnet' });
+    await expect(requestArena(signer, { action: 'status' }, signal, 'devnet'))
+      .rejects.toMatchObject({ code: 'arena_network_changed' });
   });
 
   it('never retries a cancelled join', async () => {
@@ -41,7 +52,7 @@ describe('Perps Arena gateway client', () => {
       controller.abort();
       throw new GatewayError('Cancelled', 0, 'request_cancelled');
     });
-    await expect(requestArena(signer, { action: 'join', code: 'ABCDEFGH' }, controller.signal))
+    await expect(requestArena(signer, { action: 'join', code: 'ABCDEFGH' }, controller.signal, 'devnet'))
       .rejects.toMatchObject({ code: 'request_cancelled' });
     expect(post).toHaveBeenCalledTimes(1);
   });

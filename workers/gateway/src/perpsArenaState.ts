@@ -1,28 +1,63 @@
 import { DurableObject } from 'cloudflare:workers';
 
+import { isArenaNetwork } from '../../../src/integrations/perps-arena/protocol';
 import { ArenaBook, type ArenaCall } from './arenaBook';
+import { ArenaPhoenix } from './arenaPhoenix';
+import { ArenaJournal } from './arenaPer';
 import type { WorkerEnv } from './env';
 
 export class PerpsArenaState extends DurableObject<WorkerEnv> {
   private readonly book: ArenaBook;
+  private readonly feed: ArenaPhoenix;
+  private readonly journal: ArenaJournal | undefined;
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
-    this.book = new ArenaBook(ctx.storage.sql);
+    if (!isArenaNetwork(env.PERPS_ARENA_NETWORK)) throw new Error('Arena network unavailable');
+    // Old alarms may still run after a profile change. An object never changes networks.
+    const { sql } = ctx.storage;
+    sql.exec('CREATE TABLE IF NOT EXISTS arena_profile(id INTEGER PRIMARY KEY, network TEXT NOT NULL)');
+    sql.exec('INSERT OR IGNORE INTO arena_profile VALUES (1, ?)', env.PERPS_ARENA_NETWORK);
+    const { network } = sql.exec<{ network: string }>('SELECT network FROM arena_profile WHERE id = 1').one();
+    if (!isArenaNetwork(network)) throw new Error('Invalid Arena profile');
+    const secret = network === 'devnet' ? env.PERPS_ARENA_DEVNET_SESSION : env.PERPS_ARENA_MAINNET_SESSION;
+    if (secret) this.journal = new ArenaJournal(ctx.storage, network, secret);
+    else if (network === 'mainnet') throw new Error('Mainnet session unavailable');
+    this.book = new ArenaBook(sql, network, this.journal);
+    this.feed = new ArenaPhoenix(env.PHOENIX_API_ORIGIN, (mark, now) => {
+      ctx.storage.transactionSync(() => this.book.tick(now, mark));
+      if (this.book.nextDeadline() === null) this.feed.stop();
+    });
   }
 
   async lobby(call: ArenaCall) {
     const now = Date.now();
     const result = this.ctx.storage.transactionSync(() => this.book.execute(call, now));
-    if (call.request.action !== 'status') {
+    const active = this.book.nextDeadline() !== null;
+    if (active || call.request.action !== 'status') {
       const alarm = await this.ctx.storage.getAlarm();
-      if (alarm === null || alarm > now + 30_000) await this.ctx.storage.setAlarm(now + 30_000);
+      const wake = active ? now + (alarm === null || alarm > now + 1_000 ? 50 : 1_000) : now + 30_000;
+      if (alarm === null || alarm > wake) await this.ctx.storage.setAlarm(wake);
     }
     return result;
   }
 
   override async alarm() {
-    const next = this.ctx.storage.transactionSync(() => this.book.prune(Date.now()));
-    if (next !== null) await this.ctx.storage.setAlarm(next);
+    const now = Date.now();
+    const expiry = this.ctx.storage.transactionSync(() => {
+      this.book.tick(now);
+      return this.book.prune(now);
+    });
+    const deadline = this.book.nextDeadline();
+    if (deadline === null) this.feed.stop();
+    const pending = this.journal?.pending();
+    // An alarm owns recovery even when both clients have gone offline.
+    const wake = deadline !== null ? Math.min(deadline, now + 1_000)
+      : pending && this.journal ? this.journal.nextWake(now) : expiry;
+    if (wake !== null) await this.ctx.storage.setAlarm(wake);
+    await Promise.all([
+      deadline !== null ? this.feed.connect() : undefined,
+      pending ? this.journal?.flush() : undefined,
+    ]);
   }
 }

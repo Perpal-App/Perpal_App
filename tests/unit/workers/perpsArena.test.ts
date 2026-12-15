@@ -22,7 +22,7 @@ describe('Perps Arena lobby', () => {
         return { one: () => rows[0], toArray: () => rows };
       },
     };
-    book = new ArenaBook(sql as unknown as SqlStorage);
+    book = new ArenaBook(sql as unknown as SqlStorage, 'devnet');
   });
   afterEach(() => db.close());
 
@@ -47,6 +47,46 @@ describe('Perps Arena lobby', () => {
     expect(parseArenaRequest({ action: 'join', code: 'bad' })).toBeNull();
     expect(parseArenaRequest({ action: 'status', owner: 'other' })).toBeNull();
     expect(parseArenaLobby({ now, waiting: {}, seat: null })).toBeNull();
+  });
+
+  it('recovers the same round, protects it from stale leave, and rotates its ID on mutual rematch', () => {
+    call('a', { action: 'queue', stakes: ['1'] });
+    call('b', { action: 'queue', stakes: ['1'] });
+    const id = seat('a')!.id;
+    call('a', { action: 'ready', revision: 0, id });
+    expect(seat('b')).toMatchObject({ phase: 'paired', opponentAgreed: true });
+    call('b', { action: 'ready', revision: 0, id });
+    expect(call('a', { action: 'leave', id })).toEqual({ error: 'arena_round_changed' });
+    book.tick(now, { at: now, price: '100000000', slot: 42 });
+    now += 3_000;
+    book.tick(now, { at: now, price: '100000000', slot: 43 });
+    const key = randomUUID();
+    const move = { action: 'move', tick: 0, sequence: 0, move: 'long', id } as const;
+    expect(call('a', move, key)).toEqual(call('a', move, key));
+    expect(seat('b')).toMatchObject({ id, phase: 'game', game: { pending: null, side: null } });
+    expect(seat('a')).toMatchObject({ id, phase: 'game', game: { pending: 'long', sequence: 1 } });
+    call('b', { action: 'forfeit', id });
+    expect(seat('a')).toMatchObject({ game: { result: { outcome: 'win' } } });
+    call('a', { action: 'rematch', id });
+    call('b', { action: 'rematch', id });
+    expect(seat('a')!.id).not.toBe(id);
+    expect(seat('b')).toMatchObject({ id: seat('a')!.id, game: { equity: '1000000000', result: null } });
+    expect(call('a', move)).toEqual({ error: 'arena_expired' });
+  });
+
+  it('retains a disconnected player’s result after their opponent finishes', () => {
+    call('a', { action: 'queue', stakes: ['2'] });
+    call('b', { action: 'queue', stakes: ['2'] });
+    const id = seat('a')!.id;
+    for (const actor of ['a', 'b']) call(actor, { action: 'ready', id, revision: 0 });
+    call('a', { action: 'forfeit', id });
+    call('a', { action: 'finish', id });
+    expect(seat('a')).toBeNull();
+    now += 16_000;
+    expect(seat('b')).toMatchObject({ phase: 'game', game: { result: { outcome: 'win' } } });
+    expect(call('b', { action: 'rematch', id })).toEqual({ error: 'arena_round_changed' });
+    call('b', { action: 'finish', id });
+    expect(seat('b')).toBeNull();
   });
 
   it('matches the oldest compatible player once and hides all their other seats', () => {
@@ -87,11 +127,11 @@ describe('Perps Arena lobby', () => {
     expect(call('host', req, key)).toEqual(created);
     expect(call('host', { ...req, stake: '3' }, key)).toEqual({ error: 'idempotency_conflict' });
     expect(call('other', { action: 'join', code })).toEqual({ error: 'arena_room_unavailable' });
-    call('guest', { action: 'agree', id, revision: 0 });
+    call('guest', { action: 'ready', id, revision: 0 });
     expect(seat('host')).toMatchObject({ opponentAgreed: true, agreed: false });
     call('host', { action: 'counter', id, revision: 0, stake: '4.25' });
     expect(seat('guest')).toMatchObject({ revision: 1, stake: '4.25', agreed: false, opponentAgreed: false });
-    expect(call('guest', { action: 'agree', id, revision: 0 })).toEqual({ error: 'arena_changed' });
+    expect(call('guest', { action: 'ready', id, revision: 0 })).toEqual({ error: 'arena_changed' });
     call('guest', { action: 'leave', id });
     expect(seat('host')).toBeNull();
     expect(seat('guest')).toBeNull();
