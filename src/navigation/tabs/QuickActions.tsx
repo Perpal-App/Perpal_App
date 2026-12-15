@@ -19,6 +19,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { OBJECT3D_OPTICAL_LIFT } from '@/assets/svg/icons3d/Object3D';
 import { ACTION_LIP, ACTION_SIZE } from '@/navigation/tabs/tabBarGeometry';
 import { layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { FitText } from '@/components/ui/FitText';
@@ -274,7 +275,7 @@ const ActionRow = memo(function ActionRow({
       onPress={() => onChoose(action)}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.rowIcon}>
         <Icon3D name={icon} size={ICON} />
       </View>
       {/* One line always: shrinks a little at large text sizes before it would ever wrap. */}
@@ -325,7 +326,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
   },
   rowPressed: { backgroundColor: light.tabPressedFill },
-  rowLabelBox: { flex: 1, minWidth: 0 },
+  // Centred on the row: FitText's box stretches by default, which would pin the line to the row's top.
+  rowLabelBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
+  // Lifted by the 3D objects' optical offset (their side and shadow add weight below), so the object and
+  // its word share one centre line.
+  rowIcon: { transform: [{ translateY: -ICON * OBJECT3D_OPTICAL_LIFT }] },
   rowLabel: { ...typography.menuAction, color: light.text },
   action: { width: ACTION_SIZE, height: ACTION_SIZE + ACTION_LIP },
   actionLip: {
