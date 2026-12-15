@@ -31,7 +31,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
   const seat = lobby?.seat;
-  const network = !lobby ? null : lobby.network === 'devnet' ? 'Devnet · Test USDC and SOL only' : 'Mainnet · Paper match';
+  const network = !lobby ? null : lobby.network === 'devnet' ? 'Devnet · test funds' : 'Paper match';
   const canEdit = task?.mode === 'counter'
     ? seat?.phase === 'paired' && seat.id === task.id && task.revision === seat.revision
     : !seat;
@@ -115,7 +115,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
 
 const FACTS = [
   { icon: 'stopwatch', value: '30 s', label: 'Round' },
-  { icon: 'leverage', value: '50×', label: 'Paper leverage' },
+  { icon: 'leverage', value: '50×', label: 'Leverage' },
   { icon: 'activity', value: '3', label: 'Entries' },
 ] as const satisfies readonly { icon: Icon3DName; value: string; label: string }[];
 
@@ -128,33 +128,32 @@ const MatchRules = memo(function MatchRules({ network }: { readonly network: str
     <View style={styles.intro}>
       <View style={styles.match}>
         <View style={styles.summary}>
-          <Text style={styles.format}>1v1 match</Text>
+          <View style={styles.tags}>
+            <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.tag}>1v1</Text>
+            {network === null ? null : (
+              <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.tag}>{network}</Text>
+            )}
+          </View>
           <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.market}>SOL-PERP</FitText>
-          <Text style={styles.rules}>Start with $1,000 each in paper funds. Highest balance wins.</Text>
+          <Text numberOfLines={2} style={styles.rules}>$1,000 in paper funds each. Top balance wins.</Text>
         </View>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Icon3D name="trophy" size={TROPHY} />
         </View>
       </View>
       <View style={styles.facts}>
-        <View style={styles.factRow}>
-          {FACTS.map((fact, index) => (
-            <View
-              accessibilityLabel={`${fact.label}, ${fact.value}`}
-              accessible
-              key={fact.label}
-              style={[styles.fact, index > 0 && styles.factRule]}
-            >
-              <Icon3D name={fact.icon} size={FACT_ICON} />
-              <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.factValue}>{fact.value}</FitText>
-              <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.factLabel}>{fact.label}</FitText>
-            </View>
-          ))}
-        </View>
-        <View style={styles.notes}>
-          <Text style={styles.note}>Moves fill on the first mark after acceptance.</Text>
-          {network === null ? null : <Text style={styles.note}>{network}</Text>}
-        </View>
+        {FACTS.map((fact, index) => (
+          <View
+            accessibilityLabel={`${fact.label}, ${fact.value}`}
+            accessible
+            key={fact.label}
+            style={[styles.fact, index > 0 && styles.factRule]}
+          >
+            <Icon3D name={fact.icon} size={FACT_ICON} />
+            <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.factValue}>{fact.value}</FitText>
+            <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.factLabel}>{fact.label}</FitText>
+          </View>
+        ))}
       </View>
     </View>
   );
@@ -163,6 +162,7 @@ const MatchRules = memo(function MatchRules({ network }: { readonly network: str
 const TROPHY = dp(64);
 const FACT_ICON = dp(28);
 const tone = light.banner.blue;
+const key = light.marketTile.blue;
 const styles = StyleSheet.create({
   content: {
     width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center',
@@ -174,25 +174,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.xl,
     backgroundColor: tone.face, borderRadius: radii.panel, borderCurve: 'continuous',
   },
-  summary: { flex: 1, minWidth: 0, gap: spacing.xxs },
-  format: { ...typography.bannerChip, color: tone.ink },
+  summary: { flex: 1, minWidth: 0, gap: spacing.xs },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xxs },
+  // Solid keys in the hero's own hue (the blue tile key), deep blue ink on them 7.2:1 or more.
+  tag: {
+    ...typography.bannerChip, flexShrink: 0, color: key.ink, backgroundColor: key.key,
+    paddingHorizontal: spacing.xs, paddingVertical: dp(2), borderRadius: radii.pill, overflow: 'hidden',
+  },
   market: { ...typography.cardHeading, color: tone.ink },
   rules: { ...typography.bannerBody, color: tone.body },
-  // White on the page; 32 corners like the hero above it, its rows 16 in.
+  // White on the page, 32 corners like the hero, three facts abreast divided by hairlines.
   facts: {
-    gap: spacing.md, padding: spacing.md, backgroundColor: light.sheet,
+    flexDirection: 'row', paddingVertical: spacing.md, backgroundColor: light.sheet,
     borderRadius: radii.panel, borderCurve: 'continuous',
   },
-  factRow: { flexDirection: 'row' },
   fact: { flex: 1, minWidth: 0, alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xs },
   factRule: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: light.separator },
   factValue: { ...interfaceType.figureLead, color: light.text, textAlign: 'center' },
   factLabel: { ...interfaceType.footnote, color: colors.textSecondary, textAlign: 'center' },
-  notes: {
-    gap: spacing.xxs, paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: light.separator,
-  },
-  note: { ...interfaceType.caption, color: colors.textSecondary },
   network: { ...interfaceType.caption, color: colors.textSecondary },
   session: { gap: spacing.md, padding: spacing.md },
   sessionText: { ...typography.bodyCompact, textAlign: 'center', color: colors.textSecondary },

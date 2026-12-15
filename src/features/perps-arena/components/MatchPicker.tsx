@@ -40,7 +40,6 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
           </View>
           <Text accessibilityRole="header" style={styles.title}>Quick match</Text>
         </View>
-        <Text style={styles.detail}>Choose one or more stakes.</Text>
         <View style={styles.grid}>
           {ARENA_TIERS.map((tier, index) => (
             <StakeTile
@@ -76,7 +75,7 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
           </View>
           <View style={styles.roomCopy}>
             <Text accessibilityRole="header" style={styles.title}>Private room</Text>
-            <Text style={styles.detail}>Invite a friend. Set a stake from 1 USDC.</Text>
+            <Text numberOfLines={2} style={styles.detail}>Play a friend with a room code.</Text>
           </View>
         </View>
         <View style={styles.buttons}>

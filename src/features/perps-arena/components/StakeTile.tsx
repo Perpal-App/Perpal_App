@@ -34,8 +34,7 @@ export function StakeTile({ checked, count, disabled, index, offline, onPress, t
   readonly onPress: () => void;
   readonly tier: Tier;
 }) {
-  const activity = count === undefined ? (offline ? 'Unavailable' : 'Checking…')
-    : count === 0 ? 'No one waiting' : `${count} waiting`;
+  const activity = count === undefined ? (offline ? 'Offline' : 'Checking…') : `${count} waiting`;
   const face = checked ? chosen.fill : light.sheet;
   return (
     <PressableScale
