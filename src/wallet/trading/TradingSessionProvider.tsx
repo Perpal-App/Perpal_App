@@ -270,7 +270,7 @@ function useEmbeddedTradingSession(enabled: boolean) {
   const sessionStatus: TradingSessionStatus = mainWalletAddress === null ? 'waiting-for-wallet'
     : gateway === null ? 'restoring' : signer === null ? 'error' : 'ready';
 
-  const phoenixSigner = useCallback(async (coSignerAddress?: string) => {
+  const phoenixSigner = useCallback(async (coSignerAddress?: string, signingSlot: 0 | 1 = 0) => {
     if (primaryWallet === undefined || signer === null) {
       throw new Error('Your fee-paying wallet is unavailable.');
     }
@@ -280,14 +280,14 @@ function useEmbeddedTradingSession(enabled: boolean) {
     }
     const authority = coSignerAddress === undefined
       ? createWalletLegacyTransactionAuthority({ address: primaryWallet.address, provider })
-      : createWalletMultiAuthorityLegacySigner({ address: primaryWallet.address, coSignerAddress, provider });
+      : createWalletMultiAuthorityLegacySigner({ address: primaryWallet.address, coSignerAddress, provider, signingSlot });
     return {
       ...authority,
-      signTransaction: (transaction: Parameters<typeof authority.signTransaction>[0]) => {
+      signTransaction: (...args: Parameters<typeof authority.signTransaction>) => {
         if (walletAddressRef.current !== primaryWallet.address) {
           throw new Error('The active fee-paying wallet changed.');
         }
-        return authority.signTransaction(transaction);
+        return authority.signTransaction(...args);
       },
     };
   }, [primaryWallet, signer]);

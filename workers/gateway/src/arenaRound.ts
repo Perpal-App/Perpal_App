@@ -1,0 +1,152 @@
+import {
+  ENTRY_LIMIT, LEVERAGE, OPENING_EQUITY, RESULT_WINDOW_MS, ROUND_SECONDS,
+  type GameView, type Move, type RoundRequest,
+} from '../../../src/integrations/perps-arena/game';
+
+export type Mark = { price: string; slot: number; at: number };
+export type Player = 'host' | 'guest';
+type Position = {
+  side: 'long' | 'short' | null;
+  entry: string | null;
+  balance: string;
+  entries: number;
+  sequence: number;
+  pending: Move | null;
+  rematch: boolean;
+};
+export type Round = {
+  recording: boolean;
+  host: Position;
+  guest: Position;
+  deadline: number;
+  startsAt: number | null;
+  prices: string[];
+  lastSlot: number;
+  result: {
+    winner: Player | null;
+    reason: 'time' | 'forfeit' | 'feed';
+    until: number;
+  } | null;
+};
+
+const position = (): Position => ({
+  balance: OPENING_EQUITY, entries: 0, side: null, entry: null, pending: null, sequence: 0, rematch: false,
+});
+export function newRound(now: number, recording = false): Round {
+  return {
+    recording,
+    host: position(), guest: position(), prices: [], startsAt: null, deadline: now + 10_000,
+    lastSlot: 0, result: null,
+  };
+}
+
+function equity(player: Position, price: string | undefined): string {
+  if (!price || !player.entry || !player.side) return player.balance;
+  const entry = BigInt(player.entry);
+  const amount = BigInt(player.balance);
+  const change = (BigInt(price) - entry) * (player.side === 'long' ? 1n : -1n);
+  const value = amount + amount * BigInt(LEVERAGE) * change / entry;
+  return String(value > 0n ? value : 0n);
+}
+
+function close(player: Position, price: string | undefined) {
+  player.balance = equity(player, price);
+  player.entry = null;
+  player.side = null;
+  player.pending = null;
+}
+
+function apply(player: Position, price: string) {
+  const move = player.pending;
+  const previous = player.side;
+  if (!move && equity(player, price) !== '0') return;
+  close(player, price);
+  if (!move || move === 'close' || player.balance === '0') return;
+  player.side = move === 'reverse' ? (previous === 'long' ? 'short' : 'long') : move;
+  player.entry = price;
+  player.entries++;
+}
+
+function end(round: Round, reason: 'time' | 'feed' | 'forfeit', now: number, forfeited?: Player) {
+  const price = round.prices[round.prices.length - 1];
+  close(round.host, price);
+  close(round.guest, price);
+  const difference = BigInt(round.host.balance) - BigInt(round.guest.balance);
+  const winner = forfeited ? (forfeited === 'host' ? 'guest' : 'host')
+    : reason === 'feed' || difference === 0n ? null : difference > 0n ? 'host' : 'guest';
+  round.result = { winner, reason, until: now + RESULT_WINDOW_MS };
+}
+
+export function advance(round: Round, now: number, mark?: Mark): boolean {
+  if (round.result) return false;
+  if (now >= round.deadline) {
+    end(round, 'feed', now);
+    return true;
+  }
+  if (!mark || mark.slot <= round.lastSlot || mark.at > now + 1_000 || mark.at < now - 3_000) return false;
+  if (round.startsAt === null) {
+    round.startsAt = now + 3_000;
+    round.deadline = round.startsAt + 1_750;
+    round.lastSlot = mark.slot;
+    return true;
+  }
+  // A delayed frame can fill only one tick. Never backfill a missing price.
+  const tick = round.prices.length;
+  const due = round.startsAt + tick * 1_000;
+  if (now < due) return false;
+  round.prices.push(mark.price);
+  round.lastSlot = mark.slot;
+  round.deadline = due + 2_750;
+  if (tick === ROUND_SECONDS) {
+    end(round, 'time', now);
+  } else {
+    apply(round.host, mark.price);
+    apply(round.guest, mark.price);
+  }
+  return true;
+}
+
+export function play(round: Round, who: Player, request: RoundRequest, now: number) {
+  const player = round[who];
+  if (request.action === 'finish' || request.action === 'rematch') {
+    if (!round.result) return 'arena_round_changed';
+    if (request.action === 'finish') {
+      round.result.until = Math.min(now, round.result.until);
+      return 'dismiss';
+    }
+    if (now >= round.result.until || round.result.reason === 'feed') return 'arena_round_changed';
+    player.rematch = true;
+    return round.host.rematch && round.guest.rematch ? 'restart' : 'update';
+  }
+  if (round.result) return 'arena_round_changed';
+  if (request.action === 'forfeit') {
+    end(round, 'forfeit', now, who);
+    return 'update';
+  }
+  if (request.action !== 'move') return 'arena_round_changed';
+  const { move, sequence, tick } = request;
+  // Reject delayed packets even when the feed itself is running behind.
+  if (round.startsAt === null || !round.prices.length || tick !== round.prices.length - 1 ||
+      tick >= ROUND_SECONDS - 1 || now >= round.startsAt + (tick + 1) * 1_000 ||
+      player.pending || sequence !== player.sequence || player.balance === '0' ||
+      (move !== 'close' && player.entries >= ENTRY_LIMIT) ||
+      Boolean(player.side) !== (move === 'close' || move === 'reverse')) return 'arena_move_rejected';
+  player.sequence++;
+  player.pending = move;
+  return 'update';
+}
+
+export function viewRound(round: Round, who: Player): GameView {
+  const player = round[who];
+  const other = who === 'host' ? round.guest : round.host;
+  const { result, startsAt, prices } = round;
+  return {
+    startsAt, prices, side: player.side, entry: player.entry, entries: player.entries,
+    equity: equity(player, prices[prices.length - 1]), sequence: player.sequence, pending: player.pending,
+    result: result && {
+      reason: result.reason, until: result.until, requested: player.rematch, invited: other.rematch,
+      opponentEquity: other.balance,
+      outcome: result.reason === 'feed' ? 'void' : !result.winner ? 'tie' : result.winner === who ? 'win' : 'loss',
+    },
+  };
+}

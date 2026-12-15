@@ -20,7 +20,7 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
     feePayerSigner: async () => { throw new Error('No previous trading wallet.'); },
     generation: 0,
     mainWalletAddress: address,
-    phoenixSigner: async (coSignerAddress) => {
+    phoenixSigner: async (coSignerAddress, signingSlot = 0) => {
       const provider = {
         request: async ({ params: { transaction, approval } }: {
           params: { transaction: Transaction; approval?: WalletApproval | undefined };
@@ -34,7 +34,7 @@ export function createMobileTradingSession(wallet: MobileWalletSession): Trading
       const options = { address, provider, externalWallet: true, supportsLighthouseGuards: true } as const;
       return coSignerAddress === undefined
         ? createWalletLegacyTransactionAuthority(options)
-        : createWalletMultiAuthorityLegacySigner({ ...options, coSignerAddress });
+        : createWalletMultiAuthorityLegacySigner({ ...options, coSignerAddress, signingSlot });
     },
     previousWalletSigner: null,
     priceAlertSigner: wallet.signer,
