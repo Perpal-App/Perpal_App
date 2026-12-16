@@ -61,14 +61,14 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
   };
   const you = avatarForAddress(address);
   const opponent = arenaFace(AVATARS.indexOf(you) + 4);
-  const leave = (label: string, half = false) => (
+  const leave = (label: string, half = false, variant: 'grey' | 'red' = 'grey') => (
     <ChunkyButton
       interactionLocked={busy}
       label={label}
       onPress={() => onAction({ action: 'leave', id: seat.id })}
       size="compact"
       style={half ? styles.half : null}
-      variant="grey"
+      variant={variant}
     />
   );
 
@@ -88,7 +88,7 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
       ? [['Stake', `${seat.stakes.join(' / ')} USDC`]]
       : [['Stake', `${single} USDC`], ['Prize', `${arenaPot(single)} USDC`]];
     body = <Text style={styles.note}>Keep Arena open to stay in the queue.</Text>;
-    actions = leave('Cancel search');
+    actions = leave('Cancel search', false, 'red');
   } else if (seat.phase === 'inviting') {
     cover = <RoomArt friend={null} grow note={network} you={you} />;
     title = 'Invite a friend';
