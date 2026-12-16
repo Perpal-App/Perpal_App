@@ -66,7 +66,25 @@ export function arenaFace(index: number): ComponentType<AvatarProps> {
   return AVATARS[((index % AVATARS.length) + AVATARS.length) % AVATARS.length] ?? AVATARS[0];
 }
 
+/**
+ * The gold VS badge on its deep gold lip, ringed in white and tilted like a versus stamp (ink 9.3:1 on gold).
+ * `compact` sets it in the 20 heading for a banner; otherwise the 28 headline of the full-screen face-off.
+ */
+export function GoldVs({ compact = false }: { readonly compact?: boolean }) {
+  return (
+    <View style={styles.vsLip}>
+      <View style={styles.vsGold}>
+        <Text maxFontSizeMultiplier={textCap(1.1)} style={compact ? styles.vsTextGoldCompact : styles.vsTextGold}>VS</Text>
+      </View>
+    </View>
+  );
+}
+
 /** A cat face in a white ring: one of the two players in a cover. */
+export function ArenaPlayer(props: { readonly face: ComponentType<AvatarProps>; readonly size: number }) {
+  return <Player {...props} />;
+}
+
 function Player({ face: Avatar, size }: { readonly face: ComponentType<AvatarProps>; readonly size: number }) {
   return (
     <View style={[styles.player, { width: size + RING * 2, height: size + RING * 2, borderRadius: size / 2 + RING }]}>
@@ -249,13 +267,7 @@ function StageFaceOff({ left, level, note, right, tag }: {
         </View>
         <View style={[styles.faceOff, styles.grow]}>
           <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE_LARGE} /></Animated.View>
-          <Animated.View entering={BADGE_IN} style={styles.vsLipSlot}>
-            <View style={styles.vsLip}>
-              <View style={styles.vsGold}>
-                <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsTextGold}>VS</Text>
-              </View>
-            </View>
-          </Animated.View>
+          <Animated.View entering={BADGE_IN} style={styles.vsLipSlot}><GoldVs /></Animated.View>
           <Animated.View entering={FROM_RIGHT}>
             {right === null
               ? <Unknown face={FACE_LARGE} ink={stage.tagInk} radar ring={stage.gold} />
@@ -357,6 +369,7 @@ const styles = StyleSheet.create({
   },
   vsGold: { paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.arenaStage.gold },
   vsTextGold: { ...typography.welcome, color: light.arenaStage.goldInk, includeFontPadding: false },
+  vsTextGoldCompact: { ...typography.navTitle, color: light.arenaStage.goldInk, includeFontPadding: false },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xxs, flexShrink: 1 },
   tagsBound: { right: spacing.xs },
   markLarge: { ...typography.welcome, includeFontPadding: false },
