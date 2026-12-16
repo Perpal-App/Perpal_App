@@ -20,9 +20,6 @@ export function StakeApproval({ seat, now, busy, onAction }: Props) {
   if (!q || f.phase !== 'review') return (
     <View style={styles.stack}>
       <Text accessibilityLiveRegion="polite" style={styles.note}>{f.issue ?? 'Preparing a devnet quote…'}</Text>
-      {f.phase === 'failed' && (
-        <ChunkyButton label="Request fresh quote" disabled={busy} onPress={() => onAction({ action: 'retry', id })} />
-      )}
     </View>
   );
   const other = q.pair[q.index === 0 ? 1 : 0].wallet;

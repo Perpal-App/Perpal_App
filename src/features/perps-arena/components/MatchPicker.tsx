@@ -15,13 +15,12 @@ type Props = {
   waiting: ArenaLobby['waiting'] | null;
   busy: boolean;
   offline: boolean;
-  onRetry: () => void;
   onQueue: (stakes: Tier[]) => void;
   onRoom: (mode: 'create' | 'join') => void;
   unit: string;
 };
 
-export function MatchPicker({ waiting, busy, offline, onQueue, onRetry, onRoom, unit }: Props) {
+export function MatchPicker({ waiting, busy, offline, onQueue, onRoom, unit }: Props) {
   // The pool whose button was pressed, so only that card shows progress while the queue request runs.
   const [pressed, setPressed] = useState<Tier | null>(null);
   const locked = busy || offline || !waiting;
@@ -43,7 +42,6 @@ export function MatchPicker({ waiting, busy, offline, onQueue, onRetry, onRoom, 
               key={tier}
               loading={busy && pressed === tier}
               locked={locked}
-              offline={offline}
               onPlay={() => {
                 setPressed(tier);
                 onQueue([tier]);
@@ -53,7 +51,6 @@ export function MatchPicker({ waiting, busy, offline, onQueue, onRetry, onRoom, 
             />
           ))}
         </View>
-        {offline ? <ChunkyButton label="Try again" onPress={onRetry} style={styles.action} variant="grey" /> : null}
       </View>
       <View style={styles.room}>
         <View style={styles.roomCover}><RoomArt /></View>
@@ -91,7 +88,6 @@ const styles = StyleSheet.create({
   title: { ...typography.cardTitle, flexShrink: 1, color: light.text },
   detail: { ...typography.bodyCompact, color: colors.textSecondary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs },
-  action: { marginTop: spacing.xs },
   // A white card on the page; its pill buttons are centred on its width, so they take no corner radius.
   // A white card on the page, 32 corners; its cover 8 in takes 24, its text and buttons 16 in.
   room: {

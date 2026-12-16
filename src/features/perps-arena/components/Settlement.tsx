@@ -56,10 +56,7 @@ export function Settlement({ seat, now, busy, offline, onAction }: Props) {
           <ChunkyButton label="Finish" variant="grey" disabled={disabled}
             onPress={() => onAction({ action: 'finish', id })} />
         </>
-      ) : (
-        <ChunkyButton label="Check status" disabled={disabled} variant="grey"
-          onPress={() => onAction({ action: 'retry', id })} />
-      )}
+      ) : null}
     </View>
   );
 }

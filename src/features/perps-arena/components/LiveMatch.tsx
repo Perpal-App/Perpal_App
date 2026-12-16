@@ -121,8 +121,6 @@ export function LiveMatch(props: Props) {
             {seat.funding.phase === 'broadcast' ? 'Waiting for Solana devnet confirmation.'
               : 'Opening your private MagicBlock round. Reopen Arena to resume.'}
           </Text>
-          <ChunkyButton label="Check status" variant="grey" disabled={busy || offline}
-            onPress={() => onAction({ action: 'retry', id })} />
         </>
       ) : (
         <>

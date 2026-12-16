@@ -6,6 +6,7 @@ import { approveMove, arenaIdentity } from '@/integrations/perps-arena/playKey';
 import { approveStake } from '@/integrations/perps-arena/stake';
 import type { TradingSession } from '@/wallet/trading/TradingSessionContext';
 import { arenaToast, requestArena } from '@/integrations/perps-arena/client';
+import type { Funding } from '@/integrations/perps-arena/funds';
 import type { ArenaLobby, ArenaRequest } from '@/integrations/perps-arena/protocol';
 import { useAppActive } from '@/navigation/useAppActive';
 import { usePushLanded } from '@/navigation/usePushLanded';
@@ -35,6 +36,33 @@ function interval(lobby: ArenaLobby) {
   return seat ? 2_500 : 12_000;
 }
 
+/**
+ * Funding phases the server drives by itself but can stall in (a confirmation, the round's opening, the payout,
+ * a failed quote). The app nudges them with the server's `retry`, which only resets the server's own backoff
+ * or, after a failure, prepares a fresh quote that both players must still approve and sign. Nothing is
+ * signed or sent on the player's behalf. This replaces the old Check status and Request fresh quote buttons.
+ */
+const STALLED: ReadonlySet<Funding['phase']> = new Set(['broadcast', 'delegating', 'result', 'settling', 'refresh', 'failed']);
+const NUDGE_FIRST_MS = 15_000;
+const NUDGE_MAX_MS = 120_000;
+type Nudge = { readonly key: string; at: number; count: number };
+
+/** Whether to nudge this seat now: once it has sat in one stalled phase for a while, then backing off. */
+function nudgeDue(nudge: { current: Nudge | null }, seat: NonNullable<ArenaLobby['seat']>): boolean {
+  const phase = seat.funding?.phase;
+  if (phase === undefined || !STALLED.has(phase)) {
+    nudge.current = null;
+    return false;
+  }
+  const key = `${seat.id}:${phase}`;
+  const now = Date.now();
+  if (nudge.current?.key !== key) nudge.current = { key, at: now + NUDGE_FIRST_MS, count: 0 };
+  if (now < nudge.current.at) return false;
+  nudge.current.count += 1;
+  nudge.current.at = now + Math.min(NUDGE_MAX_MS, NUDGE_FIRST_MS * 2 ** nudge.current.count);
+  return true;
+}
+
 export function useArenaLobby(session: TradingSession) {
   const { signer, mainWalletAddress } = session;
   const currentSession = useRef(session);
@@ -49,6 +77,7 @@ export function useArenaLobby(session: TradingSession) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<ArenaLobby | null>(null);
   const retries = useRef(0);
+  const nudge = useRef<Nudge | null>(null);
 
   const clear = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -116,13 +145,16 @@ export function useArenaLobby(session: TradingSession) {
         delay = interval(latest.current);
         return false;
       }
-      const recover = !!latest.current?.seat?.funding || latest.current?.seat?.phase === 'game';
-      if (recover) {
-        retries.current = Math.min(4, retries.current + 1);
-        delay = Math.min(5_000, 350 * 2 ** retries.current) + Math.random() * 200;
-      }
+      // Unreachable: keep the last snapshot on screen and try again by itself, with bounded exponential backoff and
+      // jitter. A seat with money or a live round in it retries fast; the lobby backs off to half a minute. A
+      // background poll toasts only once it has failed twice, so one dropped request never flashes a message;
+      // something the player pressed says so at once.
+      const live = !!latest.current?.seat?.funding || latest.current?.seat?.phase === 'game';
+      retries.current = Math.min(6, retries.current + 1);
+      delay = Math.min(live ? 5_000 : 30_000, (live ? 350 : 1_000) * 2 ** retries.current) + Math.random() * 250;
       setView({
-        lobby: recover ? latest.current : null, busy: false, offline: true, notice: arenaToast(cause),
+        lobby: latest.current, busy: false, offline: true,
+        notice: userAction || retries.current >= 2 ? arenaToast(cause) : null,
       });
       return false;
     } finally {
@@ -134,7 +166,8 @@ export function useArenaLobby(session: TradingSession) {
             const snapshot = latest.current;
             const seat = snapshot?.seat;
             const renew = snapshot && seat?.phase === 'searching' && seat.expiresAt - snapshot.now < 13_000;
-            void run(renew ? { action: 'renew', id: seat.id } : { action: 'status' });
+            const retry = seat && nudgeDue(nudge, seat);
+            void run(renew ? { action: 'renew', id: seat.id } : retry ? { action: 'retry', id: seat.id } : { action: 'status' });
           }, delay);
         }
       }
@@ -144,6 +177,7 @@ export function useArenaLobby(session: TradingSession) {
   useEffect(() => {
     latest.current = null;
     retries.current = 0;
+    nudge.current = null;
     setView(initial);
     if (enabled) void run({ action: 'status' });
     return clear;
@@ -152,6 +186,5 @@ export function useArenaLobby(session: TradingSession) {
   return {
     ...view,
     send: (action: ArenaAction) => run(action, true),
-    refresh: () => run({ action: 'status' }, true),
   };
 }

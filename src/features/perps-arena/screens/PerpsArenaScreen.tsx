@@ -1,15 +1,14 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { ActionCard } from '@/components/ui/ActionCard';
-import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { HomeScreenHeader } from '@/features/home/public';
 import { showAppToast } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
-import { colors, interfaceType, layout, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 import { ArenaBanners } from '../components/ArenaBanners';
@@ -26,9 +25,40 @@ export function PerpsArenaScreen() {
   return <Arena key={scope} session={session} />;
 }
 
+const RESTORE_FIRST_MS = 2_000;
+const RESTORE_MAX_MS = 30_000;
+
+/**
+ * The Arena session recovers by itself instead of asking for a Try again: a failed restore is retried with
+ * bounded exponential backoff and jitter while the screen is in front, and the attempts reset once it is back.
+ * A missing wallet is something only the player can fix, so it says so once, in a toast.
+ */
+function useSessionRecovery(session: ReturnType<typeof useTradingSession>) {
+  const focused = useIsFocused();
+  const attempts = useRef(0);
+  const { retryRestore, status } = session;
+  useEffect(() => {
+    if (status !== 'error') {
+      if (status === 'ready') attempts.current = 0;
+      return;
+    }
+    if (!focused) return;
+    const delay = Math.min(RESTORE_MAX_MS, RESTORE_FIRST_MS * 2 ** attempts.current) + Math.random() * 300;
+    const timer = setTimeout(() => {
+      attempts.current += 1;
+      retryRestore();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [focused, retryRestore, status]);
+  useEffect(() => {
+    if (focused && status === 'waiting-for-wallet') showAppToast({ outcome: 'info', message: 'Connect a wallet in Profile.' });
+  }, [focused, status]);
+}
+
 function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const gutter = useContentGutter();
-  const { lobby, busy, offline, notice, refresh, send } = useArenaLobby(session);
+  const { lobby, busy, offline, notice, send } = useArenaLobby(session);
+  useSessionRecovery(session);
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
   const seat = lobby?.seat;
@@ -88,16 +118,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
         ) : seat.phase === 'game' && network !== null ? (
           <Text style={styles.network}>{network}</Text>
         ) : null}
-        {session.signer === null ? (
-          <View style={styles.session}>
-            <Text accessibilityLiveRegion="polite" style={styles.sessionText}>
-              {session.status === 'restoring' ? 'Restoring your session…'
-                : session.status === 'waiting-for-wallet' ? 'Waiting for your wallet. Check wallet access in Profile.'
-                  : 'Couldn’t restore your Arena session.'}
-            </Text>
-            {session.status === 'error' && <ChunkyButton label="Try again" onPress={session.retryRestore} />}
-          </View>
-        ) : seat?.phase === 'game' && lobby ? (
+        {seat?.phase === 'game' && lobby ? (
           <LiveMatch
             key={seat.id}
             seat={seat}
@@ -121,12 +142,13 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
             })}
           />
         ) : (
+          // While the session restores or the lobby reconnects, the pools stay on screen, locked, with their counts
+          // held as placeholders; both recover by themselves.
           <MatchPicker
-            busy={busy || (!lobby && !offline)}
+            busy={busy || !lobby || session.signer === null}
             offline={offline}
             waiting={lobby?.waiting ?? null}
             onQueue={(stakes) => void send({ action: 'queue', stakes })}
-            onRetry={() => void refresh()}
             onRoom={(mode) => edit({ mode })}
             unit={unit}
           />
@@ -158,6 +180,4 @@ const styles = StyleSheet.create({
   },
   bleed: { alignSelf: 'stretch' },
   network: { ...interfaceType.caption, color: colors.textSecondary },
-  session: { gap: spacing.md, padding: spacing.md },
-  sessionText: { ...typography.bodyCompact, textAlign: 'center', color: colors.textSecondary },
 });

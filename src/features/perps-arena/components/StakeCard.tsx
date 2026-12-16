@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { Skeleton } from '@/components/feedback/Skeleton';
 import { RollingText } from '@/components/motion/RollingText';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { FitText } from '@/components/ui/FitText';
@@ -12,6 +13,9 @@ import { WaitingFaces } from './WaitingFaces';
 
 const LIP = dp(4);
 const FACES = dp(28);
+/** The waiting count's placeholder: a short pill on the count's own line. */
+const COUNT_WIDTH = dp(64);
+const COUNT_HEIGHT = dp(12);
 /** The small button's 32 face and 4 lip reach the 48 touch target (not scaled) with 6 above and below. */
 const HIT_SLOP = { top: 6, bottom: 6 } as const;
 
@@ -20,29 +24,31 @@ const HIT_SLOP = { top: 6, bottom: 6 } as const;
  * in this pool (cat faces and the live count), and the entry stake on the card's own button. All from the
  * lobby: the prize is both stakes (`arenaPot`), the count is the server's waiting count for this stake.
  */
-export function StakeCard({ count, index, loading, locked, offline, onPlay, tier, unit }: {
+export function StakeCard({ count, index, loading, locked, onPlay, tier, unit }: {
   readonly count: number | undefined;
   readonly index: number;
   readonly loading: boolean;
   readonly locked: boolean;
-  readonly offline: boolean;
   readonly onPlay: () => void;
   readonly tier: Tier;
   /** `test USDC` on devnet, `paper USDC` on a paper network (`arenaUnit`). */
   readonly unit: string;
 }) {
   const pot = arenaPot(tier);
-  const players = count === undefined ? (offline ? 'Offline' : 'Checking…') : `${count} waiting`;
+  // Until the lobby has answered (or while it reconnects with nothing to show), the count is a placeholder, never a status word.
+  const players = count === undefined ? null : `${count} waiting`;
   return (
     <View style={styles.lip}>
       <View style={styles.card}>
         <View style={styles.cover}><PoolArt tier={tier} /></View>
         {/* Two lines, split left and right: the prize's name and the count over the prize and the faces. */}
-        <View accessibilityLabel={`Prize ${pot} ${unit}, ${players}`} accessible style={styles.body}>
+        <View accessibilityLabel={`Prize ${pot} ${unit}${players === null ? '' : `, ${players}`}`} accessible style={styles.body}>
           <View style={styles.line}>
             <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.caption}>Prize</Text>
             <View style={styles.countBox}>
-              <RollingText anchor="right" style={styles.count} text={players} />
+              {players === null
+                ? <Skeleton height={COUNT_HEIGHT} radius={radii.pill} width={COUNT_WIDTH} />
+                : <RollingText anchor="right" style={styles.count} text={players} />}
             </View>
           </View>
           <View style={[styles.line, styles.figures]}>
