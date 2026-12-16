@@ -1,6 +1,6 @@
-import { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
+import { Circle, G, Path, Rect } from 'react-native-svg';
 import type { Object3DProps } from '@/assets/svg/icons3d/Object3D';
-import { fonts, light } from '@/theme/tokens';
+import { light } from '@/theme/tokens';
 
 type Spec = Omit<Object3DProps, 'size'>;
 
@@ -99,29 +99,6 @@ export const ARENA_ICONS = {
           <Circle cx={4.2} cy={19.8} r={1.6} />
         </G>
         <Path d="M5.2 4.8 12.6 12.2M18.8 4.8 11.4 12.2" fill="none" opacity={0.85} stroke={WHITE} strokeWidth={0.8} {...round} />
-      </G>
-    ),
-  },
-  // Profit and loss: a green tile with the letters PnL set in the brand face (Poppins Bold, outlined by the
-  // font, not drawn strokes), and a white rising tick beside them.
-  pnl: {
-    shape: 'M5 6.2h14a3 3 0 0 1 3 3v5.6a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9.2a3 3 0 0 1 3-3Z',
-    tone: light.object3dGreen,
-    details: () => (
-      <SvgText fill={WHITE} fontFamily={fonts.bold} fontSize={7.4} textAnchor="middle" x={12} y={14.6}>PnL</SvgText>
-    ),
-  },
-  // A round's end: an orange finish flag waving from a rounded pole, three white checks on its cloth.
-  flag: {
-    shape:
-      'M5.2 3a1.3 1.3 0 0 1 1.3 1.3V20a1.3 1.3 0 0 1-2.6 0V4.3A1.3 1.3 0 0 1 5.2 3Z' +
-      'M7.6 4.6c2.6-1.4 4.6-.4 6.6.6s4 1.6 6-.2c.6-.5 1.4-.1 1.4.7v7.4c0 .4-.2.8-.5 1-2.3 1.8-4.4 1.1-6.6.1s-4.2-1.8-6.4-.6Z',
-    tone: light.object3dOrange,
-    details: () => (
-      <G fill={WHITE} opacity={0.95}>
-        <Rect height={2.6} rx={0.6} width={2.6} x={9.2} y={6.2} />
-        <Rect height={2.6} rx={0.6} width={2.6} x={14.6} y={7.4} />
-        <Rect height={2.6} rx={0.6} width={2.6} x={11.9} y={9.6} />
       </G>
     ),
   },
