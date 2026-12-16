@@ -17,7 +17,7 @@ export function NewsScreenHeader({ title, fallback, onBack }: {
   readonly title: string;
   readonly fallback: '/home' | '/news';
   /** Replaces leaving the screen, for a screen with its own step to step back from first. */
-  readonly onBack?: () => void;
+  readonly onBack?: (() => void) | undefined;
 }) {
   const router = useRouter();
   return (
