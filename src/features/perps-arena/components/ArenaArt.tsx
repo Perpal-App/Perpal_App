@@ -40,7 +40,11 @@ export function arenaTone(stake: string): ArenaTone {
 
 /** The face-off's centre sits about two thirds down a cover (under the tag row); the rays meet there. */
 const FACE_OFF_FOCUS = 0.62;
-const ROOM_HEIGHT = dp(112);
+const ROOM_HEIGHT = dp(120);
+/** The doorway: wide enough for both friends inside it, a door's proportion, standing on the floor. */
+const DOOR = { width: dp(124), height: dp(100) } as const;
+const DOOR_LARGE = { width: dp(168), height: dp(184) } as const;
+const DOOR_FRAME = dp(6);
 const FACE = dp(40);
 const VS_OVERLAP = dp(6);
 const ROOM_FACE = dp(40);
@@ -271,20 +275,12 @@ export function PoolArt({ tier }: { readonly tier: Tier }) {
   );
 }
 
-const doorPlane = (width: number, height: number) => {
-  const tall = height > ROOM_HEIGHT;
-  const doorWidth = tall ? Math.min(width * 0.46, dp(180)) : Math.min(width * 0.42, dp(150));
-  const radius = doorWidth / 2;
-  const left = (width - doorWidth) / 2;
-  // A door keeps a door's proportions on a tall cover, standing on the floor rather than reaching the top.
-  const top = Math.max(dp(14), tall ? height - doorWidth * 1.7 : 0);
-  return `M${left} ${height}V${top + radius}A${radius} ${radius} 0 0 1 ${left + doorWidth} ${top + radius}V${height}Z`;
-};
-
 /**
- * The private room's cover: a doorway in the key step with two friends inside it, and the room code's eight
- * slots on a white key under them. `friend` null shows the seat still waiting for the invited player.
- * Decorative: the real code is shown as text beside the cover.
+ * The private room's cover, on the Arena stage: an open doorway framed in gold with warm light inside, two
+ * friends standing in it, and the room code's eight slots on a deep violet key at its foot. Violet and gold
+ * are the Arena's pair (about 140° apart, split-complementary), so the door reads as the light in the room.
+ * `friend` null shows the seat still waiting for the invited player. Decorative: the real code is shown as
+ * text beside the cover.
  */
 export function RoomArt({ friend = arenaFace(8), grow = false, note, you = arenaFace(2) }: {
   /** A second tag beside the first: the funds the match uses. */
@@ -296,24 +292,34 @@ export function RoomArt({ friend = arenaFace(8), grow = false, note, you = arena
 }) {
   const half = ARENA_CODE_LENGTH / 2;
   const face = grow ? ROOM_FACE_LARGE : ROOM_FACE;
+  const door = grow ? DOOR_LARGE : DOOR;
+  const stage = light.arenaStage;
   return (
-    <Backdrop grow={grow} height={ROOM_HEIGHT} plane={doorPlane} tone={ROOM_TONE}>
-      <View style={styles.friends}>
-        <Animated.View entering={FROM_LEFT}><Player face={you} size={face} /></Animated.View>
-        <Animated.View entering={FROM_RIGHT} style={styles.friendOverlap}>
-          {friend === null ? <Unknown face={face} ink={ROOM_TONE.ink} /> : <Player face={friend} size={face} />}
-        </Animated.View>
-      </View>
-      <View style={styles.code}>
-        {Array.from({ length: ARENA_CODE_LENGTH }, (_, index) => (
-          <View key={index} style={[styles.slot, { backgroundColor: ROOM_TONE.ink }, index === half && styles.slotBreak]} />
-        ))}
-      </View>
-      <View style={[styles.topLeft, styles.tags, styles.tagsBound]}>
-        <Tag ink={ROOM_TONE.ink}>Private</Tag>
-        {note ? <Tag ink={ROOM_TONE.ink}>{note}</Tag> : null}
-      </View>
-    </Backdrop>
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={grow ? styles.grow : styles.roomCover}>
+      <ArenaStage>
+        {/* The door stands on the cover's floor: a gold frame with a rounded head, the warm light inset in it. */}
+        <View style={[styles.door, { width: door.width, height: door.height, borderTopLeftRadius: door.width / 2,
+          borderTopRightRadius: door.width / 2, marginLeft: -door.width / 2 }]}>
+          <View style={[styles.doorLight, { borderTopLeftRadius: door.width / 2 - DOOR_FRAME,
+            borderTopRightRadius: door.width / 2 - DOOR_FRAME }]} />
+        </View>
+        <View style={styles.friends}>
+          <Animated.View entering={FROM_LEFT}><Player face={you} size={face} /></Animated.View>
+          <Animated.View entering={FROM_RIGHT} style={styles.friendOverlap}>
+            {friend === null ? <Unknown face={face} ink={stage.tagInk} ring={stage.gold} /> : <Player face={friend} size={face} />}
+          </Animated.View>
+        </View>
+        <View style={styles.code}>
+          {Array.from({ length: ARENA_CODE_LENGTH }, (_, index) => (
+            <View key={index} style={[styles.slot, index === half && styles.slotBreak]} />
+          ))}
+        </View>
+        <View style={[styles.topLeft, styles.tags, styles.tagsBound]}>
+          <Tag ink={stage.tagInk}>Private</Tag>
+          {note ? <Tag ink={stage.tagInk}>{note}</Tag> : null}
+        </View>
+      </ArenaStage>
+    </View>
   );
 }
 
@@ -364,8 +370,16 @@ const styles = StyleSheet.create({
   code: {
     position: 'absolute', bottom: spacing.xs, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
     gap: dp(3), paddingHorizontal: spacing.xs, paddingVertical: dp(5),
-    backgroundColor: light.sheet, borderRadius: radii.pill,
+    backgroundColor: light.arenaStage.codeKey, borderRadius: radii.pill,
   },
-  slot: { width: CODE_SLOT, height: CODE_SLOT, borderRadius: dp(1.5) },
+  // White slots on the deep violet key (violet12): 13.5:1, crisp over the door's warm light.
+  slot: { width: CODE_SLOT, height: CODE_SLOT, borderRadius: dp(1.5), backgroundColor: light.sheet },
+  roomCover: { height: ROOM_HEIGHT },
+  // The frame in the stage's gold, the opening inset by the frame in the door's pale gold light.
+  door: {
+    position: 'absolute', bottom: 0, left: '50%', padding: DOOR_FRAME, paddingBottom: 0,
+    backgroundColor: light.arenaStage.gold,
+  },
+  doorLight: { flex: 1, backgroundColor: light.arenaStage.doorLight },
   slotBreak: { marginLeft: dp(5) },
 });

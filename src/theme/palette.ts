@@ -515,5 +515,13 @@ export const light = {
     goldInk: neutral[12],
     barOff: violet[7],
     tagInk: violet[11],
+    /**
+     * The private room's doorway: the warm light inside its gold frame, the gold's own pale step
+     * (`light.goldLight`), so the door glows against the violet with no new hue. The gold frame separates it
+     * from the stage (frame on violet10 3.7:1); the faces read by their own colour on the pale light.
+     */
+    doorLight: '#FFF1BF',
+    /** The room code's key at the door's foot: violet12, white slots on it 13.5:1. */
+    codeKey: violet[12],
   },
 } as const;

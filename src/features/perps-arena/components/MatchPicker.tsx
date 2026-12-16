@@ -69,7 +69,6 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
             onPress={() => onRoom('create')}
             size="compact"
             style={styles.half}
-            variant="grey"
           />
           <ChunkyButton
             accessibilityHint="Enter a private room code"
@@ -78,7 +77,7 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
             onPress={() => onRoom('join')}
             size="compact"
             style={styles.half}
-            variant="grey"
+            variant="soft"
           />
         </View>
       </View>
