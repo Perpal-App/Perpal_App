@@ -29,12 +29,15 @@ const FACE = dp(64);
 /** The crossed swords behind the face-off: wide enough that the points rise above the badge and the hilts show under it. */
 const SWORDS = dp(88);
 /** The scene's band, tall enough for the crowned cat, so every headline starts level. */
-const SCENE_HEIGHT = dp(100);
+const SCENE_HEIGHT = dp(112);
 /** The contact shadow under each scene: as wide as what stands on it, a shallow ellipse. */
-const SHADOW_WIDTH: Record<'battle' | 'clock' | 'crown', number> = { battle: dp(196), clock: dp(92), crown: dp(176) };
+const SHADOW_WIDTH: Record<'battle' | 'clock' | 'crown', number> = { battle: dp(196), clock: dp(196), crown: dp(190) };
 const SHADOW_HEIGHT = dp(18);
-const BADGE = dp(34);
-const BADGE_DISC = BADGE + dp(6);
+/** The round's stopwatch where the VS stands, on a white disc ringed in gold so the sky clock never sinks into the blue. */
+const CLOCK = dp(40);
+const CLOCK_DISC = dp(56);
+/** The winner, a step larger than a player in a face-off: the one figure on the prize banner. */
+const WINNER = dp(76);
 const CROWN = dp(38);
 const COINS = dp(44);
 const LIP = dp(4);
@@ -57,9 +60,9 @@ function banners(network: string | null): readonly Banner[] {
 }
 
 /**
- * The banner's hero: Perpal's cats on a soft contact shadow in the banner's deeper step. A face-off with the gold
- * VS badge, a cat with the round's 30-second stopwatch (on a white disc, so the sky clock never sinks into the blue),
- * and the crowned winner between two coin stacks.
+ * The banner's hero: Perpal's cats on a soft contact shadow in the banner's deeper step. The battle and the
+ * round are the same face-off (crossed swords behind the VS; the stopwatch in the VS's place); the prize is the
+ * crowned winner alone between two coin stacks.
  */
 function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone: Tone }) {
   let cast: ReactNode;
@@ -74,19 +77,22 @@ function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone
       </View>
     );
   } else if (scene === 'clock') {
+    // The same face-off, the round's stopwatch where the VS stands: two players, thirty seconds.
     cast = (
-      <View>
+      <View style={styles.row}>
         <ArenaPlayer face={arenaFace(3)} size={FACE} />
-        <View style={styles.badge}><Icon3D grounded name="stopwatch" size={BADGE} /></View>
+        <View style={styles.clock}><Icon3D grounded name="stopwatch" size={CLOCK} /></View>
+        <ArenaPlayer face={arenaFace(6)} size={FACE} />
       </View>
     );
   } else {
+    // The winner alone and larger, crowned, a stack of coins at each side: both stakes are theirs.
     cast = (
       <View style={styles.row}>
         <Icon3D grounded name="coinPair" size={COINS} />
         <View style={styles.crowned}>
           <View style={styles.crown}><Icon3D grounded name="crown" size={CROWN} /></View>
-          <ArenaPlayer face={arenaFace(8)} size={FACE} />
+          <ArenaPlayer face={arenaFace(8)} size={WINNER} />
         </View>
         <View style={styles.mirror}><Icon3D grounded name="coinPair" size={COINS} /></View>
       </View>
@@ -128,36 +134,40 @@ type Floater = {
   readonly y: number;
   readonly size: number;
   readonly tilt: number;
-  /** Small, out of focus and faded, so the sharp ones read as near (the sign-in scene's far plane). */
-  readonly far?: true;
 };
 
 /**
- * Each banner's floating objects, three at most: two sharp at the sides of the scene and one far behind, all
- * in the upper part of the face so the headline below stays clear. Each says something about its banner.
+ * Every banner's floating objects follow one rule, so the three read as a set: four objects, two on each side
+ * of the scene, mirrored. The upper pair is one object shown on both sides (the banner's theme, small and
+ * level); the lower pair is a contrasting couple, one each side, a little larger. Same places, sizes and
+ * tilts (mirrored) on every banner; all above the headline, clear of the scene in the middle.
  */
+const SIDE_X = 0.11;
+const UPPER_Y = 0.2;
+const LOWER_Y = 0.56;
+const UPPER_SIZE = dp(38);
+const LOWER_SIZE = dp(40);
+
+function sides(upper: Icon3DName, lowerLeft: Icon3DName, lowerRight: Icon3DName): readonly Floater[] {
+  return [
+    { icon: upper, x: SIDE_X, y: UPPER_Y, size: UPPER_SIZE, tilt: -8 },
+    { icon: upper, x: 1 - SIDE_X, y: UPPER_Y, size: UPPER_SIZE, tilt: 8 },
+    { icon: lowerLeft, x: SIDE_X, y: LOWER_Y, size: LOWER_SIZE, tilt: -10 },
+    { icon: lowerRight, x: 1 - SIDE_X, y: LOWER_Y, size: LOWER_SIZE, tilt: 10 },
+  ];
+}
+
 const MESH: Record<Banner['scene'], readonly Floater[]> = {
-  // Up on one side, down on the other, the profit-and-loss tile above them, sharp so its letters read: what the battle is scored on.
-  battle: [
-    { icon: 'pump', x: 0.1, y: 0.4, size: dp(38), tilt: -10 },
-    { icon: 'dump', x: 0.9, y: 0.4, size: dp(38), tilt: 10 },
-    { icon: 'pnl', x: 0.24, y: 0.12, size: dp(32), tilt: -8 },
-  ],
-  clock: [
-    { icon: 'flag', x: 0.16, y: 0.34, size: dp(40), tilt: -10 },
-    { icon: 'leverage', x: 0.84, y: 0.4, size: dp(38), tilt: 12 },
-    { icon: 'bolt', x: 0.26, y: 0.1, size: dp(24), tilt: 14, far: true },
-  ],
-  crown: [
-    { icon: 'medal', x: 0.1, y: 0.34, size: dp(40), tilt: -10 },
-    { icon: 'trophy', x: 0.9, y: 0.36, size: dp(38), tilt: 12 },
-    { icon: 'coin', x: 0.76, y: 0.1, size: dp(24), tilt: -12, far: true },
-  ],
+  // What the battle is scored on: profit and loss on both sides, up against down.
+  battle: sides('pnl', 'pump', 'dump'),
+  // The round: speed on both sides, the finish flag against the leverage it is played at.
+  clock: sides('bolt', 'flag', 'leverage'),
+  // The prize: coins on both sides, the medal against the trophy.
+  crown: sides('coin', 'medal', 'trophy'),
 };
-/** How far a sharp object drifts and sways (the far one half that, as parallax), and its loop. */
+/** How far each object drifts and sways on its loop. */
 const DRIFT = dp(4);
 const SWAY = 2.5;
-const FAR = { blur: 1.2, opacity: 0.55 } as const;
 /** Clear space between any object and the face's edge, so none is cut. */
 const EDGE = spacing.sm;
 
@@ -169,19 +179,18 @@ function Floating({ clock, floater, phase, x, y }: {
   readonly x: number;
   readonly y: number;
 }) {
-  const depth = floater.far ? 0.5 : 1;
   const drift = useAnimatedStyle(() => {
     const t = clock.get() + phase;
     return {
       transform: [
-        { translateY: Math.sin(t) * DRIFT * depth },
-        { rotate: `${floater.tilt + Math.cos(t) * SWAY * depth}deg` },
+        { translateY: Math.sin(t) * DRIFT },
+        { rotate: `${floater.tilt + Math.cos(t) * SWAY}deg` },
       ],
     };
   });
   return (
-    <Animated.View style={[styles.floater, { left: x, top: y, opacity: floater.far ? FAR.opacity : 1 }, drift]}>
-      <Icon3D {...(floater.far ? { blur: FAR.blur } : null)} name={floater.icon} size={floater.size} />
+    <Animated.View style={[styles.floater, { left: x, top: y }, drift]}>
+      <Icon3D name={floater.icon} size={floater.size} />
     </Animated.View>
   );
 }
@@ -203,7 +212,7 @@ function Mesh({ clock, items }: { readonly clock: SharedValue<number>; readonly 
         const reach = floater.size * 0.6 + DRIFT;
         const x = clamp(floater.x * box.width, EDGE + reach, box.width - EDGE - reach) - floater.size / 2;
         const y = clamp(floater.y * box.height, EDGE + reach, box.height - EDGE - reach) - floater.size / 2;
-        return <Floating clock={clock} floater={floater} key={floater.icon} phase={(index * Math.PI * 2) / items.length} x={x} y={y} />;
+        return <Floating clock={clock} floater={floater} key={index} phase={(index * Math.PI * 2) / items.length} x={x} y={y} />;
       }) : null}
     </View>
   );
@@ -320,10 +329,11 @@ const styles = StyleSheet.create({
   vs: { alignSelf: 'center', zIndex: 1, marginHorizontal: -spacing.sm },
   // Centred on the row, so the blades cross under the badge, the points rise above it and the hilts sit below.
   swords: { position: 'absolute', left: '50%', marginLeft: -SWORDS / 2, top: '50%', marginTop: -SWORDS / 2 },
-  // The stopwatch on a white disc on the cat's lower right, like a badge.
-  badge: {
-    position: 'absolute', right: -BADGE_DISC / 3, bottom: -dp(2), width: BADGE_DISC, height: BADGE_DISC,
-    borderRadius: BADGE_DISC / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: light.sheet,
+  // The stopwatch in the VS's place: overlapping both faces a little, white on a gold ring.
+  clock: {
+    alignSelf: 'center', zIndex: 1, marginHorizontal: -spacing.sm, width: CLOCK_DISC, height: CLOCK_DISC,
+    borderRadius: CLOCK_DISC / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: light.sheet,
+    borderWidth: dp(3), borderColor: light.arenaStage.gold,
   },
   crowned: { alignItems: 'center' },
   // The crown rests on the cat's head, tilted a little, overlapping the top of its ring.
