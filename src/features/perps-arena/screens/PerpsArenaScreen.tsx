@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
@@ -48,10 +48,11 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   // lobby (leaving the queue or closing the room, both undone by starting again) rather than out of Arena.
   // A matched pair and a live round keep the usual back.
   const stepId = seat?.phase === 'searching' || seat?.phase === 'inviting' ? seat.id : null;
-  const leaveStep = useCallback(() => {
+  const leaveStep = useRef<() => void>(() => undefined);
+  leaveStep.current = () => {
     if (stepId !== null && !busy) void send({ action: 'leave', id: stepId });
-  }, [busy, send, stepId]);
-  const stepOut = stepId === null ? undefined : leaveStep;
+  };
+  const stepOut = useMemo(() => stepId === null ? undefined : () => leaveStep.current(), [stepId]);
   useFocusEffect(useCallback(() => {
     if (stepOut === undefined) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
