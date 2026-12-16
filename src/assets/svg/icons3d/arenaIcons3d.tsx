@@ -80,6 +80,50 @@ export const ARENA_ICONS = {
       </G>
     ),
   },
+  // A battle: two silver swords crossed, line-built blades extruded with their guards and grips, gold pommels.
+  swords: {
+    shape: 'M5.6 5.6 15.4 15.4M18.4 5.6 8.6 15.4',
+    strokeWidth: 3.2,
+    tone: light.object3dWhite,
+    extruded: (paint: string) => (
+      <G fill="none" stroke={paint} {...round}>
+        <Path d="M13.2 18.4l5.2-5.2M10.8 18.4 5.6 13.2" strokeWidth={2.6} />
+        <Path d="M17.2 17.2l2.2 2.2M6.8 17.2 4.6 19.4" strokeWidth={2.8} />
+      </G>
+    ),
+    details: () => (
+      <G fill={light.object3dGold.base}>
+        <Circle cx={20} cy={20} r={1.4} />
+        <Circle cx={4} cy={20} r={1.4} />
+      </G>
+    ),
+  },
+  // A round's end: an orange finish flag waving from a rounded pole, three white checks on its cloth.
+  flag: {
+    shape:
+      'M5.2 3a1.3 1.3 0 0 1 1.3 1.3V20a1.3 1.3 0 0 1-2.6 0V4.3A1.3 1.3 0 0 1 5.2 3Z' +
+      'M7.6 4.6c2.6-1.4 4.6-.4 6.6.6s4 1.6 6-.2c.6-.5 1.4-.1 1.4.7v7.4c0 .4-.2.8-.5 1-2.3 1.8-4.4 1.1-6.6.1s-4.2-1.8-6.4-.6Z',
+    tone: light.object3dOrange,
+    details: () => (
+      <G fill={WHITE} opacity={0.95}>
+        <Rect height={2.6} rx={0.6} width={2.6} x={9.2} y={6.2} />
+        <Rect height={2.6} rx={0.6} width={2.6} x={14.6} y={7.4} />
+        <Rect height={2.6} rx={0.6} width={2.6} x={11.9} y={9.6} />
+      </G>
+    ),
+  },
+  // The win: a gold medal on a two-tailed ribbon, the ribbon's face in violet, a white star struck on the disc.
+  medal: {
+    shape: 'M7.6 2.8h3.2l2.2 5.4-2.8 1.6ZM16.4 2.8h-3.2L11 8.2l2.8 1.6Z' + circle(12, 15.2, 6.4),
+    tone: light.object3dGold,
+    details: () => (
+      <G>
+        <Path d="M8.2 3.4h2.2l1.7 4.2-1.6.9ZM15.8 3.4h-2.2l-1.7 4.2 1.6.9Z" fill={light.object3dViolet.base} />
+        <Circle cx={12} cy={15.2} fill="none" opacity={0.6} r={4.3} stroke={WHITE} strokeWidth={1.3} />
+        <Path d={spark(12, 15.2, 4.6)} fill={WHITE} />
+      </G>
+    ),
+  },
 } satisfies Record<string, Spec>;
 
 /** A disc as a path (two arcs), so discs can be joined into one silhouette. */

@@ -1,12 +1,16 @@
-import { memo, useId, useMemo, useState, type ReactNode } from 'react';
+import { useIsFocused } from 'expo-router';
+import { memo, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, type SharedValue,
+} from 'react-native-reanimated';
 import Svg, { Defs, Ellipse, Path, RadialGradient, Stop } from 'react-native-svg';
 
-import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { FitText } from '@/components/ui/FitText';
 import { LoopCarousel } from '@/features/home/public';
 import { dp, textCap } from '@/theme/density';
-import { light, radii, spacing, typography } from '@/theme/tokens';
+import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 import { ArenaPlayer, GoldVs, arenaFace } from './ArenaArt';
 
@@ -31,7 +35,6 @@ const BADGE = dp(34);
 const BADGE_DISC = BADGE + dp(6);
 const CROWN = dp(38);
 const COINS = dp(44);
-const SPARK = dp(10);
 const LIP = dp(4);
 const RAYS = 8;
 
@@ -114,16 +117,108 @@ function ContactShadow({ color, width }: { readonly color: string; readonly widt
   );
 }
 
-/** Two gold sparks and one white, off the axis, unevenly sized: game flavour that stays clear of the words. */
-const SPARKS = [
-  { left: '12%', top: '18%', size: SPARK, gold: true },
-  { left: '84%', top: '26%', size: SPARK * 0.7, gold: false },
-  { left: '78%', top: '8%', size: SPARK * 0.8, gold: true },
-] as const;
+type Floater = {
+  readonly icon: Icon3DName;
+  /** The centre, as shares of the banner's face. */
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+  readonly tilt: number;
+  /** Small, out of focus and faded, so the sharp ones read as near (the sign-in scene's far plane). */
+  readonly far?: true;
+};
 
-function spark(size: number) {
-  const s = size / 2;
-  return `M${s} 0Q${s} ${s} ${size} ${s}Q${s} ${s} ${s} ${size}Q${s} ${s} 0 ${s}Q${s} ${s} ${s} 0Z`;
+/**
+ * Each banner's floating objects, three at most: two sharp at the sides of the scene and one far behind, all
+ * in the upper part of the face so the headline below stays clear. Each says something about its banner.
+ */
+const MESH: Record<Banner['scene'], readonly Floater[]> = {
+  battle: [
+    { icon: 'swords', x: 0.1, y: 0.3, size: dp(40), tilt: -12 },
+    { icon: 'pump', x: 0.9, y: 0.4, size: dp(36), tilt: 10 },
+    { icon: 'dump', x: 0.78, y: 0.1, size: dp(24), tilt: -8, far: true },
+  ],
+  clock: [
+    { icon: 'flag', x: 0.16, y: 0.34, size: dp(40), tilt: -10 },
+    { icon: 'leverage', x: 0.84, y: 0.4, size: dp(38), tilt: 12 },
+    { icon: 'bolt', x: 0.26, y: 0.1, size: dp(24), tilt: 14, far: true },
+  ],
+  crown: [
+    { icon: 'medal', x: 0.1, y: 0.34, size: dp(40), tilt: -10 },
+    { icon: 'trophy', x: 0.9, y: 0.36, size: dp(38), tilt: 12 },
+    { icon: 'coin', x: 0.76, y: 0.1, size: dp(24), tilt: -12, far: true },
+  ],
+};
+/** How far a sharp object drifts and sways (the far one half that, as parallax), and its loop. */
+const DRIFT = dp(4);
+const SWAY = 2.5;
+const FAR = { blur: 1.2, opacity: 0.55 } as const;
+/** Clear space between any object and the face's edge, so none is cut. */
+const EDGE = spacing.sm;
+
+/** One floating object: tilted, drifting and swaying on its own phase of the shared clock (UI thread). */
+function Floating({ clock, floater, phase, x, y }: {
+  readonly clock: SharedValue<number>;
+  readonly floater: Floater;
+  readonly phase: number;
+  readonly x: number;
+  readonly y: number;
+}) {
+  const depth = floater.far ? 0.5 : 1;
+  const drift = useAnimatedStyle(() => {
+    const t = clock.get() + phase;
+    return {
+      transform: [
+        { translateY: Math.sin(t) * DRIFT * depth },
+        { rotate: `${floater.tilt + Math.cos(t) * SWAY * depth}deg` },
+      ],
+    };
+  });
+  return (
+    <Animated.View style={[styles.floater, { left: x, top: y, opacity: floater.far ? FAR.opacity : 1 }, drift]}>
+      <Icon3D {...(floater.far ? { blur: FAR.blur } : null)} name={floater.icon} size={floater.size} />
+    </Animated.View>
+  );
+}
+
+/** The banner's floating objects, placed from the face's measured box and kept inside it. */
+function Mesh({ clock, items }: { readonly clock: SharedValue<number>; readonly items: readonly Floater[] }) {
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  return (
+    <View
+      onLayout={(event) => {
+        const next = { width: Math.round(event.nativeEvent.layout.width), height: Math.round(event.nativeEvent.layout.height) };
+        if (next.width !== box.width || next.height !== box.height) setBox(next);
+      }}
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+    >
+      {box.width > 0 ? items.map((floater, index) => {
+        // A tilted square reaches past its sides; keep room for that and the drift.
+        const reach = floater.size * 0.6 + DRIFT;
+        const x = clamp(floater.x * box.width, EDGE + reach, box.width - EDGE - reach) - floater.size / 2;
+        const y = clamp(floater.y * box.height, EDGE + reach, box.height - EDGE - reach) - floater.size / 2;
+        return <Floating clock={clock} floater={floater} key={floater.icon} phase={(index * Math.PI * 2) / items.length} x={x} y={y} />;
+      }) : null}
+    </View>
+  );
+}
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(Math.max(value, low), Math.max(low, high));
+}
+
+/** The objects' shared loop: one turn every `motion.arena.floatMs`, only while the screen is in front. */
+function useFloatClock() {
+  const focused = useIsFocused();
+  const reduceMotion = useReducedMotion();
+  const clock = useSharedValue(0);
+  useEffect(() => {
+    if (!focused || reduceMotion) return;
+    clock.set(withRepeat(withTiming(Math.PI * 2, { duration: motion.arena.floatMs, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(clock);
+  }, [clock, focused, reduceMotion]);
+  return clock;
 }
 
 /** Soft white rays from the scene, few and faint so the cats lead; drawn at the measured size, fading to zero. */
@@ -159,21 +254,17 @@ function Rays() {
           <Path d={rays} fill={`url(#${id}r)`} />
         </Svg>
       ) : null}
-      {SPARKS.map((item) => (
-        <Svg height={item.size} key={item.left} style={[styles.spark, { left: item.left, top: item.top }]} width={item.size}>
-          <Path d={spark(item.size)} fill={item.gold ? light.arenaStage.spark : light.sheet} opacity={item.gold ? 1 : 0.8} />
-        </Svg>
-      ))}
     </View>
   );
 }
 
-function BannerCard({ banner }: { readonly banner: Banner }) {
+function BannerCard({ banner, clock }: { readonly banner: Banner; readonly clock: SharedValue<number> }) {
   const { tone } = banner;
   return (
     <View accessibilityLabel={`${banner.title}. ${banner.facts.join(', ')}`} accessible style={[styles.lip, { backgroundColor: tone.lip }]}>
       <View style={[styles.face, { backgroundColor: tone.face }]}>
         <Rays />
+        <Mesh clock={clock} items={MESH[banner.scene]} />
         <Scene scene={banner.scene} tone={tone} />
         <FitText containerStyle={styles.line} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8}
           style={[styles.title, { color: tone.label }]}>
@@ -187,8 +278,8 @@ function BannerCard({ banner }: { readonly banner: Banner }) {
 /**
  * Perps Arena's own banners, on Home's looping carousel (it turns by itself while the screen is in front and
  * holds while touched), as centred battle cards. One focal point each, the way game event art is built: the
- * cats first, then a short headline; nothing else to read. Each is a
- * solid game colour on its lip with faint rays and a few sparks. Runs to the screen's edges; the carousel pads
+ * cats first, then a short headline; nothing else to read. Each is a solid game colour on its lip with faint
+ * rays and three of the app's 3D objects floating at the scene's sides. Runs to the screen's edges; the carousel pads
  * itself onto `gutter`.
  */
 export const ArenaBanners = memo(function ArenaBanners({ gutter, network }: {
@@ -196,13 +287,14 @@ export const ArenaBanners = memo(function ArenaBanners({ gutter, network }: {
   readonly network: string | null;
 }) {
   const items = useMemo(() => banners(network), [network]);
+  const clock = useFloatClock();
   return (
     <LoopCarousel
       accessibilityLabel="How Perps Arena works"
       gutter={gutter}
       items={items}
       keyOf={(banner) => banner.id}
-      renderItem={(banner) => <BannerCard banner={banner} />}
+      renderItem={(banner) => <BannerCard banner={banner} clock={clock} />}
     />
   );
 });
@@ -233,5 +325,5 @@ const styles = StyleSheet.create({
   line: { alignSelf: 'stretch' },
   // The headline: Poppins Bold 28, the welcome size, white on the face.
   title: { ...typography.welcome, textAlign: 'center' },
-  spark: { position: 'absolute' },
+  floater: { position: 'absolute' },
 });

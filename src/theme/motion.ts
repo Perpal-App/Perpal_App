@@ -626,6 +626,8 @@ export const motion = {
      */
     raysTurnMs: 24_000,
     radarMs: 1800,
+    /** The banners' floating objects: one slow drift-and-sway loop, as the sign-in scene's objects float. */
+    floatMs: 7_000,
     avatarIn: { duration: 320, dampingRatio: 0.65 },
     avatarOutMs: 160,
   },
