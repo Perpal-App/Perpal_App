@@ -200,8 +200,11 @@ export function FaceOffArt({ grow = false, left, level, note, right, tag, tone }
         {/* The badge overlaps both faces a little, so the three read as one face-off. */}
         <View style={styles.faceOff}>
           <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE} /></Animated.View>
-          <Animated.View entering={BADGE_IN} style={styles.vs}>
-            <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsText}>VS</Text>
+          {/* The entrance animates transform, so it goes on a wrapper; the tilt sits on the badge inside it. */}
+          <Animated.View entering={BADGE_IN} style={styles.vsSlot}>
+            <View style={styles.vs}>
+              <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsText}>VS</Text>
+            </View>
           </Animated.View>
           <Animated.View entering={FROM_RIGHT}>
             {right === null ? <Unknown face={FACE} ink={tone.ink} /> : <Player face={right} size={FACE} />}
@@ -242,9 +245,11 @@ function StageFaceOff({ left, level, note, right, tag }: {
         </View>
         <View style={[styles.faceOff, styles.grow]}>
           <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE_LARGE} /></Animated.View>
-          <Animated.View entering={BADGE_IN} style={styles.vsLip}>
-            <View style={styles.vsGold}>
-              <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsTextGold}>VS</Text>
+          <Animated.View entering={BADGE_IN} style={styles.vsLipSlot}>
+            <View style={styles.vsLip}>
+              <View style={styles.vsGold}>
+                <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsTextGold}>VS</Text>
+              </View>
             </View>
           </Animated.View>
           <Animated.View entering={FROM_RIGHT}>
@@ -324,14 +329,17 @@ const styles = StyleSheet.create({
   poolTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   faceOff: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   // The app's dark pill (neutral 12) with white lettering, 16.9:1; tilted a little, as a versus stamp is.
+  // The badge's place in the row (the entrance's view): layered over both faces, overlapping each a little.
+  vsSlot: { zIndex: 1, marginHorizontal: -VS_OVERLAP },
   vs: {
-    zIndex: 1, marginHorizontal: -VS_OVERLAP, paddingHorizontal: spacing.xs, borderRadius: radii.pill,
+    paddingHorizontal: spacing.xs, borderRadius: radii.pill,
     backgroundColor: light.pillOn, borderWidth: dp(2), borderColor: light.sheet, transform: [{ rotate: '-8deg' }],
   },
   vsText: { ...typography.navTitle, color: light.textOnSolid, includeFontPadding: false },
   // A chunky gold badge on its deep gold lip, ringed in white, tilted like a versus stamp; ink 9.3:1 on gold.
+  vsLipSlot: { zIndex: 1, marginHorizontal: -VS_OVERLAP * 1.5 },
   vsLip: {
-    zIndex: 1, marginHorizontal: -VS_OVERLAP * 1.5, paddingBottom: dp(3), borderRadius: radii.pill,
+    paddingBottom: dp(3), borderRadius: radii.pill,
     backgroundColor: light.arenaStage.goldLip, borderWidth: dp(3), borderColor: light.sheet,
     transform: [{ rotate: '-8deg' }],
   },

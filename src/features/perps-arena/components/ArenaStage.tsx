@@ -117,10 +117,11 @@ export function ArenaStage({ children }: { readonly children: ReactNode }) {
 export function Radar({ size }: { readonly size: number }) {
   const first = useLoop(motion.arena.radarMs);
   const second = useLoop(motion.arena.radarMs, motion.arena.radarMs / 2);
-  const ring = (value: typeof first) => ({
-    opacity: 0.7 * (1 - value.get()),
-    transform: [{ scale: 1 + value.get() * 0.9 }],
-  });
+  // Called inside `useAnimatedStyle`, on the UI thread, so it must itself be a worklet.
+  const ring = (value: typeof first) => {
+    'worklet';
+    return { opacity: 0.7 * (1 - value.get()), transform: [{ scale: 1 + value.get() * 0.9 }] };
+  };
   const one = useAnimatedStyle(() => ring(first));
   const two = useAnimatedStyle(() => ring(second));
   const shape = { width: size, height: size, borderRadius: size / 2 };
