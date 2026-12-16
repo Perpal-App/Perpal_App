@@ -7,7 +7,7 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { FitText } from '@/components/ui/FitText';
 import { ARENA_TIERS, arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { showAppToast } from '@/storage/appToast';
-import { textCap } from '@/theme/density';
+import { dp, textCap } from '@/theme/density';
 import { colors, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
@@ -15,6 +15,8 @@ import { FaceOffArt, RoomArt, arenaFace, arenaTier, arenaTone } from './ArenaArt
 import { StakeApproval } from './StakeApproval';
 
 type Paired = Extract<ArenaSeat, { phase: 'paired' }>;
+/** The cover's least height: the large face-off and its tag row with room around them. */
+const COVER_MIN = dp(200);
 type Fact = readonly [label: string, value: string];
 
 function agreement(seat: Paired): string {
@@ -36,8 +38,10 @@ function level(stake: string): number | null {
  * one line on what happens next, and compact actions. Your face is your wallet's; the opponent's is a stand-in,
  * since the Arena never reveals who they are.
  */
-export function Reservation({ address, seat, busy, error, now, onAction, onCounter }: {
+export function Reservation({ address, network, seat, busy, error, now, onAction, onCounter }: {
   address: string | null;
+  /** Which funds the match uses (`Devnet · test funds`), shown as the panel's last row. */
+  network: string;
   seat: Exclude<ArenaSeat, { phase: 'game' }>;
   now: number;
   busy: boolean;
@@ -76,7 +80,7 @@ export function Reservation({ address, seat, busy, error, now, onAction, onCount
   if (seat.phase === 'searching') {
     const single = seat.stakes.length === 1 ? seat.stakes[0]! : null;
     cover = (
-      <FaceOffArt left={you} level={single === null ? null : level(single)} right={null} tag="Searching"
+      <FaceOffArt grow left={you} level={single === null ? null : level(single)} right={null} tag="Searching"
         tone={arenaTone(single ?? seat.stakes[0]!)} />
     );
     title = 'Finding an opponent';
@@ -86,7 +90,7 @@ export function Reservation({ address, seat, busy, error, now, onAction, onCount
     body = <Text style={styles.note}>Keep Arena open to stay in the queue.</Text>;
     actions = leave('Cancel search');
   } else if (seat.phase === 'inviting') {
-    cover = <RoomArt friend={null} you={you} />;
+    cover = <RoomArt friend={null} grow you={you} />;
     title = 'Invite a friend';
     facts = [['Stake', `${seat.stake} USDC each`], ['Prize', `${arenaPot(seat.stake)} USDC`]];
     body = (
@@ -109,7 +113,7 @@ export function Reservation({ address, seat, busy, error, now, onAction, onCount
       </View>
     );
   } else {
-    cover = <FaceOffArt left={you} level={level(seat.stake)} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
+    cover = <FaceOffArt grow left={you} level={level(seat.stake)} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
     title = 'Opponent found';
     facts = [
       [seat.funding ? 'Devnet stake' : 'Paper stake', `${seat.stake} USDC each`],
@@ -146,7 +150,7 @@ export function Reservation({ address, seat, busy, error, now, onAction, onCount
       <View style={styles.inner}>
         <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.title}>{title}</Text>
         <View style={styles.facts}>
-          {facts.map(([label, value], index) => (
+          {[...facts, ['Funds', network] as const].map(([label, value], index) => (
             <View accessibilityLabel={`${label}, ${value}`} accessible key={label} style={[styles.fact, index > 0 && styles.factRule]}>
               <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.factLabel}>{label}</Text>
               <FitText containerStyle={styles.factValueBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} selectable
@@ -166,11 +170,16 @@ export function Reservation({ address, seat, busy, error, now, onAction, onCount
 
 const styles = StyleSheet.create({
   // The lobby's room card: white on the page, 32 corners, its cover 8 in with 24, everything else 16 in.
+  // Takes the screen's remaining height (the scroll content grows to the viewport); on a short screen or
+  // at large text it keeps its content's height and the screen scrolls instead.
   card: {
-    backgroundColor: light.sheet, padding: spacing.xs, paddingBottom: spacing.md, gap: spacing.md,
+    flexGrow: 1, backgroundColor: light.sheet, padding: spacing.xs, paddingBottom: spacing.md, gap: spacing.md,
     borderRadius: radii.panel, borderCurve: 'continuous',
   },
-  cover: { borderRadius: radii.panel - spacing.xs, borderCurve: 'continuous', overflow: 'hidden' },
+  // The cover takes whatever height the text and actions leave, never less than the scene needs.
+  cover: {
+    flexGrow: 1, minHeight: COVER_MIN, borderRadius: radii.panel - spacing.xs, borderCurve: 'continuous', overflow: 'hidden',
+  },
   inner: { gap: spacing.sm, paddingHorizontal: spacing.xs },
   title: { ...typography.cardTitle, color: light.text },
   // A grey panel on the white card (neutral 3), rows 12 in, split label left and figure right.
@@ -181,7 +190,8 @@ const styles = StyleSheet.create({
   fact: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: layout.minTouchTarget },
   factRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: light.separator },
   factLabel: { ...interfaceType.caption, flexShrink: 0, color: colors.textSecondary },
-  factValueBox: { flex: 1, minWidth: 0 },
+  // Centred on the row: FitText's box stretches by default, which pinned the figure to the row's top.
+  factValueBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
   factValue: { ...interfaceType.figure, color: light.text, textAlign: 'right' },
   codeField: {
     alignItems: 'center', gap: spacing.xxs, paddingVertical: spacing.sm,

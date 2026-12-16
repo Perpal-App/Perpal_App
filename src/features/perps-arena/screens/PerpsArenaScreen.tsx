@@ -48,9 +48,10 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
         <HomeScreenHeader title="Perps Arena" fallback="/home" />
-        {seat?.phase !== 'game' ? <MatchRules network={network} /> : network === null ? null : (
+        {/* The rules lead the lobby only; a seat's card is the whole screen and names its own funds. */}
+        {!seat ? <MatchRules network={network} /> : seat.phase === 'game' && network !== null ? (
           <Text style={styles.network}>{network}</Text>
-        )}
+        ) : null}
         {session.signer === null ? (
           <View style={styles.session}>
             <Text accessibilityLiveRegion="polite" style={styles.sessionText}>
@@ -73,6 +74,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
         ) : seat && seat.phase !== 'game' ? (
           <Reservation
             address={session.mainWalletAddress}
+            network={network ?? ''}
             now={lobby.now}
             busy={busy || offline}
             error={error}

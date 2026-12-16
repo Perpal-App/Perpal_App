@@ -43,6 +43,11 @@ const ROOM_HEIGHT = dp(112);
 const FACE = dp(40);
 const VS_OVERLAP = dp(6);
 const ROOM_FACE = dp(40);
+/** The faces on a full-screen cover, where the scene is the screen's subject. */
+const FACE_LARGE = dp(72);
+const ROOM_FACE_LARGE = dp(64);
+/** On a full-screen cover the tag row is a small share of the height, so the face-off sits near the middle. */
+const GROWN_FOCUS = 0.52;
 const RING = dp(3);
 const BAR_W = dp(4);
 const BAR_H = dp(10);
@@ -70,7 +75,7 @@ function Player({ face: Avatar, size }: { readonly face: ComponentType<AvatarPro
  * The opponent still being looked for: a white disc ringed in the cover's ink with a question mark, breathing
  * while the screen is in front (a loop, so it stops when covered) and still under reduce motion.
  */
-function Unknown({ ink }: { readonly ink: string }) {
+function Unknown({ face, ink }: { readonly face: number; readonly ink: string }) {
   const focused = useIsFocused();
   const reduceMotion = useReducedMotion();
   const pulse = useSharedValue(0);
@@ -81,10 +86,10 @@ function Unknown({ ink }: { readonly ink: string }) {
     return () => { cancelAnimation(pulse); pulse.set(0); };
   }, [focused, pulse, reduceMotion]);
   const breathe = useAnimatedStyle(() => ({ transform: [{ scale: 1 + pulse.get() * 0.06 }] }));
-  const size = FACE + RING * 2;
+  const size = face + RING * 2;
   return (
     <Animated.View style={[styles.unknown, { width: size, height: size, borderRadius: size / 2, borderColor: ink }, breathe]}>
-      <Text maxFontSizeMultiplier={textCap(1.1)} style={[styles.unknownMark, { color: ink }]}>?</Text>
+      <Text maxFontSizeMultiplier={textCap(1.1)} style={[face > FACE ? styles.markLarge : styles.unknownMark, { color: ink }]}>?</Text>
     </Animated.View>
   );
 }
@@ -100,10 +105,12 @@ function Tag({ children, ink }: { readonly children: string; readonly ink: strin
  * A cover's backdrop, drawn at its measured size in dp (no viewBox, so nothing stretches): the flat face,
  * a second plane in the key step, and soft white rays from the scene's subject that fade to zero.
  */
-function Backdrop({ children, focusY = 0.5, height: fixed, plane, tone }: {
+function Backdrop({ children, focusY = 0.5, grow = false, height: fixed, plane, tone }: {
   readonly children: ReactNode;
   /** Where the rays meet, as a share of the height: on the scene's subject. */
   readonly focusY?: number;
+  /** Fills the height its parent gives it (a full-screen card), drawn at whatever that measures. */
+  readonly grow?: boolean;
   /** A fixed height; without one the cover takes its content's height. */
   readonly height?: number;
   readonly plane: (width: number, height: number) => string;
@@ -129,12 +136,12 @@ function Backdrop({ children, focusY = 0.5, height: fixed, plane, tone }: {
         const next = { width: Math.round(event.nativeEvent.layout.width), height: Math.round(event.nativeEvent.layout.height) };
         if (next.width !== box.width || next.height !== box.height) setBox(next);
       }}
-      style={[styles.cover, fixed === undefined ? null : { height: fixed }, { backgroundColor: tone.face }]}
+      style={[styles.cover, grow ? styles.grow : fixed === undefined ? null : { height: fixed }, { backgroundColor: tone.face }]}
     >
       {width > 0 && height > 0 ? (
         <Svg height={height} pointerEvents="none" style={StyleSheet.absoluteFill} width={width}>
           <Defs>
-            <RadialGradient cx={cx} cy={cy} gradientUnits="userSpaceOnUse" id={`${id}g`} r={width * 0.55}>
+            <RadialGradient cx={cx} cy={cy} gradientUnits="userSpaceOnUse" id={`${id}g`} r={Math.max(width, height) * 0.55}>
               <Stop offset={0} stopColor={light.sheet} stopOpacity={0.6} />
               <Stop offset={1} stopColor={light.sheet} stopOpacity={0} />
             </RadialGradient>
@@ -156,16 +163,19 @@ const splitPlane = (width: number, height: number) =>
  * a match in it shares. `right` is the opponent's face, or null while one is being looked for. `level` adds
  * the stake's bars (its place among the four pools). Decorative: the card's text carries the facts.
  */
-export function FaceOffArt({ left, level, right, tag, tone }: {
+export function FaceOffArt({ grow = false, left, level, right, tag, tone }: {
+  /** Fills a full-screen card: the face-off grows to its large size and centres in the space. */
+  readonly grow?: boolean;
   readonly left: ComponentType<AvatarProps>;
   readonly level?: number | null;
   readonly right: ComponentType<AvatarProps> | null;
   readonly tag: string;
   readonly tone: ArenaTone;
 }) {
+  const face = grow ? FACE_LARGE : FACE;
   return (
-    <Backdrop focusY={FACE_OFF_FOCUS} plane={splitPlane} tone={tone}>
-      <View style={styles.pool}>
+    <Backdrop focusY={grow ? GROWN_FOCUS : FACE_OFF_FOCUS} grow={grow} plane={splitPlane} tone={tone}>
+      <View style={[styles.pool, grow && styles.grow]}>
         <View style={styles.poolTop}>
           <Tag ink={tone.ink}>{tag}</Tag>
           {level == null ? null : (
@@ -177,13 +187,13 @@ export function FaceOffArt({ left, level, right, tag, tone }: {
           )}
         </View>
         {/* The badge overlaps both faces a little, so the three read as one face-off. */}
-        <View style={styles.faceOff}>
-          <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE} /></Animated.View>
-          <Animated.View entering={BADGE_IN} style={styles.vs}>
-            <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsText}>VS</Text>
+        <View style={[styles.faceOff, grow && styles.grow]}>
+          <Animated.View entering={FROM_LEFT}><Player face={left} size={face} /></Animated.View>
+          <Animated.View entering={BADGE_IN} style={[styles.vs, grow && styles.vsLarge]}>
+            <Text maxFontSizeMultiplier={textCap(1.1)} style={grow ? styles.vsTextLarge : styles.vsText}>VS</Text>
           </Animated.View>
           <Animated.View entering={FROM_RIGHT}>
-            {right === null ? <Unknown ink={tone.ink} /> : <Player face={right} size={FACE} />}
+            {right === null ? <Unknown face={face} ink={tone.ink} /> : <Player face={right} size={face} />}
           </Animated.View>
         </View>
       </View>
@@ -200,10 +210,12 @@ export function PoolArt({ tier }: { readonly tier: Tier }) {
 }
 
 const doorPlane = (width: number, height: number) => {
-  const doorWidth = Math.min(width * 0.42, dp(150));
+  const tall = height > ROOM_HEIGHT;
+  const doorWidth = tall ? Math.min(width * 0.46, dp(180)) : Math.min(width * 0.42, dp(150));
   const radius = doorWidth / 2;
   const left = (width - doorWidth) / 2;
-  const top = dp(14);
+  // A door keeps a door's proportions on a tall cover, standing on the floor rather than reaching the top.
+  const top = Math.max(dp(14), tall ? height - doorWidth * 1.7 : 0);
   return `M${left} ${height}V${top + radius}A${radius} ${radius} 0 0 1 ${left + doorWidth} ${top + radius}V${height}Z`;
 };
 
@@ -212,17 +224,20 @@ const doorPlane = (width: number, height: number) => {
  * slots on a white key under them. `friend` null shows the seat still waiting for the invited player.
  * Decorative: the real code is shown as text beside the cover.
  */
-export function RoomArt({ friend = arenaFace(8), you = arenaFace(2) }: {
+export function RoomArt({ friend = arenaFace(8), grow = false, you = arenaFace(2) }: {
   readonly friend?: ComponentType<AvatarProps> | null;
+  /** Fills a full-screen card, the door and its friends at their large size. */
+  readonly grow?: boolean;
   readonly you?: ComponentType<AvatarProps>;
 }) {
   const half = ARENA_CODE_LENGTH / 2;
+  const face = grow ? ROOM_FACE_LARGE : ROOM_FACE;
   return (
-    <Backdrop height={ROOM_HEIGHT} plane={doorPlane} tone={ROOM_TONE}>
+    <Backdrop grow={grow} height={ROOM_HEIGHT} plane={doorPlane} tone={ROOM_TONE}>
       <View style={styles.friends}>
-        <Animated.View entering={FROM_LEFT}><Player face={you} size={ROOM_FACE} /></Animated.View>
+        <Animated.View entering={FROM_LEFT}><Player face={you} size={face} /></Animated.View>
         <Animated.View entering={FROM_RIGHT} style={styles.friendOverlap}>
-          {friend === null ? <Unknown ink={ROOM_TONE.ink} /> : <Player face={friend} size={ROOM_FACE} />}
+          {friend === null ? <Unknown face={face} ink={ROOM_TONE.ink} /> : <Player face={friend} size={face} />}
         </Animated.View>
       </View>
       <View style={styles.code}>
@@ -252,6 +267,10 @@ const styles = StyleSheet.create({
     backgroundColor: light.pillOn, borderWidth: dp(2), borderColor: light.sheet, transform: [{ rotate: '-8deg' }],
   },
   vsText: { ...typography.navTitle, color: light.textOnSolid, includeFontPadding: false },
+  vsLarge: { marginHorizontal: -VS_OVERLAP * 1.5, paddingHorizontal: spacing.sm, borderWidth: dp(3) },
+  vsTextLarge: { ...typography.welcome, color: light.textOnSolid, includeFontPadding: false },
+  markLarge: { ...typography.welcome, includeFontPadding: false },
+  grow: { flex: 1 },
   topLeft: { position: 'absolute', top: spacing.xs, left: spacing.xs },
   tag: {
     ...typography.bannerChip, backgroundColor: light.sheet, overflow: 'hidden',
