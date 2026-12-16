@@ -210,7 +210,7 @@ export const ArenaBanners = memo(function ArenaBanners({ gutter, network }: {
 const styles = StyleSheet.create({
   // A solid face on a 4 lip in a deeper step of its colour, the app's raised card; 32 corners.
   lip: { flex: 1, paddingBottom: LIP, borderRadius: radii.panel, borderCurve: 'continuous' },
-  // One centre axis: the scene, the headline 12 under it, the chips 8 under that; 20 in.
+  // One centre axis: the scene, then the headline 12 under it; 20 in.
   face: {
     flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.lg,
     borderRadius: radii.panel, borderCurve: 'continuous', overflow: 'hidden',
