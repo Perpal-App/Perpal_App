@@ -615,6 +615,8 @@ export const motion = {
    * `avatarOutMs`, so the stack grows and shrinks with the real count. Transform and opacity on the UI thread.
    */
   arena: {
+    /** A cover's players slide in from their sides on a landing spring; the VS badge pops after them. */
+    artIn: { duration: 340, dampingRatio: 0.7, badgeDelayMs: 120 },
     avatarIn: { duration: 320, dampingRatio: 0.65 },
     avatarOutMs: 160,
   },

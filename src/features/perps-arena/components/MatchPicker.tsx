@@ -6,10 +6,10 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { ARENA_TIERS, type ArenaLobby, type Tier } from '@/integrations/perps-arena/protocol';
 import { colors, dp, layout, light, radii, spacing, typography } from '@/theme/tokens';
 
+import { RoomArt } from './ArenaArt';
 import { StakeCard } from './StakeCard';
 
 const HEADING_ICON = dp(28);
-const ROOM_ICON = dp(40);
 
 type Props = {
   waiting: ArenaLobby['waiting'] | null;
@@ -56,14 +56,10 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
         {offline ? <ChunkyButton label="Try again" onPress={onRetry} style={styles.action} variant="grey" /> : null}
       </View>
       <View style={styles.room}>
-        <View style={styles.roomHead}>
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Icon3D name="door" size={ROOM_ICON} />
-          </View>
-          <View style={styles.roomCopy}>
-            <Text accessibilityRole="header" style={styles.title}>Private room</Text>
-            <Text numberOfLines={2} style={styles.detail}>Play a friend with a room code.</Text>
-          </View>
+        <View style={styles.roomCover}><RoomArt /></View>
+        <View style={styles.roomCopy}>
+          <Text accessibilityRole="header" style={styles.title}>Private room</Text>
+          <Text numberOfLines={2} style={styles.detail}>Play a friend with a room code.</Text>
         </View>
         <View style={styles.buttons}>
           <ChunkyButton
@@ -98,13 +94,14 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs },
   action: { marginTop: spacing.xs },
   // A white card on the page; its pill buttons are centred on its width, so they take no corner radius.
+  // A white card on the page, 32 corners; its cover 8 in takes 24, its text and buttons 16 in.
   room: {
-    backgroundColor: light.sheet, gap: spacing.md, padding: spacing.md,
+    backgroundColor: light.sheet, gap: spacing.sm, padding: spacing.xs, paddingBottom: spacing.md,
     borderRadius: radii.panel, borderCurve: 'continuous',
   },
-  roomHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  roomCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-  buttons: { flexDirection: 'row', gap: spacing.xs },
+  roomCover: { borderRadius: radii.panel - spacing.xs, borderCurve: 'continuous', overflow: 'hidden' },
+  roomCopy: { gap: spacing.xxs, paddingHorizontal: spacing.xs },
+  buttons: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.xs },
   half: { flex: 1, minHeight: layout.minTouchTarget },
   error: { ...typography.bodyCompact, color: colors.negative },
 });
