@@ -85,7 +85,7 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
   } else if (seat.phase === 'inviting') {
     cover = <RoomArt friend={null} grow note={network} you={you} />;
     title = 'Invite a friend';
-    facts = [['Stake', `${seat.stake} USDC each`], ['Prize', `${arenaPot(seat.stake)} USDC`]];
+    facts = [['Stake', `${seat.stake} USDC`], ['Prize', `${arenaPot(seat.stake)} USDC`]];
     // The server's own deadline for the invite, in whole minutes left (it is never renewed).
     const minutes = Math.max(1, Math.ceil((seat.expiresAt - now) / 60_000));
     body = (
@@ -116,7 +116,7 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
     cover = <FaceOffArt grow left={you} level={level(seat.stake)} note={network} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
     title = 'Opponent found';
     facts = [
-      [seat.funding ? 'Devnet stake' : 'Paper stake', `${seat.stake} USDC each`],
+      [seat.funding ? 'Devnet stake' : 'Paper stake', `${seat.stake} USDC`],
       ['Prize', `${arenaPot(seat.stake)} USDC`],
     ];
     body = seat.funding
