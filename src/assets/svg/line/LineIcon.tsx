@@ -35,6 +35,12 @@ const PATHS = {
   check: ['M5 12.6l4.4 4.4L19 7.4'],
   /** Two ticks, one behind the other: mark everything read. */
   readAll: ['M2.8 12.6l4.2 4.2 8.6-8.6', 'M12.2 16l.8.8 8.6-8.6'],
+  /** A clipboard with its clip and two lines on the sheet: paste. */
+  paste: [
+    'M9 4.5h6a1 1 0 0 1 1 1V7H8V5.5a1 1 0 0 1 1-1Z',
+    'M8 6H6.5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H16',
+    'M8.5 12h7M8.5 15.5h4.5',
+  ],
   /** An arc running clockwise round to its arrowhead: try again. */
   retry: ['M19 12a7 7 0 1 1-2.05-4.95', 'M17.8 4.4v3.5h-3.5'],
 } as const;
