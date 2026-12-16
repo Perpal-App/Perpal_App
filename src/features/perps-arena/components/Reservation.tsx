@@ -2,6 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { OBJECT3D_OPTICAL_LIFT } from '@/assets/svg/icons3d/Object3D';
 import { AVATARS, avatarForAddress } from '@/components/brand/catAvatars';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { FitText } from '@/components/ui/FitText';
@@ -17,6 +19,8 @@ import { StakeApproval } from './StakeApproval';
 type Paired = Extract<ArenaSeat, { phase: 'paired' }>;
 /** The cover's least height: the large face-off and its tag row with room around them. */
 const COVER_MIN = dp(200);
+/** The coins beside a stat's two lines: a little taller than both, so the object leads the key. */
+const STAT_ICON = dp(40);
 type Fact = readonly [label: string, value: string];
 
 function agreement(seat: Paired): string {
@@ -87,7 +91,6 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
     facts = single === null
       ? [['Stake', `${seat.stakes.join(' / ')} USDC`]]
       : [['Stake', `${single} USDC`], ['Prize', `${arenaPot(single)} USDC`]];
-    body = <Text style={styles.note}>Keep Arena open to stay in the queue.</Text>;
     actions = leave('Cancel search', false, 'red');
   } else if (seat.phase === 'inviting') {
     cover = <RoomArt friend={null} grow note={network} you={you} />;
@@ -149,20 +152,28 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
       <View style={styles.cover}>{cover}</View>
       <View style={styles.inner}>
         <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.title}>{title}</Text>
-        {/* Stat keys, as a game's: the stake in violet, the prize in gold, each a face on its own lip. */}
+        {/*
+          Stat keys, as a game's: solid faces on their own lips, white lettering. The stake in the brand violet
+          with one coin, the prize in the win green with two: the prize is both stakes.
+        */}
         <View style={styles.stats}>
           {facts.map(([label, value], index) => {
-            const tone = index % 2 === 0 ? light.filterKey.violet : light.filterKey.gold;
+            const tone = index === 0 ? light.button.violet : light.button.green;
             return (
               <View accessibilityLabel={`${label}, ${value}`} accessible key={label}
                 style={[styles.statLip, { backgroundColor: tone.lip }]}>
-                <View style={[styles.stat, { backgroundColor: tone.fill }]}>
-                  <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={[styles.statLabel, { color: tone.ink }]}>
-                    {label}
-                  </Text>
-                  <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} selectable style={[styles.statValue, { color: tone.ink }]}>
-                    {value}
-                  </FitText>
+                <View style={[styles.stat, { backgroundColor: tone.face }]}>
+                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.statIcon}>
+                    <Icon3D grounded name={index === 0 ? 'coin' : 'coinPair'} size={STAT_ICON} />
+                  </View>
+                  <View style={styles.statCopy}>
+                    <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={[styles.statLabel, { color: tone.label }]}>
+                      {label}
+                    </Text>
+                    <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} selectable style={[styles.statValue, { color: tone.label }]}>
+                      {value}
+                    </FitText>
+                  </View>
                 </View>
               </View>
             );
@@ -192,9 +203,16 @@ const styles = StyleSheet.create({
   // The moment's title in the brand face (Poppins Bold 24), 16.9:1 on white.
   title: { ...typography.cardHeading, color: light.text },
   stats: { flexDirection: 'row', gap: spacing.xs },
-  // The chosen-key tints (violet ink 6.4:1, gold 5.5:1 on their fills) on a 3 lip, 16 corners (24 less 8).
-  statLip: { flex: 1, minWidth: 0, paddingBottom: dp(3), borderRadius: radii.md, borderCurve: 'continuous' },
-  stat: { gap: dp(2), paddingVertical: spacing.sm, paddingHorizontal: spacing.sm, borderRadius: radii.md, borderCurve: 'continuous' },
+  // The raised buttons' violet and green faces on their own lips (white on violet 5.30:1, on green 4.70:1),
+  // 4 deep like the buttons, 16 corners (24 less 8).
+  statLip: { flex: 1, minWidth: 0, paddingBottom: dp(4), borderRadius: radii.md, borderCurve: 'continuous' },
+  stat: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: spacing.sm,
+    borderRadius: radii.md, borderCurve: 'continuous',
+  },
+  // The coins lifted by the 3D objects' optical offset so they share the two lines' centre.
+  statIcon: { flexShrink: 0, transform: [{ translateY: -STAT_ICON * OBJECT3D_OPTICAL_LIFT }] },
+  statCopy: { flex: 1, minWidth: 0, gap: dp(2) },
   // Profile's stat roles: the gamified Poppins face for a game's stat row.
   statLabel: typography.statLabel,
   statValue: typography.statValue,

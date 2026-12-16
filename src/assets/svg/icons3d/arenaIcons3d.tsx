@@ -52,4 +52,43 @@ export const ARENA_ICONS = {
       </G>
     ),
   },
+  // The stake: one shiny gold coin, a white inner rim and a bar struck in its face, and a white spark of
+  // shine on its upper right.
+  coin: {
+    shape: circle(12, 12, 9.4),
+    tone: light.object3dGold,
+    details: () => (
+      <G>
+        <Circle cx={12} cy={12} fill="none" opacity={0.6} r={6.2} stroke={WHITE} strokeWidth={1.5} />
+        <Rect fill={WHITE} height={6} opacity={0.95} rx={1.1} width={2.2} x={10.9} y={9} />
+        <Path d={spark(17.4, 5.4, 3.6)} fill={WHITE} />
+      </G>
+    ),
+  },
+  // The prize: two shiny gold coins, one up and behind the other, the front coin's edge in the deep gold so
+  // the two read apart, each with its rim and bar, and the spark on the coin behind. Double the stake.
+  coinPair: {
+    shape: circle(15, 9, 6.6) + circle(9.6, 14, 7.4),
+    tone: light.object3dGold,
+    details: () => (
+      <G>
+        <Circle cx={15} cy={9} fill="none" opacity={0.55} r={4.2} stroke={WHITE} strokeWidth={1.2} />
+        <Circle cx={9.6} cy={14} fill="none" opacity={0.7} r={7.4} stroke={light.object3dGold.deep} strokeWidth={1.2} />
+        <Circle cx={9.6} cy={14} fill="none" opacity={0.6} r={4.8} stroke={WHITE} strokeWidth={1.4} />
+        <Rect fill={WHITE} height={4.6} opacity={0.95} rx={0.9} width={1.8} x={8.7} y={11.7} />
+        <Path d={spark(19.2, 4.4, 3.2)} fill={WHITE} />
+      </G>
+    ),
+  },
 } satisfies Record<string, Spec>;
+
+/** A disc as a path (two arcs), so discs can be joined into one silhouette. */
+function circle(cx: number, cy: number, r: number): string {
+  return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
+}
+
+/** A four-point spark of shine centred on (x, y), its sides curved in. */
+function spark(x: number, y: number, size: number): string {
+  const s = size / 2;
+  return `M${x} ${y - s}Q${x} ${y} ${x + s} ${y}Q${x} ${y} ${x} ${y + s}Q${x} ${y} ${x - s} ${y}Q${x} ${y} ${x} ${y - s}Z`;
+}
