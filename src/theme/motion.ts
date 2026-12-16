@@ -611,13 +611,10 @@ export const motion = {
    */
   hint: { holdMs: 2600, outMs: 160, inMs: 260, travel: 10 },
   /**
-   * Perps Arena's lobby. A chosen stake's tick pops in on `checkIn` (a landing overshoot) and leaves in
-   * `checkOutMs`; a waiting player's face pops into a stake's stack on `avatarIn` and leaves in `avatarOutMs`,
-   * so the stack grows and shrinks with the real count. Transform and opacity on the UI thread.
+   * Perps Arena's lobby: a waiting player's face pops into a pool's stack on `avatarIn` and leaves in
+   * `avatarOutMs`, so the stack grows and shrinks with the real count. Transform and opacity on the UI thread.
    */
   arena: {
-    checkIn: { duration: 280, dampingRatio: 0.6 },
-    checkOutMs: 140,
     avatarIn: { duration: 320, dampingRatio: 0.65 },
     avatarOutMs: 160,
   },

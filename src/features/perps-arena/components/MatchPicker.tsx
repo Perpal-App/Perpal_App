@@ -6,7 +6,7 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { ARENA_TIERS, type ArenaLobby, type Tier } from '@/integrations/perps-arena/protocol';
 import { colors, dp, layout, light, radii, spacing, typography } from '@/theme/tokens';
 
-import { StakeTile } from './StakeTile';
+import { StakeCard } from './StakeCard';
 
 const HEADING_ICON = dp(28);
 const ROOM_ICON = dp(40);
@@ -22,14 +22,9 @@ type Props = {
 };
 
 export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, onRoom }: Props) {
-  const [selected, setSelected] = useState<Tier[]>(['1']);
-  const [invalid, setInvalid] = useState(false);
-  const toggle = (tier: Tier) => {
-    setInvalid(false);
-    setSelected((current) => current.includes(tier)
-      ? current.filter((item) => item !== tier)
-      : [...current, tier]);
-  };
+  // The pool whose button was pressed, so only that card shows progress while the queue request runs.
+  const [pressed, setPressed] = useState<Tier | null>(null);
+  const locked = busy || offline || !waiting;
 
   return (
     <>
@@ -42,31 +37,23 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
         </View>
         <View style={styles.grid}>
           {ARENA_TIERS.map((tier, index) => (
-            <StakeTile
-              checked={selected.includes(tier)}
+            <StakeCard
               count={waiting?.[tier]}
-              disabled={busy}
               index={index}
               key={tier}
+              loading={busy && pressed === tier}
+              locked={locked}
               offline={offline}
-              onPress={() => toggle(tier)}
+              onPlay={() => {
+                setPressed(tier);
+                onQueue([tier]);
+              }}
               tier={tier}
             />
           ))}
         </View>
-        {invalid || error ? (
-          <Text accessibilityRole="alert" style={styles.error}>{invalid ? 'Choose a stake to search.' : error}</Text>
-        ) : null}
-        <ChunkyButton
-          label={offline ? 'Try again' : 'Find opponent'}
-          loading={busy || (!waiting && !offline)}
-          onPress={() => {
-            if (offline) onRetry();
-            else if (selected.length === 0) setInvalid(true);
-            else onQueue(selected);
-          }}
-          style={styles.action}
-        />
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        {offline ? <ChunkyButton label="Try again" onPress={onRetry} style={styles.action} variant="grey" /> : null}
       </View>
       <View style={styles.room}>
         <View style={styles.roomHead}>
