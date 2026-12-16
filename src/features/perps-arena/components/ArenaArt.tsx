@@ -22,9 +22,11 @@ const POOL_TONE: Record<Tier, Tone> = {
 };
 const ROOM_TONE: Tone = { face: tile.violet.face, key: tile.violet.key, ink: tile.violet.ink };
 
-const POOL_HEIGHT = dp(104);
-const ROOM_HEIGHT = dp(128);
-const FACE = dp(44);
+/** The face-off's centre sits about two thirds down a pool cover (under the tag row); the rays meet there. */
+const POOL_FOCUS = 0.62;
+const ROOM_HEIGHT = dp(112);
+const FACE = dp(40);
+const VS_OVERLAP = dp(6);
 const ROOM_FACE = dp(40);
 const RING = dp(3);
 const BAR_W = dp(4);
@@ -56,16 +58,21 @@ function Tag({ children, ink }: { readonly children: string; readonly ink: strin
  * A cover's backdrop, drawn at its measured width in dp (no viewBox, so nothing stretches): the flat face,
  * a second plane in the key step cut on a diagonal, and soft white rays from `focus` that fade to zero.
  */
-function Backdrop({ children, height, plane, tone }: {
+function Backdrop({ children, focusY = 0.5, height: fixed, plane, tone }: {
   readonly children: ReactNode;
-  readonly height: number;
+  /** Where the rays meet, as a share of the height: on the scene's subject. */
+  readonly focusY?: number;
+  /** A fixed height; without one the cover takes its content's height. */
+  readonly height?: number;
   readonly plane: (width: number, height: number) => string;
   readonly tone: Tone;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const [width, setWidth] = useState(0);
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const { width } = box;
+  const height = fixed ?? box.height;
   const cx = width / 2;
-  const cy = height / 2;
+  const cy = height * focusY;
   const reach = Math.hypot(width, height);
   const rays = Array.from({ length: 8 }, (_, index) => {
     const from = ((index * 45 - 6) * Math.PI) / 180;
@@ -77,12 +84,12 @@ function Backdrop({ children, height, plane, tone }: {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       onLayout={(event) => {
-        const next = Math.round(event.nativeEvent.layout.width);
-        if (next !== width) setWidth(next);
+        const next = { width: Math.round(event.nativeEvent.layout.width), height: Math.round(event.nativeEvent.layout.height) };
+        if (next.width !== box.width || next.height !== box.height) setBox(next);
       }}
-      style={[styles.cover, { height, backgroundColor: tone.face }]}
+      style={[styles.cover, fixed === undefined ? null : { height: fixed }, { backgroundColor: tone.face }]}
     >
-      {width > 0 ? (
+      {width > 0 && height > 0 ? (
         <Svg height={height} pointerEvents="none" style={StyleSheet.absoluteFill} width={width}>
           <Defs>
             <RadialGradient cx={cx} cy={cy} gradientUnits="userSpaceOnUse" id={`${id}g`} r={width * 0.55}>
@@ -111,21 +118,24 @@ export function PoolArt({ tier }: { readonly tier: Tier }) {
   const tone = POOL_TONE[tier];
   const level = ARENA_TIERS.indexOf(tier) + 1;
   return (
-    <Backdrop height={POOL_HEIGHT} plane={splitPlane} tone={tone}>
-      <View style={styles.players}>
-        <Animated.View entering={FROM_LEFT}><Player index={level * 2 - 2} size={FACE} /></Animated.View>
-        <Animated.View entering={FROM_RIGHT}><Player index={level * 2 - 1} size={FACE} /></Animated.View>
-      </View>
-      <View pointerEvents="none" style={styles.centre}>
-        <Animated.View entering={BADGE_IN} style={styles.vs}>
-          <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsText}>VS</Text>
-        </Animated.View>
-      </View>
-      <View style={styles.topLeft}><Tag ink={tone.ink}>PvP</Tag></View>
-      <View style={styles.bars}>
-        {ARENA_TIERS.map((item, index) => (
-          <View key={item} style={[styles.bar, { backgroundColor: index < level ? tone.ink : light.sheet }]} />
-        ))}
+    <Backdrop focusY={POOL_FOCUS} plane={splitPlane} tone={tone}>
+      <View style={styles.pool}>
+        <View style={styles.poolTop}>
+          <Tag ink={tone.ink}>PvP</Tag>
+          <View style={styles.bars}>
+            {ARENA_TIERS.map((item, index) => (
+              <View key={item} style={[styles.bar, { backgroundColor: index < level ? tone.ink : light.sheet }]} />
+            ))}
+          </View>
+        </View>
+        {/* The badge overlaps both faces a little, so the three read as one face-off. */}
+        <View style={styles.faceOff}>
+          <Animated.View entering={FROM_LEFT}><Player index={level * 2 - 2} size={FACE} /></Animated.View>
+          <Animated.View entering={BADGE_IN} style={styles.vs}>
+            <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsText}>VS</Text>
+          </Animated.View>
+          <Animated.View entering={FROM_RIGHT}><Player index={level * 2 - 1} size={FACE} /></Animated.View>
+        </View>
       </View>
     </Backdrop>
   );
@@ -165,15 +175,14 @@ const styles = StyleSheet.create({
   // Clipped to its corners; the card gives it radius (card corner less its padding).
   cover: { width: '100%', overflow: 'hidden', borderCurve: 'continuous' },
   player: { borderWidth: RING, borderColor: light.sheet, backgroundColor: light.sheet, overflow: 'hidden' },
-  players: {
-    ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: spacing.sm,
-  },
-  centre: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  // 8 in on every side, the tag row 4 above the face-off: the cover's height follows from its content.
+  pool: { padding: spacing.xs, gap: spacing.xxs },
+  poolTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  faceOff: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   // The app's dark pill (neutral 12) with white lettering, 16.9:1; tilted a little, as a versus stamp is.
   vs: {
-    paddingHorizontal: spacing.xs, borderRadius: radii.pill, backgroundColor: light.pillOn,
-    borderWidth: dp(2), borderColor: light.sheet, transform: [{ rotate: '-8deg' }],
+    zIndex: 1, marginHorizontal: -VS_OVERLAP, paddingHorizontal: spacing.xs, borderRadius: radii.pill,
+    backgroundColor: light.pillOn, borderWidth: dp(2), borderColor: light.sheet, transform: [{ rotate: '-8deg' }],
   },
   vsText: { ...typography.navTitle, color: light.textOnSolid, includeFontPadding: false },
   topLeft: { position: 'absolute', top: spacing.xs, left: spacing.xs },
@@ -181,10 +190,7 @@ const styles = StyleSheet.create({
     ...typography.bannerChip, backgroundColor: light.sheet, overflow: 'hidden',
     paddingHorizontal: spacing.xs, paddingVertical: dp(2), borderRadius: radii.pill,
   },
-  bars: {
-    position: 'absolute', top: spacing.xs + dp(4), right: spacing.xs,
-    flexDirection: 'row', alignItems: 'flex-end', gap: dp(2),
-  },
+  bars: { flexDirection: 'row', alignItems: 'center', gap: dp(2) },
   bar: { width: BAR_W, height: BAR_H, borderRadius: BAR_W / 2 },
   friends: {
     position: 'absolute', left: 0, right: 0, bottom: spacing.xs + CODE_SLOT + dp(16),

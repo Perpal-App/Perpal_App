@@ -12,6 +12,8 @@ import { WaitingFaces } from './WaitingFaces';
 
 const LIP = dp(4);
 const FACES = dp(28);
+/** The small button's 32 face and 4 lip reach the 48 touch target (not scaled) with 6 above and below. */
+const HIT_SLOP = { top: 6, bottom: 6 } as const;
 
 /**
  * One quick-match pool as a game tile: its PvP cover on top, then what the winner takes, the players waiting
@@ -33,26 +35,30 @@ export function StakeCard({ count, index, loading, locked, offline, onPlay, tier
     <View style={styles.lip}>
       <View style={styles.card}>
         <View style={styles.cover}><PoolArt tier={tier} /></View>
+        {/* Two lines, split left and right: the prize's name and the count over the prize and the faces. */}
         <View accessibilityLabel={`Prize ${pot} USDC, ${players}`} accessible style={styles.body}>
-          <View style={styles.prize}>
+          <View style={styles.line}>
             <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.caption}>Prize</Text>
-            <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} style={styles.pot}>{`${pot} USDC`}</FitText>
-          </View>
-          <View style={styles.players}>
-            <WaitingFaces count={count ?? 0} ring={light.sheet} seed={index} />
             <View style={styles.countBox}>
-              <RollingText style={styles.count} text={players} />
+              <RollingText anchor="right" style={styles.count} text={players} />
             </View>
+          </View>
+          <View style={[styles.line, styles.figures]}>
+            <FitText containerStyle={styles.potBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} style={styles.pot}>
+              {`${pot} USDC`}
+            </FitText>
+            {count ? <WaitingFaces count={count} ring={light.sheet} seed={index} /> : null}
           </View>
         </View>
         <ChunkyButton
           accessibilityHint={`Finds an opponent at ${tier} USDC each`}
           accessibilityLabel={`Play for ${tier} USDC`}
+          hitSlop={HIT_SLOP}
           interactionLocked={locked}
           label={`${tier} USDC`}
           loading={loading}
           onPress={onPlay}
-          size="compact"
+          size="small"
         />
       </View>
     </View>
@@ -65,17 +71,20 @@ const styles = StyleSheet.create({
     flexBasis: '45%', flexGrow: 1, paddingBottom: LIP,
     borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: light.neutralLip,
   },
+  // 8 in on every side; the cover, the two lines and the button 8 apart.
   card: {
-    gap: spacing.sm, padding: spacing.xs, paddingBottom: spacing.sm, backgroundColor: light.sheet,
+    gap: spacing.xs, padding: spacing.xs, backgroundColor: light.sheet,
     borderRadius: radii.lg, borderCurve: 'continuous',
   },
   cover: { borderRadius: radii.lg - spacing.xs, borderCurve: 'continuous', overflow: 'hidden' },
-  // The text lines up with the button's face, 8 in from the cover's edge.
-  body: { gap: spacing.xs, paddingHorizontal: spacing.xs },
-  prize: { gap: 0 },
-  caption: { ...interfaceType.footnote, color: colors.textSecondary },
+  // The text sits 8 further in, on the button face's own inset.
+  body: { paddingHorizontal: spacing.xs },
+  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  // The faces' height is held whether anyone is waiting or not, so the card never changes height.
+  figures: { minHeight: FACES },
+  caption: { ...interfaceType.footnote, flexShrink: 0, color: colors.textSecondary },
+  countBox: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
+  count: { ...interfaceType.figureFootnote, color: colors.textSecondary, textAlign: 'right' },
+  potBox: { flex: 1, minWidth: 0 },
   pot: { ...interfaceType.figureLead, color: light.text },
-  players: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: FACES },
-  countBox: { flex: 1, minWidth: 0 },
-  count: { ...interfaceType.figureCaption, color: colors.textSecondary },
 });
