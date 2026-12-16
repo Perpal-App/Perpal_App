@@ -20,7 +20,7 @@ const HIT_SLOP = { top: 6, bottom: 6 } as const;
  * in this pool (cat faces and the live count), and the entry stake on the card's own button. All from the
  * lobby: the prize is both stakes (`arenaPot`), the count is the server's waiting count for this stake.
  */
-export function StakeCard({ count, index, loading, locked, offline, onPlay, tier }: {
+export function StakeCard({ count, index, loading, locked, offline, onPlay, tier, unit }: {
   readonly count: number | undefined;
   readonly index: number;
   readonly loading: boolean;
@@ -28,6 +28,8 @@ export function StakeCard({ count, index, loading, locked, offline, onPlay, tier
   readonly offline: boolean;
   readonly onPlay: () => void;
   readonly tier: Tier;
+  /** `test USDC` on devnet, `paper USDC` on a paper network (`arenaUnit`). */
+  readonly unit: string;
 }) {
   const pot = arenaPot(tier);
   const players = count === undefined ? (offline ? 'Offline' : 'Checking…') : `${count} waiting`;
@@ -36,7 +38,7 @@ export function StakeCard({ count, index, loading, locked, offline, onPlay, tier
       <View style={styles.card}>
         <View style={styles.cover}><PoolArt tier={tier} /></View>
         {/* Two lines, split left and right: the prize's name and the count over the prize and the faces. */}
-        <View accessibilityLabel={`Prize ${pot} USDC, ${players}`} accessible style={styles.body}>
+        <View accessibilityLabel={`Prize ${pot} ${unit}, ${players}`} accessible style={styles.body}>
           <View style={styles.line}>
             <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.caption}>Prize</Text>
             <View style={styles.countBox}>
@@ -45,17 +47,17 @@ export function StakeCard({ count, index, loading, locked, offline, onPlay, tier
           </View>
           <View style={[styles.line, styles.figures]}>
             <FitText containerStyle={styles.potBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} style={styles.pot}>
-              {`${pot} USDC`}
+              {`${pot} ${unit}`}
             </FitText>
             {count ? <WaitingFaces count={count} ring={light.sheet} seed={index} /> : null}
           </View>
         </View>
         <ChunkyButton
-          accessibilityHint={`Finds an opponent at ${tier} USDC each`}
-          accessibilityLabel={`Play for ${tier} USDC`}
+          accessibilityHint={`Finds an opponent at ${tier} ${unit} each`}
+          accessibilityLabel={`Play for ${tier} ${unit}`}
           hitSlop={HIT_SLOP}
           interactionLocked={locked}
-          label={`${tier} USDC`}
+          label={`${tier} ${unit}`}
           loading={loading}
           onPress={onPlay}
           size="small"

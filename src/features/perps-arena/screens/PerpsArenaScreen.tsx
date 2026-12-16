@@ -17,6 +17,7 @@ import { LiveMatch } from '../components/LiveMatch';
 import { MatchPicker } from '../components/MatchPicker';
 import { Reservation } from '../components/Reservation';
 import { RoomForm, type RoomTask } from '../components/RoomForm';
+import { arenaUnit } from '../arenaUnit';
 import { useArenaLobby, type ArenaAction } from '../hooks/useArenaLobby';
 
 export function PerpsArenaScreen() {
@@ -32,6 +33,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const [open, setOpen] = useState(false);
   const seat = lobby?.seat;
   const network = !lobby ? null : lobby.network === 'devnet' ? 'Devnet · test funds' : 'Paper match';
+  const unit = arenaUnit(lobby?.network);
   const canEdit = task?.mode === 'counter'
     ? seat?.phase === 'paired' && seat.id === task.id && task.revision === seat.revision
     : !seat;
@@ -108,6 +110,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
           <Reservation
             address={session.mainWalletAddress}
             network={network ?? ''}
+            unit={unit}
             now={lobby.now}
             busy={busy || offline}
             key={seat.id}
@@ -125,6 +128,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
             onQueue={(stakes) => void send({ action: 'queue', stakes })}
             onRetry={() => void refresh()}
             onRoom={(mode) => edit({ mode })}
+            unit={unit}
           />
         )}
       </AppScreen>
@@ -139,6 +143,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
             task={task}
             busy={busy}
             onSubmit={(action) => void submit(action)}
+            unit={unit}
           />
         )}
       </ActionCard>

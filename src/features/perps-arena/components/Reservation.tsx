@@ -42,8 +42,10 @@ function level(stake: string): number | null {
  * one line on what happens next, and compact actions. Your face is your wallet's; the opponent's is a stand-in,
  * since the Arena never reveals who they are.
  */
-export function Reservation({ address, network, seat, busy, now, onAction, onCounter }: {
+export function Reservation({ address, network, seat, busy, now, onAction, onCounter, unit }: {
   address: string | null;
+  /** `test USDC` on devnet, `paper USDC` on a paper network (`arenaUnit`). */
+  unit: string;
   /** Which funds the match uses (`Devnet · test funds`), shown as the panel's last row. */
   network: string;
   seat: Exclude<ArenaSeat, { phase: 'game' }>;
@@ -78,13 +80,13 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
     );
     title = 'Finding an opponent';
     facts = single === null
-      ? [['Stake', `${seat.stakes.join(' / ')} USDC`]]
-      : [['Stake', `${single} USDC`], ['Prize', `${arenaPot(single)} USDC`]];
+      ? [['Stake', `${seat.stakes.join(' / ')} ${unit}`]]
+      : [['Stake', `${single} ${unit}`], ['Prize', `${arenaPot(single)} ${unit}`]];
     actions = leave('Cancel search', false, 'red');
   } else if (seat.phase === 'inviting') {
     cover = <RoomArt friend={null} grow note={network} you={you} />;
     title = 'Invite a friend';
-    facts = [['Stake', `${seat.stake} USDC`], ['Prize', `${arenaPot(seat.stake)} USDC`]];
+    facts = [['Stake', `${seat.stake} ${unit}`], ['Prize', `${arenaPot(seat.stake)} ${unit}`]];
     // The server's own deadline for the invite, in whole minutes left (it is never renewed).
     const minutes = Math.max(1, Math.ceil((seat.expiresAt - now) / 60_000));
     body = (
@@ -115,8 +117,8 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
     cover = <FaceOffArt grow left={you} level={level(seat.stake)} note={network} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
     title = 'Opponent found';
     facts = [
-      [seat.funding ? 'Devnet stake' : 'Paper stake', `${seat.stake} USDC`],
-      ['Prize', `${arenaPot(seat.stake)} USDC`],
+      ['Stake', `${seat.stake} ${unit}`],
+      ['Prize', `${arenaPot(seat.stake)} ${unit}`],
     ];
     body = seat.funding
       ? <StakeApproval seat={seat} now={now} busy={busy} onAction={onAction} />

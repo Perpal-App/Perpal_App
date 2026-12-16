@@ -18,9 +18,10 @@ type Props = {
   onRetry: () => void;
   onQueue: (stakes: Tier[]) => void;
   onRoom: (mode: 'create' | 'join') => void;
+  unit: string;
 };
 
-export function MatchPicker({ waiting, busy, offline, onQueue, onRetry, onRoom }: Props) {
+export function MatchPicker({ waiting, busy, offline, onQueue, onRetry, onRoom, unit }: Props) {
   // The pool whose button was pressed, so only that card shows progress while the queue request runs.
   const [pressed, setPressed] = useState<Tier | null>(null);
   const locked = busy || offline || !waiting;
@@ -48,6 +49,7 @@ export function MatchPicker({ waiting, busy, offline, onQueue, onRetry, onRoom }
                 onQueue([tier]);
               }}
               tier={tier}
+              unit={unit}
             />
           ))}
         </View>

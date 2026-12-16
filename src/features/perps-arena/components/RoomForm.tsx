@@ -21,9 +21,11 @@ export type RoomTask =
  * on the field's label line; creating (or proposing a new stake) takes the stake, with the prize it makes
  * under it. What is missing or rejected is said in a toast, so the card holds only its field and action.
  */
-export function RoomForm({ task, busy, onSubmit }: {
+export function RoomForm({ task, busy, onSubmit, unit }: {
   task: RoomTask;
   busy: boolean;
+  /** `test USDC` on devnet, `paper USDC` on a paper network (`arenaUnit`). */
+  unit: string;
   onSubmit: (action: ArenaAction) => void;
 }) {
   const [amount, setAmount] = useState(task.mode === 'counter' ? task.stake : '');
@@ -50,7 +52,7 @@ export function RoomForm({ task, busy, onSubmit }: {
   };
   const stake = arenaStake(amount);
   const foot = task.mode === 'counter' ? 'You both agree again.'
-    : stake !== null ? `Prize ${arenaPot(stake)} USDC` : 'Minimum 1 USDC';
+    : stake !== null ? `Prize ${arenaPot(stake)} ${unit}` : `Minimum 1 ${unit}`;
 
   return (
     <>
@@ -62,13 +64,13 @@ export function RoomForm({ task, busy, onSubmit }: {
         <CardField label="Stake per player">
           <View style={styles.amount}>
             <RollingAmountInput
-              accessibilityLabel="Stake per player in USDC"
+              accessibilityLabel={`Stake per player in ${unit}`}
               decimals={6}
               editable={!busy}
               onChange={setAmount}
               value={amount}
             />
-            <Text maxFontSizeMultiplier={textCap(1.15)} style={styles.unit}>USDC</Text>
+            <Text maxFontSizeMultiplier={textCap(1.15)} style={styles.unit}>{unit}</Text>
           </View>
           <Text accessibilityLiveRegion="polite" style={cardFieldStyles.hint}>{foot}</Text>
         </CardField>
