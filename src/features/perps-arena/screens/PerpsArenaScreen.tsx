@@ -1,20 +1,18 @@
 import { useFocusEffect } from 'expo-router';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
-import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { ActionCard } from '@/components/ui/ActionCard';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
-import { FitText } from '@/components/ui/FitText';
 import { HomeScreenHeader } from '@/features/home/public';
 import { showAppToast } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
-import { textCap } from '@/theme/density';
-import { colors, dp, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, layout, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
+import { ArenaBanners } from '../components/ArenaBanners';
 import { LiveMatch } from '../components/LiveMatch';
 import { MatchPicker } from '../components/MatchPicker';
 import { Reservation } from '../components/Reservation';
@@ -79,8 +77,13 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
         <HomeScreenHeader title="Perps Arena" fallback="/home" onBack={stepOut} />
-        {/* The rules lead the lobby only; a seat's card is the whole screen and names its own funds. */}
-        {!seat ? <MatchRules network={network} /> : seat.phase === 'game' && network !== null ? (
+        {/*
+          The banners lead the lobby only; a seat's card is the whole screen and names its own funds. They run to
+          the screen's edges and pad themselves onto the gutter, as Home's banners do.
+        */}
+        {!seat ? (
+          <View style={[styles.bleed, { marginHorizontal: -gutter }]}><ArenaBanners gutter={gutter} network={network} /></View>
+        ) : seat.phase === 'game' && network !== null ? (
           <Text style={styles.network}>{network}</Text>
         ) : null}
         {session.signer === null ? (
@@ -143,85 +146,12 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   );
 }
 
-const FACTS = [
-  { icon: 'stopwatch', value: '30 s', label: 'Round' },
-  { icon: 'leverage', value: '50×', label: 'Leverage' },
-  { icon: 'activity', value: '3', label: 'Entries' },
-] as const satisfies readonly { icon: Icon3DName; value: string; label: string }[];
-
-/**
- * The match at a glance: the pastel hero with the market, the rules and the trophy, then one white card of
- * facts (each a 3D mark over its figure and name), with the fill rule and the network under a rule.
- */
-const MatchRules = memo(function MatchRules({ network }: { readonly network: string | null }) {
-  return (
-    <View style={styles.intro}>
-      <View style={styles.match}>
-        <View style={styles.summary}>
-          <View style={styles.tags}>
-            <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.tag}>1v1</Text>
-            {network === null ? null : (
-              <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.tag}>{network}</Text>
-            )}
-          </View>
-          <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.market}>SOL-PERP</FitText>
-          <Text numberOfLines={2} style={styles.rules}>$1,000 in paper funds each. Top balance wins.</Text>
-        </View>
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Icon3D name="trophy" size={TROPHY} />
-        </View>
-      </View>
-      <View style={styles.facts}>
-        {FACTS.map((fact, index) => (
-          <View
-            accessibilityLabel={`${fact.label}, ${fact.value}`}
-            accessible
-            key={fact.label}
-            style={[styles.fact, index > 0 && styles.factRule]}
-          >
-            <Icon3D name={fact.icon} size={FACT_ICON} />
-            <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.factValue}>{fact.value}</FitText>
-            <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.factLabel}>{fact.label}</FitText>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-});
-
-const TROPHY = dp(64);
-const FACT_ICON = dp(28);
-const tone = light.banner.blue;
-const key = light.marketTile.blue;
 const styles = StyleSheet.create({
   content: {
     width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center',
     gap: spacing.xl, paddingTop: spacing.xs, paddingBottom: spacing.xl,
   },
-  intro: { gap: spacing.xs },
-  // The one tinted container on the screen: the lesson banners' pastel blue, ink 8.8:1, body 5.4:1 on it.
-  match: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.xl,
-    backgroundColor: tone.face, borderRadius: radii.panel, borderCurve: 'continuous',
-  },
-  summary: { flex: 1, minWidth: 0, gap: spacing.xs },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xxs },
-  // Solid keys in the hero's own hue (the blue tile key), deep blue ink on them 7.2:1 or more.
-  tag: {
-    ...typography.bannerChip, flexShrink: 0, color: key.ink, backgroundColor: key.key,
-    paddingHorizontal: spacing.xs, paddingVertical: dp(2), borderRadius: radii.pill, overflow: 'hidden',
-  },
-  market: { ...typography.cardHeading, color: tone.ink },
-  rules: { ...typography.bannerBody, color: tone.body },
-  // White on the page, 32 corners like the hero, three facts abreast divided by hairlines.
-  facts: {
-    flexDirection: 'row', paddingVertical: spacing.md, backgroundColor: light.sheet,
-    borderRadius: radii.panel, borderCurve: 'continuous',
-  },
-  fact: { flex: 1, minWidth: 0, alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xs },
-  factRule: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: light.separator },
-  factValue: { ...interfaceType.figureLead, color: light.text, textAlign: 'center' },
-  factLabel: { ...interfaceType.footnote, color: colors.textSecondary, textAlign: 'center' },
+  bleed: { alignSelf: 'stretch' },
   network: { ...interfaceType.caption, color: colors.textSecondary },
   session: { gap: spacing.md, padding: spacing.md },
   sessionText: { ...typography.bodyCompact, textAlign: 'center', color: colors.textSecondary },
