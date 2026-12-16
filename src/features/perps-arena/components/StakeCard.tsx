@@ -6,7 +6,7 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { FitText } from '@/components/ui/FitText';
 import { arenaPot, type Tier } from '@/integrations/perps-arena/protocol';
 import { dp, textCap } from '@/theme/density';
-import { colors, interfaceType, light, radii, spacing } from '@/theme/tokens';
+import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
 
 import { PoolArt } from './ArenaArt';
 import { WaitingFaces } from './WaitingFaces';
@@ -94,5 +94,7 @@ const styles = StyleSheet.create({
   countBox: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
   count: { ...interfaceType.figureFootnote, color: colors.textSecondary, textAlign: 'right' },
   potBox: { flex: 1, minWidth: 0 },
-  pot: { ...interfaceType.figureLead, color: light.text },
+  // The prize as Home's tiles set a price: Poppins SemiBold 17, the brand's round face at a weight between the
+  // thin body and the heavy headline, tabular so a figure keeps its width. 16.9:1 on white.
+  pot: { ...typography.tilePrice, color: light.text },
 });

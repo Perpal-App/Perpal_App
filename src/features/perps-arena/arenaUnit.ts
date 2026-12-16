@@ -1,11 +1,10 @@
 import type { ArenaNetwork } from '@/integrations/perps-arena/protocol';
 
 /**
- * What an Arena stake is denominated in, from the lobby's network (the backend's `PERPS_ARENA_NETWORK`).
- * Devnet matches move test USDC: both stakes are locked on Solana devnet and the winner is paid both
- * (`arenaPayout.ts`). Mainnet matches are paper: no funds move, so the stake and prize are paper figures.
- * Never plain "USDC", which would read as real money.
+ * What an Arena stake is shown in: USDC on both networks. Devnet matches move test USDC on Solana devnet and
+ * mainnet matches are paper; that is said once, by the network tag on the banners and seat covers ("Devnet ·
+ * test funds", "Paper match"), not repeated beside every figure.
  */
-export function arenaUnit(network: ArenaNetwork | null | undefined): string {
-  return network === 'devnet' ? 'test USDC' : 'paper USDC';
+export function arenaUnit(_network: ArenaNetwork | null | undefined): string {
+  return 'USDC';
 }
