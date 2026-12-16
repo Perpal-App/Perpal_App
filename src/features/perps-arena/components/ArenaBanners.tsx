@@ -26,6 +26,8 @@ type Banner = {
 };
 
 const FACE = dp(64);
+/** The crossed swords behind the face-off: wide enough that the points rise above the badge and the hilts show under it. */
+const SWORDS = dp(88);
 /** The scene's band, tall enough for the crowned cat, so every headline starts level. */
 const SCENE_HEIGHT = dp(100);
 /** The contact shadow under each scene: as wide as what stands on it, a shallow ellipse. */
@@ -64,6 +66,8 @@ function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone
   if (scene === 'battle') {
     cast = (
       <View style={styles.row}>
+        {/* Crossed behind the badge, as an arcade poster has them: the cross on the VS, the hilts below it. */}
+        <View style={styles.swords}><Icon3D grounded name="swords" size={SWORDS} /></View>
         <ArenaPlayer face={arenaFace(0)} size={FACE} />
         <View style={styles.vs}><GoldVs compact /></View>
         <ArenaPlayer face={arenaFace(5)} size={FACE} />
@@ -133,10 +137,11 @@ type Floater = {
  * in the upper part of the face so the headline below stays clear. Each says something about its banner.
  */
 const MESH: Record<Banner['scene'], readonly Floater[]> = {
+  // Up on one side, down on the other, the profit-and-loss tile above them, sharp so its letters read: what the battle is scored on.
   battle: [
-    { icon: 'swords', x: 0.1, y: 0.3, size: dp(40), tilt: -12 },
-    { icon: 'pump', x: 0.9, y: 0.4, size: dp(36), tilt: 10 },
-    { icon: 'dump', x: 0.78, y: 0.1, size: dp(24), tilt: -8, far: true },
+    { icon: 'pump', x: 0.1, y: 0.4, size: dp(38), tilt: -10 },
+    { icon: 'dump', x: 0.9, y: 0.4, size: dp(38), tilt: 10 },
+    { icon: 'pnl', x: 0.24, y: 0.12, size: dp(32), tilt: -8 },
   ],
   clock: [
     { icon: 'flag', x: 0.16, y: 0.34, size: dp(40), tilt: -10 },
@@ -313,6 +318,8 @@ const styles = StyleSheet.create({
   cast: { paddingBottom: SHADOW_HEIGHT / 2 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
   vs: { alignSelf: 'center', zIndex: 1, marginHorizontal: -spacing.sm },
+  // Centred on the row, so the blades cross under the badge, the points rise above it and the hilts sit below.
+  swords: { position: 'absolute', left: '50%', marginLeft: -SWORDS / 2, top: '50%', marginTop: -SWORDS / 2 },
   // The stopwatch on a white disc on the cat's lower right, like a badge.
   badge: {
     position: 'absolute', right: -BADGE_DISC / 3, bottom: -dp(2), width: BADGE_DISC, height: BADGE_DISC,

@@ -1,6 +1,6 @@
-import { Circle, G, Path, Rect } from 'react-native-svg';
+import { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import type { Object3DProps } from '@/assets/svg/icons3d/Object3D';
-import { light } from '@/theme/tokens';
+import { fonts, light } from '@/theme/tokens';
 
 type Spec = Omit<Object3DProps, 'size'>;
 
@@ -80,22 +80,35 @@ export const ARENA_ICONS = {
       </G>
     ),
   },
-  // A battle: two silver swords crossed, line-built blades extruded with their guards and grips, gold pommels.
+  // A battle, the arcade poster's mark: two silver swords crossed, points up and hilts down. Each blade is a
+  // filled, pointed silver body (lit and extruded), with a gold crossguard, a dark grip and a gold pommel
+  // drawn over it, and a white edge glint along its upper side.
   swords: {
-    shape: 'M5.6 5.6 15.4 15.4M18.4 5.6 8.6 15.4',
-    strokeWidth: 3.2,
+    shape:
+      'M3.4 3.4 6 3.8 15 12.8 12.8 15 3.8 6Z' +
+      'M20.6 3.4 18 3.8 9 12.8 11.2 15 20.2 6Z',
     tone: light.object3dWhite,
-    extruded: (paint: string) => (
-      <G fill="none" stroke={paint} {...round}>
-        <Path d="M13.2 18.4l5.2-5.2M10.8 18.4 5.6 13.2" strokeWidth={2.6} />
-        <Path d="M17.2 17.2l2.2 2.2M6.8 17.2 4.6 19.4" strokeWidth={2.8} />
+    details: () => (
+      <G>
+        <G fill="none" strokeWidth={2.4} {...round}>
+          <Path d="M12.2 17.6 17.6 12.2M11.8 17.6 6.4 12.2" stroke={light.object3dGold.base} />
+          <Path d="M16.2 16.2 18.8 18.8M7.8 16.2 5.2 18.8" stroke={light.object3dInk.light} />
+        </G>
+        <G fill={light.object3dGold.base}>
+          <Circle cx={19.8} cy={19.8} r={1.6} />
+          <Circle cx={4.2} cy={19.8} r={1.6} />
+        </G>
+        <Path d="M5.2 4.8 12.6 12.2M18.8 4.8 11.4 12.2" fill="none" opacity={0.85} stroke={WHITE} strokeWidth={0.8} {...round} />
       </G>
     ),
+  },
+  // Profit and loss: a green tile with the letters PnL set in the brand face (Poppins Bold, outlined by the
+  // font, not drawn strokes), and a white rising tick beside them.
+  pnl: {
+    shape: 'M5 6.2h14a3 3 0 0 1 3 3v5.6a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9.2a3 3 0 0 1 3-3Z',
+    tone: light.object3dGreen,
     details: () => (
-      <G fill={light.object3dGold.base}>
-        <Circle cx={20} cy={20} r={1.4} />
-        <Circle cx={4} cy={20} r={1.4} />
-      </G>
+      <SvgText fill={WHITE} fontFamily={fonts.bold} fontSize={7.4} textAnchor="middle" x={12} y={14.6}>PnL</SvgText>
     ),
   },
   // A round's end: an orange finish flag waving from a rounded pole, three white checks on its cloth.
