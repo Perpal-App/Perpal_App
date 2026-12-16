@@ -46,14 +46,14 @@ function banners(network: string | null): readonly Banner[] {
       id: 'battle', tone: light.button.violet, scene: 'battle', title: 'Perps battle',
       facts: network === null ? ['PvP', 'SOL-PERP'] : ['PvP', 'SOL-PERP', network],
     },
-    { id: 'round', tone: light.button.blue, scene: 'clock', title: 'Beat the clock', facts: ['30 s rounds', '3 entries', '50× paper leverage'] },
+    { id: 'round', tone: light.button.blue, scene: 'clock', title: '30-second battle', facts: ['Higher balance wins', '3 entries', '50× paper leverage'] },
     { id: 'prize', tone: light.button.green, scene: 'crown', title: 'Winner takes both', facts: ['Top balance wins', 'Ties refund'] },
   ];
 }
 
 /**
  * The banner's hero: Perpal's cats on a soft contact shadow in the banner's deeper step. A face-off with the gold
- * VS badge, a cat racing the round's stopwatch (on a white disc, so the sky clock never sinks into the blue),
+ * VS badge, a cat with the round's 30-second stopwatch (on a white disc, so the sky clock never sinks into the blue),
  * and the crowned winner between two coin stacks.
  */
 function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone: Tone }) {
