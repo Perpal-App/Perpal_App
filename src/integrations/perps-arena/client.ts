@@ -35,6 +35,33 @@ export async function requestArena(
   return lobby;
 }
 
+/** The same reasons as `arenaMessage`, each one toast line (at most `TOAST_MESSAGE_LIMIT`, 30 characters). */
+export function arenaToast(error: unknown): string {
+  if (error instanceof GatewayError) {
+    switch (error.code) {
+      case 'arena_rpc': return 'Devnet is unavailable.';
+      case 'arena_sol': return 'Not enough devnet SOL.';
+      case 'arena_usdc': return 'Not enough devnet USDC.';
+      case 'arena_simulation': return 'Funding check failed.';
+      case 'arena_cancelled': return 'Wallet approval stopped.';
+      case 'arena_room_unavailable': return 'Room is full or expired.';
+      case 'arena_changed': return 'The stake changed.';
+      case 'arena_network_changed': return 'Arena switched networks.';
+      case 'arena_move_rejected': return 'Move missed its tick.';
+      case 'arena_round_changed': return 'The round changed.';
+      case 'arena_recording_busy': return 'MagicBlock is catching up.';
+      case 'arena_expired': return 'Your reservation ended.';
+      case 'arena_busy': return 'You already have a seat.';
+      case 'arena_invalid': return 'Check the stake or code.';
+      case 'rate_limited': return 'Too many requests.';
+      case 'request_timeout': return 'Arena didn’t respond.';
+      case 'not_found':
+      case 'arena_unavailable': return 'Matchmaking is unavailable.';
+    }
+  }
+  return 'Couldn’t reach the Arena.';
+}
+
 export function arenaMessage(error: unknown): string {
   if (error instanceof GatewayError) {
     switch (error.code) {

@@ -42,14 +42,13 @@ function level(stake: string): number | null {
  * one line on what happens next, and compact actions. Your face is your wallet's; the opponent's is a stand-in,
  * since the Arena never reveals who they are.
  */
-export function Reservation({ address, network, seat, busy, error, now, onAction, onCounter }: {
+export function Reservation({ address, network, seat, busy, now, onAction, onCounter }: {
   address: string | null;
   /** Which funds the match uses (`Devnet · test funds`), shown as the panel's last row. */
   network: string;
   seat: Exclude<ArenaSeat, { phase: 'game' }>;
   now: number;
   busy: boolean;
-  error: string | null;
   onAction: (action: ArenaAction) => void;
   onCounter: (seat: Paired) => void;
 }) {
@@ -177,7 +176,6 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
           })}
         </View>
         {body}
-        {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       </View>
       <View style={styles.actions}>{actions}</View>
     </View>
@@ -223,7 +221,6 @@ const styles = StyleSheet.create({
   codeLabel: { ...typography.fieldLabel, color: colors.textSecondary },
   expiry: { ...interfaceType.figureFootnote, color: colors.textSecondary, textAlign: 'center' },
   note: { ...interfaceType.caption, color: colors.textSecondary },
-  error: { ...interfaceType.caption, color: colors.negative },
   actions: { gap: spacing.xs, paddingHorizontal: spacing.xs },
   pair: { flexDirection: 'row', gap: spacing.xs },
   half: { flex: 1 },

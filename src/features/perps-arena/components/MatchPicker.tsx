@@ -15,13 +15,12 @@ type Props = {
   waiting: ArenaLobby['waiting'] | null;
   busy: boolean;
   offline: boolean;
-  error: string | null;
   onRetry: () => void;
   onQueue: (stakes: Tier[]) => void;
   onRoom: (mode: 'create' | 'join') => void;
 };
 
-export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, onRoom }: Props) {
+export function MatchPicker({ waiting, busy, offline, onQueue, onRetry, onRoom }: Props) {
   // The pool whose button was pressed, so only that card shows progress while the queue request runs.
   const [pressed, setPressed] = useState<Tier | null>(null);
   const locked = busy || offline || !waiting;
@@ -52,7 +51,6 @@ export function MatchPicker({ waiting, busy, error, offline, onQueue, onRetry, o
             />
           ))}
         </View>
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {offline ? <ChunkyButton label="Try again" onPress={onRetry} style={styles.action} variant="grey" /> : null}
       </View>
       <View style={styles.room}>
@@ -102,5 +100,4 @@ const styles = StyleSheet.create({
   roomCopy: { gap: spacing.xxs, paddingHorizontal: spacing.xs },
   buttons: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.xs },
   half: { flex: 1, minHeight: layout.minTouchTarget },
-  error: { ...typography.bodyCompact, color: colors.negative },
 });

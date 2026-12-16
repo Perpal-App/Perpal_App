@@ -20,6 +20,18 @@ export function useArenaActivity() {
   return useSyncExternalStore(subscribeInAppNotifications, currentActivity, currentActivity);
 }
 
+/**
+ * A seat ended without this player leaving (the opponent left, or the reservation ran out): one entry in the
+ * bell, with its one-line toast. The lobby itself shows nothing; it is already back to the pools.
+ */
+export function notifyArenaEnded(scopeToken: InAppNotificationScopeToken | null) {
+  publishInAppNotification({
+    scopeToken, kind: 'funding', status: 'cancelled', outcome: 'info',
+    title: 'Perps Arena', message: 'Your opponent left or your seat expired. Pick a pool to play again.',
+    toast: 'Opponent left or seat expired.',
+  });
+}
+
 export function notifyArena(lobby: ArenaLobby, scopeToken: InAppNotificationScopeToken | null) {
   const seat = lobby.seat;
   if (lobby.network !== 'devnet' || !seat || seat.phase === 'searching' || !seat.funding) return;

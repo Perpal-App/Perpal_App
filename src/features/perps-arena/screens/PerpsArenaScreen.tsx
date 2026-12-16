@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
@@ -9,6 +9,7 @@ import { ActionCard } from '@/components/ui/ActionCard';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { FitText } from '@/components/ui/FitText';
 import { HomeScreenHeader } from '@/features/home/public';
+import { showAppToast } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
 import { textCap } from '@/theme/density';
 import { colors, dp, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
@@ -28,7 +29,7 @@ export function PerpsArenaScreen() {
 
 function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const gutter = useContentGutter();
-  const { lobby, busy, offline, error, refresh, send } = useArenaLobby(session);
+  const { lobby, busy, offline, error, notice, refresh, send } = useArenaLobby(session);
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
   const seat = lobby?.seat;
@@ -37,6 +38,19 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     ? seat?.phase === 'paired' && seat.id === task.id && task.revision === seat.revision
     : !seat;
   const visible = open && canEdit && session.signer !== null && !!lobby;
+  // Arena's reasons are toasts, never lines in the lobby, seat, or match. While the room card is open its
+  // own line says it beside the field, so no toast doubles it. A reason toasts once: a poll that fails again
+  // with the same reason stays quiet, and it may toast again only after it has cleared.
+  const toasted = useRef<string | null>(null);
+  useEffect(() => {
+    if (notice === null) {
+      toasted.current = null;
+      return;
+    }
+    if (visible || notice === toasted.current) return;
+    toasted.current = notice;
+    showAppToast({ outcome: offline ? 'info' : 'error', message: notice });
+  }, [notice, offline, visible]);
   const edit = (next: RoomTask) => {
     setTask(next);
     setOpen(true);
@@ -86,7 +100,6 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
             now={lobby.now}
             busy={busy}
             offline={offline}
-            error={error}
             onAction={(action) => void send(action)}
           />
         ) : seat && seat.phase !== 'game' ? (
@@ -95,7 +108,6 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
             network={network ?? ''}
             now={lobby.now}
             busy={busy || offline}
-            error={error}
             key={seat.id}
             seat={seat}
             onAction={(action) => void send(action)}
@@ -106,7 +118,6 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
         ) : (
           <MatchPicker
             busy={busy || (!lobby && !offline)}
-            error={error}
             offline={offline}
             waiting={lobby?.waiting ?? null}
             onQueue={(stakes) => void send({ action: 'queue', stakes })}

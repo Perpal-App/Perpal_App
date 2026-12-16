@@ -16,7 +16,6 @@ type Props = {
   now: number;
   busy: boolean;
   offline: boolean;
-  error: string | null;
   onAction: (action: ArenaAction) => void;
 };
 
@@ -90,7 +89,7 @@ function Result({ seat, now, busy, offline, onAction }: Props) {
 }
 
 export function LiveMatch(props: Props) {
-  const { seat, now, busy, offline, error, onAction } = props;
+  const { seat, now, busy, offline, onAction } = props;
   const { game, stake, id } = seat;
   const { startsAt, prices, result, side, entry, entries, sequence, pending } = game;
   const [confirm, setConfirm] = useState(false);
@@ -111,8 +110,6 @@ export function LiveMatch(props: Props) {
         : side && entry ? moves[side] + ' from ' + dollars(entry) : 'Flat';
   return (
     <View style={styles.card}>
-      {offline && <Text accessibilityRole="alert" style={styles.error}>Reconnecting · Last known state</Text>}
-      {error && !offline && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       {seat.funding?.issue && <Text accessibilityRole="alert" style={styles.error}>{seat.funding.issue}</Text>}
       {result ? <Result {...props} /> : seat.funding &&
         (seat.funding.phase === 'broadcast' || seat.funding.phase === 'delegating') ? (
