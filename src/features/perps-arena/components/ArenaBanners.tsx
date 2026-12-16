@@ -1,5 +1,5 @@
 import { memo, useId, useMemo, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Defs, Ellipse, Path, RadialGradient, Stop } from 'react-native-svg';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
@@ -17,8 +17,8 @@ type Banner = {
   readonly tone: Tone;
   readonly scene: 'battle' | 'clock' | 'crown';
   readonly title: string;
-  /** The facts, each a short chip under the headline: the only words besides it. */
-  readonly chips: readonly string[];
+  /** The facts, given to screen readers with the headline; the card itself shows only the headline. */
+  readonly facts: readonly string[];
 };
 
 const FACE = dp(64);
@@ -44,10 +44,10 @@ function banners(network: string | null): readonly Banner[] {
   return [
     {
       id: 'battle', tone: light.button.violet, scene: 'battle', title: 'Perps battle',
-      chips: network === null ? ['PvP', 'SOL-PERP'] : ['PvP', 'SOL-PERP', network],
+      facts: network === null ? ['PvP', 'SOL-PERP'] : ['PvP', 'SOL-PERP', network],
     },
-    { id: 'round', tone: light.button.blue, scene: 'clock', title: 'Beat the clock', chips: ['30 s', '3 entries', '50×'] },
-    { id: 'prize', tone: light.button.green, scene: 'crown', title: 'Winner takes both', chips: ['Top balance wins', 'Ties refund'] },
+    { id: 'round', tone: light.button.blue, scene: 'clock', title: 'Beat the clock', facts: ['30 s rounds', '3 entries', '50× paper leverage'] },
+    { id: 'prize', tone: light.button.green, scene: 'crown', title: 'Winner takes both', facts: ['Top balance wins', 'Ties refund'] },
   ];
 }
 
@@ -171,7 +171,7 @@ function Rays() {
 function BannerCard({ banner }: { readonly banner: Banner }) {
   const { tone } = banner;
   return (
-    <View accessibilityLabel={`${banner.title}. ${banner.chips.join(', ')}`} accessible style={[styles.lip, { backgroundColor: tone.lip }]}>
+    <View accessibilityLabel={`${banner.title}. ${banner.facts.join(', ')}`} accessible style={[styles.lip, { backgroundColor: tone.lip }]}>
       <View style={[styles.face, { backgroundColor: tone.face }]}>
         <Rays />
         <Scene scene={banner.scene} tone={tone} />
@@ -179,13 +179,6 @@ function BannerCard({ banner }: { readonly banner: Banner }) {
           style={[styles.title, { color: tone.label }]}>
           {banner.title}
         </FitText>
-        <View style={styles.chips}>
-          {banner.chips.map((chip) => (
-            <Text key={chip} maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={[styles.chip, { color: tone.lip }]}>
-              {chip}
-            </Text>
-          ))}
-        </View>
       </View>
     </View>
   );
@@ -194,7 +187,7 @@ function BannerCard({ banner }: { readonly banner: Banner }) {
 /**
  * Perps Arena's own banners, on Home's looping carousel (it turns by itself while the screen is in front and
  * holds while touched), as centred battle cards. One focal point each, the way game event art is built: the
- * cats first, then a short headline, then the facts as chips; no sentence to read. Each is a
+ * cats first, then a short headline; nothing else to read. Each is a
  * solid game colour on its lip with faint rays and a few sparks. Runs to the screen's edges; the carousel pads
  * itself onto `gutter`.
  */
@@ -240,11 +233,5 @@ const styles = StyleSheet.create({
   line: { alignSelf: 'stretch' },
   // The headline: Poppins Bold 28, the welcome size, white on the face.
   title: { ...typography.welcome, textAlign: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.xxs },
-  // White keys, inked in the banner's own lip (8.6:1 or more on white).
-  chip: {
-    ...typography.bannerChip, flexShrink: 0, backgroundColor: light.sheet, overflow: 'hidden',
-    paddingHorizontal: spacing.sm, paddingVertical: dp(3), borderRadius: radii.pill,
-  },
   spark: { position: 'absolute' },
 });
