@@ -61,29 +61,3 @@ export function arenaToast(error: unknown): string {
   }
   return 'Couldn’t reach the Arena.';
 }
-
-export function arenaMessage(error: unknown): string {
-  if (error instanceof GatewayError) {
-    switch (error.code) {
-      case 'arena_rpc': return 'Devnet is unavailable. Check your connection and try again.';
-      case 'arena_sol': return 'You need more devnet SOL to cover the temporary reserve.';
-      case 'arena_usdc': return 'You need more devnet USDC for this stake.';
-      case 'arena_simulation': return 'Funding simulation failed. Both wallets need devnet SOL and USDC.';
-      case 'arena_cancelled': return 'Wallet approval stopped. No stake was submitted by this device.';
-      case 'arena_room_unavailable': return 'That room is full or expired. Check the code.';
-      case 'arena_changed': return 'The stake changed. Check the latest terms.';
-      case 'arena_network_changed': return 'Arena switched networks. Review the match again.';
-      case 'arena_move_rejected': return 'Move missed its tick. Check your position and try again.';
-      case 'arena_round_changed': return 'The round changed. Check the latest result.';
-      case 'arena_recording_busy': return 'MagicBlock is catching up. Try again shortly.';
-      case 'arena_expired': return 'This reservation ended. Find another match.';
-      case 'arena_busy': return 'You already have a seat. Refresh to see it.';
-      case 'arena_invalid': return 'Check the stake or room code.';
-      case 'rate_limited': return 'Too many requests. Try again shortly.';
-      case 'request_timeout': return 'The Arena didn’t respond. Check your connection.';
-      case 'not_found':
-      case 'arena_unavailable': return 'Matchmaking is unavailable right now.';
-    }
-  }
-  return 'Couldn’t reach the Arena. Check your connection.';
-}

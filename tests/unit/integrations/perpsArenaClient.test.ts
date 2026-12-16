@@ -1,5 +1,5 @@
 import { GatewayError, postSignedGatewayRequest } from '@/integrations/api/gatewayClient';
-import { arenaMessage, requestArena } from '@/integrations/perps-arena/client';
+import { arenaToast, requestArena } from '@/integrations/perps-arena/client';
 import { ARENA_OPERATION } from '@/integrations/perps-arena/protocol';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'de1e043d-e18e-4ee5-962f-53a0100ccc81' }));
@@ -64,7 +64,7 @@ describe('Perps Arena gateway client', () => {
       await expect(requestArena(signer, { action: 'status' }, new AbortController().signal))
         .rejects.toMatchObject({ code: 'arena_invalid_response' });
     }
-    expect(arenaMessage(new GatewayError('upstream detail', 503, 'arena_unavailable')))
-      .toBe('Matchmaking is unavailable right now.');
+    expect(arenaToast(new GatewayError('upstream detail', 503, 'arena_unavailable')))
+      .toBe('Matchmaking is unavailable.');
   });
 });
