@@ -1,6 +1,6 @@
 import { memo, useId, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Defs, Path, RadialGradient, Stop } from 'react-native-svg';
+import Svg, { Defs, Ellipse, Path, RadialGradient, Stop } from 'react-native-svg';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { FitText } from '@/components/ui/FitText';
@@ -24,7 +24,9 @@ type Banner = {
 const FACE = dp(64);
 /** The scene's band, tall enough for the crowned cat, so every headline starts level. */
 const SCENE_HEIGHT = dp(100);
-const PODIUM = { width: dp(184), height: dp(18) } as const;
+/** The contact shadow under each scene: as wide as what stands on it, a shallow ellipse. */
+const SHADOW_WIDTH: Record<'battle' | 'clock' | 'crown', number> = { battle: dp(196), clock: dp(92), crown: dp(176) };
+const SHADOW_HEIGHT = dp(18);
 const BADGE = dp(34);
 const BADGE_DISC = BADGE + dp(6);
 const CROWN = dp(38);
@@ -50,7 +52,7 @@ function banners(network: string | null): readonly Banner[] {
 }
 
 /**
- * The banner's hero: Perpal's cats standing on a podium in the banner's deeper step. A face-off with the gold
+ * The banner's hero: Perpal's cats on a soft contact shadow in the banner's deeper step. A face-off with the gold
  * VS badge, a cat racing the round's stopwatch (on a white disc, so the sky clock never sinks into the blue),
  * and the crowned winner between two coin stacks.
  */
@@ -85,9 +87,30 @@ function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone
   }
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.scene}>
-      <View style={[styles.podium, { backgroundColor: tone.lip }]} />
+      <ContactShadow color={tone.lip} width={SHADOW_WIDTH[scene]} />
       <View style={styles.cast}>{cast}</View>
     </View>
+  );
+}
+
+/**
+ * A soft contact shadow, as the 3D icons have: an ellipse in the banner's own deeper step (its lip), densest at
+ * the middle and fading to zero at the edge, so the cats rest on the face without a hard bar under them.
+ * Drawn in dp with no viewBox; the gradient follows the ellipse's own box.
+ */
+function ContactShadow({ color, width }: { readonly color: string; readonly width: number }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  return (
+    <Svg height={SHADOW_HEIGHT} pointerEvents="none" style={styles.shadow} width={width}>
+      <Defs>
+        <RadialGradient cx="50%" cy="50%" id={`${id}s`} rx="50%" ry="50%">
+          <Stop offset={0} stopColor={color} stopOpacity={0.7} />
+          <Stop offset={0.55} stopColor={color} stopOpacity={0.35} />
+          <Stop offset={1} stopColor={color} stopOpacity={0} />
+        </RadialGradient>
+      </Defs>
+      <Ellipse cx={width / 2} cy={SHADOW_HEIGHT / 2} fill={`url(#${id}s)`} rx={width / 2} ry={SHADOW_HEIGHT / 2} />
+    </Svg>
   );
 }
 
@@ -171,7 +194,7 @@ function BannerCard({ banner }: { readonly banner: Banner }) {
 /**
  * Perps Arena's own banners, on Home's looping carousel (it turns by itself while the screen is in front and
  * holds while touched), as centred battle cards. One focal point each, the way game event art is built: the
- * cats on their podium first, then a short headline, then the facts as chips; no sentence to read. Each is a
+ * cats first, then a short headline, then the facts as chips; no sentence to read. Each is a
  * solid game colour on its lip with faint rays and a few sparks. Runs to the screen's edges; the carousel pads
  * itself onto `gutter`.
  */
@@ -200,9 +223,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.panel, borderCurve: 'continuous', overflow: 'hidden',
   },
   scene: { height: SCENE_HEIGHT, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-end' },
-  // The podium: a flat pill in the banner's deeper step under the cast's feet, so they stand rather than float.
-  podium: { position: 'absolute', bottom: 0, width: PODIUM.width, height: PODIUM.height, borderRadius: PODIUM.height / 2 },
-  cast: { paddingBottom: PODIUM.height / 2 },
+  // Under the cast's feet: its centre line at their base, so half the shadow shows below them.
+  shadow: { position: 'absolute', bottom: 0 },
+  cast: { paddingBottom: SHADOW_HEIGHT / 2 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
   vs: { alignSelf: 'center', zIndex: 1, marginHorizontal: -spacing.sm },
   // The stopwatch on a white disc on the cat's lower right, like a badge.
