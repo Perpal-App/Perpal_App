@@ -35,7 +35,7 @@ export async function requestArena(
   return lobby;
 }
 
-/** The same reasons as `arenaMessage`, each one toast line (at most `TOAST_MESSAGE_LIMIT`, 30 characters). */
+/** Why an Arena request failed, as one toast line (at most `TOAST_MESSAGE_LIMIT`, 30 characters). */
 export function arenaToast(error: unknown): string {
   if (error instanceof GatewayError) {
     switch (error.code) {

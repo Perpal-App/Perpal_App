@@ -29,7 +29,7 @@ export function PerpsArenaScreen() {
 
 function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const gutter = useContentGutter();
-  const { lobby, busy, offline, error, notice, refresh, send } = useArenaLobby(session);
+  const { lobby, busy, offline, notice, refresh, send } = useArenaLobby(session);
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
   const seat = lobby?.seat;
@@ -38,19 +38,18 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     ? seat?.phase === 'paired' && seat.id === task.id && task.revision === seat.revision
     : !seat;
   const visible = open && canEdit && session.signer !== null && !!lobby;
-  // Arena's reasons are toasts, never lines in the lobby, seat, or match. While the room card is open its
-  // own line says it beside the field, so no toast doubles it. A reason toasts once: a poll that fails again
-  // with the same reason stays quiet, and it may toast again only after it has cleared.
+  // Arena's reasons are toasts, never lines on the screen or in the room card. A reason toasts once: a poll
+  // that fails again with the same reason stays quiet, and it may toast again only after it has cleared.
   const toasted = useRef<string | null>(null);
   useEffect(() => {
     if (notice === null) {
       toasted.current = null;
       return;
     }
-    if (visible || notice === toasted.current) return;
+    if (notice === toasted.current) return;
     toasted.current = notice;
     showAppToast({ outcome: offline ? 'info' : 'error', message: notice });
-  }, [notice, offline, visible]);
+  }, [notice, offline]);
   const edit = (next: RoomTask) => {
     setTask(next);
     setOpen(true);
@@ -136,7 +135,6 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
             key={task.mode === 'counter' ? task.id + task.revision : task.mode}
             task={task}
             busy={busy}
-            error={error}
             onSubmit={(action) => void submit(action)}
           />
         )}

@@ -5,7 +5,7 @@ import { GatewayError } from '@/integrations/api/gatewayClient';
 import { approveMove, arenaIdentity } from '@/integrations/perps-arena/playKey';
 import { approveStake } from '@/integrations/perps-arena/stake';
 import type { TradingSession } from '@/wallet/trading/TradingSessionContext';
-import { arenaMessage, arenaToast, requestArena } from '@/integrations/perps-arena/client';
+import { arenaToast, requestArena } from '@/integrations/perps-arena/client';
 import type { ArenaLobby, ArenaRequest } from '@/integrations/perps-arena/protocol';
 import { useAppActive } from '@/navigation/useAppActive';
 import { usePushLanded } from '@/navigation/usePushLanded';
@@ -17,11 +17,10 @@ export type ArenaAction = Exclude<ArenaRequest, { action: 'status' } | { action:
 
 type Flight = { controller: AbortController; userAction: boolean };
 /**
- * `error` is the full reason, for the room card's inline line; `notice` the same reason as one toast line, which
- * the screen shows as a toast. Neither is drawn in the lobby, seat, or match views.
+ * `notice` is the latest reason as one toast line; the screen shows it as a toast, never as a line on screen.
  */
-type View = { lobby: ArenaLobby | null; error: string | null; notice: string | null; busy: boolean; offline: boolean };
-const initial: View = { lobby: null, error: null, notice: null, busy: false, offline: false };
+type View = { lobby: ArenaLobby | null; notice: string | null; busy: boolean; offline: boolean };
+const initial: View = { lobby: null, notice: null, busy: false, offline: false };
 
 function interval(lobby: ArenaLobby) {
   const seat = lobby.seat;
@@ -65,7 +64,7 @@ export function useArenaLobby(session: TradingSession) {
     const { signal } = controller;
     const scope = captureInAppNotificationScope();
     flight.current = { controller, userAction };
-    if (userAction) setView((prev) => ({ ...prev, busy: true, error: null, notice: null }));
+    if (userAction) setView((prev) => ({ ...prev, busy: true, notice: null }));
 
     let delay = 0;
     try {
@@ -90,7 +89,7 @@ export function useArenaLobby(session: TradingSession) {
       setView((prev) => {
         const keep = !ended && !userAction && !prev.offline && previous?.phase === lobby.seat?.phase &&
           previous?.id === lobby.seat?.id;
-        return { lobby, busy: false, offline: false, error: keep ? prev.error : null, notice: keep ? prev.notice : null };
+        return { lobby, busy: false, offline: false, notice: keep ? prev.notice : null };
       });
       delay = interval(lobby);
       return true;
@@ -105,7 +104,7 @@ export function useArenaLobby(session: TradingSession) {
           if (signal.aborted) return false;
           latest.current = lobby;
           notifyArena(lobby, scope);
-          setView({ lobby, error: arenaMessage(cause), notice: arenaToast(cause), busy: false, offline: false });
+          setView({ lobby, notice: arenaToast(cause), busy: false, offline: false });
           delay = interval(lobby);
           return false;
         } catch {
@@ -113,7 +112,7 @@ export function useArenaLobby(session: TradingSession) {
         }
       }
       if (cause instanceof GatewayError && cause.status === 400 && latest.current) {
-        setView({ lobby: latest.current, busy: false, offline: false, error: arenaMessage(cause), notice: arenaToast(cause) });
+        setView({ lobby: latest.current, busy: false, offline: false, notice: arenaToast(cause) });
         delay = interval(latest.current);
         return false;
       }
@@ -123,7 +122,7 @@ export function useArenaLobby(session: TradingSession) {
         delay = Math.min(5_000, 350 * 2 ** retries.current) + Math.random() * 200;
       }
       setView({
-        lobby: recover ? latest.current : null, busy: false, offline: true, error: arenaMessage(cause), notice: arenaToast(cause),
+        lobby: recover ? latest.current : null, busy: false, offline: true, notice: arenaToast(cause),
       });
       return false;
     } finally {
