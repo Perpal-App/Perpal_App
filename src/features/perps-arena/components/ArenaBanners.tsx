@@ -31,12 +31,11 @@ const SWORDS = dp(88);
 /** The scene's band, tall enough for the crowned cat, so every headline starts level. */
 const SCENE_HEIGHT = dp(112);
 /** The contact shadow under each scene: as wide as what stands on it, a shallow ellipse. */
-const SHADOW_WIDTH: Record<'battle' | 'clock' | 'crown', number> = { battle: dp(196), clock: dp(196), crown: dp(190) };
+const SHADOW_WIDTH: Record<'battle' | 'clock' | 'crown', number> = { battle: dp(196), clock: dp(104), crown: dp(190) };
 const SHADOW_HEIGHT = dp(18);
-/** The round's stopwatch where the VS stands, on a white disc ringed in gold so the sky clock never sinks into the blue. */
-const CLOCK = dp(40);
-const CLOCK_DISC = dp(56);
-/** The winner, a step larger than a player in a face-off: the one figure on the prize banner. */
+/** The avatar set's focused cat (`perpal-cat-avatar-focused`): eyes on the round. */
+const FOCUSED = 7;
+/** A lone cat, a step larger than a player in a face-off: the one figure on the round and prize banners. */
 const WINNER = dp(76);
 const CROWN = dp(38);
 const COINS = dp(44);
@@ -60,9 +59,9 @@ function banners(network: string | null): readonly Banner[] {
 }
 
 /**
- * The banner's hero: Perpal's cats on a soft contact shadow in the banner's deeper step. The battle and the
- * round are the same face-off (crossed swords behind the VS; the stopwatch in the VS's place); the prize is the
- * crowned winner alone between two coin stacks.
+ * The banner's hero: Perpal's cats on a soft contact shadow in the banner's deeper step. The battle is a
+ * face-off with crossed swords behind the VS; the round is one focused cat against the clocks around it; the
+ * prize is the crowned winner alone between two coin stacks.
  */
 function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone: Tone }) {
   let cast: ReactNode;
@@ -77,14 +76,8 @@ function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone
       </View>
     );
   } else if (scene === 'clock') {
-    // The same face-off, the round's stopwatch where the VS stands: two players, thirty seconds.
-    cast = (
-      <View style={styles.row}>
-        <ArenaPlayer face={arenaFace(3)} size={FACE} />
-        <View style={styles.clock}><Icon3D grounded name="stopwatch" size={CLOCK} /></View>
-        <ArenaPlayer face={arenaFace(6)} size={FACE} />
-      </View>
-    );
+    // One player against the clock's thirty seconds: the focused cat, eyes on the round, the clocks around it.
+    cast = <ArenaPlayer face={arenaFace(FOCUSED)} size={WINNER} />;
   } else {
     // The winner alone and larger, crowned, a stack of coins at each side: both stakes are theirs.
     cast = (
@@ -148,20 +141,23 @@ const LOWER_Y = 0.56;
 const UPPER_SIZE = dp(38);
 const LOWER_SIZE = dp(40);
 
-function sides(upper: Icon3DName, lowerLeft: Icon3DName, lowerRight: Icon3DName): readonly Floater[] {
+/** The mirrored set; `upper` null leaves the upper places empty, so a banner can float just one pair. */
+function sides(upper: Icon3DName | null, lowerLeft: Icon3DName, lowerRight: Icon3DName): readonly Floater[] {
   return [
-    { icon: upper, x: SIDE_X, y: UPPER_Y, size: UPPER_SIZE, tilt: -8 },
-    { icon: upper, x: 1 - SIDE_X, y: UPPER_Y, size: UPPER_SIZE, tilt: 8 },
+    ...(upper === null ? [] : [
+      { icon: upper, x: SIDE_X, y: UPPER_Y, size: UPPER_SIZE, tilt: -8 },
+      { icon: upper, x: 1 - SIDE_X, y: UPPER_Y, size: UPPER_SIZE, tilt: 8 },
+    ]),
     { icon: lowerLeft, x: SIDE_X, y: LOWER_Y, size: LOWER_SIZE, tilt: -10 },
     { icon: lowerRight, x: 1 - SIDE_X, y: LOWER_Y, size: LOWER_SIZE, tilt: 10 },
   ];
 }
 
 const MESH: Record<Banner['scene'], readonly Floater[]> = {
-  // What the battle is scored on: profit and loss on both sides, up against down.
-  battle: sides('pnl', 'pump', 'dump'),
-  // The round: speed on both sides, the finish flag against the leverage it is played at.
-  clock: sides('bolt', 'flag', 'leverage'),
+  // What the battle turns on: up against down.
+  battle: sides(null, 'pump', 'dump'),
+  // The round: its clocks around the cat, the stopwatch above and the clock below on each side.
+  clock: sides('stopwatch', 'clock', 'clock'),
   // The prize: coins on both sides, the medal against the trophy.
   crown: sides('coin', 'medal', 'trophy'),
 };
@@ -329,12 +325,6 @@ const styles = StyleSheet.create({
   vs: { alignSelf: 'center', zIndex: 1, marginHorizontal: -spacing.sm },
   // Centred on the row, so the blades cross under the badge, the points rise above it and the hilts sit below.
   swords: { position: 'absolute', left: '50%', marginLeft: -SWORDS / 2, top: '50%', marginTop: -SWORDS / 2 },
-  // The stopwatch in the VS's place: overlapping both faces a little, white on a gold ring.
-  clock: {
-    alignSelf: 'center', zIndex: 1, marginHorizontal: -spacing.sm, width: CLOCK_DISC, height: CLOCK_DISC,
-    borderRadius: CLOCK_DISC / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: light.sheet,
-    borderWidth: dp(3), borderColor: light.arenaStage.gold,
-  },
   crowned: { alignItems: 'center' },
   // The crown rests on the cat's head, tilted a little, overlapping the top of its ring.
   crown: { marginBottom: -dp(12), zIndex: 1, transform: [{ rotate: '-10deg' }] },
