@@ -1,19 +1,19 @@
-import * as Clipboard from 'expo-clipboard';
-import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Share, StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
 import { OBJECT3D_OPTICAL_LIFT } from '@/assets/svg/icons3d/Object3D';
 import { AVATARS, avatarForAddress } from '@/components/brand/catAvatars';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
+import { CopyKey } from '@/components/ui/CopyKey';
 import { FitText } from '@/components/ui/FitText';
 import { ARENA_TIERS, arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
-import { showAppToast } from '@/storage/appToast';
 import { dp, textCap } from '@/theme/density';
 import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { FaceOffArt, RoomArt, arenaFace, arenaTier, arenaTone } from './ArenaArt';
+import { CodeDisplay } from './CodeBoxes';
 import { StakeApproval } from './StakeApproval';
 
 type Paired = Extract<ArenaSeat, { phase: 'paired' }>;
@@ -53,16 +53,6 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
   onAction: (action: ArenaAction) => void;
   onCounter: (seat: Paired) => void;
 }) {
-  const [copyError, setCopyError] = useState(false);
-  const copy = async (code: string) => {
-    try {
-      if (!await Clipboard.setStringAsync(code)) throw new Error('Copy failed');
-      setCopyError(false);
-      showAppToast({ outcome: 'success', message: 'Room code copied.' });
-    } catch {
-      setCopyError(true);
-    }
-  };
   const you = avatarForAddress(address);
   const opponent = arenaFace(AVATARS.indexOf(you) + 4);
   const leave = (label: string, half = false, variant: 'grey' | 'red' = 'grey') => (
@@ -96,23 +86,30 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
     cover = <RoomArt friend={null} grow note={network} you={you} />;
     title = 'Invite a friend';
     facts = [['Stake', `${seat.stake} USDC each`], ['Prize', `${arenaPot(seat.stake)} USDC`]];
+    // The server's own deadline for the invite, in whole minutes left (it is never renewed).
+    const minutes = Math.max(1, Math.ceil((seat.expiresAt - now) / 60_000));
     body = (
-      <>
-        <View style={styles.codeField}>
+      <View style={styles.codeField}>
+        <View style={styles.codeHead}>
           <Text maxFontSizeMultiplier={textCap(1.15)} style={styles.codeLabel}>Room code</Text>
-          <Text accessibilityLabel={`Room code ${seat.code.split('').join(' ')}`} maxFontSizeMultiplier={textCap(1.15)}
-            selectable style={styles.code}>
-            {seat.code}
-          </Text>
+          <CopyKey hint="Copies the room code" label="Copy room code" value={seat.code} />
         </View>
-        <Text style={styles.note}>The invite lasts five minutes.</Text>
-        {copyError && <Text accessibilityRole="alert" style={styles.error}>Select the code above to copy it.</Text>}
-      </>
+        <CodeDisplay code={seat.code} />
+        <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={textCap(1.15)} style={styles.expiry}>
+          {`Expires in ${minutes} min`}
+        </Text>
+      </View>
     );
     actions = (
       <View style={styles.pair}>
-        <ChunkyButton label="Copy code" onPress={() => void copy(seat.code)} size="compact" style={styles.half} />
-        {leave('Close room', true)}
+        <ChunkyButton
+          accessibilityHint="Sends the room code with your phone's share sheet"
+          label="Share code"
+          onPress={() => void Share.share({ message: `Join my Perps Arena room with code ${seat.code}` }).catch(() => undefined)}
+          size="compact"
+          style={styles.half}
+        />
+        {leave('Close room', true, 'red')}
       </View>
     );
   } else {
@@ -216,12 +213,15 @@ const styles = StyleSheet.create({
   // Profile's stat roles: the gamified Poppins face for a game's stat row.
   statLabel: typography.statLabel,
   statValue: typography.statValue,
+  // The join card's code field, mirrored: the field grey (white boxes stand off it), 16 corners, 12 in.
   codeField: {
-    alignItems: 'center', gap: spacing.xxs, paddingVertical: spacing.sm,
-    backgroundColor: light.newsChip, borderRadius: radii.md, borderCurve: 'continuous',
+    gap: spacing.xs, padding: spacing.sm,
+    backgroundColor: colors.surfaceElevated, borderRadius: radii.md, borderCurve: 'continuous',
   },
-  codeLabel: { ...interfaceType.footnote, color: colors.textSecondary },
-  code: { ...typography.amountEntry, letterSpacing: 2, color: light.text },
+  codeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  // 6.26:1 on the field.
+  codeLabel: { ...typography.fieldLabel, color: colors.textSecondary },
+  expiry: { ...interfaceType.figureFootnote, color: colors.textSecondary, textAlign: 'center' },
   note: { ...interfaceType.caption, color: colors.textSecondary },
   error: { ...interfaceType.caption, color: colors.negative },
   actions: { gap: spacing.xs, paddingHorizontal: spacing.xs },

@@ -79,6 +79,24 @@ export function CodeBoxes({ editable, onChange, onSubmit, value }: {
 }
 
 /**
+ * A room code to read out or share, in the same boxes as the entry (two groups of four), not editable. One
+ * accessible label spells the code out letter by letter.
+ */
+export function CodeDisplay({ code }: { readonly code: string }) {
+  const box = (index: number) => (
+    <View key={index} style={styles.box}>
+      <Text maxFontSizeMultiplier={textCap(1.15)} style={styles.letter}>{code[index] ?? ''}</Text>
+    </View>
+  );
+  return (
+    <View accessibilityLabel={`Room code ${code.split('').join(' ')}`} accessible style={styles.row}>
+      <View style={styles.group}>{Array.from({ length: HALF }, (_, index) => box(index))}</View>
+      <View style={styles.group}>{Array.from({ length: HALF }, (_, index) => box(HALF + index))}</View>
+    </View>
+  );
+}
+
+/**
  * Paste for the code: a white pill with the line paste mark beside its label, on the field's label line.
  * Takes the first room code it can read from the clipboard (spaces and dashes are ignored).
  */

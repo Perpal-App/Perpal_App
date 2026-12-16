@@ -43,7 +43,7 @@ const FACE_OFF_FOCUS = 0.62;
 const ROOM_HEIGHT = dp(120);
 /** The doorway: wide enough for both friends inside it, a door's proportion, standing on the floor. */
 const DOOR = { width: dp(124), height: dp(100) } as const;
-const DOOR_LARGE = { width: dp(168), height: dp(184) } as const;
+const DOOR_LARGE = { width: dp(176), height: dp(196) } as const;
 const DOOR_FRAME = dp(6);
 const FACE = dp(40);
 const VS_OVERLAP = dp(6);
@@ -276,8 +276,8 @@ export function PoolArt({ tier }: { readonly tier: Tier }) {
 }
 
 /**
- * The private room's cover, on the Arena stage: an open doorway framed in gold with warm light inside, two
- * friends standing in it, and the room code's eight slots on a deep violet key at its foot. Violet and gold
+ * The private room's cover, on the Arena stage: an open doorway framed in gold, the room dark inside, two
+ * friends standing in it, and on the lobby card the code's eight slots on a white key at its foot. Violet and gold
  * are the Arena's pair (about 140° apart, split-complementary), so the door reads as the light in the room.
  * `friend` null shows the seat still waiting for the invited player. Decorative: the real code is shown as
  * text beside the cover.
@@ -300,20 +300,26 @@ export function RoomArt({ friend = arenaFace(8), grow = false, note, you = arena
         {/* The door stands on the cover's floor: a gold frame with a rounded head, the warm light inset in it. */}
         <View style={[styles.door, { width: door.width, height: door.height, borderTopLeftRadius: door.width / 2,
           borderTopRightRadius: door.width / 2, marginLeft: -door.width / 2 }]}>
-          <View style={[styles.doorLight, { borderTopLeftRadius: door.width / 2 - DOOR_FRAME,
+          <View style={[styles.doorInside, { borderTopLeftRadius: door.width / 2 - DOOR_FRAME,
             borderTopRightRadius: door.width / 2 - DOOR_FRAME }]} />
         </View>
-        <View style={styles.friends}>
+        {/* Full screen, the two stand in the middle of the doorway; on the lobby card, above the code key. */}
+        <View style={[styles.friends, grow ? { bottom: door.height * 0.42 - (face + RING * 2) / 2 } : styles.friendsOverKey]}>
           <Animated.View entering={FROM_LEFT}><Player face={you} size={face} /></Animated.View>
           <Animated.View entering={FROM_RIGHT} style={styles.friendOverlap}>
-            {friend === null ? <Unknown face={face} ink={stage.tagInk} ring={stage.gold} /> : <Player face={friend} size={face} />}
+            {friend === null
+              ? <Unknown face={face} ink={stage.tagInk} radar={grow} ring={stage.gold} />
+              : <Player face={friend} size={face} />}
           </Animated.View>
         </View>
-        <View style={styles.code}>
-          {Array.from({ length: ARENA_CODE_LENGTH }, (_, index) => (
-            <View key={index} style={[styles.slot, index === half && styles.slotBreak]} />
-          ))}
-        </View>
+        {/* The lobby card stands for any room, so it shows the code's empty slots; an open room shows its code below. */}
+        {grow ? null : (
+          <View style={styles.code}>
+            {Array.from({ length: ARENA_CODE_LENGTH }, (_, index) => (
+              <View key={index} style={[styles.slot, index === half && styles.slotBreak]} />
+            ))}
+          </View>
+        )}
         <View style={[styles.topLeft, styles.tags, styles.tagsBound]}>
           <Tag ink={stage.tagInk}>Private</Tag>
           {note ? <Tag ink={stage.tagInk}>{note}</Tag> : null}
@@ -362,24 +368,22 @@ const styles = StyleSheet.create({
   },
   bars: { flexDirection: 'row', alignItems: 'center', gap: dp(2) },
   bar: { width: BAR_W, height: BAR_H, borderRadius: BAR_W / 2 },
-  friends: {
-    position: 'absolute', left: 0, right: 0, bottom: spacing.xs + CODE_SLOT + dp(16),
-    flexDirection: 'row', justifyContent: 'center',
-  },
+  friends: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center' },
+  friendsOverKey: { bottom: spacing.xs + CODE_SLOT + dp(16) },
   friendOverlap: { marginLeft: -dp(10) },
   code: {
     position: 'absolute', bottom: spacing.xs, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
     gap: dp(3), paddingHorizontal: spacing.xs, paddingVertical: dp(5),
-    backgroundColor: light.arenaStage.codeKey, borderRadius: radii.pill,
+    backgroundColor: light.sheet, borderRadius: radii.pill,
   },
-  // White slots on the deep violet key (violet12): 13.5:1, crisp over the door's warm light.
-  slot: { width: CODE_SLOT, height: CODE_SLOT, borderRadius: dp(1.5), backgroundColor: light.sheet },
+  // Deep violet slots (violet12) on a white key: 13.5:1, crisp over the dark doorway.
+  slot: { width: CODE_SLOT, height: CODE_SLOT, borderRadius: dp(1.5), backgroundColor: light.arenaStage.codeKey },
   roomCover: { height: ROOM_HEIGHT },
-  // The frame in the stage's gold, the opening inset by the frame in the door's pale gold light.
+  // The frame in the stage's gold, the opening inset by the frame: the room's deep violet inside.
   door: {
     position: 'absolute', bottom: 0, left: '50%', padding: DOOR_FRAME, paddingBottom: 0,
     backgroundColor: light.arenaStage.gold,
   },
-  doorLight: { flex: 1, backgroundColor: light.arenaStage.doorLight },
+  doorInside: { flex: 1, backgroundColor: light.arenaStage.doorInside },
   slotBreak: { marginLeft: dp(5) },
 });
