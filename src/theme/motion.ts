@@ -617,6 +617,8 @@ export const motion = {
   arena: {
     /** A cover's players slide in from their sides on a landing spring; the VS badge pops after them. */
     artIn: { duration: 340, dampingRatio: 0.7, badgeDelayMs: 120 },
+    /** The seat still being filled breathes once every `searchPulseMs`, only while the screen is in front. */
+    searchPulseMs: 1400,
     avatarIn: { duration: 320, dampingRatio: 0.65 },
     avatarOutMs: 160,
   },

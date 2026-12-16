@@ -72,6 +72,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
           />
         ) : seat && seat.phase !== 'game' ? (
           <Reservation
+            address={session.mainWalletAddress}
             now={lobby.now}
             busy={busy || offline}
             error={error}

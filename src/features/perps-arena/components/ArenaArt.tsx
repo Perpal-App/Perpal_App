@@ -1,29 +1,44 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useEffect, useId, useState, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInLeft, FadeInRight, ZoomIn } from 'react-native-reanimated';
+import Animated, {
+  FadeInLeft, FadeInRight, ZoomIn, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue,
+  withRepeat, withSequence, withTiming,
+} from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 
-import { AVATARS } from '@/components/brand/catAvatars';
+import { AVATARS, type AvatarProps } from '@/components/brand/catAvatars';
 import { ARENA_CODE_LENGTH, ARENA_TIERS, type Tier } from '@/integrations/perps-arena/protocol';
 import { dp, textCap } from '@/theme/density';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
 /** A cover's hue: the flat face, the deeper key step for its second plane, and the ink for its marks. */
-type Tone = { readonly face: string; readonly key: string; readonly ink: string };
+export type ArenaTone = { readonly face: string; readonly key: string; readonly ink: string };
 
 const tile = light.marketTile;
 const green = light.filterKey.green;
 /** One hue per pool, from the market tiles and the green key, so neighbouring cards always differ. */
-const POOL_TONE: Record<Tier, Tone> = {
+const POOL_TONE: Record<Tier, ArenaTone> = {
   '1': { face: tile.blue.face, key: tile.blue.key, ink: tile.blue.ink },
   '2': { face: green.fill, key: green.lip, ink: green.ink },
   '5': { face: tile.peach.face, key: tile.peach.key, ink: tile.peach.ink },
   '10': { face: tile.butter.face, key: tile.butter.key, ink: tile.butter.ink },
 };
-const ROOM_TONE: Tone = { face: tile.violet.face, key: tile.violet.key, ink: tile.violet.ink };
+const ROOM_TONE: ArenaTone = { face: tile.violet.face, key: tile.violet.key, ink: tile.violet.ink };
 
-/** The face-off's centre sits about two thirds down a pool cover (under the tag row); the rays meet there. */
-const POOL_FOCUS = 0.62;
+/** A quick-match stake's pool, or null for any other stake (a private room's). */
+export function arenaTier(stake: string): Tier | null {
+  return ARENA_TIERS.find((tier) => tier === stake) ?? null;
+}
+
+/** The hue for a stake: its pool's, or the private room's violet for a stake no pool has. */
+export function arenaTone(stake: string): ArenaTone {
+  const tier = arenaTier(stake);
+  return tier === null ? ROOM_TONE : POOL_TONE[tier];
+}
+
+/** The face-off's centre sits about two thirds down a cover (under the tag row); the rays meet there. */
+const FACE_OFF_FOCUS = 0.62;
 const ROOM_HEIGHT = dp(112);
 const FACE = dp(40);
 const VS_OVERLAP = dp(6);
@@ -37,13 +52,40 @@ const FROM_LEFT = FadeInLeft.springify().duration(ART_IN.duration).dampingRatio(
 const FROM_RIGHT = FadeInRight.springify().duration(ART_IN.duration).dampingRatio(ART_IN.dampingRatio);
 const BADGE_IN = ZoomIn.springify().duration(ART_IN.duration).dampingRatio(ART_IN.dampingRatio).delay(ART_IN.badgeDelayMs);
 
+/** A face for a cover, by its place in the avatar set. */
+export function arenaFace(index: number): ComponentType<AvatarProps> {
+  return AVATARS[((index % AVATARS.length) + AVATARS.length) % AVATARS.length] ?? AVATARS[0];
+}
+
 /** A cat face in a white ring: one of the two players in a cover. */
-function Player({ index, size }: { readonly index: number; readonly size: number }) {
-  const Avatar = AVATARS[index % AVATARS.length] ?? AVATARS[0];
+function Player({ face: Avatar, size }: { readonly face: ComponentType<AvatarProps>; readonly size: number }) {
   return (
     <View style={[styles.player, { width: size + RING * 2, height: size + RING * 2, borderRadius: size / 2 + RING }]}>
       <Avatar size={size} />
     </View>
+  );
+}
+
+/**
+ * The opponent still being looked for: a white disc ringed in the cover's ink with a question mark, breathing
+ * while the screen is in front (a loop, so it stops when covered) and still under reduce motion.
+ */
+function Unknown({ ink }: { readonly ink: string }) {
+  const focused = useIsFocused();
+  const reduceMotion = useReducedMotion();
+  const pulse = useSharedValue(0);
+  useEffect(() => {
+    if (!focused || reduceMotion) return;
+    const half = motion.arena.searchPulseMs / 2;
+    pulse.set(withRepeat(withSequence(withTiming(1, { duration: half }), withTiming(0, { duration: half })), -1));
+    return () => { cancelAnimation(pulse); pulse.set(0); };
+  }, [focused, pulse, reduceMotion]);
+  const breathe = useAnimatedStyle(() => ({ transform: [{ scale: 1 + pulse.get() * 0.06 }] }));
+  const size = FACE + RING * 2;
+  return (
+    <Animated.View style={[styles.unknown, { width: size, height: size, borderRadius: size / 2, borderColor: ink }, breathe]}>
+      <Text maxFontSizeMultiplier={textCap(1.1)} style={[styles.unknownMark, { color: ink }]}>?</Text>
+    </Animated.View>
   );
 }
 
@@ -55,8 +97,8 @@ function Tag({ children, ink }: { readonly children: string; readonly ink: strin
 }
 
 /**
- * A cover's backdrop, drawn at its measured width in dp (no viewBox, so nothing stretches): the flat face,
- * a second plane in the key step cut on a diagonal, and soft white rays from `focus` that fade to zero.
+ * A cover's backdrop, drawn at its measured size in dp (no viewBox, so nothing stretches): the flat face,
+ * a second plane in the key step, and soft white rays from the scene's subject that fade to zero.
  */
 function Backdrop({ children, focusY = 0.5, height: fixed, plane, tone }: {
   readonly children: ReactNode;
@@ -65,7 +107,7 @@ function Backdrop({ children, focusY = 0.5, height: fixed, plane, tone }: {
   /** A fixed height; without one the cover takes its content's height. */
   readonly height?: number;
   readonly plane: (width: number, height: number) => string;
-  readonly tone: Tone;
+  readonly tone: ArenaTone;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -110,34 +152,50 @@ const splitPlane = (width: number, height: number) =>
   `M${width * 0.58} 0H${width}V${height}H${width * 0.42}Z`;
 
 /**
- * A quick-match pool's cover: two players face to face with a VS badge between them, a PvP tag, and level
- * bars that rise with the stake (the pool's place among the four). The same scene on every pool; the hue,
- * the faces and the level change with its value. Decorative: the card's text carries the facts.
+ * Two players face to face with a VS badge between them, under a tag row: the scene every Arena cover with
+ * a match in it shares. `right` is the opponent's face, or null while one is being looked for. `level` adds
+ * the stake's bars (its place among the four pools). Decorative: the card's text carries the facts.
  */
-export function PoolArt({ tier }: { readonly tier: Tier }) {
-  const tone = POOL_TONE[tier];
-  const level = ARENA_TIERS.indexOf(tier) + 1;
+export function FaceOffArt({ left, level, right, tag, tone }: {
+  readonly left: ComponentType<AvatarProps>;
+  readonly level?: number | null;
+  readonly right: ComponentType<AvatarProps> | null;
+  readonly tag: string;
+  readonly tone: ArenaTone;
+}) {
   return (
-    <Backdrop focusY={POOL_FOCUS} plane={splitPlane} tone={tone}>
+    <Backdrop focusY={FACE_OFF_FOCUS} plane={splitPlane} tone={tone}>
       <View style={styles.pool}>
         <View style={styles.poolTop}>
-          <Tag ink={tone.ink}>PvP</Tag>
-          <View style={styles.bars}>
-            {ARENA_TIERS.map((item, index) => (
-              <View key={item} style={[styles.bar, { backgroundColor: index < level ? tone.ink : light.sheet }]} />
-            ))}
-          </View>
+          <Tag ink={tone.ink}>{tag}</Tag>
+          {level == null ? null : (
+            <View style={styles.bars}>
+              {ARENA_TIERS.map((item, index) => (
+                <View key={item} style={[styles.bar, { backgroundColor: index < level ? tone.ink : light.sheet }]} />
+              ))}
+            </View>
+          )}
         </View>
         {/* The badge overlaps both faces a little, so the three read as one face-off. */}
         <View style={styles.faceOff}>
-          <Animated.View entering={FROM_LEFT}><Player index={level * 2 - 2} size={FACE} /></Animated.View>
+          <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE} /></Animated.View>
           <Animated.View entering={BADGE_IN} style={styles.vs}>
             <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsText}>VS</Text>
           </Animated.View>
-          <Animated.View entering={FROM_RIGHT}><Player index={level * 2 - 1} size={FACE} /></Animated.View>
+          <Animated.View entering={FROM_RIGHT}>
+            {right === null ? <Unknown ink={tone.ink} /> : <Player face={right} size={FACE} />}
+          </Animated.View>
         </View>
       </View>
     </Backdrop>
+  );
+}
+
+/** A quick-match pool's cover: the face-off in the pool's hue, with its PvP tag and level bars. */
+export function PoolArt({ tier }: { readonly tier: Tier }) {
+  const level = ARENA_TIERS.indexOf(tier) + 1;
+  return (
+    <FaceOffArt left={arenaFace(level * 2 - 2)} level={level} right={arenaFace(level * 2 - 1)} tag="PvP" tone={POOL_TONE[tier]} />
   );
 }
 
@@ -151,15 +209,21 @@ const doorPlane = (width: number, height: number) => {
 
 /**
  * The private room's cover: a doorway in the key step with two friends inside it, and the room code's eight
- * slots on a white key under them, the code you share to let a friend in. Decorative.
+ * slots on a white key under them. `friend` null shows the seat still waiting for the invited player.
+ * Decorative: the real code is shown as text beside the cover.
  */
-export function RoomArt() {
+export function RoomArt({ friend = arenaFace(8), you = arenaFace(2) }: {
+  readonly friend?: ComponentType<AvatarProps> | null;
+  readonly you?: ComponentType<AvatarProps>;
+}) {
   const half = ARENA_CODE_LENGTH / 2;
   return (
     <Backdrop height={ROOM_HEIGHT} plane={doorPlane} tone={ROOM_TONE}>
       <View style={styles.friends}>
-        <Animated.View entering={FROM_LEFT}><Player index={2} size={ROOM_FACE} /></Animated.View>
-        <Animated.View entering={FROM_RIGHT} style={styles.friendOverlap}><Player index={8} size={ROOM_FACE} /></Animated.View>
+        <Animated.View entering={FROM_LEFT}><Player face={you} size={ROOM_FACE} /></Animated.View>
+        <Animated.View entering={FROM_RIGHT} style={styles.friendOverlap}>
+          {friend === null ? <Unknown ink={ROOM_TONE.ink} /> : <Player face={friend} size={ROOM_FACE} />}
+        </Animated.View>
       </View>
       <View style={styles.code}>
         {Array.from({ length: ARENA_CODE_LENGTH }, (_, index) => (
@@ -175,6 +239,9 @@ const styles = StyleSheet.create({
   // Clipped to its corners; the card gives it radius (card corner less its padding).
   cover: { width: '100%', overflow: 'hidden', borderCurve: 'continuous' },
   player: { borderWidth: RING, borderColor: light.sheet, backgroundColor: light.sheet, overflow: 'hidden' },
+  // A white disc on the cover with its ring in the ink, so it reads as a seat still to be filled.
+  unknown: { alignItems: 'center', justifyContent: 'center', borderWidth: RING, backgroundColor: light.sheet },
+  unknownMark: { ...typography.navTitle, includeFontPadding: false },
   // 8 in on every side, the tag row 4 above the face-off: the cover's height follows from its content.
   pool: { padding: spacing.xs, gap: spacing.xxs },
   poolTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
