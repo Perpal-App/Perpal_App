@@ -8,7 +8,7 @@ import { FitText } from '@/components/ui/FitText';
 import { ARENA_TIERS, arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { showAppToast } from '@/storage/appToast';
 import { dp, textCap } from '@/theme/density';
-import { colors, interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { FaceOffArt, RoomArt, arenaFace, arenaTier, arenaTone } from './ArenaArt';
@@ -80,7 +80,7 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
   if (seat.phase === 'searching') {
     const single = seat.stakes.length === 1 ? seat.stakes[0]! : null;
     cover = (
-      <FaceOffArt grow left={you} level={single === null ? null : level(single)} right={null} tag="Searching"
+      <FaceOffArt grow left={you} level={single === null ? null : level(single)} note={network} right={null} tag="Searching"
         tone={arenaTone(single ?? seat.stakes[0]!)} />
     );
     title = 'Finding an opponent';
@@ -90,7 +90,7 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
     body = <Text style={styles.note}>Keep Arena open to stay in the queue.</Text>;
     actions = leave('Cancel search');
   } else if (seat.phase === 'inviting') {
-    cover = <RoomArt friend={null} grow you={you} />;
+    cover = <RoomArt friend={null} grow note={network} you={you} />;
     title = 'Invite a friend';
     facts = [['Stake', `${seat.stake} USDC each`], ['Prize', `${arenaPot(seat.stake)} USDC`]];
     body = (
@@ -113,7 +113,7 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
       </View>
     );
   } else {
-    cover = <FaceOffArt grow left={you} level={level(seat.stake)} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
+    cover = <FaceOffArt grow left={you} level={level(seat.stake)} note={network} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
     title = 'Opponent found';
     facts = [
       [seat.funding ? 'Devnet stake' : 'Paper stake', `${seat.stake} USDC each`],
@@ -149,16 +149,24 @@ export function Reservation({ address, network, seat, busy, error, now, onAction
       <View style={styles.cover}>{cover}</View>
       <View style={styles.inner}>
         <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.title}>{title}</Text>
-        <View style={styles.facts}>
-          {[...facts, ['Funds', network] as const].map(([label, value], index) => (
-            <View accessibilityLabel={`${label}, ${value}`} accessible key={label} style={[styles.fact, index > 0 && styles.factRule]}>
-              <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.factLabel}>{label}</Text>
-              <FitText containerStyle={styles.factValueBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} selectable
-                style={styles.factValue}>
-                {value}
-              </FitText>
-            </View>
-          ))}
+        {/* Stat keys, as a game's: the stake in violet, the prize in gold, each a face on its own lip. */}
+        <View style={styles.stats}>
+          {facts.map(([label, value], index) => {
+            const tone = index % 2 === 0 ? light.filterKey.violet : light.filterKey.gold;
+            return (
+              <View accessibilityLabel={`${label}, ${value}`} accessible key={label}
+                style={[styles.statLip, { backgroundColor: tone.lip }]}>
+                <View style={[styles.stat, { backgroundColor: tone.fill }]}>
+                  <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={[styles.statLabel, { color: tone.ink }]}>
+                    {label}
+                  </Text>
+                  <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} selectable style={[styles.statValue, { color: tone.ink }]}>
+                    {value}
+                  </FitText>
+                </View>
+              </View>
+            );
+          })}
         </View>
         {body}
         {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -181,18 +189,15 @@ const styles = StyleSheet.create({
     flexGrow: 1, minHeight: COVER_MIN, borderRadius: radii.panel - spacing.xs, borderCurve: 'continuous', overflow: 'hidden',
   },
   inner: { gap: spacing.sm, paddingHorizontal: spacing.xs },
-  title: { ...typography.cardTitle, color: light.text },
-  // A grey panel on the white card (neutral 3), rows 12 in, split label left and figure right.
-  facts: {
-    paddingHorizontal: spacing.sm, backgroundColor: light.newsChip,
-    borderRadius: radii.md, borderCurve: 'continuous',
-  },
-  fact: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: layout.minTouchTarget },
-  factRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: light.separator },
-  factLabel: { ...interfaceType.caption, flexShrink: 0, color: colors.textSecondary },
-  // Centred on the row: FitText's box stretches by default, which pinned the figure to the row's top.
-  factValueBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
-  factValue: { ...interfaceType.figure, color: light.text, textAlign: 'right' },
+  // The moment's title in the brand face (Poppins Bold 24), 16.9:1 on white.
+  title: { ...typography.cardHeading, color: light.text },
+  stats: { flexDirection: 'row', gap: spacing.xs },
+  // The chosen-key tints (violet ink 6.4:1, gold 5.5:1 on their fills) on a 3 lip, 16 corners (24 less 8).
+  statLip: { flex: 1, minWidth: 0, paddingBottom: dp(3), borderRadius: radii.md, borderCurve: 'continuous' },
+  stat: { gap: dp(2), paddingVertical: spacing.sm, paddingHorizontal: spacing.sm, borderRadius: radii.md, borderCurve: 'continuous' },
+  // Profile's stat roles: the gamified Poppins face for a game's stat row.
+  statLabel: typography.statLabel,
+  statValue: typography.statValue,
   codeField: {
     alignItems: 'center', gap: spacing.xxs, paddingVertical: spacing.sm,
     backgroundColor: light.newsChip, borderRadius: radii.md, borderCurve: 'continuous',

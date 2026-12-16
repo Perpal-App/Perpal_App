@@ -497,4 +497,23 @@ export const light = {
   scrim: neutral[12],
   scrimOpacity: 0.36,
   warning: '#A06604',
+  /**
+   * Perps Arena's full-screen stage, a game's lit arena in the brand violet: a radial light from violet9 at
+   * the face-off through violet10 to violet12 at the edges (one scale, so no grey band), turning white rays
+   * that fade to zero, and gold sparks. On it: white figures and faces (white on violet10 6.62:1), the VS
+   * badge gold (`object3dGold.base`) on its deep gold lip with neutral 12 lettering (9.3:1), the empty seat
+   * ringed in gold, level bars gold when filled and violet7 when not, and white tags in violet11 (6.62:1).
+   */
+  arenaStage: {
+    centre: violet[9],
+    mid: violet[10],
+    edge: violet[12],
+    ray: '#FFFFFF',
+    spark: '#FFB21F',
+    gold: '#FFB21F',
+    goldLip: '#D98200',
+    goldInk: neutral[12],
+    barOff: violet[7],
+    tagInk: violet[11],
+  },
 } as const;

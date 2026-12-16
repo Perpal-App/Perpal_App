@@ -619,6 +619,13 @@ export const motion = {
     artIn: { duration: 340, dampingRatio: 0.7, badgeDelayMs: 120 },
     /** The seat still being filled breathes once every `searchPulseMs`, only while the screen is in front. */
     searchPulseMs: 1400,
+    /**
+     * The full-screen stage: its rays turn once every `raysTurnMs` (linear, slow enough to read as light, not
+     * a spinner), and while an opponent is looked for two rings ripple out of the empty seat every `radarMs`.
+     * Loops run only while the screen is in front; under reduce motion the stage is still.
+     */
+    raysTurnMs: 24_000,
+    radarMs: 1800,
     avatarIn: { duration: 320, dampingRatio: 0.65 },
     avatarOutMs: 160,
   },

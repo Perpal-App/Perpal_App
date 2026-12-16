@@ -8,6 +8,7 @@ import Animated, {
 import Svg, { Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 
 import { AVATARS, type AvatarProps } from '@/components/brand/catAvatars';
+import { ArenaStage, Radar } from './ArenaStage';
 import { ARENA_CODE_LENGTH, ARENA_TIERS, type Tier } from '@/integrations/perps-arena/protocol';
 import { dp, textCap } from '@/theme/density';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
@@ -46,8 +47,7 @@ const ROOM_FACE = dp(40);
 /** The faces on a full-screen cover, where the scene is the screen's subject. */
 const FACE_LARGE = dp(72);
 const ROOM_FACE_LARGE = dp(64);
-/** On a full-screen cover the tag row is a small share of the height, so the face-off sits near the middle. */
-const GROWN_FOCUS = 0.52;
+
 const RING = dp(3);
 const BAR_W = dp(4);
 const BAR_H = dp(10);
@@ -75,7 +75,13 @@ function Player({ face: Avatar, size }: { readonly face: ComponentType<AvatarPro
  * The opponent still being looked for: a white disc ringed in the cover's ink with a question mark, breathing
  * while the screen is in front (a loop, so it stops when covered) and still under reduce motion.
  */
-function Unknown({ face, ink }: { readonly face: number; readonly ink: string }) {
+function Unknown({ face, ink, radar = false, ring = ink }: {
+  readonly face: number;
+  readonly ink: string;
+  /** Ripples rings out of the seat: the full-screen search. */
+  readonly radar?: boolean;
+  readonly ring?: string;
+}) {
   const focused = useIsFocused();
   const reduceMotion = useReducedMotion();
   const pulse = useSharedValue(0);
@@ -88,9 +94,12 @@ function Unknown({ face, ink }: { readonly face: number; readonly ink: string })
   const breathe = useAnimatedStyle(() => ({ transform: [{ scale: 1 + pulse.get() * 0.06 }] }));
   const size = face + RING * 2;
   return (
-    <Animated.View style={[styles.unknown, { width: size, height: size, borderRadius: size / 2, borderColor: ink }, breathe]}>
-      <Text maxFontSizeMultiplier={textCap(1.1)} style={[face > FACE ? styles.markLarge : styles.unknownMark, { color: ink }]}>?</Text>
-    </Animated.View>
+    <View style={{ width: size, height: size }}>
+      {radar ? <Radar size={size} /> : null}
+      <Animated.View style={[styles.unknown, { width: size, height: size, borderRadius: size / 2, borderColor: ring }, breathe]}>
+        <Text maxFontSizeMultiplier={textCap(1.1)} style={[face > FACE ? styles.markLarge : styles.unknownMark, { color: ink }]}>?</Text>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -163,19 +172,21 @@ const splitPlane = (width: number, height: number) =>
  * a match in it shares. `right` is the opponent's face, or null while one is being looked for. `level` adds
  * the stake's bars (its place among the four pools). Decorative: the card's text carries the facts.
  */
-export function FaceOffArt({ grow = false, left, level, right, tag, tone }: {
-  /** Fills a full-screen card: the face-off grows to its large size and centres in the space. */
+export function FaceOffArt({ grow = false, left, level, note, right, tag, tone }: {
+  /** Fills a full-screen card on the animated Arena stage: the face-off at its large size, centred. */
   readonly grow?: boolean;
   readonly left: ComponentType<AvatarProps>;
   readonly level?: number | null;
+  /** A second tag beside the first: the funds the match uses. */
+  readonly note?: string;
   readonly right: ComponentType<AvatarProps> | null;
   readonly tag: string;
   readonly tone: ArenaTone;
 }) {
-  const face = grow ? FACE_LARGE : FACE;
+  if (grow) return <StageFaceOff left={left} level={level ?? null} note={note} right={right} tag={tag} />;
   return (
-    <Backdrop focusY={grow ? GROWN_FOCUS : FACE_OFF_FOCUS} grow={grow} plane={splitPlane} tone={tone}>
-      <View style={[styles.pool, grow && styles.grow]}>
+    <Backdrop focusY={FACE_OFF_FOCUS} plane={splitPlane} tone={tone}>
+      <View style={styles.pool}>
         <View style={styles.poolTop}>
           <Tag ink={tone.ink}>{tag}</Tag>
           {level == null ? null : (
@@ -187,17 +198,63 @@ export function FaceOffArt({ grow = false, left, level, right, tag, tone }: {
           )}
         </View>
         {/* The badge overlaps both faces a little, so the three read as one face-off. */}
-        <View style={[styles.faceOff, grow && styles.grow]}>
-          <Animated.View entering={FROM_LEFT}><Player face={left} size={face} /></Animated.View>
-          <Animated.View entering={BADGE_IN} style={[styles.vs, grow && styles.vsLarge]}>
-            <Text maxFontSizeMultiplier={textCap(1.1)} style={grow ? styles.vsTextLarge : styles.vsText}>VS</Text>
+        <View style={styles.faceOff}>
+          <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE} /></Animated.View>
+          <Animated.View entering={BADGE_IN} style={styles.vs}>
+            <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsText}>VS</Text>
           </Animated.View>
           <Animated.View entering={FROM_RIGHT}>
-            {right === null ? <Unknown face={face} ink={tone.ink} /> : <Player face={right} size={face} />}
+            {right === null ? <Unknown face={FACE} ink={tone.ink} /> : <Player face={right} size={FACE} />}
           </Animated.View>
         </View>
       </View>
     </Backdrop>
+  );
+}
+
+/**
+ * The face-off on the full-screen Arena stage: large white-ringed faces, a gold VS badge on its deep gold lip,
+ * the empty seat ringed in gold with radar rings rippling out of it, and white tags over the light.
+ */
+function StageFaceOff({ left, level, note, right, tag }: {
+  readonly left: ComponentType<AvatarProps>;
+  readonly level: number | null;
+  readonly note: string | undefined;
+  readonly right: ComponentType<AvatarProps> | null;
+  readonly tag: string;
+}) {
+  const stage = light.arenaStage;
+  return (
+    <ArenaStage>
+      <View style={[styles.pool, styles.grow]}>
+        <View style={styles.poolTop}>
+          <View style={styles.tags}>
+            <Tag ink={stage.tagInk}>{tag}</Tag>
+            {note ? <Tag ink={stage.tagInk}>{note}</Tag> : null}
+          </View>
+          {level === null ? null : (
+            <View style={styles.bars}>
+              {ARENA_TIERS.map((item, index) => (
+                <View key={item} style={[styles.bar, { backgroundColor: index < level ? stage.gold : stage.barOff }]} />
+              ))}
+            </View>
+          )}
+        </View>
+        <View style={[styles.faceOff, styles.grow]}>
+          <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE_LARGE} /></Animated.View>
+          <Animated.View entering={BADGE_IN} style={styles.vsLip}>
+            <View style={styles.vsGold}>
+              <Text maxFontSizeMultiplier={textCap(1.1)} style={styles.vsTextGold}>VS</Text>
+            </View>
+          </Animated.View>
+          <Animated.View entering={FROM_RIGHT}>
+            {right === null
+              ? <Unknown face={FACE_LARGE} ink={stage.tagInk} radar ring={stage.gold} />
+              : <Player face={right} size={FACE_LARGE} />}
+          </Animated.View>
+        </View>
+      </View>
+    </ArenaStage>
   );
 }
 
@@ -224,7 +281,9 @@ const doorPlane = (width: number, height: number) => {
  * slots on a white key under them. `friend` null shows the seat still waiting for the invited player.
  * Decorative: the real code is shown as text beside the cover.
  */
-export function RoomArt({ friend = arenaFace(8), grow = false, you = arenaFace(2) }: {
+export function RoomArt({ friend = arenaFace(8), grow = false, note, you = arenaFace(2) }: {
+  /** A second tag beside the first: the funds the match uses. */
+  readonly note?: string;
   readonly friend?: ComponentType<AvatarProps> | null;
   /** Fills a full-screen card, the door and its friends at their large size. */
   readonly grow?: boolean;
@@ -245,7 +304,10 @@ export function RoomArt({ friend = arenaFace(8), grow = false, you = arenaFace(2
           <View key={index} style={[styles.slot, { backgroundColor: ROOM_TONE.ink }, index === half && styles.slotBreak]} />
         ))}
       </View>
-      <View style={styles.topLeft}><Tag ink={ROOM_TONE.ink}>Private</Tag></View>
+      <View style={[styles.topLeft, styles.tags, styles.tagsBound]}>
+        <Tag ink={ROOM_TONE.ink}>Private</Tag>
+        {note ? <Tag ink={ROOM_TONE.ink}>{note}</Tag> : null}
+      </View>
     </Backdrop>
   );
 }
@@ -267,8 +329,16 @@ const styles = StyleSheet.create({
     backgroundColor: light.pillOn, borderWidth: dp(2), borderColor: light.sheet, transform: [{ rotate: '-8deg' }],
   },
   vsText: { ...typography.navTitle, color: light.textOnSolid, includeFontPadding: false },
-  vsLarge: { marginHorizontal: -VS_OVERLAP * 1.5, paddingHorizontal: spacing.sm, borderWidth: dp(3) },
-  vsTextLarge: { ...typography.welcome, color: light.textOnSolid, includeFontPadding: false },
+  // A chunky gold badge on its deep gold lip, ringed in white, tilted like a versus stamp; ink 9.3:1 on gold.
+  vsLip: {
+    zIndex: 1, marginHorizontal: -VS_OVERLAP * 1.5, paddingBottom: dp(3), borderRadius: radii.pill,
+    backgroundColor: light.arenaStage.goldLip, borderWidth: dp(3), borderColor: light.sheet,
+    transform: [{ rotate: '-8deg' }],
+  },
+  vsGold: { paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.arenaStage.gold },
+  vsTextGold: { ...typography.welcome, color: light.arenaStage.goldInk, includeFontPadding: false },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xxs, flexShrink: 1 },
+  tagsBound: { right: spacing.xs },
   markLarge: { ...typography.welcome, includeFontPadding: false },
   grow: { flex: 1 },
   topLeft: { position: 'absolute', top: spacing.xs, left: spacing.xs },

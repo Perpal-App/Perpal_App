@@ -1,5 +1,6 @@
-import { memo, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { memo, useCallback, useMemo, useState } from 'react';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { AppScreen } from '@/components/layout/AppScreen';
@@ -43,11 +44,27 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const submit = async (action: ArenaAction) => {
     if (await send(action)) setOpen(false);
   };
+  // Searching and an open invite are steps inside Arena, shown full screen: back steps out of them to the
+  // lobby (leaving the queue or closing the room, both undone by starting again) rather than out of Arena.
+  // A matched pair and a live round keep the usual back.
+  const stepId = seat?.phase === 'searching' || seat?.phase === 'inviting' ? seat.id : null;
+  const leaveStep = useCallback(() => {
+    if (stepId !== null && !busy) void send({ action: 'leave', id: stepId });
+  }, [busy, send, stepId]);
+  const stepOut = stepId === null ? undefined : leaveStep;
+  useFocusEffect(useCallback(() => {
+    if (stepOut === undefined) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      stepOut();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [stepOut]));
 
   return (
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
-        <HomeScreenHeader title="Perps Arena" fallback="/home" />
+        <HomeScreenHeader title="Perps Arena" fallback="/home" onBack={stepOut} />
         {/* The rules lead the lobby only; a seat's card is the whole screen and names its own funds. */}
         {!seat ? <MatchRules network={network} /> : seat.phase === 'game' && network !== null ? (
           <Text style={styles.network}>{network}</Text>
