@@ -119,9 +119,10 @@ describe('Arena clock and scores', () => {
     expect(sampleClock(10_000, 5, 5_005).now).toBe(10_350);
   });
 
-  it('keeps small gains, losses and flat scores distinct', () => {
-    expect(signedPnl(paperPnl('999226429'))).toBe('−$0.773571');
-    expect(signedPnl(paperPnl('1000000001'))).toBe('+$0.000001');
+  it('shows scores to the cent, a sub-cent score as flat', () => {
+    expect(signedPnl(paperPnl('999226429'))).toBe('−$0.77');
+    expect(signedPnl(paperPnl('1000005000'))).toBe('+$0.01');
+    expect(signedPnl(paperPnl('1000000001'))).toBe('$0.00');
     expect(signedPnl(paperPnl('1000000000'))).toBe('$0.00');
   });
 });

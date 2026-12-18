@@ -111,20 +111,36 @@ export const RevealLayer = memo(function RevealLayer({
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, axesStyle]}>
         {series.levels.map((level) => (
-          <FitText
-            containerStyle={[styles.levelBox, { width: insets.right - spacing.xs, top: level.y - 8 }]}
-            key={level.label}
-            maxFontSizeMultiplier={textCap(1.15)}
-            minScale={0.8}
-            style={styles.level}
-          >
-            {level.label}
-          </FitText>
+          <Level key={level.label} label={level.label} liveY={feed?.liveY} width={insets.right - spacing.xs} y={level.y} />
         ))}
       </Animated.View>
     </Animated.View>
   );
 });
+
+/**
+ * One price label down the right edge. On a live seconds line (`liveY` given) it fades out while the live
+ * pill passes over it and back in once the pill has moved on, on the UI thread (opacity only), so the pill
+ * never sits on top of a half-covered label. Elsewhere it is static.
+ */
+function Level({ label, liveY, width, y }: {
+  readonly label: string;
+  readonly liveY: SharedValue<number> | undefined;
+  readonly width: number;
+  readonly y: number;
+}) {
+  const clear = useAnimatedStyle(() => {
+    if (liveY === undefined) return { opacity: 1 };
+    const gap = Math.abs(liveY.get() - y);
+    // Gone once the pill (22 tall) and the label (16) would touch, centre to centre; whole again 8 past that.
+    return { opacity: Math.min(1, Math.max(0, (gap - PILL_HEIGHT * 0.85) / (PILL_HEIGHT * 0.35))) };
+  });
+  return (
+    <Animated.View style={[styles.levelBox, { width, top: y - 8 }, clear]}>
+      <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.level}>{label}</FitText>
+    </Animated.View>
+  );
+}
 
 /**
  * The live end of the current range: the dashed price line, its pill, and the breathing dot.

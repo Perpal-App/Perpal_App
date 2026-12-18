@@ -5,7 +5,7 @@ import { RollingText } from '@/components/motion/RollingText';
 import { paperPnl, type GameView } from '@/integrations/perps-arena/game';
 import { textCap } from '@/theme/density';
 import { colors, light, radii, spacing, typography } from '@/theme/tokens';
-import { signedPnl } from '../markSeries';
+import { pnlCents, signedPnl } from '../markSeries';
 
 /**
  * One side's PnL on the field grey: its name, then the figure in the brand's round face (Poppins SemiBold 17,
@@ -13,7 +13,8 @@ import { signedPnl } from '../markSeries';
  * primary ink at zero. The sign is printed, so colour is never the only signal. Fixed height whatever it shows.
  */
 function Score({ label, value }: { label: string; value: string | undefined }) {
-  const sign = value === undefined ? 0n : BigInt(value);
+  // The colour follows the figure as shown (to the cent), so a sub-cent score is flat in text and ink alike.
+  const sign = value === undefined ? 0n : pnlCents(value);
   const text = value === undefined ? '—' : signedPnl(value);
   return (
     <View accessibilityLabel={`${label}, ${text}`} accessible style={styles.tile}>

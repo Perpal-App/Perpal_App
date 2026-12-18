@@ -71,16 +71,48 @@ export function maxOrder(equity: string): PaperOrder {
   return { margin: String(own < cap ? own : cap), leverage: LEVERAGE };
 }
 
+type Align = 'left' | 'center' | 'right';
+
 /**
  * One figure of the trade under the keys: its name over the value in the brand's round face, the value fitted
- * to its third of the row so it never truncates. A figure the round has not set yet is a dash, so the row
- * keeps its layout from setup to the end of the round.
+ * to its third of the row so it never truncates. The row is set like a table's last line: the first figure
+ * flush with the keys' text on the left, the last flush with their right edge, the middle one centred. A
+ * figure the round has not set yet is a dash, so the row keeps its layout from setup to the end of the round.
  */
-function Figure({ name, value }: { name: string; value: string | null }) {
+function Figure({ align, name, value }: { align: Align; name: string; value: string | null }) {
+  const text = align === 'left' ? styles.alignLeft : align === 'center' ? styles.alignCenter : styles.alignRight;
   return (
     <View accessibilityLabel={`${name}, ${value ?? 'not set yet'}`} accessible style={styles.figure}>
-      <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.figureName}>{name}</Text>
-      <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.figureValue}>{value ?? '—'}</FitText>
+      <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={[styles.figureName, text]}>{name}</Text>
+      <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={[styles.figureValue, text]}>{value ?? '—'}</FitText>
+    </View>
+  );
+}
+
+/**
+ * What Go max would set, for its confirmation: the terms as label and figure rows on the field grey, the
+ * last row the risk (how far the price can move against you before the position is liquidated) in the loss ink.
+ */
+export function MaxTerms({ order }: { order: PaperOrder }) {
+  const size = dollars(String(BigInt(order.margin) * BigInt(order.leverage)));
+  const move = `${Number((100 / order.leverage).toFixed(2))}% move`;
+  const rows: readonly (readonly [string, string])[] = [
+    ['Margin', dollars(order.margin)], ['Leverage', `${order.leverage}×`], ['Size', size],
+  ];
+  return (
+    <View style={styles.terms}>
+      {rows.map(([name, value]) => (
+        <View accessibilityLabel={`${name}, ${value}`} accessible key={name} style={styles.term}>
+          <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.termName}>{name}</Text>
+          <FitText containerStyle={styles.termValueBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8}
+            style={styles.termValue}>{value}</FitText>
+        </View>
+      ))}
+      <View accessibilityLabel={`Liquidated by a ${move} against you`} accessible style={styles.term}>
+        <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.termName}>Liquidated by</Text>
+        <FitText containerStyle={styles.termValueBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8}
+          style={[styles.termValue, styles.termRisk]}>{move}</FitText>
+      </View>
     </View>
   );
 }
@@ -140,9 +172,9 @@ export const ArenaTicket = memo(function ArenaTicket({ game, order, canEdit, pre
         <Field name="Leverage" value={risk.leverage + '×'} onEdit={canEdit ? () => onEdit('leverage') : undefined} />
       </View>
       <View style={styles.figures}>
-        <Figure name="Size" value={dollars(String(size))} />
-        <Figure name="Entry" value={filled ? dollars(filled.entry) : null} />
-        <Figure name="Liq." value={filled ? dollars(liquidationMark(filled.entry, filled.side, risk.leverage)) : null} />
+        <Figure align="left" name="Size" value={dollars(String(size))} />
+        <Figure align="center" name="Entry" value={filled ? dollars(filled.entry) : null} />
+        <Figure align="right" name="Liq." value={filled ? dollars(liquidationMark(filled.entry, filled.side, risk.leverage)) : null} />
       </View>
     </View>
   );
@@ -239,12 +271,27 @@ const styles = StyleSheet.create({
   fieldValue: { ...typography.tilePrice, color: light.text },
   // Held whether the pencil shows or not, so a locked key keeps the editable one's layout.
   pencil: { width: PENCIL, height: PENCIL },
-  // Three equal columns under the keys, inset to line up with the keys' own text (the band's 8 plus the key's 12).
+  // Three equal columns under the keys, inset to the keys' own text (the band's 8 plus the key's 12) on both
+  // sides, so Size starts under "Margin" and Liq. ends where the Leverage key's content ends.
   figures: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.xs + spacing.sm },
   figure: { flex: 1, minWidth: 0, gap: dp(2) },
   // The keys' name style (6.0:1 on white) over Poppins SemiBold 15 in the primary ink (16.9:1).
   figureName: { ...typography.statLabel, color: light.textSecondary },
   figureValue: { ...typography.tileFigure, color: light.text },
+  alignLeft: { textAlign: 'left' },
+  alignCenter: { textAlign: 'center' },
+  alignRight: { textAlign: 'right' },
+  // Go max's terms: label and figure rows on the field grey (the dialog is white), 16 corners, 12 in.
+  terms: {
+    gap: spacing.xs, padding: spacing.sm, backgroundColor: colors.surfaceElevated,
+    borderRadius: radii.md, borderCurve: 'continuous',
+  },
+  term: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  // 6.26:1 on the grey; the figures in the primary ink, the risk in the deep loss ink (6.0:1 on the grey).
+  termName: { ...typography.statLabel, flexShrink: 0, color: colors.textSecondary },
+  termValueBox: { flex: 1 },
+  termValue: { ...typography.tileFigure, color: light.text, textAlign: 'right' },
+  termRisk: { color: light.tileLoss },
   heading2: { ...typography.cardHeading, color: light.text },
   value: { ...interfaceType.figureStrong, color: light.text },
 });

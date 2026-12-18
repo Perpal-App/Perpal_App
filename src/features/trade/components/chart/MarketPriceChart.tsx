@@ -32,7 +32,8 @@ import { dp } from '@/theme/density';
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 const CANVAS_HEIGHT = dp(260);
-const LIVE_HEIGHT = dp(148);
+/** The fixed one-second canvas's height (exported so an overlay can sit on the plot, as Arena's PnL badge does). */
+export const LIVE_HEIGHT = dp(148);
 /** Room on the right for the price labels and the live pill, and at the foot for the times. */
 // No time labels along the foot any more, so the plot runs nearly to the canvas's bottom edge.
 const INSETS: ChartInsets = { top: 12, right: 72, bottom: 12, left: 0 };

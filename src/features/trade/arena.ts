@@ -1,5 +1,5 @@
 /** Display controls only. Arena never submits to the Phoenix order book. */
-export { MarketPriceChart } from './components/chart/MarketPriceChart';
+export { LIVE_HEIGHT as LIVE_CHART_HEIGHT, MarketPriceChart } from './components/chart/MarketPriceChart';
 export { AmountKeypad } from './components/orderTicket/AmountKeypad';
 export { CollateralCard } from './components/orderTicket/CollateralCard';
 export { LeverageEditor } from './components/orderTicket/LeverageEditor';

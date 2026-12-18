@@ -29,6 +29,57 @@ export const ARENA_ICONS = {
       </G>
     ),
   },
+  // The live PnL's moods, the same gold head as `sadFace` with ink features, from a big win down to flat;
+  // a big loss is `sadFace`. Big gain: happy closed eyes, a wide open grin with a white band of teeth and a
+  // red tongue, and a white spark of joy at the upper right.
+  moodThrilled: {
+    shape: circle(12, 11.5, 10.2),
+    tone: light.object3dGold,
+    details: () => (
+      <G>
+        <Path d="M6.9 9.7Q8.4 7.5 9.9 9.7M14.1 9.7Q15.6 7.5 17.1 9.7" fill="none" stroke={light.object3dInk.base}
+          strokeWidth={1.9} {...round} />
+        <Path d="M6.8 12.6h10.4a5.2 5.2 0 0 1-10.4 0Z" fill={light.object3dInk.base} />
+        <Rect fill={WHITE} height={1.3} rx={0.65} width={8.4} x={7.8} y={12.6} />
+        <Path d="M9.7 16.5a2.3 1.25 0 0 1 4.6 0 2.3 1.25 0 0 1-4.6 0Z" fill={light.object3dRed.base} />
+        <Path d={spark(19, 4.4, 3.6)} fill={WHITE} />
+      </G>
+    ),
+  },
+  // Up a little: round eyes and a soft smile.
+  moodHappy: {
+    shape: circle(12, 11.5, 10.2),
+    tone: light.object3dGold,
+    details: () => (
+      <G fill="none" stroke={light.object3dInk.base} {...round}>
+        <Path d="M8.4 9.2v1.7M15.6 9.2v1.7" strokeWidth={2.35} />
+        <Path d="M8 13.9Q12 18.1 16 13.9" strokeWidth={1.9} />
+      </G>
+    ),
+  },
+  // Flat: round eyes and a level mouth.
+  moodNeutral: {
+    shape: circle(12, 11.5, 10.2),
+    tone: light.object3dGold,
+    details: () => (
+      <G fill="none" stroke={light.object3dInk.base} {...round}>
+        <Path d="M8.4 9.2v1.7M15.6 9.2v1.7" strokeWidth={2.35} />
+        <Path d="M8.8 15.4h6.4" strokeWidth={1.9} />
+      </G>
+    ),
+  },
+  // Down a little: brows raised at their inner ends and a wavering mouth.
+  moodWorried: {
+    shape: circle(12, 11.5, 10.2),
+    tone: light.object3dGold,
+    details: () => (
+      <G fill="none" stroke={light.object3dInk.base} {...round}>
+        <Path d="M6.3 8.1Q8 8 9.4 6.9M14.6 6.9Q16 8 17.7 8.1" strokeWidth={1.45} />
+        <Path d="M8.4 10v1.5M15.6 10v1.5" strokeWidth={2.35} />
+        <Path d="M7.9 16.4Q8.92 15.2 9.95 16.4T12 16.4T14.05 16.4T16.1 16.4" strokeWidth={1.7} />
+      </G>
+    ),
+  },
   // The prize: a gold cup on a short stem and a rounded base, its two handles line-built and extruded with
   // it, a deeper rim band across the top and one white glint down the cup's upper left.
   trophy: {

@@ -632,5 +632,29 @@ export const motion = {
     floatMs: 7_000,
     avatarIn: { duration: 320, dampingRatio: 0.65 },
     avatarOutMs: 160,
+    /**
+     * The chart's live PnL badge: on each change of mood the new emoji springs in over the old one fading
+     * out, and the badge bumps once (`bumpMs` up, then back); while the mood holds, the emoji keeps one small
+     * loop in character (a bounce up, a rock, a shiver, a droop) every `loopMs`, only while the screen is in front.
+     */
+    mood: { popIn: { duration: 300, dampingRatio: 0.55 }, outMs: 140, bumpMs: 140, loopMs: 1_100 },
+    /**
+     * A win on the result's stage. The winner's face grows to `liftScale` (the other settles to `lostScale`)
+     * on a landing spring, the crown drops onto it after `crownDelayMs`, coins and sparks burst out of it once
+     * over `burstMs`, and a gold aura ripples out of it every `auraMs` while the screen is in front (the crown
+     * bobbing on `bobMs`). The payout key pops once after `payoutDelayMs`. Under reduce motion: the end state.
+     */
+    win: {
+      lift: { duration: 340, dampingRatio: 0.6 },
+      liftScale: 1.12,
+      lostScale: 0.9,
+      crownIn: { duration: 340, dampingRatio: 0.5 },
+      crownDelayMs: 240,
+      burstMs: 1_100,
+      auraMs: 2_200,
+      bobMs: 2_400,
+      payoutDelayMs: 520,
+      payoutPulseMs: 160,
+    },
   },
 } as const;

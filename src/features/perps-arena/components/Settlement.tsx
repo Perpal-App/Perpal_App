@@ -48,10 +48,12 @@ export function SettlementKey({ seat }: { seat: Seat }) {
   const tone: StatTone = refund ? 'violet' : win ? 'green' : 'grey';
   const label = refund ? (paid ? 'Refunded' : 'Refund') : win ? (paid ? 'Paid out' : 'Payout') : 'Payout';
   const cost = paid && f.cost ? `${decimal(f.cost, 9)} SOL` : null;
+  // While the rematch vote is open nothing is moving yet, so the key's end stays empty; the loader is the transfer.
+  const settling = !paid && f.phase !== 'result';
   const ink = light.button[tone].label;
   return (
     <StatKey
-      accessibilityLabel={`${label}, ${value}${cost ? `. Network cost before rent rebates, ${cost}` : paid ? '' : '. Settling'}`}
+      accessibilityLabel={`${label}, ${value}${cost ? `. Network cost before rent rebates, ${cost}` : settling ? '. Settling' : ''}`}
       icon={win ? 'coinPair' : 'coin'}
       label={label}
       tone={tone}
@@ -67,7 +69,7 @@ export function SettlementKey({ seat }: { seat: Seat }) {
               {cost}
             </FitText>
           </Animated.View>
-        ) : paid ? null : (
+        ) : !settling ? null : (
           <Animated.View entering={SLOT_IN} exiting={SLOT_OUT} key="loader" style={styles.loader}>
             <Loader accessibilityLabel="Settling" color={ink} />
           </Animated.View>

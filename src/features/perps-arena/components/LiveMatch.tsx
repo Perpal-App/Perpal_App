@@ -7,7 +7,7 @@ import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { HomeScreenHeader } from '@/features/home/public';
 import {
-  INITIAL_SETUP, openingPhase, ROUND_SECONDS, sameOrder, type Move, type PaperOrder,
+  INITIAL_SETUP, openingPhase, paperPnl, ROUND_SECONDS, sameOrder, type Move, type PaperOrder,
 } from '@/integrations/perps-arena/game';
 import { arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
@@ -22,8 +22,7 @@ const CLOCK_ICON = dp(14);
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { useRoundTime } from '../hooks/useRoundTime';
 import { projectedTime, roundClock, type ClockSample } from '../roundClock';
-import { dollars } from '../markSeries';
-import { ArenaTicket, maxOrder, OrderEditor, type Editor } from './ArenaTicket';
+import { ArenaTicket, MaxTerms, maxOrder, OrderEditor, type Editor } from './ArenaTicket';
 import { MarkChart } from './MarkChart';
 import { MatchResult } from './MatchResult';
 import { OpeningPicker } from './OpeningPicker';
@@ -99,7 +98,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
                   <RollingText anchor="right" style={styles.clockText} text={clock} />
                 </View>
               </View>
-              <MarkChart game={game} countdown={setup} live={!offline && !behind} waiting={waiting}>
+              <MarkChart game={game} countdown={setup} live={!offline && !behind} pnl={paperPnl(game.equity)} waiting={waiting}>
                 {picking ? (
                   <OpeningPicker game={game} order={order} seconds={setup} submitting={props.submitting}
                     offline={offline} ready={canPick} onPick={pick} />
@@ -123,13 +122,13 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
           onClose={close} onSave={save} />
       )}
       <ConfirmDialog
-        visible={maxing && setupOpen && !result} title="Go max?"
-        message={`${dollars(top.margin)} margin at ${top.leverage}×, a ${dollars(String(BigInt(top.margin) * BigInt(top.leverage)))} position. `
-          + `A ${Number((100 / top.leverage).toFixed(2))}% move against you liquidates it.`}
+        actions="row" visible={maxing && setupOpen && !result} title="Go max?"
         confirmLabel="Go max" cancelLabel="Keep setup" confirmDisabled={!canEdit}
         onCancel={() => setMaxing(false)}
         onConfirm={() => { setMaxing(false); save(top); }}
-      />
+      >
+        <MaxTerms order={top} />
+      </ConfirmDialog>
       <ConfirmDialog
         visible={confirm && !result} title="Forfeit match?" tone="negative"
         message="Your opponent wins the pot. Leaving this screen alone keeps your position open."

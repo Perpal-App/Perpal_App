@@ -81,6 +81,20 @@ export function VsBadge({ compact = false }: { readonly compact?: boolean }) {
   );
 }
 
+/** A face's size on the full-screen stage, for scenes built on it outside this file (the result's). */
+export const STAGE_FACE = FACE_LARGE;
+/** How far the VS badge overlaps each face on the full-screen stage. */
+export const STAGE_VS_OVERLAP = VS_OVERLAP * 1.5;
+
+/** The stage's one badge at the top centre: the moment on a white pill, popping in after the faces. */
+export function StagePill({ children }: { readonly children: string }) {
+  return (
+    <Animated.View entering={BADGE_IN} style={styles.stageTop}>
+      <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={styles.stagePill}>{children}</Text>
+    </Animated.View>
+  );
+}
+
 /** A cat face in a white ring: one of the two players in a cover. */
 export function ArenaPlayer(props: { readonly face: ComponentType<AvatarProps>; readonly size: number }) {
   return <Player {...props} />;
@@ -250,9 +264,7 @@ function StageFaceOff({ left, right, tag }: {
     <ArenaStage>
       <View style={[styles.pool, styles.grow]}>
         {/* One badge at the top centre, the moment on a white pill; the face-off centred in the space under it. */}
-        <Animated.View entering={BADGE_IN} style={styles.stageTop}>
-          <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={styles.stagePill}>{tag}</Text>
-        </Animated.View>
+        <StagePill>{tag}</StagePill>
         <View style={[styles.faceOff, styles.grow]}>
           <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE_LARGE} /></Animated.View>
           <Animated.View entering={BADGE_IN} style={styles.vsLipSlot}><VsBadge /></Animated.View>
@@ -349,7 +361,7 @@ const styles = StyleSheet.create({
   },
   vsText: { ...typography.navTitle, color: light.textOnSolid, includeFontPadding: false },
   // A chunky gold badge on its deep gold lip, ringed in white, tilted like a versus stamp; ink 9.3:1 on gold.
-  vsLipSlot: { zIndex: 1, marginHorizontal: -VS_OVERLAP * 1.5 },
+  vsLipSlot: { zIndex: 1, marginHorizontal: -STAGE_VS_OVERLAP },
   vsLip: {
     paddingBottom: dp(3), borderRadius: radii.pill,
     backgroundColor: light.arenaStage.silverLip, borderWidth: dp(3), borderColor: light.sheet,

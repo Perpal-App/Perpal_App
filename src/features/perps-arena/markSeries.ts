@@ -1,17 +1,30 @@
 import type { GameView, LiveCandle } from '@/integrations/perps-arena/game';
 import type { MarketCandle } from '@/integrations/perps/phoenix/phoenixHistory';
 
-/** Preserve the exact microdollars used to break a close tie. */
-export function dollars(micros: string) {
-  const raw = micros.padStart(7, '0');
-  const units = raw.slice(0, -6).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const cents = raw.slice(-6).replace(/0+$/, '').padEnd(2, '0');
-  return '$' + units + '.' + cents;
+/**
+ * Microdollars as whole cents, rounded half away from zero: the one rounding every Arena dollar figure is
+ * shown with. The exact microdollars stay the source of truth (a close tie is still decided by them).
+ */
+export function pnlCents(micros: string): bigint {
+  const value = BigInt(micros);
+  const size = value < 0n ? -value : value;
+  const cents = (size + 5_000n) / 10_000n;
+  return value < 0n ? -cents : cents;
 }
 
+/** A dollar figure from microdollars, always two decimals (`$1,000.00`, `$1.12`). */
+export function dollars(micros: string) {
+  const cents = pnlCents(micros);
+  const size = cents < 0n ? -cents : cents;
+  const units = String(size / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (cents < 0n ? '−' : '') + '$' + units + '.' + String(size % 100n).padStart(2, '0');
+}
+
+/** A PnL with its sign (`+$1.12`, `−$0.77`); one that rounds to zero cents is `$0.00`, unsigned. */
 export function signedPnl(micros: string) {
-  const value = BigInt(micros);
-  return (value > 0n ? '+' : value < 0n ? '−' : '') + dollars(String(value < 0n ? -value : value));
+  const cents = pnlCents(micros);
+  const size = cents < 0n ? -cents : cents;
+  return (cents > 0n ? '+' : cents < 0n ? '−' : '') + dollars(String(size * 10_000n));
 }
 
 /** Old matches and a reconnected feed can still draw from the accepted PER price boundaries. */

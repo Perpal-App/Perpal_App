@@ -1,6 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, {
+  Easing, FadeIn, FadeOut, ZoomIn, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { AVATARS, avatarForAddress } from '@/components/brand/catAvatars';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
@@ -9,16 +12,40 @@ import { showAppToast } from '@/storage/appToast';
 import { dp } from '@/theme/density';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
-import { FaceOffArt, arenaFace, arenaTone } from './ArenaArt';
+import { arenaFace } from './ArenaArt';
 import { ButtonCountdown } from './ButtonCountdown';
 import type { MatchProps } from './LiveMatch';
 import { PnlRow } from './PnlRow';
+import { ResultStage } from './ResultStage';
 import { SettlementActions, SettlementKey, votingSeconds } from './Settlement';
 
 /** The cover's least height: the large face-off and its pill with room around them. */
 const COVER_MIN = dp(200);
 const BUTTON_IN = FadeIn.duration(motion.valueFadeMs);
 const BUTTON_OUT = FadeOut.duration(motion.arena.avatarOutMs);
+const WIN = motion.arena.win;
+const ART_IN = motion.arena.artIn;
+const TITLE_POP = ZoomIn.springify().duration(WIN.crownIn.duration).dampingRatio(WIN.crownIn.dampingRatio)
+  .delay(ART_IN.duration + WIN.crownDelayMs);
+const TITLE_IN = FadeIn.duration(motion.valueFadeMs);
+
+/**
+ * A win's payout key powering up: once the crown has landed it swells and settles back on the UI thread
+ * (scale only). Anything else, or reduce motion, leaves it still.
+ */
+function PowerUp({ children, on }: { readonly children: ReactNode; readonly on: boolean }) {
+  const reduceMotion = useReducedMotion();
+  const pop = useSharedValue(0);
+  useEffect(() => {
+    if (!on || reduceMotion) return;
+    pop.set(withDelay(WIN.payoutDelayMs, withSequence(
+      withTiming(1, { duration: WIN.payoutPulseMs, easing: Easing.out(Easing.quad) }),
+      withTiming(0, { duration: WIN.payoutPulseMs * 2, easing: Easing.inOut(Easing.quad) }),
+    )));
+  }, [on, pop, reduceMotion]);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: 1 + pop.get() * 0.05 }] }));
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
 
 const outcomes = { win: 'You won', loss: 'Opponent won', tie: 'Draw', void: 'Round void' } as const;
 /** How the round ended, on the stage's pill: the clock, a forfeit, no verified score, or the payout's record. */
@@ -48,18 +75,23 @@ export function MatchResult(props: MatchProps) {
   const seconds = votingSeconds(seat, now);
   const canReplay = result.reason !== 'feed' && seconds > 0;
   const locked = busy || offline;
+  const winner = result.outcome === 'win' ? 'you' : result.outcome === 'loss' ? 'opponent' : null;
+  const won = winner === 'you';
 
   return (
     <View style={styles.card}>
       <Animated.View layout={CARD_RESIZE} style={styles.cover}>
-        <FaceOffArt grow left={you} right={opponent} tag={endings[result.reason]} tone={arenaTone(seat.stake)} />
+        <ResultStage opponent={opponent} tag={endings[result.reason]} winner={winner} you={you} />
       </Animated.View>
       <Animated.View layout={CARD_RESIZE} style={styles.inner}>
-        <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.title}>
-          {outcomes[result.outcome]}
-        </Text>
+        {/* A win's title lands with a pop as the crown does; any other outcome fades in. */}
+        <Animated.View entering={won ? TITLE_POP : TITLE_IN} style={styles.titleSlot}>
+          <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.title}>
+            {outcomes[result.outcome]}
+          </Text>
+        </Animated.View>
         {result.reason !== 'feed' && <PnlRow game={game} />}
-        {seat.funding ? <SettlementKey seat={seat} /> : null}
+        {seat.funding ? <PowerUp on={won}><SettlementKey seat={seat} /></PowerUp> : null}
       </Animated.View>
       <Animated.View layout={CARD_RESIZE} style={styles.actions}>
         {seat.funding ? <SettlementActions {...props} /> : (
@@ -103,6 +135,8 @@ const styles = StyleSheet.create({
     flexGrow: 1, minHeight: COVER_MIN, borderRadius: radii.panel - spacing.xs, borderCurve: 'continuous', overflow: 'hidden',
   },
   inner: { gap: spacing.sm, paddingHorizontal: spacing.xs },
+  // The title's entrance view hugs the text on the left, so the pop grows from the title, not the card's centre.
+  titleSlot: { alignSelf: 'flex-start' },
   // The outcome in the brand face (Poppins Bold 24), 16.9:1 on white.
   title: { ...typography.cardHeading, color: light.text },
   actions: { gap: spacing.xs, paddingHorizontal: spacing.xs },
