@@ -81,6 +81,9 @@ export class ArenaDriver {
         live.retry = returned ? Math.max(Date.now(), live.until) : Date.now() + 750;
       } else {
         live.phase = 'playing';
+        if (!live.inputs.some(Boolean) && score.start > Date.now() + 1_200) {
+          live.retry = Math.min(score.start - 600, Date.now() + 3_000);
+        }
         for (const i of [0,1]) {
           const action = live.inputs[i];
           if (!action || action.move === 'forfeit') continue;
@@ -94,6 +97,31 @@ export class ArenaDriver {
     });
   }
 
+  // These packets were verified and persisted at admission. Relay against the last
+  // confirmed board immediately. PER enforces the sequence and signed deadline.
+  private async relayInputs(d: Deal, score: Score, now: number) {
+    const forfeit = d.inputs.findIndex(input => input?.move === 'forfeit');
+    await Promise.all(d.inputs.map(async (action, i) => {
+      if (!action || (forfeit >= 0 && i !== forfeit)) return;
+      if (action.move !== 'forfeit') {
+        if (action.sequence !== score.players[i]!.sequence || action.tick < score.prices.length - 1 ||
+            now >= score.start + (action.tick + 1) * 1_000) return;
+        // Do not let an order jump ahead of an already observed boundary price.
+        if (action.timing && d.marks.length > score.prices.length && d.marks.length > action.tick) return;
+      }
+      const key = d.pair[i]!.key;
+      const tx = actionTx(d.id, key, action.blockhash, action.tick, action.sequence,
+        action.move, action.order, action.timing);
+      tx.addSignature(new PublicKey(key), Buffer.from(base64.decode(action.signature)));
+      try {
+        await this.chain.send(true, this.chain.sign(tx));
+      } catch {
+        // Reconcile the identical signed packet against the board below.
+        this.recent = null;
+      }
+    }));
+  }
+
   private async progress(d: Deal, now: number) {
     const board = accounts(d.id).board;
     if (d.returned) {
@@ -104,7 +132,8 @@ export class ArenaDriver {
       return;
     }
     // Check base ownership even when the PER is unavailable or its access token expired.
-    if (d.phase === 'result' || now > d.funded + 65_000) {
+    const recovery = Math.min(d.funded + safetyWindow, Math.max(d.funded + 65_000, (d.score?.start ?? 0) + 40_000));
+    if (d.phase === 'result' || now > recovery) {
       const { value: [base] } = await this.chain.read(false, [board]);
       if (!base) return this.payouts.recover(d);
       if (base?.owner === profile.program) {
@@ -123,6 +152,9 @@ export class ArenaDriver {
         return;
       }
     }
+    if (d.phase === 'playing' && d.score?.start && !d.score.outcome && d.inputs.some(Boolean)) {
+      await this.relayInputs(d, d.score, now);
+    }
     const [snapshot, hash] = await Promise.all([this.chain.read(true, [board]), this.hash()]);
     const er = snapshot.value[0];
     if (!er || er.owner !== profile.program) return;
@@ -140,26 +172,14 @@ export class ArenaDriver {
       await this.chain.send(true, this.chain.tx(controlIx(d.id,'commit_round'), hash));
       return;
     }
-    for (const i of [0,1] as const) {
-      const action = state.inputs[i];
-      if (!action || (action.move !== 'forfeit' &&
-          (action.sequence !== score.players[i]!.sequence || action.tick < next - 1))) continue;
-      const key = state.pair[i].key;
-      const tx = actionTx(d.id, key, action.blockhash, action.tick, action.sequence, action.move, action.order);
-      tx.addSignature(new PublicKey(key), Buffer.from(base64.decode(action.signature)));
-      try {
-        await this.chain.send(true, this.chain.sign(tx));
-      } catch {
-        // Resolve ambiguous submissions via the next authenticated board read.
-        // Never let a late user packet block the shared price clock.
-        this.recent = null;
-      }
-      if (action.move === 'forfeit') return;
-    }
+    if (state.inputs.some(input => input?.move === 'forfeit')) return;
     const tick = state.marks.findIndex((mark, i) => i >= next && !!mark && mark.slot > score.slot);
     const mark = state.marks[tick];
     if (mark && Date.now() >= score.start + tick * 1_000) {
       await this.chain.send(true, this.chain.tx(tickIx(d.id, tick, mark), hash));
+      this.deals.update(d.id, d.revision, live => {
+        if (live.phase === 'playing') live.retry = Math.min(live.retry, Date.now() + 45);
+      });
     }
   }
 }

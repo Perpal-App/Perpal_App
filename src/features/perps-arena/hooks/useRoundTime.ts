@@ -15,13 +15,16 @@ export function useRoundTime(sample: ClockSample | undefined, server: number, st
   useEffect(() => {
     if (!active || !focused || !sample || deadline === null) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = () => {
+    const poll = (initial = false) => {
       const now = projectedTime(sample, performance.now());
-      setObserved(previous => Math.max(previous, now));
       const left = deadline - now;
-      if (left > 0) timer = setTimeout(poll, left % 1_000 || 1_000);
+      // The response already rendered sample.now. Only render again on a second boundary.
+      if (!initial || Math.ceil(left / 1_000) !== Math.ceil((deadline - sample.now) / 1_000)) {
+        setObserved(previous => Math.max(previous, now));
+      }
+      if (left > 0) timer = setTimeout(() => poll(), left % 1_000 || 1_000);
     };
-    poll();
+    poll(true);
     return () => clearTimeout(timer);
   }, [active, deadline, focused, sample]);
   return Math.max(observed, sample?.now ?? server, server);

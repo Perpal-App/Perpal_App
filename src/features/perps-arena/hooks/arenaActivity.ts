@@ -49,6 +49,9 @@ export function notifyArena(
   if (seat) notifyPosition(previous, seat);
   if (lobby.network !== 'devnet' || !seat || seat.phase === 'searching' || !seat.funding) return;
   const f = seat.funding;
+  // A live price or position change has no funding event to publish.
+  if (seat.phase === 'game' && previous?.phase === 'game' && previous.id === seat.id &&
+      f.phase === 'playing' && previous.funding?.phase === 'playing' && !seat.game.result) return;
   const match = { namespace: 'wallet-operation' as const, value: 'arena.devnet.' + seat.id };
   const correlations = [match];
   if (seat.phase === 'paired') {

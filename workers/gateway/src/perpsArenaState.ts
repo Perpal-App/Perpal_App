@@ -64,11 +64,17 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     const now = Date.now();
     const result = this.ctx.storage.transactionSync(() => this.book.execute(call, now));
     if (this.deals) {
-      if (call.request.action !== 'status') {
+      // A cold or interrupted object can have overdue work but no usable alarm.
+      // An ordinary setup poll can wake the existing job, never run a second quote.
+      const preparing = 'seat' in result && result.seat?.funding?.phase === 'preparing';
+      if (call.request.action !== 'status' || (preparing && (this.deals.next() ?? Infinity) <= now)) {
         const current = await this.ctx.storage.getAlarm();
-        if (current === null || current > now + 25) await this.ctx.storage.setAlarm(now + 25);
+        const wake = preparing || call.request.action === 'move' ? now : now + 25;
+        if (current === null || current > wake || (preparing && current < now - 2_000)) {
+          await this.ctx.storage.setAlarm(wake);
+        }
       }
-      return { ...result, engine: 'per-stakes-v5' as const };
+      return { ...result, engine: 'per-stakes-v6' as const };
     }
     const active = this.book.nextDeadline() !== null;
     if (active || call.request.action !== 'status') {

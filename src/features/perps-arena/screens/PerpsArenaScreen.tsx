@@ -58,7 +58,7 @@ function useSessionRecovery(session: ReturnType<typeof useTradingSession>) {
 
 function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const gutter = useContentGutter();
-  const { lobby, busy, offline, notice, send, sample } = useArenaLobby(session);
+  const { lobby, busy, offline, notice, send, sample, submitting } = useArenaLobby(session);
   useSessionRecovery(session);
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
@@ -125,6 +125,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
         key={seat.id}
         seat={seat}
         sample={sample}
+        submitting={submitting}
         now={lobby.now}
         busy={busy}
         offline={offline}

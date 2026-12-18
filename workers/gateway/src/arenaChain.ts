@@ -131,8 +131,8 @@ export class ArenaChain {
   }
 
   async send(er: boolean, tx: Transaction) {
-    if (!tx.verifySignatures()) throw Error('Invalid signature.');
-    const raw = base64.encode(tx.serialize());
+    // Serialization verifies every signature, including both players on a stake.
+    const raw = base64.encode(tx.serialize({ requireAllSignatures: true, verifySignatures: true }));
     const signature = await this.rpc<string>(er, 'sendTransaction', [
       raw, { encoding: 'base64', preflightCommitment: 'confirmed', skipPreflight: false, maxRetries: 2 },
     ]);

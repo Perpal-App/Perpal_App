@@ -110,9 +110,12 @@ export function parseArenaRequest(value: unknown): ArenaRequest | null {
   if ((action === 'forfeit' || action === 'rematch' || action === 'finish') && fields === 2) return { action, id };
   if (action === 'move' && isMove(data.move) && natural(data.sequence) &&
       natural(data.tick) && data.tick < ROUND_SECONDS - 1) {
-    const move = { action, id, move: data.move, sequence: data.sequence, tick: data.tick } as const;
-    if (fields === 5) return move;
-    if (fields === 6 && (move.move === 'long' || move.move === 'short') && isPaperOrder(data.order)) {
+    const next = data.timing === 'next';
+    const move = { action, id, move: data.move, sequence: data.sequence, tick: data.tick,
+      ...(next ? { timing: 'next' as const } : {}) } as const;
+    const expected = next ? 6 : 5;
+    if (fields === expected && (!next || move.move === 'close' || move.move === 'reverse')) return move;
+    if (fields === expected + 1 && (move.move === 'long' || move.move === 'short') && isPaperOrder(data.order)) {
       return { ...move, order: data.order };
     }
     return null;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionCard } from '@/components/ui/ActionCard';
@@ -24,6 +24,7 @@ type Settings = {
 };
 
 type Props = Settings & {
+  submitting: Move | undefined;
   locked: boolean;
   ended: boolean;
   countdown: boolean;
@@ -47,15 +48,16 @@ function Field({ name, value, onEdit }: { name: string; value: string; onEdit: (
   );
 }
 
-export function ArenaTicket({ game, order, locked, ended, countdown, onEdit, onMove }: Props) {
+export function ArenaTicket({ game, order, locked, ended, countdown, submitting, onEdit, onMove }: Props) {
   const { equity, pending, side, entry, entries, exposure } = game;
   const left = ENTRY_LIMIT - entries;
-  const editable = !side && !pending && !ended && !countdown && left > 0 && equity !== '0';
+  const editable = !side && !pending && !submitting && !ended && !countdown && left > 0 && equity !== '0';
   const risk = side && exposure ? exposure : order;
   const size = BigInt(risk.margin) * BigInt(risk.leverage);
   const over = !side && BigInt(order.margin) > BigInt(equity);
   const blocked = locked || ended || !!pending || equity === '0';
-  const status = pending ? 'Queued ' + pending + ' · Waiting for the next mark'
+  const status = submitting ? 'Sending ' + submitting + '…'
+    : pending ? 'Queued ' + pending + ' · Next mark'
     : ended ? 'Waiting for the final mark'
     : equity === '0' ? 'Paper balance exhausted'
     : side && entry ? (side === 'long' ? 'Long' : 'Short') + ' from ' + dollars(entry) +
@@ -77,12 +79,14 @@ export function ArenaTicket({ game, order, locked, ended, countdown, onEdit, onM
       </View>
       <View style={styles.row}>
         <ChunkyButton
-          label={side ? 'Close' : 'Long'} variant={side ? 'primary' : 'green'} style={styles.half}
+          releaseOnUI label={side ? 'Close' : 'Long'} variant={side ? 'primary' : 'green'} style={styles.half}
+          interactionLocked={!!submitting || !!pending}
           disabled={blocked || (!side && (!left || over))}
           onPress={() => onMove(side ? 'close' : 'long')}
         />
         <ChunkyButton
-          label={side ? 'Reverse' : 'Short'} variant={side ? 'grey' : 'red'} style={styles.half}
+          releaseOnUI label={side ? 'Reverse' : 'Short'} variant={side ? 'grey' : 'red'} style={styles.half}
+          interactionLocked={!!submitting || !!pending}
           disabled={blocked || !left || over}
           accessibilityHint={side ? 'Reopen the opposite side with the same leverage and up to the same margin.'
             : 'Open a short using the selected paper margin and leverage.'}
@@ -93,7 +97,9 @@ export function ArenaTicket({ game, order, locked, ended, countdown, onEdit, onM
   );
 }
 
-export function OrderEditor({ game, order, field, visible, clock, countdown, onClose, onSave }: Settings & {
+export const OrderEditor = memo(function OrderEditor({ equity, order, field, visible, clock, countdown, onClose, onSave }: {
+  equity: string;
+  order: PaperOrder;
   field: Editor;
   visible: boolean;
   countdown: boolean;
@@ -106,7 +112,7 @@ export function OrderEditor({ game, order, field, visible, clock, countdown, onC
   const [preset, setPreset] = useState<number | null>(null);
   const [replace, setReplace] = useState(true);
   const margin = stakeUnits(entryAmount(entry) || '0');
-  const over = margin > BigInt(game.equity);
+  const over = margin > BigInt(equity);
   const amount = field === 'margin';
   const title = amount ? 'Paper margin' : 'Leverage';
   // Keep a valid draft when the start signal takes the screen. Never submit a trade here.
@@ -126,9 +132,9 @@ export function OrderEditor({ game, order, field, visible, clock, countdown, onC
         </View>
         {amount ? (
           <>
-            <CollateralCard available={dollars(game.equity)} entry={entry} label="Margin" over={over} rejectSignal={0} />
+            <CollateralCard available={dollars(equity)} entry={entry} label="Margin" over={over} rejectSignal={0} />
             <PercentPresets selected={preset} tone="accent" onSelect={percent => {
-              setEntry(decimal(String(BigInt(game.equity) * BigInt(percent) / 100n)));
+              setEntry(decimal(String(BigInt(equity) * BigInt(percent) / 100n)));
               setPreset(percent);
               setReplace(true);
             }} />
@@ -144,13 +150,16 @@ export function OrderEditor({ game, order, field, visible, clock, countdown, onC
             onChange={setLeverage} tone="accent" value={leverage}
           />
         )}
-        <ChunkyButton label={amount && over ? 'Insufficient equity' : 'Done'}
+        <ChunkyButton releaseOnUI label={amount && over ? 'Insufficient equity' : 'Done'}
           disabled={amount && (margin === 0n || over)}
           onPress={() => onSave({ margin: String(margin), leverage })} />
       </View>
     </ActionCard>
   );
-}
+}, (a, b) => !a.visible && !b.visible || (
+  a.visible === b.visible && a.field === b.field && a.equity === b.equity && a.order === b.order &&
+  a.clock === b.clock && a.countdown === b.countdown && a.onClose === b.onClose && a.onSave === b.onSave
+));
 
 const styles = StyleSheet.create({
   panel: { padding: spacing.md, gap: spacing.sm, backgroundColor: light.sheet, borderRadius: radii.panel },

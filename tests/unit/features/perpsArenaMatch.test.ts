@@ -2,7 +2,7 @@
 import { chartCandle, signedPnl } from '../../../src/features/perps-arena/markSeries';
 import { projectedTime, roundClock, sampleClock } from '../../../src/features/perps-arena/roundClock';
 import { buildChartSeries } from '../../../src/features/trade/components/chart/chartSeries';
-import { paperPnl } from '../../../src/integrations/perps-arena/game';
+import { nextMarkWindow, paperPnl } from '../../../src/integrations/perps-arena/game';
 import { recordCandle, type CandleTape } from '../../../workers/gateway/src/arenaCandles';
 import { isGameView, liquidationMark, moveWindow } from '../../../src/integrations/perps-arena/game';
 import { parseArenaRequest } from '../../../src/integrations/perps-arena/protocol';
@@ -12,6 +12,30 @@ const order = { margin: '150000001', leverage: 10 };
 const open = { action: 'move', id, sequence: 0, tick: 2, move: 'long', order };
 
 describe('Perps Arena order ticket', () => {
+  it('accepts next-mark requests only with the exact fields for their side', () => {
+    const req = { ...open, timing: 'next' };
+    expect(parseArenaRequest(req)).toEqual(req);
+    expect(parseArenaRequest({ ...open, timing: 'instant' })).toBeNull();
+    expect(parseArenaRequest({ ...req, move: 'close' })).toBeNull();
+    const withoutOrder = { action: 'move', id, sequence: 1, tick: 4, timing: 'next' };
+    expect(parseArenaRequest({ ...withoutOrder, move: 'long' })).toBeNull();
+    for (const move of ['close', 'reverse']) {
+      expect(parseArenaRequest({ ...withoutOrder, move })).toEqual({ ...withoutOrder, move });
+    }
+  });
+
+  it('unlocks on a warm feed at zero and blocks stale or late taps', () => {
+    const start = 40_000;
+    expect(nextMarkWindow(start, -1, start - 1, start - 1_000)).toBeNull();
+    expect(nextMarkWindow(start, -1, start, start - 1_000)).toBe(1);
+    expect(nextMarkWindow(start, -1, start)).toBeNull();
+    expect(nextMarkWindow(start, -1, start, start - 3_001)).toBeNull();
+    expect(nextMarkWindow(start, 1, start + 2_020)).toBe(3);
+    expect(nextMarkWindow(start, 1, start + 5_020)).toBeNull();
+    expect(nextMarkWindow(start, 27, start + 28_999)).toBe(28);
+    expect(nextMarkWindow(start, 28, start + 29_000)).toBeNull();
+  });
+
   it('shows the first whole microdollar mark that exhausts either side’s isolated margin', () => {
     expect(liquidationMark('100000001', 'long', 50)).toBe('98000000');
     expect(liquidationMark('100000001', 'short', 50)).toBe('102000002');
@@ -54,9 +78,10 @@ describe('Perps Arena order ticket', () => {
 
 describe('Arena clock and scores', () => {
   it('keeps the setup separate and starts immediately at the common deadline', () => {
-    const start = 25_000;
-    expect(roundClock(start, 10_000).setup).toBe(15);
-    expect(roundClock(start, 21_999).countdown).toBe(false);
+    const start = 40_000;
+    expect(roundClock(start, 10_000).setup).toBe(30);
+    expect(roundClock(start, 25_000).setup).toBe(15);
+    expect(roundClock(start, 36_999).countdown).toBe(false);
     for (const i of [3, 2, 1]) {
       expect(roundClock(start, start - i * 1_000)).toMatchObject({ setup: i, countdown: true, seconds: 30 });
     }

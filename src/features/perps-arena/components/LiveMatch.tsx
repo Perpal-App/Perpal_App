@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
@@ -6,13 +6,13 @@ import { useContentGutter } from '@/components/layout/useContentGutter';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { HomeScreenHeader } from '@/features/home/public';
-import { moveWindow, ROUND_SECONDS, type Move, type PaperOrder } from '@/integrations/perps-arena/game';
+import { nextMarkWindow, ROUND_SECONDS, type Move, type PaperOrder } from '@/integrations/perps-arena/game';
 import { arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { interfaceType, layout, light, radii, spacing } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { useRoundTime } from '../hooks/useRoundTime';
-import { roundClock, type ClockSample } from '../roundClock';
+import { projectedTime, roundClock, type ClockSample } from '../roundClock';
 import { ArenaTicket, OrderEditor, type Editor } from './ArenaTicket';
 import { MarkChart } from './MarkChart';
 import { MatchResult } from './MatchResult';
@@ -26,7 +26,7 @@ export type MatchProps = {
   onAction: (action: ArenaAction) => void;
 };
 
-export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined }) {
+export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined; submitting: Move | undefined }) {
   const { seat, busy, offline, onAction } = props;
   const { game, funding, stake, id } = seat;
   const gutter = useContentGutter();
@@ -40,20 +40,27 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined 
   const ended = tick >= ROUND_SECONDS - 1 || (elapsed !== null && elapsed >= ROUND_SECONDS - 1);
   const behind = elapsed !== null && elapsed - tick > 3;
   const ready = !funding || (funding.phase === 'playing' && !!funding.moveHash);
-  const target = funding ? moveWindow(startsAt, tick + 1, now) : tick;
-  const locked = busy || offline || behind || !ready || tick < 0 || ended || !!pending ||
-    game.equity === '0' || startsAt === null || target === null ||
-    (!funding && now >= startsAt + (tick + 1) * 1_000);
+  const windowAt = (time: number) => funding
+    ? nextMarkWindow(startsAt, tick, time, game.candles?.at(-1)?.timeMs)
+    : startsAt !== null && tick >= 0 && time >= startsAt && time < startsAt + (tick + 1) * 1_000 ? tick : null;
+  const locked = busy || offline || behind || !ready || ended || !!pending ||
+    game.equity === '0' || windowAt(now) === null;
   const move = (direction: Move) => {
+    // Recheck the absolute deadline on release, even if the render was delayed.
+    const target = windowAt(props.sample ? Math.max(now, projectedTime(props.sample, performance.now())) : now);
     if (locked || target === null) return;
     const opening = direction === 'long' || direction === 'short';
-    onAction({ action: 'move', move: direction, id, sequence, tick: target, ...(opening ? { order } : {}) });
+    onAction({
+      action: 'move', move: direction, id, sequence, tick: target,
+      ...(funding ? { timing: 'next' as const } : {}), ...(opening ? { order } : {}),
+    });
   };
   const waiting = offline ? 'Reconnecting…' : funding?.phase === 'broadcast' ? 'Confirming both stakes…'
     : funding?.phase === 'delegating' ? 'Opening private round…' : 'Waiting for Phoenix…';
   const canForfeit = ready && !busy && !offline && !result && elapsed !== null && elapsed >= 0 && elapsed < ROUND_SECONDS;
   const pot = arenaPot(stake) + (funding ? ' USDC pot' : ' paper USDC pot');
-  const close = () => setEditor(current => current && { ...current, visible: false });
+  const close = useCallback(() => setEditor(current => current && { ...current, visible: false }), []);
+  const save = useCallback((next: PaperOrder) => { setOrder(next); close(); }, [close]);
 
   return (
     <>
@@ -71,18 +78,19 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined 
             </View>
             <ArenaTicket
               game={game} order={order} locked={locked} ended={ended} countdown={countdown}
+              submitting={props.submitting}
               onEdit={field => setEditor(prev => ({ field, visible: true, key: (prev?.key ?? 0) + 1 }))}
               onMove={move}
             />
-            <ChunkyButton label="Forfeit" variant="grey" size="compact"
+            <ChunkyButton releaseOnUI label="Forfeit" variant="grey" size="compact"
               disabled={!canForfeit} onPress={() => setConfirm(true)} />
           </>
         )}
       </AppScreen>
       {editor && !result && (
         <OrderEditor key={editor.key} field={editor.field} visible={editor.visible && !side && !ended && !pending}
-          game={game} order={order} clock={clock} countdown={countdown} onClose={close}
-          onSave={next => { setOrder(next); close(); }} />
+          equity={game.equity} order={order} clock={clock} countdown={countdown}
+          onClose={close} onSave={save} />
       )}
       <ConfirmDialog
         visible={confirm && !result} title="Forfeit match?" tone="negative"

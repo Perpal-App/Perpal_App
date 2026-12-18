@@ -15,7 +15,9 @@ import type { Score } from './arenaChain';
 import type { ArenaCall, Room, Rejection } from './arenaBook';
 import type { Mark } from './arenaRound';
 
-export type SignedInput = Approval & { tick: number; sequence: number; move: Move | 'forfeit'; order?: PaperOrder };
+export type SignedInput = Approval & {
+  tick: number; sequence: number; move: Move | 'forfeit'; order?: PaperOrder; timing?: 'next';
+};
 export type Payment = {
   slot: number; amounts: string[]; costs: string[];
   balances: ({ usdc: string; lamports: string } | null)[];
@@ -291,18 +293,24 @@ export class ArenaDeals {
       const input: SignedInput = req.action === 'move' ? {
         ...proof, move: req.move, sequence: req.sequence, tick: req.tick,
         ...(req.order ? { order: req.order } : {}),
+        ...(req.timing ? { timing: req.timing } : {}),
       } : { ...proof, tick: 0, sequence: 0, move: 'forfeit' };
       if (req.action === 'move') {
         const p = s.players[index]!;
-        if (!s.prices.length || req.tick < s.prices.length - 1 || req.tick > s.prices.length + 6 ||
-            req.tick > Math.floor((now - s.start) / 1_000) + 2 ||
+        const elapsed = Math.floor((now - s.start) / 1_000);
+        const fast = req.timing === 'next';
+        const fresh = d.chartAt !== undefined && d.chartAt >= now - 3_000 && d.chartAt <= now + 1_000;
+        if (elapsed < 0 || (!s.prices.length && !(fast && fresh)) ||
+            (fast && elapsed - (s.prices.length - 1) > 3) ||
+            req.tick < s.prices.length - 1 || req.tick > s.prices.length + 6 ||
+            req.tick > elapsed + (fast ? 1 : 2) ||
             (req.order && BigInt(req.order.margin) > BigInt(p.equity)) ||
             req.sequence !== p.sequence || p.pending || p.equity === '0' || d.marks.length > req.tick + 1 ||
             now >= s.start + (req.tick + 1) * 1_000 || (req.move !== 'close' && p.entries >= 3) ||
             Boolean(p.side) !== (req.move === 'close' || req.move === 'reverse')) return 'arena_move_rejected';
       }
       const key = d.pair[index].key;
-      const tx = actionTx(d.id, key, input.blockhash, input.tick, input.sequence, input.move, input.order);
+      const tx = actionTx(d.id, key, input.blockhash, input.tick, input.sequence, input.move, input.order, input.timing);
       if (!ed25519.verify(base64.decode(proof.signature), tx.serializeMessage(), base58.decode(key))) {
         return 'arena_move_rejected';
       }

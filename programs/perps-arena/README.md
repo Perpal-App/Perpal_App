@@ -4,7 +4,7 @@ The app discovers the Arena network through signed lobby status. The gateway che
 
 ## Round lifecycle
 
-New rounds use BTC-PERP. After the private board opens, the program sets a common start 15 seconds ahead. Both players can edit their paper margin and leverage while Phoenix builds live one-second candles. The last three seconds show the start signal. Warm-up prices never fill trades. The following 30 seconds count toward the result. During play each client receives both signed paper PnLs from the same board state. Opponent order details stay private, though changes in PnL can reveal exposure.
+New rounds use BTC-PERP. After the private board opens, the program sets a common start 30 seconds ahead. Both players can edit their paper margin and leverage while Phoenix builds live one-second candles. The last three seconds show the start signal. Warm-up prices never fill trades. The following 30 seconds count toward the result. During play each client receives both signed paper PnLs from the same board state. Opponent order details stay private, though changes in PnL can reveal exposure.
 
 1. Pair players at an equal stake of at least 1 test USDC. Custom rooms allow revised terms. A revision discards outstanding approvals. Both devices reconstruct, simulate and partially sign the same short-lived transaction. Until both signatures arrive, neither player is charged.
 2. Solana locks both stakes in a match-specific SPL vault and delegates the separate game board in that transaction. The host advances rent and fees, capped at 0.015 devnet SOL. The guest reimburses half on success. Each device authorizes its play key only for this board. The recorder cannot withdraw from either wallet.
@@ -14,7 +14,7 @@ New rounds use BTC-PERP. After the private board opens, the program sets a commo
 
 ## Recovery
 
-- A disconnect preserves the position. Only a signed forfeit awards the opponent an early win. A fresh Phoenix mark after the signed window fills the order. The Worker attests the first eligible mark per second and can see inputs. The program cannot independently authenticate Phoenix or guarantee timely relay delivery. Additional observed highs and lows only draw candle wicks.
+- A disconnect preserves the position. Only a signed forfeit awards the opponent an early win. The signed next-mark flag (bit 4) makes the input tick an admission deadline. PER fills on the first eligible live second after admission. Legacy packets retain their signed window. The Worker attests the first eligible mark per second and can see inputs. The program cannot independently authenticate Phoenix or guarantee timely relay delivery. Additional observed highs and lows only draw candle wicks.
 - Missing seconds remain empty. The board permits a jump over up to six missing marks and gives the next expected mark nine seconds for delivery. The closing mark must be observed at or after second 30. A game that cannot open within 30 seconds or continue within these bounds is void and the stakes are refunded.
 - A committed result takes precedence. With no committed result after 180 seconds from funding, a permissionless refund can win a race with a late commit. Board rent can remain delegated in this case. A delayed payout alone cannot reverse a returned result.
 - Anyone can submit the prescribed payout after the result window. A successful settlement reimburses 5,000 lamports to its payer. Failures can still cost the recorder SOL. Restore a closed destination token account at the original associated address before retrying. Never redirect payments.

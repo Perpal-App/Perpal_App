@@ -18,18 +18,42 @@ fn mark(b: &mut Board, tick: u8, price: u64) {
 fn setup_is_outside_the_btc_scoring_clock() {
     let mut b = board();
     b.starts = 100 + SETUP_SECONDS;
-    assert_eq!(b.starts, 115);
+    assert_eq!(b.starts, 130);
     let btc = 91_000_000_000;
-    assert!(b.apply_mark(0, 1, btc, 114, 114).is_err());
-    assert!(b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 114).is_err());
+    assert!(b.apply_mark(0, 1, btc, 129, 129).is_err());
+    assert!(b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 129).is_err());
     mark(&mut b, 0, btc);
-    b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 115).unwrap();
+    b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 130).unwrap();
     for tick in 1..30 { mark(&mut b, tick, btc); }
     assert_eq!(b.outcome, 0);
     mark(&mut b, 30, btc + 91_000_000);
-    assert_eq!(b.ended, 145);
+    assert_eq!(b.ended, 160);
     assert_eq!(b.players[0].equity, OPEN + 5_000_000);
     assert_eq!(b.outcome, 1);
+}
+
+#[test]
+fn next_mark_is_signed_and_never_fills_on_an_earlier_observation() {
+    let mut b = board();
+    let key = b.keys[0];
+    assert!(b.queue(key, 1, 0, 17, Some((OPEN, 2)), 99).is_err());
+    assert!(b.queue(key, 2, 0, 17, Some((OPEN, 2)), 100).is_err());
+    b.queue(key, 1, 0, 17, Some((OPEN, 2)), 100).unwrap();
+    mark(&mut b, 0, 100);
+    assert_eq!(b.players[0].side, 0);
+    mark(&mut b, 1, 101);
+    assert_eq!(b.players[0].entry, 101);
+    assert!(b.queue(key, 2, 0, 20, None, 101).is_err());
+    // An order admitted one second late cannot use that second's mark.
+    b.queue(key, 2, 1, 20, None, 102).unwrap();
+    mark(&mut b, 2, 102);
+    assert_eq!(b.players[0].side, 1);
+    mark(&mut b, 3, 103);
+    assert_eq!(b.players[0].side, 2);
+    assert!(b.queue(key, 4, 2, 19, None, 105).is_err());
+    b.queue(key, 4, 2, 19, None, 103).unwrap();
+    mark(&mut b, 4, 104);
+    assert_eq!(b.players[0].side, 0);
 }
 
 #[test]

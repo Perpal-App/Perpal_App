@@ -5,8 +5,8 @@ import { phoenixMark } from '../../../workers/gateway/src/arenaPhoenix';
 const start = 50_000;
 const id = '0a72e8a4-b7a2-4f87-9abd-6994b5496f54';
 function open() {
-  const round = newRound(start - 16_000);
-  advance(round, start - 15_000, { at: start - 15_000, slot: 1, price: '99000000' });
+  const round = newRound(start - 31_000);
+  advance(round, start - 30_000, { at: start - 30_000, slot: 1, price: '99000000' });
   advance(round, start, { at: start, slot: 2, price: '100000000' });
   return round;
 }

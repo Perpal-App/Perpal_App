@@ -2,7 +2,8 @@ import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { GatewayError } from '@/integrations/api/gatewayClient';
-import { approveMove, arenaIdentity } from '@/integrations/perps-arena/playKey';
+import { approveMove, arenaIdentity, prepareRound } from '@/integrations/perps-arena/playKey';
+import type { Move } from '@/integrations/perps-arena/game';
 import { approveStake } from '@/integrations/perps-arena/stake';
 import type { TradingSession } from '@/wallet/trading/TradingSessionContext';
 import { arenaToast, requestArena } from '@/integrations/perps-arena/client';
@@ -12,6 +13,7 @@ import { useAppActive } from '@/navigation/useAppActive';
 import { usePushLanded } from '@/navigation/usePushLanded';
 import { captureInAppNotificationScope } from '@/storage/inAppNotifications';
 import { notifyArena, notifyArenaEnded } from './arenaActivity';
+import { MoveTiming } from './moveTiming';
 import { sampleClock, type ClockSample } from '../roundClock';
 
 export type ArenaAction = Exclude<ArenaRequest, { action: 'status' } | { action: 'renew' | 'leave' }>
@@ -21,7 +23,10 @@ type Flight = { controller: AbortController; userAction: boolean };
 /**
  * `notice` is the latest reason as one toast line; the screen shows it as a toast, never as a line on screen.
  */
-type View = { lobby: ArenaLobby | null; notice: string | null; busy: boolean; offline: boolean; sample?: ClockSample };
+type View = {
+  lobby: ArenaLobby | null; notice: string | null; busy: boolean; offline: boolean;
+  sample?: ClockSample; submitting?: Move | undefined;
+};
 const initial: View = { lobby: null, notice: null, busy: false, offline: false };
 
 function interval(lobby: ArenaLobby) {
@@ -29,6 +34,7 @@ function interval(lobby: ArenaLobby) {
   if (seat?.phase === 'game') {
     if (seat.funding) {
       if (seat.funding.phase === 'paid' && !seat.funding.reviewed) return 5_000;
+      if (seat.game.startsAt && seat.game.startsAt - lobby.now > 4_000) return 1_000;
       return seat.funding.phase === 'playing' ? 500 : 800;
     }
     return seat.game.result && seat.game.result.until <= lobby.now && seat.record !== 'pending' ? 10_000 : 600;
@@ -77,6 +83,13 @@ export function useArenaLobby(session: TradingSession) {
   const flight = useRef<Flight | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<ArenaLobby | null>(null);
+  const identity = useRef<Awaited<ReturnType<typeof arenaIdentity>> | null>(null);
+  const [timing] = useState(() => new MoveTiming());
+  const seat = view.lobby?.seat;
+  const round = seat?.funding && (seat.phase === 'paired' || seat.phase === 'game') ? seat.id : null;
+  useEffect(() => {
+    if (enabled && round) prepareRound(round);
+  }, [enabled, round]);
   const retries = useRef(0);
   const nudge = useRef<Nudge | null>(null);
   const presence = useRef<{ id: string; next: number } | null>(null);
@@ -90,17 +103,22 @@ export function useArenaLobby(session: TradingSession) {
 
   const run = useCallback(async function run(request: ArenaRequest, userAction = false): Promise<boolean> {
     if (!enabled || !signer || !mainWalletAddress || flight.current?.userAction) return false;
+    if (request.action === 'move' && latest.current?.network === 'devnet') timing.begin(request);
     clear();
     const controller = new AbortController();
     const { signal } = controller;
     const scope = captureInAppNotificationScope();
     flight.current = { controller, userAction };
-    if (userAction) setView((prev) => ({ ...prev, busy: true, notice: null }));
+    if (userAction) setView(prev => ({
+      ...prev, busy: true, notice: null, submitting: request.action === 'move' ? request.move : undefined,
+    }));
 
     let delay = 0;
     try {
-      const person = await arenaIdentity(mainWalletAddress);
+      const person = identity.current?.wallet === mainWalletAddress
+        ? identity.current : await arenaIdentity(mainWalletAddress);
       if (signal.aborted) return false;
+      identity.current = person;
       const seat = latest.current?.seat;
       if (request.action === 'ready' && seat?.funding) setApproving(true);
       const intent = request.action === 'ready' && seat?.funding
@@ -110,9 +128,11 @@ export function useArenaLobby(session: TradingSession) {
         ? undefined : await approveMove(person, seat, intent, signal);
       if (signal.aborted) return false;
       const sent = performance.now();
+      if (request.action === 'move') timing.dispatch(sent);
       const lobby = await requestArena(signer, intent, signal, latest.current?.network, person, proof);
       const sample = sampleClock(lobby.now, sent, performance.now());
       if (signal.aborted) return false;
+      timing.observe(lobby, sample.received);
       const previous = latest.current?.seat;
       const ended = previous && !lobby.seat && !['leave','finish','dismiss'].includes(request.action);
       retries.current = 0;
@@ -130,6 +150,7 @@ export function useArenaLobby(session: TradingSession) {
       return true;
     } catch (cause) {
       if (signal.aborted) return false;
+      if (request.action === 'move') timing.finish('error');
       const conflict = cause instanceof GatewayError &&
         (cause.status === 409 || cause.code === 'arena_quote_expired' || cause.code === 'arena_balances');
       // A changed offer or an expired seat must be reconciled before another action.
@@ -137,7 +158,7 @@ export function useArenaLobby(session: TradingSession) {
         try {
           const sent = performance.now();
           const lobby = await requestArena(signer, { action: 'status' }, signal, undefined,
-            await arenaIdentity(mainWalletAddress));
+            identity.current ?? await arenaIdentity(mainWalletAddress));
           if (signal.aborted) return false;
           const previous = latest.current?.seat;
           const next = lobby.seat;
@@ -156,7 +177,7 @@ export function useArenaLobby(session: TradingSession) {
         }
       }
       if (cause instanceof GatewayError && cause.status === 400 && latest.current) {
-        setView(prev => ({ ...prev, busy: false, offline: false, notice: arenaToast(cause) }));
+        setView(prev => ({ ...prev, submitting: undefined, busy: false, offline: false, notice: arenaToast(cause) }));
         delay = interval(latest.current);
         return false;
       }
@@ -168,7 +189,7 @@ export function useArenaLobby(session: TradingSession) {
       retries.current = Math.min(6, retries.current + 1);
       delay = Math.min(live ? 5_000 : 30_000, (live ? 350 : 1_000) * 2 ** retries.current) + Math.random() * 250;
       setView(prev => ({
-        ...prev, busy: false, offline: true,
+        ...prev, submitting: undefined, busy: false, offline: true,
         notice: userAction || retries.current >= 2 ? arenaToast(cause) : null,
       }));
       return false;
@@ -197,7 +218,7 @@ export function useArenaLobby(session: TradingSession) {
         }
       }
     }
-  }, [clear, enabled, mainWalletAddress, signer]);
+  }, [clear, enabled, mainWalletAddress, signer, timing]);
 
   useEffect(() => {
     // Re-enter the same game after a phone interruption. Hold its last snapshot
@@ -214,8 +235,12 @@ export function useArenaLobby(session: TradingSession) {
     nudge.current = null;
     presence.current = null;
     if (enabled) void run({ action: 'status' });
-    return clear;
-  }, [enabled, run, clear, mainWalletAddress]);
+    return () => {
+      clear();
+      identity.current = null;
+      timing.finish('cancelled');
+    };
+  }, [enabled, run, clear, mainWalletAddress, timing]);
 
   return {
     ...view,

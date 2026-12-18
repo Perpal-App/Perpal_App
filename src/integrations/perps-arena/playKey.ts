@@ -3,7 +3,7 @@ import { base58, base64 } from '@scure/base';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
-import { actionTx, profile } from './instructions';
+import { accounts, actionTx, profile } from './instructions';
 import type { Participant } from './funds';
 import type { ArenaSeat, ArenaRequest } from './protocol';
 
@@ -28,6 +28,11 @@ export function arenaIdentity(wallet: string): Promise<Participant> {
   return task;
 }
 
+/** Prepare public addresses while players are setting up. No keys or signatures are prepared. */
+export function prepareRound(id: string) {
+  accounts(id);
+}
+
 /** Never accepts transaction bytes. Only the exact, tapped play instruction can be signed. */
 export async function approveMove(
   person: Participant, seat: ArenaSeat | null | undefined,
@@ -41,11 +46,12 @@ export async function approveMove(
   if (request.action === 'move' && request.order && BigInt(request.order.margin) > BigInt(seat.game.equity)) {
     throw Error('Insufficient paper margin.');
   }
-  const tx = request.action === 'move'
-    ? actionTx(seat.id, person.key, f.moveHash, request.tick, request.sequence, request.move, request.order)
-    : actionTx(seat.id, person.key, f.moveHash, 0, 0, 'forfeit');
   const stored = await SecureStore.getItemAsync(keyName(person.wallet));
-  if (!stored || signal.aborted || tx.feePayer?.toBase58() !== profile.recorder) throw Error('Session ended.');
+  if (!stored || signal.aborted) throw Error('Session ended.');
+  const tx = request.action === 'move'
+    ? actionTx(seat.id, person.key, f.moveHash, request.tick, request.sequence, request.move, request.order, request.timing)
+    : actionTx(seat.id, person.key, f.moveHash, 0, 0, 'forfeit');
+  if (tx.feePayer?.toBase58() !== profile.recorder) throw Error('Session ended.');
   const seed = base64.decode(stored);
   try {
     const bytes = tx.serializeMessage();

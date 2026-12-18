@@ -32,7 +32,10 @@ const u64 = (value: bigint) => {
 const ix = (name: string, keys: TransactionInstruction['keys'], ...args: Uint8Array[]) =>
   new TransactionInstruction({ programId, keys, data: Buffer.concat([tag('global:' + name), ...args]) });
 
-export function accounts(id: string) {
+// Cache only public, deterministic round addresses. A bounded cache is also used
+// by the shared Worker, where both opponents and the price clock use the same PDAs.
+const addresses = new Map<string, ReturnType<typeof deriveAccounts>>();
+function deriveAccounts(id: string) {
   const round = Buffer.from(id.replaceAll('-', ''), 'hex');
   if (round.length !== 16) throw new Error('Invalid round.');
   const board = pda(programId, text('round-v2'), round);
@@ -40,6 +43,15 @@ export function accounts(id: string) {
   const pot = pda(programId, text('pot-v2'), round);
   const acl = pda(permission, text('permission:'), board.toBytes());
   return { board, stake, pot, acl, round };
+}
+
+export function accounts(id: string) {
+  const known = addresses.get(id);
+  if (known) return known;
+  const derived = deriveAccounts(id);
+  if (addresses.size >= 32) addresses.delete(addresses.keys().next().value!);
+  addresses.set(id, derived);
+  return derived;
 }
 
 export function fundingTx(id: string, amount: string, q: Quote) {
@@ -68,11 +80,14 @@ export function fundingTx(id: string, amount: string, q: Quote) {
 
 export function actionTx(
   id: string, key: string, blockhash: string, tick: number, sequence: number, move: Move | 'forfeit',
-  order?: PaperOrder,
+  order?: PaperOrder, timing?: 'next',
 ) {
   const { board, acl } = accounts(id);
   const action = { long: 1, short: 2, close: 3, reverse: 4, forfeit: 5 }[move];
-  const data = move === 'forfeit' ? [0, 0, action] : [tick, sequence, action];
+  if (timing && (move === 'forfeit' || ((move === 'long' || move === 'short') && !order))) {
+    throw Error('Invalid next-mark instruction.');
+  }
+  const data = move === 'forfeit' ? [0, 0, action] : [tick, sequence, timing === 'next' ? action + 16 : action];
   const keys = [sign(recorder), sign(new PublicKey(key), false), write(board), read(acl)];
   if (order && (!isPaperOrder(order) || (move !== 'long' && move !== 'short'))) throw Error('Invalid paper order.');
   return new Transaction({ feePayer: recorder, recentBlockhash: blockhash }).add(order

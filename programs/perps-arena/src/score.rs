@@ -8,7 +8,7 @@ pub const BOARD: &[u8] = b"round-v2";
 pub const OPEN: u64 = 1_000_000_000;
 pub const VOID: u8 = 4;
 pub const START_LIMIT: i64 = 30;
-const SETUP_SECONDS: i64 = 15;
+const SETUP_SECONDS: i64 = 30;
 pub const PROOF_LIMIT: i64 = 180;
 // Missing seconds have no price. Only a new live observation can fill an order.
 const MAX_SKIP: u8 = 6;
@@ -145,8 +145,13 @@ impl Board {
         }
         let position = &mut self.players[index];
         let window = self.starts + i64::from(tick);
-        require!(self.count > 0 && tick >= self.count - 1 && tick < 29 &&
-            now >= self.starts && now >= window - 2 && now <= window &&
+        // Bit 4 signs next-mark execution. For these orders the signed tick is the
+        // deadline for admission, not an extra mark to skip after admission.
+        let next_mark = (17..=20).contains(&action);
+        let action = if next_mark { action - 16 } else { action };
+        let earliest = window - if next_mark { 1 } else { 2 };
+        require!((self.count > 0 || next_mark) && tick >= self.count.saturating_sub(1) && tick < 29 &&
+            now >= self.starts && now >= earliest && now <= window &&
             position.pending == 0 && seq == position.sequence && position.equity > 0, ArenaError::Stale);
         require!(match action {
             1 | 2 => position.side == 0 && position.entries < 3,
@@ -164,7 +169,7 @@ impl Board {
         } else {
             require!(order.is_none(), ArenaError::Conflict);
         }
-        risk.after = tick;
+        risk.after = if next_mark { (now - self.starts) as u8 } else { tick };
         position.sequence += 1;
         position.pending = action;
         Ok(())
