@@ -14,7 +14,7 @@ import { colors, interfaceType, light, radii, spacing, typography } from '@/them
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { FaceOffArt, RoomArt, arenaFace, arenaTier, arenaTone } from './ArenaArt';
 import { CodeDisplay } from './CodeBoxes';
-import { StakeApproval } from './StakeApproval';
+import { StakeApproval, StakeButton } from './StakeApproval';
 
 type Paired = Extract<ArenaSeat, { phase: 'paired' }>;
 /** The cover's least height: the large face-off and its tag row with room around them. */
@@ -121,10 +121,11 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
       ['Prize', `${arenaPot(seat.stake)} ${unit}`],
     ];
     body = seat.funding
-      ? <StakeApproval seat={seat} now={now} busy={busy} onAction={onAction} />
+      ? <StakeApproval now={now} seat={seat} unit={unit} />
       : <Text accessibilityLiveRegion="polite" style={styles.note}>{agreement(seat)}</Text>;
     actions = (
       <>
+        <StakeButton busy={busy} now={now} onAction={onAction} seat={seat} unit={unit} />
         {!seat.funding && !seat.agreed && (
           <ChunkyButton
             accessibilityHint="Start a paper match once both players agree. No funds move."
@@ -140,7 +141,7 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
               size="compact" style={styles.half} variant="grey" />
             {leave('Leave', true)}
           </View>
-        ) : leave('Leave match')}
+        ) : leave('Leave match', false, 'red')}
       </>
     );
   }
