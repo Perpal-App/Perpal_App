@@ -110,7 +110,6 @@ export function LiveMatch(props: Props) {
         : side && entry ? moves[side] + ' from ' + dollars(entry) : 'Flat';
   return (
     <View style={styles.card}>
-      {seat.funding?.issue && <Text accessibilityRole="alert" style={styles.error}>{seat.funding.issue}</Text>}
       {result ? <Result {...props} /> : seat.funding &&
         (seat.funding.phase === 'broadcast' || seat.funding.phase === 'delegating') ? (
         <>
@@ -183,5 +182,4 @@ const styles = StyleSheet.create({
   timer: { ...interfaceType.figureLead, color: light.link },
   value: { ...interfaceType.figureLead, color: light.text },
   note: { ...typography.bodyCompact, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
-  error: { ...typography.bodyCompact, color: colors.negative },
 });

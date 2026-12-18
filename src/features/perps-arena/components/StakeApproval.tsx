@@ -3,9 +3,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { DetailRows, type DetailRow } from '@/features/portfolio/fields';
 import type { ArenaSeat } from '@/integrations/perps-arena/protocol';
-import { decimal, FEE_CAP, FUNDING_FEE, SETTLEMENT_FEE } from '@/integrations/perps-arena/funds';
-import { dp, textCap } from '@/theme/density';
-import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
+import { decimal, FEE_CAP } from '@/integrations/perps-arena/funds';
+import { textCap } from '@/theme/density';
+import { colors, interfaceType, radii, spacing } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
 
@@ -23,7 +23,7 @@ function quoteSeconds(seat: Paired, now: number): number | null {
 /**
  * The review before staking on devnet, laid out like every review before money moves (`WithdrawReviewStep`):
  * one row per fact on the field grey, a clear label left and its value right, the quote's countdown as the
- * emphasised last row, then where the signatures stand on a chip and one line of what to keep in mind. Every
+ * emphasised last row, and once you have signed one line saying the opponent is next. Problems are toasts. Every
  * figure is the server's quote and the funding constants (`funds.ts`); while the quote is prepared the rows
  * hold their place with placeholders. The action is the card's own button (`StakeButton`).
  */
@@ -32,32 +32,21 @@ export function StakeApproval({ seat, now, unit }: { readonly seat: Paired; read
   if (!f) return null;
   const q = f.phase === 'review' ? f.quote : null;
   const seconds = quoteSeconds(seat, now);
-  const other = q ? q.pair[q.index === 0 ? 1 : 0].wallet : null;
+  // Only what decides the signature: the most you can lose, the SOL you may have to hold for fees (your
+  // reserve under the quote; unused SOL comes back), and how long the quote lasts. Stake and prize are the tiles above.
   const rows: DetailRow[] = [
-    other === null
-      ? { label: 'Opponent', value: null }
-      : { label: 'Opponent', value: `${other.slice(0, 4)}…${other.slice(-4)}`, copy: other },
-    { label: 'Most you can lose', value: `${seat.stake} ${unit} + network costs` },
-    { label: 'Funding fee', value: q ? (q.index === 0 ? 'You advance it' : 'Opponent advances it') : null },
-    { label: 'SOL reserve', value: q ? `Up to ${decimal(String(q.index === 0 ? FEE_CAP : FEE_CAP / 2), 9)} SOL` : null },
-    { label: 'Base fees', value: `${decimal(String((FUNDING_FEE + SETTLEMENT_FEE) / 2), 9)} SOL + rollup` },
-    { label: 'Tie, void or no result', value: 'Stake returned' },
+    { label: 'Most you can lose', value: `${seat.stake} ${unit}` },
+    { label: 'Fees', value: q ? `Up to ${decimal(String(q.index === 0 ? FEE_CAP : FEE_CAP / 2), 9)} SOL` : null },
     { label: 'Quote expires', value: seconds === null ? null : `${seconds} s`, emphasis: true },
   ];
-  const status = seat.agreed ? 'You signed · waiting for opponent'
-    : seat.opponentAgreed ? 'Opponent signed · your turn' : 'Both players sign to start';
   return (
     <View style={styles.stack}>
       <View style={styles.panel}><DetailRows rows={rows} /></View>
-      <View style={styles.statusRow}>
-        <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1}
-          style={[styles.status, seat.opponentAgreed && !seat.agreed && styles.statusTurn]}>
-          {status}
+      {seat.agreed ? (
+        <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={textCap(1.2)} style={styles.note}>
+          Waiting for your opponent to sign.
         </Text>
-      </View>
-      {f.issue ? <Text accessibilityLiveRegion="polite" style={styles.note}>{f.issue}</Text> : (
-        <Text style={styles.note}>One signature locks both stakes. Unused SOL and refunds return after settlement.</Text>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -88,14 +77,5 @@ const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
   // The field grey on the white card (white boxes and rows stand off it), 16 corners (24 less 8), 12 in.
   panel: { padding: spacing.sm, backgroundColor: colors.surfaceElevated, borderRadius: radii.md, borderCurve: 'continuous' },
-  statusRow: { flexDirection: 'row', justifyContent: 'center' },
-  // Where the signatures stand, on a white key with a hairline (neutral ink 16.9:1); your turn takes the violet
-  // key (ink 6.4:1 on its fill) so it is the one thing to act on.
-  status: {
-    ...typography.bannerChip, flexShrink: 1, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: dp(4),
-    borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: light.separator,
-    backgroundColor: light.sheet, color: light.text,
-  },
-  statusTurn: { backgroundColor: light.filterKey.violet.fill, borderColor: light.filterKey.violet.lip, color: light.filterKey.violet.ink },
   note: { ...interfaceType.caption, color: colors.textSecondary, textAlign: 'center' },
 });

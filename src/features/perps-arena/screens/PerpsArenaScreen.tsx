@@ -16,6 +16,7 @@ import { LiveMatch } from '../components/LiveMatch';
 import { MatchPicker } from '../components/MatchPicker';
 import { Reservation } from '../components/Reservation';
 import { RoomForm, type RoomTask } from '../components/RoomForm';
+import { arenaIssueToast } from '@/integrations/perps-arena/client';
 import { arenaUnit } from '../arenaUnit';
 import { useArenaLobby, type ArenaAction } from '../hooks/useArenaLobby';
 
@@ -80,6 +81,19 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     toasted.current = notice;
     showAppToast({ outcome: offline ? 'info' : 'error', message: notice });
   }, [notice, offline]);
+  // The seat's funding issue (a delayed connection, a missed move, an expired quote) is a toast too, once per
+  // issue, never a line in the card; the server keeps retrying behind it.
+  const issue = seat?.funding?.issue ?? null;
+  const toastedIssue = useRef<string | null>(null);
+  useEffect(() => {
+    if (issue === null) {
+      toastedIssue.current = null;
+      return;
+    }
+    if (issue === toastedIssue.current) return;
+    toastedIssue.current = issue;
+    showAppToast(arenaIssueToast(issue));
+  }, [issue]);
   const edit = (next: RoomTask) => {
     setTask(next);
     setOpen(true);

@@ -35,6 +35,17 @@ export async function requestArena(
   return lobby;
 }
 
+/**
+ * A seat's funding issue (the server's own sentence, `arenaDriver.ts` and `arenaPayout.ts`) as one toast line,
+ * with whether it is only progress (the server is already retrying) rather than a failure.
+ */
+export function arenaIssueToast(issue: string): { readonly message: string; readonly outcome: 'info' | 'error' } {
+  if (issue.startsWith('Connection')) return { message: 'Connection delayed. Retrying.', outcome: 'info' };
+  if (issue.startsWith('The move missed')) return { message: 'Move missed its tick.', outcome: 'error' };
+  if (issue.startsWith('The stake agreement expired')) return { message: 'Stake quote expired.', outcome: 'info' };
+  return { message: 'Arena hit a snag. Retrying.', outcome: 'info' };
+}
+
 /** Why an Arena request failed, as one toast line (at most `TOAST_MESSAGE_LIMIT`, 30 characters). */
 export function arenaToast(error: unknown): string {
   if (error instanceof GatewayError) {
