@@ -14,7 +14,7 @@ import { usePushLanded } from '@/navigation/usePushLanded';
 import { captureInAppNotificationScope } from '@/storage/inAppNotifications';
 import { notifyArena, notifyArenaEnded } from './arenaActivity';
 import { MoveTiming } from './moveTiming';
-import { sampleClock, type ClockSample } from '../roundClock';
+import { roundPollDelay, sampleClock, type ClockSample } from '../roundClock';
 
 export type ArenaAction = Exclude<ArenaRequest, { action: 'status' } | { action: 'renew' | 'leave' }>
   | { action: 'leave'; id: string };
@@ -34,8 +34,8 @@ function interval(lobby: ArenaLobby) {
   if (seat?.phase === 'game') {
     if (seat.funding) {
       if (seat.funding.phase === 'paid' && !seat.funding.reviewed) return 5_000;
-      if (seat.game.startsAt && seat.game.startsAt - lobby.now > 4_000) return 1_000;
-      return seat.funding.phase === 'playing' ? 500 : 800;
+      return seat.funding.phase === 'playing'
+        ? roundPollDelay(seat.game.startsAt, lobby.now, 0, !!seat.game.atStart) : 800;
     }
     return seat.game.result && seat.game.result.until <= lobby.now && seat.record !== 'pending' ? 10_000 : 600;
   }
@@ -145,8 +145,10 @@ export function useArenaLobby(session: TradingSession) {
           previous?.id === lobby.seat?.id;
         return { lobby, sample, busy: false, offline: false, notice: keep ? prev.notice : null };
       });
-      delay = lobby.seat?.funding?.phase === 'playing'
-        ? Math.max(100, interval(lobby) - (sample.received - sent)) : interval(lobby);
+      const next = lobby.seat;
+      delay = next?.phase === 'game' && next.funding?.phase === 'playing'
+        ? roundPollDelay(next.game.startsAt, sample.now, sample.received - sent, !!next.game.atStart)
+        : interval(lobby);
       return true;
     } catch (cause) {
       if (signal.aborted) return false;
@@ -188,6 +190,9 @@ export function useArenaLobby(session: TradingSession) {
       const live = !!latest.current?.seat?.funding || latest.current?.seat?.phase === 'game';
       retries.current = Math.min(6, retries.current + 1);
       delay = Math.min(live ? 5_000 : 30_000, (live ? 350 : 1_000) * 2 ** retries.current) + Math.random() * 250;
+      if (cause instanceof GatewayError && cause.status === 429) {
+        delay = Math.max(delay, cause.retryAfterMs ?? 2_000);
+      }
       setView(prev => ({
         ...prev, submitting: undefined, busy: false, offline: true,
         notice: userAction || retries.current >= 2 ? arenaToast(cause) : null,

@@ -20,7 +20,7 @@ export async function requestArena(
     signer, signal, cluster: config.value.cluster, operation: ARENA_OPERATION,
     url: new URL(ARENA_PATH, config.value.api.origin).toString(),
     ...(key === null ? {} : { idempotencyKey: key }),
-    timeoutMs: action.action === 'move' || action.action === 'status' ? 2_000 : 5_000,
+    timeoutMs: action.action === 'move' || action.action === 'status' || action.action === 'setup' ? 2_000 : 5_000,
   });
 
   const data = await request().catch((cause: unknown) => {
@@ -42,6 +42,7 @@ export async function requestArena(
 export function arenaIssueToast(issue: string): { readonly message: string; readonly outcome: 'info' | 'error' } {
   if (issue.startsWith('Connection')) return { message: 'Connection delayed. Retrying.', outcome: 'info' };
   if (issue.startsWith('The move missed')) return { message: 'Move missed its tick.', outcome: 'error' };
+  if (issue.startsWith('The side missed')) return { message: 'Side missed the start.', outcome: 'error' };
   if (issue.startsWith('The stake agreement expired')) return { message: 'Refreshing stake…', outcome: 'info' };
   return { message: 'Arena hit a snag. Retrying.', outcome: 'info' };
 }
@@ -61,6 +62,8 @@ export function arenaToast(error: unknown): string {
       case 'arena_changed': return 'The stake changed.';
       case 'arena_network_changed': return 'Arena switched networks.';
       case 'arena_move_rejected': return 'Move missed its tick.';
+      case 'arena_setup_locked': return 'Setup locked. Check terms.';
+      case 'arena_side_missed': return 'Side not locked. Check round.';
       case 'arena_round_changed': return 'The round changed.';
       case 'arena_recording_busy': return 'MagicBlock is catching up.';
       case 'arena_expired': return 'Your reservation ended.';

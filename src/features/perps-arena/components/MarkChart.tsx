@@ -1,4 +1,4 @@
-import { memo, useDeferredValue } from 'react';
+import { memo, useDeferredValue, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { formatPerpPrice } from '@/domain/money/amount';
@@ -11,7 +11,7 @@ import { arenaCandles, chartCandle } from '../markSeries';
 const ticks: never[] = [];
 const fixed = () => undefined;
 
-type Props = { game: GameView; countdown: number; live: boolean; waiting: string };
+type Props = { game: GameView; countdown: number; live: boolean; waiting: string; children?: ReactNode };
 
 function sameBars(a: LiveCandle[] | undefined, b: LiveCandle[] | undefined) {
   if (a === b && a?.length) return true;
@@ -47,22 +47,22 @@ const Candles = memo(function Candles({ game, live }: Pick<Props, 'game' | 'live
   );
 }, (a, b) => a.live === b.live && a.game.market === b.game.market && sameBars(a.game.candles, b.game.candles));
 
-export const MarkChart = memo(function MarkChart({ game, countdown, live, waiting }: Props) {
+export const MarkChart = memo(function MarkChart({ game, countdown, live, waiting, children }: Props) {
   // Candle layout may yield to gestures. The clock, score and order gate never do.
   const deferred = useDeferredValue(game);
   const ready = !!(game.candles?.length || game.prices.length);
   const chart = deferred.candles?.length || deferred.prices.length ? deferred : game;
   const finalCount = countdown > 0 && countdown <= 3;
-  const hidden = finalCount || game.startsAt === null;
+  const hidden = !!children || finalCount || game.startsAt === null;
   return (
     <View style={styles.plot}>
       {ready && (
         <View accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={hidden ? 'none' : 'auto'} style={hidden && styles.hidden}>
+          pointerEvents={hidden ? 'none' : 'auto'} style={[hidden && styles.hidden, !!children && StyleSheet.absoluteFill]}>
           <Candles game={chart} live={live} />
         </View>
       )}
-      {(hidden || !ready) && (
+      {children ?? ((hidden || !ready) && (
         <View style={styles.overlay} accessibilityLiveRegion="polite">
           {finalCount ? (
             <Text style={styles.digit}>{countdown}</Text>
@@ -73,10 +73,10 @@ export const MarkChart = memo(function MarkChart({ game, countdown, live, waitin
             </>
           ) : <Text style={styles.note}>{waiting}</Text>}
         </View>
-      )}
+      ))}
     </View>
   );
-}, (a, b) => a.live === b.live && a.countdown === b.countdown && a.waiting === b.waiting &&
+}, (a, b) => a.children === b.children && a.live === b.live && a.countdown === b.countdown && a.waiting === b.waiting &&
   a.game.startsAt === b.game.startsAt && a.game.market === b.game.market &&
   (a.game === b.game || sameBars(a.game.candles, b.game.candles)));
 

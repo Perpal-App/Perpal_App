@@ -200,7 +200,7 @@ export function readStake(id: string, account: BinaryAccount, quote: Quote, amou
 
 export type Score = {
   start: number; ended: number; outcome: number; reason: number; slot: number; prices: string[];
-  players: Pick<GameView, 'side' | 'equity' | 'entry' | 'entries' | 'sequence' | 'pending' | 'exposure'>[];
+  players: Pick<GameView, 'side' | 'equity' | 'entry' | 'entries' | 'sequence' | 'pending' | 'exposure' | 'atStart'>[];
 };
 
 export function readBoard(id: string, account: BinaryAccount, quote: Quote, funded: number): Score {
@@ -217,6 +217,8 @@ export function readBoard(id: string, account: BinaryAccount, quote: Quote, fund
     outcome: bytes[457]!, reason: bytes[458]!,
     prices: Array.from({ length: bytes[456]! }, (_, i) => String(v.getBigUint64(152 + 8 * i, true))),
     players: [400, 428].map((offset, i) => ({
+      // A reserved boundary (u8::MAX) means PER has accepted a pre-round entry.
+      ...(bytes[469 + 10 * i] === 255 && bytes[offset + 27] ? { atStart: true } : {}),
       ...(bytes.length === 480 && bytes[offset + 24] ? {
         exposure: { margin: String(v.getBigUint64(460 + 10 * i, true)), leverage: bytes[468 + 10 * i]! },
       } : {}),

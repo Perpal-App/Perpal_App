@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { chartCandle, signedPnl } from '../../../src/features/perps-arena/markSeries';
-import { projectedTime, roundClock, sampleClock } from '../../../src/features/perps-arena/roundClock';
+import { projectedTime, roundClock, roundPollDelay, sampleClock } from '../../../src/features/perps-arena/roundClock';
 import { buildChartSeries } from '../../../src/features/trade/components/chart/chartSeries';
 import { nextMarkWindow, paperPnl } from '../../../src/integrations/perps-arena/game';
 import { recordCandle, type CandleTape } from '../../../workers/gateway/src/arenaCandles';
@@ -12,6 +12,18 @@ const order = { margin: '150000001', leverage: 10 };
 const open = { action: 'move', id, sequence: 0, tick: 2, move: 'long', order };
 
 describe('Perps Arena order ticket', () => {
+  it('requires explicit terms on a private pick and rejects malformed deadlines', () => {
+    const setup = { action: 'setup', id, revision: 1, order };
+    expect(parseArenaRequest(setup)).toEqual(setup);
+    expect(parseArenaRequest({ ...setup, revision: -1 })).toBeNull();
+    const pick = { ...open, timing: 'start', tick: 0 };
+    expect(parseArenaRequest(pick)).toEqual(pick);
+    for (const change of [{ move: 'close' }, { timing: 'now' }, { sequence: 1 }, { tick: 1 },
+      { extra: true }, { order: undefined }]) {
+      expect(parseArenaRequest({ ...pick, ...change })).toBeNull();
+    }
+  });
+
   it('accepts next-mark requests only with the exact fields for their side', () => {
     const req = { ...open, timing: 'next' };
     expect(parseArenaRequest(req)).toEqual(req);
@@ -77,6 +89,26 @@ describe('Perps Arena order ticket', () => {
 });
 
 describe('Arena clock and scores', () => {
+  it('aligns a single poll to zero and leaves headroom for actions under the per-minute limit', () => {
+    expect(roundPollDelay(30_000, 29_950, 200, true)).toBe(150);
+    expect(roundPollDelay(30_000, 29_950, 200, false)).toBe(300);
+    let polls = 0;
+    for (let now = 0; now < 60_000;) {
+      now += roundPollDelay(30_000, now, 200, now >= 25_000 && now < 30_000) + 200;
+      polls++;
+    }
+    expect(polls).toBeLessThan(100);
+  });
+
+  it('locks setup after 25 seconds and switches from side choice to live exactly at zero', () => {
+    expect(roundClock(null, 0).phase).toBe('waiting');
+    expect(roundClock(40_000, 10_000)).toMatchObject({ clock: 'Setup · 25s', phase: 'setup' });
+    expect(roundClock(40_000, 34_999).phase).toBe('setup');
+    expect(roundClock(40_000, 35_000)).toMatchObject({ setup: 5, phase: 'side' });
+    expect(roundClock(40_000, 39_999)).toMatchObject({ setup: 1, phase: 'side' });
+    expect(roundClock(40_000, 40_000)).toMatchObject({ seconds: 30, phase: 'live' });
+  });
+
   it('keeps the setup separate and starts immediately at the common deadline', () => {
     const start = 40_000;
     expect(roundClock(start, 10_000).setup).toBe(30);

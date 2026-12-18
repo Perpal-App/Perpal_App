@@ -27,7 +27,8 @@ type Props = Settings & {
   submitting: Move | undefined;
   locked: boolean;
   ended: boolean;
-  countdown: boolean;
+  canEdit: boolean;
+  preparing: boolean;
   onEdit: (field: Editor) => void;
   onMove: (move: Move) => void;
 };
@@ -48,15 +49,18 @@ function Field({ name, value, onEdit }: { name: string; value: string; onEdit: (
   );
 }
 
-export function ArenaTicket({ game, order, locked, ended, countdown, submitting, onEdit, onMove }: Props) {
+export function ArenaTicket({ game, order, locked, ended, canEdit, preparing, submitting, onEdit, onMove }: Props) {
   const { equity, pending, side, entry, entries, exposure } = game;
   const left = ENTRY_LIMIT - entries;
-  const editable = !side && !pending && !submitting && !ended && !countdown && left > 0 && equity !== '0';
+  const editable = canEdit && !side && !pending && !submitting && !ended && left > 0 && equity !== '0';
   const risk = side && exposure ? exposure : order;
   const size = BigInt(risk.margin) * BigInt(risk.leverage);
   const over = !side && BigInt(order.margin) > BigInt(equity);
   const blocked = locked || ended || !!pending || equity === '0';
-  const status = submitting ? 'Sending ' + submitting + '…'
+  const status = preparing && !canEdit && game.startsAt ? 'Checking setup…'
+    : preparing ? 'Choose Long or Short in the last 5s.'
+    : submitting ? 'Sending ' + submitting + '…'
+    : pending && game.atStart ? 'Opening ' + pending + ' · First BTC mark'
     : pending ? 'Queued ' + pending + ' · Next mark'
     : ended ? 'Waiting for the final mark'
     : equity === '0' ? 'Paper balance exhausted'
@@ -77,7 +81,7 @@ export function ArenaTicket({ game, order, locked, ended, countdown, submitting,
         <Text style={styles.note}>Size {dollars(String(size))}</Text>
         <Text accessibilityLiveRegion="polite" style={[styles.note, over && styles.error]}>{status}</Text>
       </View>
-      <View style={styles.row}>
+      {!preparing && <View style={styles.row}>
         <ChunkyButton
           releaseOnUI label={side ? 'Close' : 'Long'} variant={side ? 'primary' : 'green'} style={styles.half}
           interactionLocked={!!submitting || !!pending}
@@ -92,7 +96,7 @@ export function ArenaTicket({ game, order, locked, ended, countdown, submitting,
             : 'Open a short using the selected paper margin and leverage.'}
           onPress={() => onMove(side ? 'reverse' : 'short')}
         />
-      </View>
+      </View>}
     </View>
   );
 }
@@ -115,14 +119,12 @@ export const OrderEditor = memo(function OrderEditor({ equity, order, field, vis
   const over = margin > BigInt(equity);
   const amount = field === 'margin';
   const title = amount ? 'Paper margin' : 'Leverage';
-  // Keep a valid draft when the start signal takes the screen. Never submit a trade here.
+  // Never substitute an unsaved draft for the terms confirmed by the server.
   useEffect(() => {
     if (!visible || !countdown) return;
-    if (amount && (margin === 0n || over)) {
-      onClose();
-      showAppToast({ outcome: 'info', message: 'Previous margin kept.' });
-    } else onSave({ margin: String(margin), leverage });
-  }, [amount, countdown, leverage, margin, onClose, onSave, over, visible]);
+    onClose();
+    showAppToast({ outcome: 'info', message: 'Last saved setup kept.' });
+  }, [countdown, onClose, visible]);
   return (
     <ActionCard visible={visible && !countdown} accessibilityLabel={title} onClose={onClose}>
       <View style={styles.editor}>

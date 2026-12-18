@@ -5,7 +5,7 @@ import { base58, base64 } from '@scure/base';
 import type { Transaction } from '@solana/web3.js';
 
 import { actionTx } from '../../../src/integrations/perps-arena/instructions';
-import { ArenaDeals, type Deal } from '../../../workers/gateway/src/arenaDeals';
+import { ArenaDeals, game, type Deal } from '../../../workers/gateway/src/arenaDeals';
 import { ArenaDriver } from '../../../workers/gateway/src/arenaDriver';
 import type { ArenaChain } from '../../../workers/gateway/src/arenaChain';
 import type { Room } from '../../../workers/gateway/src/arenaBook';
@@ -41,10 +41,54 @@ function fixture() {
     const proof = { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), seed)) };
     return deals.change({ id } as Room, state, index, request, at, proof);
   };
-  return { state, deals, now, play };
+  return { state, deals, now, play, players, blockhash };
 }
 
 describe('Arena input latency', () => {
+  it('freezes setup at five seconds and binds a private pick to the saved margin, side and start', () => {
+    const { state, deals, now, players, blockhash } = fixture();
+    const { id } = state;
+    const room = { id } as Room;
+    const order = { margin: '123456789', leverage: 11 };
+    const save = { action: 'setup', id, revision: 0, order } as const;
+    const pick = { action: 'move', id, move: 'short', sequence: 0, tick: 0, timing: 'start', order } as const;
+    const proof = (timing: 'next' | 'start') => {
+      const tx = actionTx(id, players[0].key, blockhash, 0, 0, 'short', order, timing);
+      return { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), players[0].seed)) };
+    };
+    state.chartAt = now - 5_000;
+    expect(deals.change(room, state, 0, save, now - 5_001)).toBeNull();
+    expect(deals.change(room, state, 0, save, now - 5_001)).toBe('arena_setup_locked');
+    expect(deals.change(room, state, 0, { ...save, revision: 1 }, now - 5_000)).toBe('arena_setup_locked');
+    expect(deals.change(room, state, 0, pick, now - 5_001, proof('start'))).toBe('arena_side_missed');
+    expect(deals.change(room, state, 0, pick, now - 5_000, proof('next'))).toBe('arena_move_rejected');
+    const mismatch = { ...pick, order: { ...order, leverage: 10 } };
+    expect(deals.change(room, state, 0, mismatch, now - 4_000, proof('start'))).toBe('arena_side_missed');
+    expect(deals.change(room, state, 0, pick, now - 1, proof('start'))).toBe('arena_side_missed');
+    state.chartAt = now - 1_000;
+    expect(deals.change(room, state, 0, pick, now, proof('start'))).toBe('arena_side_missed');
+    expect(deals.change(room, state, 0, pick, now - 900, proof('start'))).toBeNull();
+    expect(game(state, 0)).toMatchObject({ atStart: true, pending: 'short', side: null, setup: { order } });
+    expect(game(state, 1)).toMatchObject({ pending: null, sequence: 0 });
+    expect(JSON.stringify(game(state, 1))).not.toContain(order.margin);
+    expect(deals.change(room, state, 0, pick, now - 800, proof('start'))).toBe('arena_move_rejected');
+  });
+
+  it('sends the first available mark before reading the board when an opening is locked', async () => {
+    const { state, deals, now } = fixture();
+    state.score!.players[0] = { ...state.score!.players[0]!, pending: 'long', sequence: 1, atStart: true };
+    state.marks = [{ at: now, price: '100000000', slot: 2 }];
+    const calls: string[] = [];
+    const chain = {
+      tx: () => ({}),
+      send: async () => { calls.push('tick'); },
+      latest: async () => ({ blockhash: state.blockhash }),
+      read: async () => { calls.push('read'); return { value: [null] }; },
+    } as unknown as ArenaChain;
+    await new ArenaDriver(deals, chain).run(state);
+    expect(calls).toEqual(['tick', 'read']);
+  });
+
   it('accepts a signed opening before the first score only on a fresh feed, once, at the start', () => {
     const { play, state, now } = fixture();
     expect(play(0, now - 1)).toBe('arena_move_rejected');

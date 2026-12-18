@@ -1,5 +1,6 @@
 export const ROUND_SECONDS = 30;
 export const SETUP_SECONDS = 30;
+export const SIDE_SECONDS = 5;
 export const ARENA_MARKET = 'BTC';
 export type ArenaMarket = typeof ARENA_MARKET | 'SOL';
 export const ENTRY_LIMIT = 3;
@@ -26,6 +27,18 @@ export function nextMarkWindow(start: number | null, lastTick: number, now: numb
 }
 export type Move = 'long' | 'short' | 'reverse' | 'close';
 export type PaperOrder = { margin: string; leverage: number };
+export type Setup = { revision: number; order: PaperOrder };
+export const INITIAL_SETUP: Setup = { revision: 0, order: { margin: '250000000', leverage: 5 } };
+
+export function openingPhase(start: number | null, now: number) {
+  if (start === null || now < start - SETUP_SECONDS * 1_000) return 'waiting';
+  if (now < start - SIDE_SECONDS * 1_000) return 'setup';
+  return now < start ? 'side' : 'live';
+}
+
+export function sameOrder(a: PaperOrder, b: PaperOrder) {
+  return a.margin === b.margin && a.leverage === b.leverage;
+}
 export type MarkRange = { low: string; high: string };
 export type LiveCandle = MarkRange & { timeMs: number; open: string; close: string };
 
@@ -49,11 +62,15 @@ export function isPaperOrder(value: unknown): value is PaperOrder {
 }
 
 export type RoundRequest =
-  | { action: 'move'; id: string; move: Move; sequence: number; tick: number; order?: PaperOrder; timing?: 'next' }
+  | { action: 'setup'; id: string; revision: number; order: PaperOrder }
+  | { action: 'move'; id: string; move: Move; sequence: number; tick: number; order?: PaperOrder; timing?: 'next' | 'start' }
   | { action: 'forfeit' | 'rematch' | 'finish'; id: string };
 
 export type GameView = {
   startsAt: number | null;
+  /** Only the caller's terms and preselected side are exposed. */
+  setup?: Setup;
+  atStart?: boolean;
   market?: ArenaMarket;
   /** Both public scores use the same board revision. No opponent order details. */
   opponentPnl?: string;
@@ -100,6 +117,10 @@ function price(value: unknown): value is string {
 export function isGameView(value: unknown): value is GameView {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const game = value as Partial<GameView>;
+  if (game.setup !== undefined && (!game.setup || !integer(game.setup.revision) ||
+      !isPaperOrder(game.setup.order) || BigInt(game.setup.order.margin) > BigInt(OPENING_EQUITY))) return false;
+  if (game.atStart !== undefined && (game.atStart !== true || !game.setup || game.side !== null ||
+      (game.pending !== 'long' && game.pending !== 'short') || game.entries !== 0)) return false;
   const { prices, startsAt, side, entry, entries, sequence, equity, pending, result } = game;
   const ticks = game.ticks;
   if (game.market !== undefined && game.market !== ARENA_MARKET && game.market !== 'SOL') return false;

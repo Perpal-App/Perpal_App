@@ -33,6 +33,50 @@ fn setup_is_outside_the_btc_scoring_clock() {
 }
 
 #[test]
+fn sides_are_private_orders_locked_before_zero_and_filled_together() {
+    let mut b = board();
+    let [a, other] = b.keys;
+    let terms = Some((100_000_000, 5));
+    assert!(b.queue(a, 0, 0, 33, terms, 94).is_err());
+    assert!(b.queue(a, 0, 0, 33, None, 95).is_err());
+    assert!(b.queue(a, 0, 0, 33, Some((OPEN + 1, 5)), 95).is_err());
+    assert!(b.queue(a, 1, 0, 33, terms, 95).is_err());
+    b.queue(a, 0, 0, 33, terms, 95).unwrap();
+    assert!(b.queue(a, 0, 0, 34, terms, 96).is_err());
+    assert!(b.queue(a, 0, 1, 34, terms, 96).is_err());
+    b.queue(other, 0, 0, 34, Some((OPEN, 3)), 99).unwrap();
+    assert_eq!(b.players[0].side, 0);
+    assert_eq!(b.players[1].entries, 0);
+    assert!(b.apply_mark(0, 1, 99, 99, 100).is_err());
+    mark(&mut b, 0, 100);
+    for p in &b.players {
+        assert_eq!((p.entry, p.equity, p.entries, p.sequence, p.pending), (100, OPEN, 1, 1, 0));
+    }
+    assert_eq!((b.players[0].side, b.players[1].side), (1, 2));
+    mark(&mut b, 1, 101);
+    assert_eq!(b.players[0].equity, OPEN + 5_000_000);
+    assert_eq!(b.players[1].equity, OPEN - 30_000_000);
+    b.queue(a, 2, 1, 19, None, 101).unwrap();
+    mark(&mut b, 2, 102);
+    assert_eq!(b.players[0].side, 0);
+}
+
+#[test]
+fn an_absent_side_stays_flat_and_missed_marks_are_never_invented() {
+    let mut b = board();
+    let terms = Some((OPEN, 2));
+    b.queue(b.keys[0], 0, 0, 34, terms, 98).unwrap();
+    assert!(b.queue(b.keys[1], 0, 0, 33, terms, 100).is_err());
+    mark(&mut b, 2, 103);
+    assert_eq!(b.prices[0], 0);
+    assert_eq!(b.players[0].entry, 103);
+    assert_eq!(b.players[1].side, 0);
+    b.queue(b.keys[1], 3, 0, 17, terms, 102).unwrap();
+    mark(&mut b, 3, 104);
+    assert_eq!(b.players[1].entry, 104);
+}
+
+#[test]
 fn next_mark_is_signed_and_never_fills_on_an_earlier_observation() {
     let mut b = board();
     let key = b.keys[0];

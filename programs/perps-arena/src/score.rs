@@ -9,6 +9,10 @@ pub const OPEN: u64 = 1_000_000_000;
 pub const VOID: u8 = 4;
 pub const START_LIMIT: i64 = 30;
 const SETUP_SECONDS: i64 = 30;
+const SIDE_SECONDS: i64 = 5;
+// No live tick precedes zero. Reserve this otherwise invalid boundary for
+// a signed entry accepted before the round on an unpriced board.
+const FIRST_MARK: u8 = u8::MAX;
 pub const PROOF_LIMIT: i64 = 180;
 // Missing seconds have no price. Only a new live observation can fill an order.
 const MAX_SKIP: u8 = 6;
@@ -49,7 +53,8 @@ impl Position {
             self.equity = (i128::from(self.balance) + pnl.max(-margin))
                 .min(i128::from(u64::MAX)) as u64;
         }
-        if !final_tick && !liquidated && (self.pending == 0 || tick <= risk.after) { return Ok(()); }
+        if !final_tick && !liquidated && (self.pending == 0 ||
+            (risk.after != FIRST_MARK && tick <= risk.after)) { return Ok(()); }
         let next = match self.pending {
             1 | 2 => self.pending,
             4 => 3 - self.side,
@@ -144,6 +149,20 @@ impl Board {
             return Ok(());
         }
         let position = &mut self.players[index];
+        // Bit 5 binds the signature to opening on the first live price. It
+        // cannot be submitted after zero or converted into a normal order.
+        if matches!(action, 33 | 34) {
+            require!(now >= self.starts - SIDE_SECONDS && now < self.starts &&
+                self.count == 0 && tick == 0 && seq == 0 && position.sequence == 0 &&
+                position.pending == 0 && position.entries == 0 && position.side == 0, ArenaError::Stale);
+            let (margin, leverage) = order.ok_or(ArenaError::Conflict)?;
+            require!(margin > 0 && margin <= position.balance && (1..=50).contains(&leverage),
+                ArenaError::Conflict);
+            self.risk[index] = Exposure { margin, leverage, after: FIRST_MARK };
+            position.sequence = 1;
+            position.pending = action - 32;
+            return Ok(());
+        }
         let window = self.starts + i64::from(tick);
         // Bit 4 signs next-mark execution. For these orders the signed tick is the
         // deadline for admission, not an extra mark to skip after admission.

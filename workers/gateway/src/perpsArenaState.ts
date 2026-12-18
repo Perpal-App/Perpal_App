@@ -52,7 +52,10 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     }, 'SOL');
     this.feed = new ArenaPhoenix(env.PHOENIX_API_ORIGIN, (mark, now) => {
       if (this.deals) {
-        ctx.storage.transactionSync(() => this.deals!.observe(mark, now));
+        const opening = ctx.storage.transactionSync(() => this.deals!.observe(mark, now));
+        // The mark is persisted and the regular alarm owns recovery. Wake it
+        // immediately for the first live observation instead of waiting a poll.
+        if (opening) void ctx.storage.setAlarm(now).catch(() => undefined);
       } else {
         ctx.storage.transactionSync(() => this.book.tick(now, mark));
         if (this.book.nextDeadline() === null) this.feed.stop();
@@ -74,7 +77,7 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
           await this.ctx.storage.setAlarm(wake);
         }
       }
-      return { ...result, engine: 'per-stakes-v6' as const };
+      return { ...result, engine: 'per-stakes-v7' as const };
     }
     const active = this.book.nextDeadline() !== null;
     if (active || call.request.action !== 'status') {

@@ -8,15 +8,17 @@ import {
 import type { ArenaSeat, ArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 import { actionTx, fundingTx, profile } from '../../../src/integrations/perps-arena/instructions';
 import {
-  ARENA_MARKET, OPENING_EQUITY, paperPnl, type ArenaMarket, type GameView, type MarkRange, type Move, type PaperOrder,
+  ARENA_MARKET, INITIAL_SETUP, OPENING_EQUITY, paperPnl,
+  type ArenaMarket, type GameView, type MarkRange, type Move, type PaperOrder, type Setup,
 } from '../../../src/integrations/perps-arena/game';
 import { recordCandle, type CandleTape } from './arenaCandles';
+import { canLockSide, saveSetup } from './arenaSetup';
 import type { Score } from './arenaChain';
 import type { ArenaCall, Room, Rejection } from './arenaBook';
 import type { Mark } from './arenaRound';
 
 export type SignedInput = Approval & {
-  tick: number; sequence: number; move: Move | 'forfeit'; order?: PaperOrder; timing?: 'next';
+  tick: number; sequence: number; move: Move | 'forfeit'; order?: PaperOrder; timing?: 'next' | 'start';
 };
 export type Payment = {
   slot: number; amounts: string[]; costs: string[];
@@ -26,6 +28,8 @@ export type Deal = CandleTape & {
   market?: ArenaMarket;
   id: string; revision: number; amount: string; pair: Pair; phase: Funding['phase'];
   presence?: [number, number];
+  setups?: [Setup, Setup];
+  missedStart?: [boolean, boolean];
   renewed?: boolean;
   balances?: { slot: number; gaps: [StakeGap, StakeGap] };
   quote: Quote | null; signatures: (string | null)[]; funded: number; score: Score | null;
@@ -54,6 +58,7 @@ export function game(deal: Deal, index: number): GameView {
   const p = score?.players[index] ?? idle;
   const move = deal.inputs[index]?.move;
   const samples = score?.prices ?? [];
+  const setup = deal.setups?.[index] ?? INITIAL_SETUP;
   const ticks = samples.flatMap((price, i) => price === '0' ? [] : [i]);
   const ranges = ticks.map((tick, i) => {
     const previous = deal.marks[tick - 1];
@@ -63,6 +68,8 @@ export function game(deal: Deal, index: number): GameView {
   });
   return {
     ...p, startsAt: score?.start || null, ticks, ranges, prices: ticks.map(i => samples[i]!),
+    ...(!score?.outcome && (!samples.length || setup.revision > 0) ? { setup } : {}),
+    ...(deal.inputs[index]?.timing === 'start' ? { atStart: true } : {}),
     market: deal.market ?? 'SOL',
     opponentPnl: paperPnl(score?.players[other]?.equity ?? OPENING_EQUITY),
     ...(!score?.outcome && deal.candles ? { candles: deal.candles } : {}),
@@ -198,6 +205,7 @@ export class ArenaDeals {
   }
 
   observe(mark: Mark, now: number, market: ArenaMarket = ARENA_MARKET) {
+    let opening = false;
     const rows = this.sql.exec<{ body: string }>("SELECT body FROM deals WHERE phase = 'playing'").toArray();
     for (const row of rows) {
       const d: Deal = JSON.parse(row.body);
@@ -205,6 +213,7 @@ export class ArenaDeals {
       // Index by source time, not the number of frames received. A missed second
       // stays empty and cannot permanently block the next valid observation.
       const tick = Math.min(30, Math.floor((mark.at - d.score.start) / 1_000));
+      if (tick >= 0 && now < d.score.start) continue;
       if (mark.at < now - 3_000 || mark.at > now + 1_000 || now > d.score.start + 39_000 ||
           (d.marks.at(-1)?.slot ?? d.score.slot) >= mark.slot) continue;
       if (!recordCandle(d, mark)) continue;
@@ -226,9 +235,11 @@ export class ArenaDeals {
       if (tick < d.marks.length || tick < d.score.prices.length || tick > d.marks.length + 6) continue;
       while (d.marks.length < tick) d.marks.push(null);
       d.marks.push(mark);
+      if (!d.score.prices.length && tick <= 6 && d.marks.slice(0, tick).every(m => !m)) opening = true;
       d.retry = 0;
       this.save(d);
     }
+    return opening;
   }
 
   view(d: Deal, room: Room, index: 0 | 1): ArenaSeat {
@@ -245,7 +256,8 @@ export class ArenaDeals {
       phase: d.phase, quote: d.quote && { ...d.quote, index }, moveHash: d.blockhash,
       slot: payment?.slot ?? null, payout: payment?.amounts[index] ?? null,
       usdc: balance?.usdc ?? null, lamports: balance?.lamports ?? null,
-      cost: payment?.costs[index] ?? null, issue: d.issue,
+      cost: payment?.costs[index] ?? null,
+      issue: d.issue ?? (d.phase === 'playing' && d.missedStart?.[index] ? 'The side missed the start.' : null),
     };
     const common = { id: d.id, expiresAt: room.expires, stake: d.amount, funding };
     if (BEFORE.has(d.phase)) return {
@@ -286,6 +298,13 @@ export class ArenaDeals {
         // A signed submission is durably recoverable even after the reservation would have expired.
         this.sql.exec('UPDATE rooms SET expires = ? WHERE id = ?', Number.MAX_SAFE_INTEGER, d.id);
       }
+    } else if (req.action === 'setup') {
+      if (d.phase !== 'playing' || !d.score?.start || d.score.outcome || d.inputs[index] ||
+          d.score.players[index]!.sequence !== 0) return 'arena_setup_locked';
+      const next = saveSetup(d.setups?.[index], req, d.score.start, now);
+      if (!next) return 'arena_setup_locked';
+      d.setups ??= [INITIAL_SETUP, INITIAL_SETUP];
+      d.setups[index] = next;
     } else if (req.action === 'move' || req.action === 'forfeit') {
       const s = d.score;
       if (!proof || d.phase !== 'playing' || !s?.start || s.outcome || now >= s.start + 30_000 ||
@@ -295,7 +314,11 @@ export class ArenaDeals {
         ...(req.order ? { order: req.order } : {}),
         ...(req.timing ? { timing: req.timing } : {}),
       } : { ...proof, tick: 0, sequence: 0, move: 'forfeit' };
-      if (req.action === 'move') {
+      if (req.action === 'move' && req.timing === 'start') {
+        const p = s.players[index]!;
+        if (p.sequence || p.side || p.pending || s.prices.length || d.marks.length ||
+            !canLockSide(d.setups?.[index], req, s.start, now, d.chartAt)) return 'arena_side_missed';
+      } else if (req.action === 'move') {
         const p = s.players[index]!;
         const elapsed = Math.floor((now - s.start) / 1_000);
         const fast = req.timing === 'next';
@@ -315,6 +338,7 @@ export class ArenaDeals {
         return 'arena_move_rejected';
       }
       d.inputs[index] = input;
+      if (d.missedStart) d.missedStart[index] = false;
       d.issue = null;
       d.retry = 0;
     } else if (d.phase === 'paid' && req.action === 'rematch') {

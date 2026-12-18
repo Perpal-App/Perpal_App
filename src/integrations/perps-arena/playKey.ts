@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { accounts, actionTx, profile } from './instructions';
 import type { Participant } from './funds';
+import { sameOrder } from './game';
 import type { ArenaSeat, ArenaRequest } from './protocol';
 
 const opening = new Map<string, Promise<Participant>>();
@@ -46,6 +47,9 @@ export async function approveMove(
   if (request.action === 'move' && request.order && BigInt(request.order.margin) > BigInt(seat.game.equity)) {
     throw Error('Insufficient paper margin.');
   }
+  if (request.action === 'move' && request.timing === 'start' &&
+      (!seat.game.setup || !request.order || !sameOrder(request.order, seat.game.setup.order) ||
+        seat.game.sequence || seat.game.pending || seat.game.side)) throw Error('Setup changed.');
   const stored = await SecureStore.getItemAsync(keyName(person.wallet));
   if (!stored || signal.aborted) throw Error('Session ended.');
   const tx = request.action === 'move'

@@ -4,6 +4,7 @@ import { randomUUID } from 'expo-crypto';
 import type { ArenaLobby, ArenaRequest } from '@/integrations/perps-arena/protocol';
 
 type Timing = {
+  scheduled: boolean;
   id: string;
   sequence: number;
   started: number;
@@ -18,7 +19,9 @@ export class MoveTiming {
   private current: Timing | undefined;
 
   begin(move: Extract<ArenaRequest, { action: 'move' }>) {
-    if (__DEV__) this.current = { id: move.id, sequence: move.sequence, started: performance.now() };
+    if (__DEV__) this.current = {
+      id: move.id, sequence: move.sequence, scheduled: move.timing === 'start', started: performance.now(),
+    };
   }
 
   dispatch(at: number) {
@@ -56,7 +59,7 @@ export class MoveTiming {
       span('arena.tap_to_dispatch', t.started, t.dispatched);
       span('arena.dispatch_to_gateway', t.dispatched, t.received);
       span('arena.dispatch_to_observed_per_ack', t.dispatched, t.admitted);
-      span('arena.tap_to_observed_fill', t.started, filled);
+      span(t.scheduled ? 'arena.pick_to_observed_fill' : 'arena.tap_to_observed_fill', t.started, filled);
     });
   }
 }

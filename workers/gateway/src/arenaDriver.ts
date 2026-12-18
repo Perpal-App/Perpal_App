@@ -69,7 +69,8 @@ export class ArenaDriver {
 
   private setScore(d: Deal, score: Score, returned: boolean, hash: string | null) {
     this.deals.update(d.id, d.revision, live => {
-      if (live.score && live.score.prices.length > score.prices.length && !returned) return;
+      if (live.score && !returned && (live.score.prices.length > score.prices.length ||
+          live.score.players.some((p, i) => p.sequence > score.players[i]!.sequence))) return;
       live.score = score;
       live.returned = returned;
       live.blockhash = hash;
@@ -81,13 +82,19 @@ export class ArenaDriver {
         live.retry = returned ? Math.max(Date.now(), live.until) : Date.now() + 750;
       } else {
         live.phase = 'playing';
-        if (!live.inputs.some(Boolean) && score.start > Date.now() + 1_200) {
+        if (!live.inputs.some(Boolean) && !live.marks.length && score.start > Date.now() + 1_200) {
           live.retry = Math.min(score.start - 600, Date.now() + 3_000);
         }
         for (const i of [0,1]) {
           const action = live.inputs[i];
+          if (live.missedStart && score.players[i]!.sequence) live.missedStart[i] = false;
           if (!action || action.move === 'forfeit') continue;
           if (score.players[i]!.sequence > action.sequence) live.inputs[i] = null;
+          else if (action.timing === 'start' && Date.now() >= score.start) {
+            live.inputs[i] = null;
+            live.missedStart ??= [false, false];
+            live.missedStart[i] = true;
+          }
           else if (score.prices.length - 1 > action.tick || Date.now() >= score.start + (action.tick + 1) * 1_000) {
             live.inputs[i] = null;
             live.issue = 'The move missed its tick. Check your position.';
@@ -104,6 +111,7 @@ export class ArenaDriver {
     await Promise.all(d.inputs.map(async (action, i) => {
       if (!action || (forfeit >= 0 && i !== forfeit)) return;
       if (action.move !== 'forfeit') {
+        if (action.timing === 'start' && now >= score.start) return;
         if (action.sequence !== score.players[i]!.sequence || action.tick < score.prices.length - 1 ||
             now >= score.start + (action.tick + 1) * 1_000) return;
         // Do not let an order jump ahead of an already observed boundary price.
@@ -155,6 +163,24 @@ export class ArenaDriver {
     if (d.phase === 'playing' && d.score?.start && !d.score.outcome && d.inputs.some(Boolean)) {
       await this.relayInputs(d, d.score, now);
     }
+    // A confirmed opening order is already on PER. Send the first live mark
+    // before the next read, then use that read to confirm both fills together.
+    let firstSent = -1;
+    if (d.phase === 'playing' && d.score && !d.score.prices.length && !d.score.outcome &&
+        d.score.players.some(p => p.atStart) && !d.inputs.some(Boolean) && d.blockhash &&
+        now >= d.score.start && now <= d.score.start + 9_000) {
+      const first = d.marks.findIndex(mark => !!mark && mark.slot > d.score!.slot);
+      const opening = d.marks[first];
+      if (opening && now >= d.score.start + first * 1_000) {
+        try {
+          await this.chain.send(true, this.chain.tx(tickIx(d.id, first, opening), d.blockhash));
+          firstSent = first;
+        } catch {
+          // A stale hash or an ambiguous send must be reconciled from the board.
+          this.recent = null;
+        }
+      }
+    }
     const [snapshot, hash] = await Promise.all([this.chain.read(true, [board]), this.hash()]);
     const er = snapshot.value[0];
     if (!er || er.owner !== profile.program) return;
@@ -175,6 +201,10 @@ export class ArenaDriver {
     if (state.inputs.some(input => input?.move === 'forfeit')) return;
     const tick = state.marks.findIndex((mark, i) => i >= next && !!mark && mark.slot > score.slot);
     const mark = state.marks[tick];
+    if (tick >= 0 && tick === firstSent) {
+      this.deals.update(d.id, d.revision, live => { live.retry = Math.min(live.retry, Date.now() + 45); });
+      return;
+    }
     if (mark && Date.now() >= score.start + tick * 1_000) {
       await this.chain.send(true, this.chain.tx(tickIx(d.id, tick, mark), hash));
       this.deals.update(d.id, d.revision, live => {

@@ -17,6 +17,7 @@ export type Room = {
   expires: number; revision: number; host_ok: number; guest_ok: number;
 };
 export type Rejection = 'arena_busy' | 'arena_expired' | 'arena_room_unavailable' | 'arena_changed'
+  | 'arena_setup_locked' | 'arena_side_missed'
   | 'arena_move_rejected' | 'arena_round_changed' | 'arena_recording_busy'
   | 'idempotency_conflict' | 'arena_balances';
 type Result = ArenaLobby | { error: Rejection };
@@ -141,10 +142,12 @@ export class ArenaBook {
       if ((req.action === 'ready' || req.action === 'rematch') && this.journal && !this.journal.canStart()) {
         return 'arena_recording_busy';
       }
-      if (req.action === 'move' || req.action === 'forfeit' || req.action === 'rematch' || req.action === 'finish') {
+      if (req.action === 'setup' || req.action === 'move' || req.action === 'forfeit' ||
+          req.action === 'rematch' || req.action === 'finish') {
         if (!round) return 'arena_round_changed';
         const change = play(round, host ? 'host' : 'guest', req, now);
-        if (change === 'arena_move_rejected' || change === 'arena_round_changed') return change;
+        if (change === 'arena_move_rejected' || change === 'arena_round_changed' ||
+            change === 'arena_setup_locked' || change === 'arena_side_missed') return change;
         if (change === 'restart') {
           // Only the same two players and terms may rematch. Rotate the ID to fence delayed inputs.
           const id = crypto.randomUUID();

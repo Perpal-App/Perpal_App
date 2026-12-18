@@ -1,12 +1,14 @@
 import {
   ARENA_MARKET, ENTRY_LIMIT, LEVERAGE, OPENING_EQUITY, RESULT_WINDOW_MS, ROUND_SECONDS, SETUP_SECONDS, paperPnl,
-  isPaperOrder, type GameView, type Move, type PaperOrder, type RoundRequest,
+  INITIAL_SETUP, isPaperOrder, type GameView, type Move, type PaperOrder, type RoundRequest, type Setup,
 } from '../../../src/integrations/perps-arena/game';
 import { recordCandle, type CandleTape } from './arenaCandles';
+import { canLockSide, saveSetup } from './arenaSetup';
 
 export type Mark = { price: string; slot: number; at: number };
 export type Player = 'host' | 'guest';
 type Position = {
+  setup?: Setup;
   side: 'long' | 'short' | null;
   entry: string | null;
   balance: string;
@@ -105,6 +107,7 @@ export function advance(round: Round, now: number, mark?: Mark): boolean {
   // A delayed frame can fill only one tick. Never backfill a missing price.
   const tick = round.prices.length;
   const due = round.startsAt + tick * 1_000;
+  if (now < round.startsAt && mark.at >= round.startsAt) return false;
   if (now < due || mark.at < due) return recordCandle(round, mark);
   if (!recordCandle(round, mark)) return false;
   round.prices.push(mark.price);
@@ -132,12 +135,26 @@ export function play(round: Round, who: Player, request: RoundRequest, now: numb
     return round.host.rematch && round.guest.rematch ? 'restart' : 'update';
   }
   if (round.result) return 'arena_round_changed';
+  if (request.action === 'setup') {
+    const next = saveSetup(player.setup, request, round.startsAt, now);
+    if (!next || player.pending || player.sequence) return 'arena_setup_locked';
+    player.setup = next;
+    return 'update';
+  }
   if (request.action === 'forfeit') {
     end(round, 'forfeit', now, who);
     return 'update';
   }
   if (request.action !== 'move') return 'arena_round_changed';
   const { move, sequence, tick } = request;
+  if (request.timing === 'start') {
+    if (player.pending || player.sequence || round.prices.length ||
+        !canLockSide(player.setup, request, round.startsAt, now, round.chartAt)) return 'arena_side_missed';
+    player.exposure = (player.setup ?? INITIAL_SETUP).order;
+    player.sequence++;
+    player.pending = move;
+    return 'update';
+  }
   // Reject delayed packets even when the feed itself is running behind.
   if (round.startsAt === null || !round.prices.length || tick !== round.prices.length - 1 ||
       tick >= ROUND_SECONDS - 1 || now >= round.startsAt + (tick + 1) * 1_000 ||
@@ -160,6 +177,8 @@ export function viewRound(round: Round, who: Player): GameView {
   const { result, startsAt, prices } = round;
   return {
     startsAt, prices, side: player.side, entry: player.entry, entries: player.entries,
+    ...(!result && (!prices.length || player.setup) ? { setup: player.setup ?? INITIAL_SETUP } : {}),
+    ...(!prices.length && player.pending ? { atStart: true } : {}),
     market: ARENA_MARKET, opponentPnl: paperPnl(equity(other, prices.at(-1))),
     ...(!result && round.candles ? { candles: round.candles } : {}),
     ...(player.side && player.exposure ? { exposure: player.exposure } : {}),

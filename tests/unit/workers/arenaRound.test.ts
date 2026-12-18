@@ -12,6 +12,26 @@ function open() {
 }
 
 describe('Arena paper rounds', () => {
+  it('locks the saved order and uses one fresh price for both preselected sides', () => {
+    const round = newRound(start - 31_000);
+    const order = { margin: '125000000', leverage: 9 };
+    const setup = { id, action: 'setup', revision: 0, order } as const;
+    const pick = { id, action: 'move', move: 'long', timing: 'start', order, sequence: 0, tick: 0 } as const;
+    advance(round, start - 30_000, { at: start - 30_000, slot: 1, price: '100000000' });
+    expect(play(round, 'host', setup, start - 5_001)).toBe('update');
+    expect(play(round, 'guest', setup, start - 5_000)).toBe('arena_setup_locked');
+    advance(round, start - 5_000, { at: start - 5_000, slot: 2, price: '101000000' });
+    expect(play(round, 'host', pick, start - 5_000)).toBe('update');
+    expect(play(round, 'host', { ...pick, move: 'short' }, start - 4_000)).toBe('arena_side_missed');
+    expect(viewRound(round, 'guest')).toMatchObject({ pending: null, sequence: 0 });
+    const guest = { ...pick, move: 'short', order: { margin: '250000000', leverage: 5 } } as const;
+    expect(play(round, 'guest', guest, start - 4_000)).toBe('update');
+    expect(round.host.side).toBeNull();
+    advance(round, start, { at: start, slot: 3, price: '102000000' });
+    expect(round.host).toMatchObject({ side: 'long', entry: '102000000', entries: 1, exposure: order });
+    expect(round.guest).toMatchObject({ side: 'short', entry: '102000000', entries: 1 });
+  });
+
   it('respects isolated margin and ranks two losses by signed PnL', () => {
     const round = open();
     const action = { action: 'move', move: 'long', id, tick: 0, sequence: 0 } as const;
