@@ -2,7 +2,7 @@ import { useIsFocused } from 'expo-router';
 import { useEffect, type ComponentType } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing, FadeIn, FadeInLeft, FadeInRight, ZoomIn, cancelAnimation, useAnimatedStyle, useReducedMotion,
+  Easing, FadeIn, ZoomIn, cancelAnimation, useAnimatedStyle, useReducedMotion,
   useSharedValue, withDelay, withRepeat, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -12,24 +12,30 @@ import type { AvatarProps } from '@/components/brand/catAvatars';
 import { dp } from '@/theme/density';
 import { light, motion, spacing } from '@/theme/tokens';
 
-import { ArenaPlayer, STAGE_FACE, STAGE_VS_OVERLAP, StagePill, VsBadge } from './ArenaArt';
+import { ArenaPlayer, StagePill } from './ArenaArt';
 import { ArenaStage } from './ArenaStage';
+import { GooeyWord } from './GooeyWord';
 
 const WIN = motion.arena.win;
 const ART_IN = motion.arena.artIn;
-const FROM_LEFT = FadeInLeft.springify().duration(ART_IN.duration).dampingRatio(ART_IN.dampingRatio);
-const FROM_RIGHT = FadeInRight.springify().duration(ART_IN.duration).dampingRatio(ART_IN.dampingRatio);
-const BADGE_IN = ZoomIn.springify().duration(ART_IN.duration).dampingRatio(ART_IN.dampingRatio).delay(ART_IN.badgeDelayMs);
-/** The crown lands once the faces have: after their entrance and the winner's lift has begun. */
+/** Your cat lands in the middle of the stage on the faces' landing spring. */
+const FACE_IN = ZoomIn.springify().duration(ART_IN.duration).dampingRatio(ART_IN.dampingRatio);
+/** The crown lands once the face has: after its entrance, as its lift begins. */
 const CROWN_IN = ZoomIn.springify().duration(WIN.crownIn.duration).dampingRatio(WIN.crownIn.dampingRatio)
   .delay(ART_IN.duration + WIN.crownDelayMs);
 const SAD_IN = ZoomIn.springify().duration(WIN.crownIn.duration).dampingRatio(0.7).delay(ART_IN.duration + WIN.crownDelayMs);
+/** The big word stamps in with the crown: a win with the crown's bounce, anything else a firmer landing. */
+const WORD_WIN = ZoomIn.springify().duration(WIN.crownIn.duration).dampingRatio(WIN.crownIn.dampingRatio)
+  .delay(ART_IN.duration + WIN.crownDelayMs);
+const WORD_IN = ZoomIn.springify().duration(WIN.crownIn.duration).dampingRatio(0.8).delay(ART_IN.duration);
 const CALM_IN = FadeIn.duration(motion.valueFadeMs);
 
-/** The ringed face's whole width (the stage face and its 3 white ring each side). */
-const SEAT = STAGE_FACE + dp(6);
-const CROWN = dp(44);
-const SAD = dp(28);
+/** Your face alone on the stage, larger than in a face-off, since it is the scene's one subject. */
+const FACE = dp(88);
+/** The ringed face's whole width (the face and its 3 white ring each side). */
+const SEAT = FACE + dp(6);
+const CROWN = dp(52);
+const SAD = dp(34);
 const AURA_RING = dp(4);
 const BOB = dp(3);
 /** Coins and sparks thrown out of the winner, then falling a little as they fade. */
@@ -52,7 +58,7 @@ const PARTICLES: readonly Particle[] = [
   { angle: -2.1, reach: dp(92), size: COIN, spin: -300, coin: true },
 ];
 
-type SeatState = 'won' | 'lost' | 'even';
+type SeatState = ResultMood;
 
 /** A four-point spark of white shine filling a `size` box, its sides curved in. */
 function Spark({ size }: { readonly size: number }) {
@@ -123,14 +129,13 @@ function AuraRing({ clock, phase }: { readonly clock: SharedValue<number>; reado
 }
 
 /**
- * One player's seat on the result's stage. The winner grows on a landing spring, wears a 3D crown that lands
- * on it and then bobs, ripples a gold aura, and throws out a burst of coins and sparks once; the other settles
- * a little smaller with a sad face at its foot. A draw or a void round keeps both as they were. The entrance
- * is on the outer view, the lift's scale on the one inside it, so the two never share a transform.
+ * Your seat on the result's stage. A win grows on a landing spring, wears a 3D crown that lands on it and
+ * then bobs, ripples a gold aura, and throws out a burst of coins and sparks once; a loss settles a little
+ * smaller with a sad face at its foot; a draw or a void round stays as it was. The entrance is on the outer
+ * view, the lift's scale on the one inside it, so the two never share a transform.
  */
-function Seat({ face, from, state }: {
+function Seat({ face, state }: {
   readonly face: ComponentType<AvatarProps>;
-  readonly from: 'left' | 'right';
   readonly state: SeatState;
 }) {
   const focused = useIsFocused();
@@ -155,10 +160,10 @@ function Seat({ face, from, state }: {
   const liftStyle = useAnimatedStyle(() => ({ transform: [{ scale: lift.get() }] }));
   const crownStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -BOB * bob.get() }, { rotate: '-10deg' }] }));
   return (
-    <Animated.View entering={from === 'left' ? FROM_LEFT : FROM_RIGHT} style={state === 'won' ? styles.winnerSlot : null}>
+    <Animated.View entering={reduceMotion ? CALM_IN : FACE_IN} style={styles.seatSlot}>
       <Animated.View style={[styles.seat, liftStyle]}>
         {state === 'won' ? <Aura /> : null}
-        <ArenaPlayer face={face} size={STAGE_FACE} />
+        <ArenaPlayer face={face} size={FACE} />
         {state === 'won' ? (
           <Animated.View entering={reduceMotion ? CALM_IN : CROWN_IN} style={styles.crown}>
             <Animated.View style={crownStyle}><Icon3D name="crown" size={CROWN} /></Animated.View>
@@ -176,24 +181,39 @@ function Seat({ face, from, state }: {
   );
 }
 
+export type ResultMood = 'won' | 'lost' | 'even';
+
+/** The big word for each result, from your side; a void round has no winner and says so. */
+function shout(mood: ResultMood, voided: boolean): { readonly text: string; readonly face: string } {
+  const stage = light.arenaStage;
+  if (mood === 'won') return { text: 'Win', face: stage.shoutWin };
+  if (mood === 'lost') return { text: 'Lose', face: stage.shoutLose };
+  return { text: voided ? 'Void' : 'Draw', face: stage.shoutEven };
+}
+
 /**
- * The result's cover: the face-off on the Arena stage under how the round ended, with the winner powered up
- * (see `Seat`). Decorative and hidden from screen readers (the stage is); the card's title says who won.
+ * The result's cover, from your side only: your cat alone in the middle of the Arena stage under how the round
+ * ended, powered up on a win or deflated on a loss (see `Seat`), over the result in one big gooey word (`Win`,
+ * `Lose`, `Draw`, `Void`). The opponent is not drawn: each player sees their own result. Decorative and hidden
+ * from screen readers (the stage is); the card's cover names the result for them.
  */
-export function ResultStage({ opponent, tag, winner, you }: {
-  readonly opponent: ComponentType<AvatarProps>;
+export function ResultStage({ mood, tag, voided, you }: {
+  readonly mood: ResultMood;
   readonly tag: string;
-  readonly winner: 'you' | 'opponent' | null;
+  readonly voided: boolean;
   readonly you: ComponentType<AvatarProps>;
 }) {
+  const reduceMotion = useReducedMotion();
+  const word = shout(mood, voided);
   return (
     <ArenaStage>
       <View style={styles.scene}>
         <StagePill>{tag}</StagePill>
-        <View style={styles.faceOff}>
-          <Seat face={you} from="left" state={winner === null ? 'even' : winner === 'you' ? 'won' : 'lost'} />
-          <Animated.View entering={BADGE_IN} style={styles.vs}><VsBadge /></Animated.View>
-          <Seat face={opponent} from="right" state={winner === null ? 'even' : winner === 'opponent' ? 'won' : 'lost'} />
+        <View style={styles.centre}>
+          <Seat face={you} state={mood} />
+          <Animated.View entering={reduceMotion ? CALM_IN : mood === 'won' ? WORD_WIN : WORD_IN}>
+            <GooeyWord face={word.face} text={word.text} />
+          </Animated.View>
         </View>
       </View>
     </ArenaStage>
@@ -201,12 +221,12 @@ export function ResultStage({ opponent, tag, winner, you }: {
 }
 
 const styles = StyleSheet.create({
-  // The stage's own layout: 8 in, the pill at the top centre and the face-off centred in the space under it.
+  // The stage's own layout: 8 in, the pill at the top centre and the scene centred in the space under it.
   scene: { flex: 1, padding: spacing.xs, gap: spacing.xxs },
-  faceOff: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  // The badge over both faces; the winner's seat over the badge, so its crown and burst are never cut by it.
-  vs: { zIndex: 1, marginHorizontal: -STAGE_VS_OVERLAP },
-  winnerSlot: { zIndex: 2 },
+  // The face, then the word under it, centred together; the crown's room above the face is kept clear.
+  centre: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs, paddingTop: CROWN * 0.5 },
+  // Over the word, so the crown and the burst are never cut by it.
+  seatSlot: { zIndex: 1 },
   seat: { width: SEAT, height: SEAT, alignItems: 'center', justifyContent: 'center' },
   // A gold ring the seat's size, scaled out from it (border width fixed; only scale and opacity move).
   aura: {

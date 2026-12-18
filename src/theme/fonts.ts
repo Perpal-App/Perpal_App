@@ -48,6 +48,16 @@ export const typography = scaleTextRoles({
     letterSpacing: -1,
   },
   /**
+   * The Arena result's one big word on the stage (`Win`, `Lose`): Poppins Bold 56, drawn as game lettering
+   * with a rounded edge and a lip (`GooeyWord`), so the line has room for the edge above and the lip below.
+   */
+  shout: {
+    fontFamily: fonts.bold,
+    fontSize: 56,
+    lineHeight: 68,
+    letterSpacing: -0.5,
+  },
+  /**
    * A welcome, onboarding, or celebration headline, such as `Get Started` or `You’re in`. Poppins
    * Bold, pulled in slightly as display type is. One per screen.
    */

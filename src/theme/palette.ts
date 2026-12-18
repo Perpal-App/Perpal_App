@@ -526,5 +526,14 @@ export const light = {
     doorInside: violet[12],
     /** The room code's slots on their white key at the door's foot: violet12 on white 13.5:1. */
     codeKey: violet[12],
+    /**
+     * The result's big word on the stage, set as game lettering: a solid face in a thick rounded edge and a
+     * dropped lip, both in violet12 (the stage's darkest step). Win in the stage gold (8.9:1 on the edge),
+     * Lose in the 3D red's light step (6.7:1), Draw and Void in white (14.6:1).
+     */
+    shoutEdge: violet[12],
+    shoutWin: '#FFB21F',
+    shoutLose: '#FF8A80',
+    shoutEven: '#FFFFFF',
   },
 } as const;

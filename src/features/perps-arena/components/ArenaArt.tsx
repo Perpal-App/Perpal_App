@@ -90,8 +90,6 @@ export function VsBadge({ compact = false }: { readonly compact?: boolean }) {
   );
 }
 
-/** A face's size on the full-screen stage, for scenes built on it outside this file (the result's). */
-export const STAGE_FACE = FACE_LARGE;
 /** How far the VS badge overlaps each face on the full-screen stage. */
 export const STAGE_VS_OVERLAP = VS_OVERLAP * 1.5;
 
