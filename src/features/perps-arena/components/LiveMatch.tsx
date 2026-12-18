@@ -10,7 +10,14 @@ import {
   INITIAL_SETUP, openingPhase, ROUND_SECONDS, sameOrder, type Move, type PaperOrder,
 } from '@/integrations/perps-arena/game';
 import { arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
-import { interfaceType, layout, light, radii, spacing } from '@/theme/tokens';
+import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
+import { LineIcon } from '@/assets/svg/line/LineIcon';
+import { RollingText } from '@/components/motion/RollingText';
+import { dp, textCap } from '@/theme/density';
+import { layout, light, radii, spacing, typography } from '@/theme/tokens';
+
+const POT_ICON = dp(24);
+const CLOCK_ICON = dp(14);
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { useRoundTime } from '../hooks/useRoundTime';
@@ -58,6 +65,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
   const canForfeit = ready && !busy && !offline && !result && elapsed !== null && elapsed >= 0 && elapsed < ROUND_SECONDS;
   const pot = arenaPot(stake) + (funding ? ' USDC pot' : ' paper USDC pot');
   const close = useCallback(() => setEditor(current => current && { ...current, visible: false }), []);
+  const openEditor = useCallback((field: Editor) => setEditor(prev => ({ field, visible: true, key: (prev?.key ?? 0) + 1 })), []);
   const save = (next: PaperOrder) => {
     close();
     if (canEdit && game.setup && openingPhase(startsAt, timeAtTap()) === 'setup' && !sameOrder(order, next)) {
@@ -72,9 +80,16 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
         {result ? <MatchResult {...props} now={now} pot={pot} /> : (
           <>
             <View style={styles.panel}>
+              {/* The pot on the left, the round clock on its key on the right; one line, its height held. */}
               <View style={styles.row}>
-                <Text style={styles.note}>{offline ? 'Offline' : behind ? 'Feed delayed' : pot}</Text>
-                <Text style={styles.timer}>{clock}</Text>
+                <View style={styles.pot}>
+                  <Icon3D grounded name="coinPair" size={POT_ICON} />
+                  <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.potText}>{pot}</Text>
+                </View>
+                <View accessibilityLabel={clock} accessible style={styles.clock}>
+                  <LineIcon color={light.filterKey.violet.ink} name="timer" size={CLOCK_ICON} />
+                  <RollingText anchor="right" style={styles.clockText} text={clock} />
+                </View>
               </View>
               <MarkChart game={game} countdown={setup} live={!offline && !behind} waiting={waiting}>
                 {picking ? (
@@ -84,13 +99,13 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
               </MarkChart>
               <PnlRow game={game} />
             </View>
-            {!picking && <ArenaTicket
+            {/* Mounted in every phase (locked while it cannot be used), so nothing below the chart jumps. */}
+            <ArenaTicket
               game={game} order={order} preparing={preparing} canEdit={canEdit}
-              submitting={props.submitting}
-              onEdit={field => setEditor(prev => ({ field, visible: true, key: (prev?.key ?? 0) + 1 }))}
-            />}
-            {!preparing && <ChunkyButton releaseOnUI label="Forfeit" variant="grey" size="compact"
-              disabled={!canForfeit} onPress={() => setConfirm(true)} />}
+              submitting={props.submitting} onEdit={openEditor}
+            />
+            <ChunkyButton releaseOnUI label="Forfeit" variant="red" size="compact"
+              interactionLocked={!canForfeit} onPress={() => setConfirm(true)} />
           </>
         )}
       </AppScreen>
@@ -115,8 +130,14 @@ const styles = StyleSheet.create({
     width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center',
     gap: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.xl,
   },
-  panel: { borderRadius: radii.panel, backgroundColor: light.sheet, padding: spacing.md, gap: spacing.xs },
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
-  timer: { ...interfaceType.figureLead, color: light.link },
-  note: { ...interfaceType.figureFootnote, color: light.textSecondary },
+  panel: { borderRadius: radii.panel, borderCurve: 'continuous', backgroundColor: light.sheet, padding: spacing.md, gap: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: dp(32) },
+  pot: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1, minWidth: 0 },
+  potText: { ...typography.statLabel, flexShrink: 1, color: light.textSecondary },
+  // The clock on the violet key (ink 6.4:1 on its fill), its figure rolling so seconds never jitter.
+  clock: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, flexShrink: 0, paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs, borderRadius: radii.pill, backgroundColor: light.filterKey.violet.fill,
+  },
+  clockText: { ...typography.chipLabel, color: light.filterKey.violet.ink, fontVariant: ['tabular-nums'] },
 });

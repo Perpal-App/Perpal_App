@@ -3,10 +3,11 @@ import { memo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { formatPerpPrice } from '@/domain/money/amount';
+import { Loader } from '@/components/feedback/Loader';
 import { MarketPriceChart } from '@/features/trade/arena';
 import { ARENA_MARKET, type GameView, type LiveCandle } from '@/integrations/perps-arena/game';
 import { useAppActive } from '@/navigation/useAppActive';
-import { dp, interfaceType, light, spacing, typography } from '@/theme/tokens';
+import { dp, light, spacing, typography } from '@/theme/tokens';
 
 import { arenaCandles } from '../markSeries';
 
@@ -68,11 +69,8 @@ export const MarkChart = memo(function MarkChart({ game, countdown, live, waitin
           {finalCount ? (
             <Text style={styles.digit}>{countdown}</Text>
           ) : countdown > 0 ? (
-            <>
-              <Text style={styles.title}>Set up your trade</Text>
-              <Text style={styles.note}>Choose your margin and leverage below.</Text>
-            </>
-          ) : <Text style={styles.note}>{waiting}</Text>}
+            <Text style={styles.title}>Set up your trade</Text>
+          ) : <Loader accessibilityLabel={waiting} />}
         </View>
       ))}
     </View>
@@ -87,5 +85,4 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
   digit: { ...typography.balance, fontVariant: ['tabular-nums'], color: light.link },
   title: { ...typography.cardHeading, color: light.text, textAlign: 'center' },
-  note: { ...interfaceType.body, color: light.textSecondary, textAlign: 'center' },
 });

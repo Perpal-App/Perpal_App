@@ -82,6 +82,8 @@ export type ChartSeries = {
 };
 
 const LEVELS = 4;
+/** The least of the price the 1-second line shows top to bottom: 0.05%, about $22 on BTC at $44,000. */
+const SECONDS_MIN_SPAN = 0.0005;
 
 /**
  * Lays one range out on a canvas, by time. The live mark ends every range; on `LIVE` the streamed
@@ -133,7 +135,16 @@ export function buildChartSeries(input: {
   // Candles sit inside the canvas: half a slot of room at each end so the first and last bodies fit.
   const slot = input.fixedSeconds && bars.length ? plotWidth / Math.max(12, (end - start) / 1_000 + 1)
     : bars.length > 1 ? plotWidth / bars.length : 0;
-  const pad = (max - min) * 0.08 || max * 0.002 || 1;
+  let pad = (max - min) * 0.08 || max * 0.002 || 1;
+  // The 1-second line fits only the marks on screen, which can sit a dollar apart: fitted to them, every
+  // new mark rescaled the whole plot and the line leapt from flat to full height. It shows at least
+  // `SECONDS_MIN_SPAN` of the price, centred on the marks, so a small move is a small move and the scale
+  // changes only when the price really travels (and then eases, `useLineScroll`).
+  if (secondsLine) {
+    // From the very first mark too, so the second mark never shrinks the scale out from under the first.
+    const floor = ((max + min) / 2) * SECONDS_MIN_SPAN;
+    pad = Math.max((max - min) * 0.08, (floor - (max - min)) / 2);
+  }
   const low = min - pad;
   const span = max + pad - low;
   const xOf = (t: number) => {
@@ -154,8 +165,12 @@ export function buildChartSeries(input: {
   const closing = (points[points.length - 1] as LiveTick).v;
   const time = input.fixedSeconds ? secondLabel : timeFormatter(input.range);
   const changeOf = (value: number) => changeText(open, value);
+  // On the seconds line the levels mark the visible span (so they stay put while the line moves), elsewhere
+  // the marks' own range.
+  const top = secondsLine ? low + span * 0.9 : max;
+  const bottom = secondsLine ? low + span * 0.1 : min;
   const levels = Array.from({ length: LEVELS }, (_, index) => {
-    const value = max - ((max - min) * index) / (LEVELS - 1);
+    const value = top - ((top - bottom) * index) / (LEVELS - 1);
     const label = span >= 100 ? WHOLE_PRICE.format(value) : formatChartPrice(value, false);
     return { y: yOf(value), label };
   });
