@@ -7,7 +7,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 
-import { AVATARS, type AvatarProps } from '@/components/brand/catAvatars';
+import { AVATARS, avatarForAddress, type AvatarProps } from '@/components/brand/catAvatars';
 import { ArenaStage, Radar } from './ArenaStage';
 import { ARENA_CODE_LENGTH, ARENA_TIERS, type Tier } from '@/integrations/perps-arena/protocol';
 import { dp, textCap } from '@/theme/density';
@@ -64,6 +64,15 @@ const BADGE_IN = ZoomIn.springify().duration(ART_IN.duration).dampingRatio(ART_I
 /** A face for a cover, by its place in the avatar set. */
 export function arenaFace(index: number): ComponentType<AvatarProps> {
   return AVATARS[((index % AVATARS.length) + AVATARS.length) % AVATARS.length] ?? AVATARS[0];
+}
+
+/**
+ * Both players' cats: yours from your wallet, the opponent's a stand-in four places on in the set (the Arena
+ * never reveals who they are), so every Arena screen shows the same two faces.
+ */
+export function arenaFaces(address: string | null) {
+  const you = avatarForAddress(address);
+  return { you, opponent: arenaFace(AVATARS.indexOf(you) + 4) } as const;
 }
 
 /**

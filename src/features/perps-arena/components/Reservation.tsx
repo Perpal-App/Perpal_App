@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
 
-import { AVATARS, avatarForAddress } from '@/components/brand/catAvatars';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { CopyKey } from '@/components/ui/CopyKey';
 import { ARENA_TIERS, arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
@@ -9,7 +8,7 @@ import { dp, textCap } from '@/theme/density';
 import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
-import { FaceOffArt, RoomArt, arenaFace, arenaTier, arenaTone } from './ArenaArt';
+import { FaceOffArt, RoomArt, arenaFaces, arenaTier, arenaTone } from './ArenaArt';
 import { CodeDisplay } from './CodeBoxes';
 import { StakeApproval, StakeButton } from './StakeApproval';
 import { StatKey } from './StatKey';
@@ -50,8 +49,7 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
   onAction: (action: ArenaAction) => void;
   onCounter: (seat: Paired) => void;
 }) {
-  const you = avatarForAddress(address);
-  const opponent = arenaFace(AVATARS.indexOf(you) + 4);
+  const { you, opponent } = arenaFaces(address);
   const leave = (label: string, half = false, variant: 'grey' | 'red' = 'grey') => (
     <ChunkyButton
       interactionLocked={busy}

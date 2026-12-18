@@ -5,14 +5,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { AVATARS, avatarForAddress } from '@/components/brand/catAvatars';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { showAppToast } from '@/storage/appToast';
 import { dp } from '@/theme/density';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
-import { arenaFace } from './ArenaArt';
+import { arenaFaces } from './ArenaArt';
 import { ButtonCountdown } from './ButtonCountdown';
 import type { MatchProps } from './LiveMatch';
 import { PnlRow } from './PnlRow';
@@ -70,8 +69,8 @@ export function MatchResult(props: MatchProps) {
     showAppToast({ outcome: 'success', message: 'Recorded on MagicBlock' });
   }, [confirmed]);
   if (!result) return null;
-  const you = avatarForAddress(address);
-  const opponent = arenaFace(AVATARS.indexOf(you) + 4);
+  const faces = arenaFaces(address);
+  const { you, opponent } = faces;
   const seconds = votingSeconds(seat, now);
   const canReplay = result.reason !== 'feed' && seconds > 0;
   const locked = busy || offline;
@@ -90,7 +89,7 @@ export function MatchResult(props: MatchProps) {
             {outcomes[result.outcome]}
           </Text>
         </Animated.View>
-        {result.reason !== 'feed' && <PnlRow game={game} />}
+        {result.reason !== 'feed' && <PnlRow faces={faces} game={game} />}
         {seat.funding ? <PowerUp on={won}><SettlementKey seat={seat} /></PowerUp> : null}
       </Animated.View>
       <Animated.View layout={CARD_RESIZE} style={styles.actions}>

@@ -12,6 +12,19 @@ export function pnlCents(micros: string): bigint {
   return value < 0n ? -cents : cents;
 }
 
+/**
+ * A non-negative amount in base units of `digits` decimals, to two decimals rounded half up: the network cost
+ * in lamports (`1528260`, 9) is `0.00`. `trim` drops trailing zeros for whole token amounts (`2`, `1.5`).
+ */
+export function twoDecimals(units: string, digits: number, trim = false) {
+  const scale = 10n ** BigInt(digits - 2);
+  const hundredths = (BigInt(units) + scale / 2n) / scale;
+  const whole = String(hundredths / 100n);
+  const part = String(hundredths % 100n).padStart(2, '0');
+  const shown = trim ? part.replace(/0+$/, '') : part;
+  return shown ? `${whole}.${shown}` : whole;
+}
+
 /** A dollar figure from microdollars, always two decimals (`$1,000.00`, `$1.12`). */
 export function dollars(micros: string) {
   const cents = pnlCents(micros);

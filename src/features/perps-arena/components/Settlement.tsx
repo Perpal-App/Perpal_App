@@ -4,12 +4,13 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Loader } from '@/components/feedback/Loader';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { FitText } from '@/components/ui/FitText';
-import { decimal, stakeUnits } from '@/integrations/perps-arena/funds';
+import { stakeUnits } from '@/integrations/perps-arena/funds';
 import type { ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { dp, textCap } from '@/theme/density';
 import { light, motion, typography } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
+import { twoDecimals } from '../markSeries';
 import { ButtonCountdown } from './ButtonCountdown';
 import { StatKey, type StatTone } from './StatKey';
 
@@ -44,10 +45,10 @@ export function SettlementKey({ seat }: { seat: Seat }) {
   const win = result.outcome === 'win';
   const due = stakeUnits(stake) * (refund ? 1n : win ? 2n : 0n);
   const paid = f.phase === 'paid';
-  const value = `${decimal(f.payout ?? String(due))} USDC`;
+  const value = `${twoDecimals(f.payout ?? String(due), 6, true)} USDC`;
   const tone: StatTone = refund ? 'violet' : win ? 'green' : 'grey';
   const label = refund ? (paid ? 'Refunded' : 'Refund') : win ? (paid ? 'Paid out' : 'Payout') : 'Payout';
-  const cost = paid && f.cost ? `${decimal(f.cost, 9)} SOL` : null;
+  const cost = paid && f.cost ? `${twoDecimals(f.cost, 9)} SOL` : null;
   // While the rematch vote is open nothing is moving yet, so the key's end stays empty; the loader is the transfer.
   const settling = !paid && f.phase !== 'result';
   const ink = light.button[tone].label;

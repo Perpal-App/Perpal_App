@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
@@ -22,6 +22,7 @@ const CLOCK_ICON = dp(14);
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { useRoundTime } from '../hooks/useRoundTime';
 import { projectedTime, roundClock, type ClockSample } from '../roundClock';
+import { arenaFaces } from './ArenaArt';
 import { ArenaTicket, MaxTerms, maxOrder, OrderEditor, type Editor } from './ArenaTicket';
 import { MarkChart } from './MarkChart';
 import { MatchResult } from './MatchResult';
@@ -42,6 +43,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
   const { seat, busy, offline, onAction } = props;
   const { game, funding, stake, id } = seat;
   const gutter = useContentGutter();
+  const faces = useMemo(() => arenaFaces(props.address), [props.address]);
   const { startsAt, prices, result, side, sequence, pending, ticks } = game;
   const [confirm, setConfirm] = useState(false);
   const [maxing, setMaxing] = useState(false);
@@ -104,7 +106,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
                     offline={offline} ready={canPick} onPick={pick} />
                 ) : null}
               </MarkChart>
-              <PnlRow game={game} />
+              <PnlRow faces={faces} game={game} />
             </View>
             {/* Mounted in every phase (locked while it cannot be used), so nothing below the chart jumps. */}
             <ArenaTicket
