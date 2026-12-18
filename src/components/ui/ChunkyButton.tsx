@@ -66,6 +66,8 @@ type ChunkyButtonProps = Naming & {
   /** Blocks presses while progress is shown outside the button. */
   interactionLocked?: boolean;
   icon?: ReactNode;
+  /** Drawn after the label on the same line (a countdown beside the action). */
+  trailing?: ReactNode;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
   /** The colour. A task's action takes its icon's colour (send orange, receive green, swap violet). */
@@ -100,6 +102,7 @@ export function ChunkyButton({
   disabledAtMs = null,
   interactionLocked = false,
   icon,
+  trailing,
   loading = false,
   style,
   variant = 'primary',
@@ -213,6 +216,7 @@ export function ChunkyButton({
                 {label}
               </Text>
             ) : null}
+            {trailing}
           </>
         )}
       </Animated.View>

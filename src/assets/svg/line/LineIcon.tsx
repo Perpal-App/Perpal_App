@@ -41,6 +41,8 @@ const PATHS = {
     'M8 6H6.5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H16',
     'M8.5 12h7M8.5 15.5h4.5',
   ],
+  /** A stopwatch: its face, crown and one hand: time left. */
+  timer: ['M12 21a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z', 'M10 3h4M12 3v3', 'M12 13.5V10', 'M18.2 7.2l1.3-1.3'],
   /** An arc running clockwise round to its arrowhead: try again. */
   retry: ['M19 12a7 7 0 1 1-2.05-4.95', 'M17.8 4.4v3.5h-3.5'],
 } as const;
