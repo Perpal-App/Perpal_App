@@ -24,20 +24,17 @@ const CROWN_OUT = FadeOut.duration(MOOD.outMs);
  * rolling digit by digit as it changes, in the deep gain or loss ink (7.1:1 and 7.6:1 on white) or the primary
  * ink when flat. The sign is printed, so colour is never the only signal. One height whatever it shows.
  */
-function Score({ face, label, leads, trails, value }: {
+function Score({ face, label, leads, value }: {
   face: ComponentType<AvatarProps>;
   label: string;
   leads: boolean;
-  /** Behind the other side: the key takes the subtle red. */
-  trails: boolean;
   value: string | undefined;
 }) {
   // The colour follows the figure as shown (to the cent), so a sub-cent score is flat in text and ink alike.
   const sign = value === undefined ? 0n : pnlCents(value);
   const text = value === undefined ? '—' : signedPnl(value);
   return (
-    <View accessibilityLabel={`${label}, ${text}${leads ? ', leading' : trails ? ', behind' : ''}`} accessible
-      style={[styles.key, trails && styles.trailing]}>
+    <View accessibilityLabel={`${label}, ${text}${leads ? ', leading' : ''}`} accessible style={styles.key}>
       <View style={styles.head}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.face}>
           <ArenaPlayer face={face} size={FACE} />
@@ -75,8 +72,8 @@ function PnlPair({ faces, mine, theirs }: { faces: Faces; mine: string | undefin
   const lead = mine === undefined || theirs === undefined ? 0n : pnlCents(mine) - pnlCents(theirs);
   return (
     <View style={styles.band}>
-      <Score face={faces.you} label="You" leads={lead > 0n} trails={lead < 0n} value={mine} />
-      <Score face={faces.opponent} label="Opponent" leads={lead < 0n} trails={lead > 0n} value={theirs} />
+      <Score face={faces.you} label="You" leads={lead > 0n} value={mine} />
+      <Score face={faces.opponent} label="Opponent" leads={lead < 0n} value={theirs} />
     </View>
   );
 }
@@ -92,8 +89,6 @@ const styles = StyleSheet.create({
     flex: 1, minWidth: 0, gap: spacing.xxs, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
     backgroundColor: light.sheet, borderRadius: radii.md, borderCurve: 'continuous',
   },
-  // The side behind: the red state layer over the key's white (loss ink 6.4:1, name 5.1:1 on it).
-  trailing: { backgroundColor: light.tileLossKey },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
   face: { flexShrink: 0 },
   // 6.0:1 on white.

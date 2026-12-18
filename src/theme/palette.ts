@@ -278,11 +278,6 @@ export const light = {
   },
   tileGain: '#0D6630',
   tileLoss: '#A31E24',
-  /**
-   * A losing side's key (the Arena's PnL scores): the 3D red (#E5383B) at the 12% state layer over white,
-   * stored opaque. Warm against the cool grey band it sits on; `tileLoss` 6.4:1 and the secondary ink 5.1:1 on it.
-   */
-  tileLossKey: '#FCE7E8',
   /** A tile's maximum leverage: deep orange, 6.1:1 or more on every tile face. */
   tileLeverage: '#7A3306',
   /**

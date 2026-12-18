@@ -10,12 +10,24 @@ import { light, radii, spacing, typography } from '@/theme/tokens';
 /** The coins beside a stat's two lines: a little taller than both, so the object leads the key. */
 const STAT_ICON = dp(40);
 
-export type StatTone = 'violet' | 'green' | 'grey';
+export type StatTone = 'violet' | 'green' | 'grey' | 'loss';
+
+/**
+ * A tone's face, lip and lettering. The solid ones are the raised buttons' faces; `loss` is the subtle red
+ * key (`filterKey.red`: a pale red face on its deeper red lip, the deep red ink 5.4:1 on it).
+ */
+export function statTone(tone: StatTone): { readonly face: string; readonly lip: string; readonly label: string } {
+  if (tone === 'loss') {
+    const red = light.filterKey.red;
+    return { face: red.fill, lip: red.lip, label: red.ink };
+  }
+  return light.button[tone];
+}
 
 /**
  * One Arena stat as a game's key: a solid face on its own lip in a deeper step of the same hue, a 3D object,
  * then the label over the figure in the gamified Poppins stat roles. Violet is a stake (white 5.30:1), green a
- * prize or payout (white 4.70:1), grey nothing won (#1D1C21 on #E6E5EA, 14.8:1). `children` sits at the key's
+ * prize or payout (white 4.70:1), grey a neutral figure (14.8:1), the subtle red nothing won (5.4:1). `children` sits at the key's
  * right end (a second figure, or a loader while the figure is pending). Read as one element.
  */
 export function StatKey({ accessibilityLabel, children, icon, label, style, tone, value }: {
@@ -27,7 +39,7 @@ export function StatKey({ accessibilityLabel, children, icon, label, style, tone
   readonly tone: StatTone;
   readonly value: string;
 }) {
-  const colour = light.button[tone];
+  const colour = statTone(tone);
   return (
     <View accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} accessible
       style={[styles.lip, { backgroundColor: colour.lip }, style]}>
