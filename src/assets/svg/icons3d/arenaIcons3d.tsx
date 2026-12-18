@@ -80,6 +80,44 @@ export const ARENA_ICONS = {
       </G>
     ),
   },
+  // Live reactions on the PnL keys. Laughing (the leader): squeezed-shut eyes, a wide open laugh with a white
+  // band of teeth and a red tongue, and a sky tear of joy springing from each eye's outer corner.
+  laughFace: {
+    shape: circle(12, 11.5, 10.2),
+    tone: light.object3dGold,
+    details: () => (
+      <G>
+        <Path d="M6.6 9.9Q8.3 7.4 10 9.3M14 9.3Q15.7 7.4 17.4 9.9" fill="none" stroke={light.object3dInk.base}
+          strokeWidth={1.9} {...round} />
+        <Path d="M6.6 12.4h10.8a5.4 5.4 0 0 1-10.8 0Z" fill={light.object3dInk.base} />
+        <Rect fill={WHITE} height={1.3} rx={0.65} width={8.8} x={7.6} y={12.4} />
+        <Path d="M9.6 16.5a2.4 1.3 0 0 1 4.8 0 2.4 1.3 0 0 1-4.8 0Z" fill={light.object3dRed.base} />
+        <Path d={drop(4.4, 8.6)} fill={light.object3dSky.base} />
+        <Path d={drop(19.6, 8.6)} fill={light.object3dSky.base} />
+        <Circle cx={4.1} cy={11.2} fill={WHITE} r={0.5} />
+        <Circle cx={19.3} cy={11.2} fill={WHITE} r={0.5} />
+      </G>
+    ),
+  },
+  // Crying (the side behind): brows raised at their inner ends, eyes shut tight and turned down, a wailing open
+  // mouth, and a sky stream of tears running down each cheek.
+  cryFace: {
+    shape: circle(12, 11.5, 10.2),
+    tone: light.object3dGold,
+    details: () => (
+      <G>
+        <G fill="none" stroke={light.object3dInk.base} {...round}>
+          <Path d="M6.2 7.6Q7.9 7.5 9.4 6.3M14.6 6.3Q16.1 7.5 17.8 7.6" strokeWidth={1.45} />
+          <Path d="M6.8 9.4Q8.3 10.9 9.8 9.4M14.2 9.4Q15.7 10.9 17.2 9.4" strokeWidth={1.9} />
+        </G>
+        <Path d="M8.6 17.9a3.4 3.6 0 0 1 6.8 0Z" fill={light.object3dInk.base} />
+        <Rect fill={light.object3dSky.base} height={7.4} rx={0.95} width={1.9} x={6.4} y={10.4} />
+        <Rect fill={light.object3dSky.base} height={7.4} rx={0.95} width={1.9} x={15.7} y={10.4} />
+        <Rect fill={WHITE} height={2.2} opacity={0.8} rx={0.4} width={0.8} x={6.8} y={11.2} />
+        <Rect fill={WHITE} height={2.2} opacity={0.8} rx={0.4} width={0.8} x={16.1} y={11.2} />
+      </G>
+    ),
+  },
   // The prize: a gold cup on a short stem and a rounded base, its two handles line-built and extruded with
   // it, a deeper rim band across the top and one white glint down the cup's upper left.
   trophy: {
@@ -184,6 +222,10 @@ export const ARENA_ICONS = {
   },
 } satisfies Record<string, Spec>;
 
+/** A tear drop hanging from its tip at (x, y): a point curving out into a round foot 3.3 below. */
+function drop(x: number, y: number): string {
+  return `M${x} ${y}Q${x + 1.9} ${y + 2.2} ${x + 1.65} ${y + 3.3}a1.7 1.7 0 0 1-3.3 0Q${x - 1.9} ${y + 2.2} ${x} ${y}Z`;
+}
 /** A disc as a path (two arcs), so discs can be joined into one silhouette. */
 function circle(cx: number, cy: number, r: number): string {
   return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;

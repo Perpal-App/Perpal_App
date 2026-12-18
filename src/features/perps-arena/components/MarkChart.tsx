@@ -10,6 +10,7 @@ import { useAppActive } from '@/navigation/useAppActive';
 import { dp, light, spacing, typography } from '@/theme/tokens';
 
 import { arenaCandles } from '../markSeries';
+import { MoodBurst } from './MoodBurst';
 import { PnlBadge } from './PnlBadge';
 
 const noHistory: never[] = [];
@@ -75,6 +76,7 @@ export const MarkChart = memo(function MarkChart({ game, countdown, live, pnl, w
         {/* Your PnL on the plot's top-left corner, laid over the canvas (the chart's last block) without taking touches. */}
         {hidden ? null : (
           <View pointerEvents="none" style={styles.badgeBand}>
+            <MoodBurst pnl={pnl} />
             <PnlBadge pnl={pnl} />
           </View>
         )}

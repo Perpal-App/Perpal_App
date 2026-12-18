@@ -639,6 +639,18 @@ export const motion = {
      */
     mood: { popIn: { duration: 300, dampingRatio: 0.55 }, outMs: 140, bumpMs: 140, loopMs: 1_100 },
     /**
+     * A big emoji over the chart when your mood changes: it pops in over the first 20% of `ms` (overshooting
+     * to 1.2, then settling), holds while it rises, and fades over the last 18% (about 200 ms). At most one
+     * every `gapMs`, so a PnL hovering on a band's edge cannot flicker faces.
+     */
+    moodBurst: { ms: 1_100, gapMs: 2_000 },
+    /**
+     * The PnL keys' live reactions: the leader's laughing face and the trailing side's crying face spring in
+     * when the lead changes hands, then keep their loops while the screen is in front: a quick laughing
+     * bounce every `laughMs`, a slow sobbing shake every `cryMs`.
+     */
+    reaction: { popIn: { duration: 320, dampingRatio: 0.55 }, outMs: 140, laughMs: 520, cryMs: 900 },
+    /**
      * A win on the result's stage. Your face grows to `liftScale` (a loss settles to `lostScale`) on a
      * landing spring, the crown drops onto it after `crownDelayMs` and bobs on `bobMs` while the screen is in
      * front, coins and sparks burst out of it once over `burstMs`, and confetti falls across the stage once:

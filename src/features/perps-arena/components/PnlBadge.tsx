@@ -14,7 +14,7 @@ import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { pnlCents, signedPnl } from '../markSeries';
 import { MOOD_ICON, pnlMood } from '../pnlMood';
 
-const EMOJI = dp(22);
+const EMOJI = dp(28);
 const LIP = dp(3);
 const MOOD = motion.arena.mood;
 const POP_IN = ZoomIn.springify().duration(MOOD.popIn.duration).dampingRatio(MOOD.popIn.dampingRatio);
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     paddingLeft: dp(3), paddingRight: spacing.sm, borderRadius: radii.pill, borderCurve: 'continuous',
   },
   emoji: { width: EMOJI, height: EMOJI },
-  up: { ...typography.tileChip, color: light.button.green.label },
-  down: { ...typography.tileChip, color: light.button.red.label },
-  flat: { ...typography.tileChip, color: light.button.grey.label },
+  up: { ...typography.tileFigure, color: light.button.green.label },
+  down: { ...typography.tileFigure, color: light.button.red.label },
+  flat: { ...typography.tileFigure, color: light.button.grey.label },
 });
