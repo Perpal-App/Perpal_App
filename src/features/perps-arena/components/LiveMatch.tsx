@@ -22,7 +22,8 @@ const CLOCK_ICON = dp(14);
 import type { ArenaAction } from '../hooks/useArenaLobby';
 import { useRoundTime } from '../hooks/useRoundTime';
 import { projectedTime, roundClock, type ClockSample } from '../roundClock';
-import { ArenaTicket, OrderEditor, type Editor } from './ArenaTicket';
+import { dollars } from '../markSeries';
+import { ArenaTicket, maxOrder, OrderEditor, type Editor } from './ArenaTicket';
 import { MarkChart } from './MarkChart';
 import { MatchResult } from './MatchResult';
 import { OpeningPicker } from './OpeningPicker';
@@ -44,6 +45,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
   const gutter = useContentGutter();
   const { startsAt, prices, result, side, sequence, pending, ticks } = game;
   const [confirm, setConfirm] = useState(false);
+  const [maxing, setMaxing] = useState(false);
   const [editor, setEditor] = useState<{ key: number; field: Editor; visible: boolean } | null>(null);
   const order = game.setup?.order ?? INITIAL_SETUP.order;
   const tick = ticks?.at(-1) ?? prices.length - 1;
@@ -74,6 +76,10 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
       onAction({ action: 'setup', id, revision: game.setup.revision, order: next });
     }
   };
+  // Go max opens only while the setup does; the dialog states the exact terms and the liquidation distance.
+  const setupOpen = phase === 'setup' && !!game.setup;
+  const top = maxOrder(game.equity);
+  const askMax = useCallback(() => setMaxing(true), []);
 
   return (
     <>
@@ -104,7 +110,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
             {/* Mounted in every phase (locked while it cannot be used), so nothing below the chart jumps. */}
             <ArenaTicket
               game={game} order={order} preparing={preparing} canEdit={canEdit}
-              submitting={props.submitting} onEdit={openEditor}
+              submitting={props.submitting} onEdit={openEditor} onMax={setupOpen ? askMax : undefined}
             />
             <ChunkyButton releaseOnUI label="Forfeit" variant="red" size="compact"
               interactionLocked={!canForfeit} onPress={() => setConfirm(true)} />
@@ -116,6 +122,14 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
           equity={game.equity} order={order} clock={clock} countdown={phase !== 'setup'}
           onClose={close} onSave={save} />
       )}
+      <ConfirmDialog
+        visible={maxing && setupOpen && !result} title="Go max?"
+        message={`${dollars(top.margin)} margin at ${top.leverage}×, a ${dollars(String(BigInt(top.margin) * BigInt(top.leverage)))} position. `
+          + `A ${Number((100 / top.leverage).toFixed(2))}% move against you liquidates it.`}
+        confirmLabel="Go max" cancelLabel="Keep setup" confirmDisabled={!canEdit}
+        onCancel={() => setMaxing(false)}
+        onConfirm={() => { setMaxing(false); save(top); }}
+      />
       <ConfirmDialog
         visible={confirm && !result} title="Forfeit match?" tone="negative"
         message="Your opponent wins the pot. Leaving this screen alone keeps your position open."

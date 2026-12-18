@@ -124,6 +124,8 @@ export const typography = scaleTextRoles({
   tileCaption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
   /** A tile's price: Poppins SemiBold 17, tabular, so a ticking price keeps its width. */
   tilePrice: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 22, fontVariant: FIGURE_DIGITS },
+  /** A supporting figure under a tile's price (the Arena ticket's size, entry, liquidation): SemiBold 15, tabular. */
+  tileFigure: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 20, fontVariant: FIGURE_DIGITS },
   /** A news card's headline on Home: Poppins SemiBold 17, three lines at most. */
   newsTitle: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 24, letterSpacing: -0.1 },
   /** A story's headline in the news list: Poppins SemiBold 15, three lines at most. */
