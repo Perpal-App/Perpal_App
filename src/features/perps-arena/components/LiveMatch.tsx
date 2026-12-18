@@ -29,6 +29,8 @@ import { OpeningPicker } from './OpeningPicker';
 import { PnlRow } from './PnlRow';
 
 export type MatchProps = {
+  /** The main wallet's address, for your face on the result's stage. */
+  address: string | null;
   seat: Extract<ArenaSeat, { phase: 'game' }>;
   now: number;
   busy: boolean;
@@ -77,7 +79,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
         <HomeScreenHeader title="Perps Arena" fallback="/home" />
-        {result ? <MatchResult {...props} now={now} pot={pot} /> : (
+        {result ? <MatchResult {...props} now={now} /> : (
           <>
             <View style={styles.panel}>
               {/* The pot on the left, the round clock on its key on the right; one line, its height held. */}

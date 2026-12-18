@@ -1,12 +1,9 @@
 import type { ReactNode } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
 
-import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { OBJECT3D_OPTICAL_LIFT } from '@/assets/svg/icons3d/Object3D';
 import { AVATARS, avatarForAddress } from '@/components/brand/catAvatars';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { CopyKey } from '@/components/ui/CopyKey';
-import { FitText } from '@/components/ui/FitText';
 import { ARENA_TIERS, arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { dp, textCap } from '@/theme/density';
 import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
@@ -15,12 +12,11 @@ import type { ArenaAction } from '../hooks/useArenaLobby';
 import { FaceOffArt, RoomArt, arenaFace, arenaTier, arenaTone } from './ArenaArt';
 import { CodeDisplay } from './CodeBoxes';
 import { StakeApproval, StakeButton } from './StakeApproval';
+import { StatKey } from './StatKey';
 
 type Paired = Extract<ArenaSeat, { phase: 'paired' }>;
 /** The cover's least height: the large face-off and its tag row with room around them. */
 const COVER_MIN = dp(200);
-/** The coins beside a stat's two lines: a little taller than both, so the object leads the key. */
-const STAT_ICON = dp(40);
 type Fact = readonly [label: string, value: string];
 
 function agreement(seat: Paired): string {
@@ -156,27 +152,10 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
           with one coin, the prize in the win green with two: the prize is both stakes.
         */}
         <View style={styles.stats}>
-          {facts.map(([label, value], index) => {
-            const tone = index === 0 ? light.button.violet : light.button.green;
-            return (
-              <View accessibilityLabel={`${label}, ${value}`} accessible key={label}
-                style={[styles.statLip, { backgroundColor: tone.lip }]}>
-                <View style={[styles.stat, { backgroundColor: tone.face }]}>
-                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.statIcon}>
-                    <Icon3D grounded name={index === 0 ? 'coin' : 'coinPair'} size={STAT_ICON} />
-                  </View>
-                  <View style={styles.statCopy}>
-                    <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={[styles.statLabel, { color: tone.label }]}>
-                      {label}
-                    </Text>
-                    <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.75} selectable style={[styles.statValue, { color: tone.label }]}>
-                      {value}
-                    </FitText>
-                  </View>
-                </View>
-              </View>
-            );
-          })}
+          {facts.map(([label, value], index) => (
+            <StatKey icon={index === 0 ? 'coin' : 'coinPair'} key={label} label={label} style={styles.half}
+              tone={index === 0 ? 'violet' : 'green'} value={value} />
+          ))}
         </View>
         {body}
       </View>
@@ -201,19 +180,6 @@ const styles = StyleSheet.create({
   // The moment's title in the brand face (Poppins Bold 24), 16.9:1 on white.
   title: { ...typography.cardHeading, color: light.text },
   stats: { flexDirection: 'row', gap: spacing.xs },
-  // The raised buttons' violet and green faces on their own lips (white on violet 5.30:1, on green 4.70:1),
-  // 4 deep like the buttons, 16 corners (24 less 8).
-  statLip: { flex: 1, minWidth: 0, paddingBottom: dp(4), borderRadius: radii.md, borderCurve: 'continuous' },
-  stat: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: spacing.sm,
-    borderRadius: radii.md, borderCurve: 'continuous',
-  },
-  // The coins lifted by the 3D objects' optical offset so they share the two lines' centre.
-  statIcon: { flexShrink: 0, transform: [{ translateY: -STAT_ICON * OBJECT3D_OPTICAL_LIFT }] },
-  statCopy: { flex: 1, minWidth: 0, gap: dp(2) },
-  // Profile's stat roles: the gamified Poppins face for a game's stat row.
-  statLabel: typography.statLabel,
-  statValue: typography.statValue,
   // The join card's code field, mirrored: the field grey (white boxes stand off it), 16 corners, 12 in.
   codeField: {
     gap: spacing.xs, padding: spacing.sm,

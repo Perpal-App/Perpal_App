@@ -122,6 +122,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   if (seat?.phase === 'game' && lobby) {
     return (
       <LiveMatch
+        address={session.mainWalletAddress}
         key={seat.id}
         seat={seat}
         sample={sample}
