@@ -3,29 +3,11 @@ export const SETUP_SECONDS = 30;
 export const SIDE_SECONDS = 5;
 export const ARENA_MARKET = 'BTC';
 export type ArenaMarket = typeof ARENA_MARKET | 'SOL';
-export const ENTRY_LIMIT = 3;
 export const LEVERAGE = 50;
 export const OPENING_EQUITY = '1000000000'; // micro dollars
 export const RESULT_WINDOW_MS = 15_000;
 
-/** Sign a single upcoming input window. Its fill is the following fresh PER mark. */
-export function moveWindow(start: number | null, count: number, now: number): number | null {
-  if (!start || count < 1 || now < start) return null;
-  const tick = Math.min(ROUND_SECONDS - 2, Math.max(count, Math.floor((now - start) / 1_000) + 1));
-  return tick >= count - 1 && tick <= count + 6 && now < start + (tick + 1) * 1_000 ? tick : null;
-}
-
-/** The signed deadline is independent of the first fresh mark after PER admission. */
-export function nextMarkWindow(start: number | null, lastTick: number, now: number, latestCandle?: number) {
-  if (start === null || now < start || now >= start + (ROUND_SECONDS - 1) * 1_000) return null;
-  if (lastTick < 0 && (latestCandle === undefined || latestCandle < now - 3_000 || latestCandle > now + 1_000)) {
-    return null;
-  }
-  const elapsed = Math.floor((now - start) / 1_000);
-  if (lastTick >= ROUND_SECONDS - 1 || elapsed - lastTick > 3) return null;
-  return Math.min(ROUND_SECONDS - 2, elapsed + 1);
-}
-export type Move = 'long' | 'short' | 'reverse' | 'close';
+export type Move = 'long' | 'short';
 export type PaperOrder = { margin: string; leverage: number };
 export type Setup = { revision: number; order: PaperOrder };
 export const INITIAL_SETUP: Setup = { revision: 0, order: { margin: '250000000', leverage: 5 } };
@@ -63,7 +45,7 @@ export function isPaperOrder(value: unknown): value is PaperOrder {
 
 export type RoundRequest =
   | { action: 'setup'; id: string; revision: number; order: PaperOrder }
-  | { action: 'move'; id: string; move: Move; sequence: number; tick: number; order?: PaperOrder; timing?: 'next' | 'start' }
+  | { action: 'move'; id: string; move: Move; sequence: 0; tick: 0; order: PaperOrder; timing: 'start' }
   | { action: 'forfeit' | 'rematch' | 'finish'; id: string };
 
 export type GameView = {
@@ -99,7 +81,7 @@ export type GameView = {
 };
 
 export function isMove(value: unknown): value is Move {
-  return value === 'long' || value === 'short' || value === 'reverse' || value === 'close';
+  return value === 'long' || value === 'short';
 }
 
 function integer(value: unknown, maximum = Number.MAX_SAFE_INTEGER): value is number {
@@ -139,8 +121,11 @@ export function isGameView(value: unknown): value is GameView {
   if (ticks !== undefined && (!Array.isArray(ticks) || ticks.length !== prices?.length ||
       ticks.some((tick, i) => !integer(tick, ROUND_SECONDS) || (i > 0 && tick <= ticks[i - 1]!)))) return false;
   if (game.exposure !== undefined && (!side || !isPaperOrder(game.exposure))) return false;
+  // Old settled boards can still be read for payouts. A live round has only
+  // one signed pick and one fill, even after liquidation or reconnection.
+  const limit = result === null ? 1 : 255;
   if ((startsAt === null ? prices.length > 0 : !integer(startsAt)) ||
-      !integer(entries, ENTRY_LIMIT) || !integer(sequence, ENTRY_LIMIT * 2) || !amount(equity) ||
+      !integer(sequence, limit) || !integer(entries, sequence) || !amount(equity) ||
       (pending !== null && !isMove(pending)) ||
       (side === null ? entry !== null : (side !== 'long' && side !== 'short') || !price(entry))) return false;
   const lastTick = ticks?.at(-1) ?? prices.length - 1;

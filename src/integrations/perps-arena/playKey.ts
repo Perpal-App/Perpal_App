@@ -44,12 +44,12 @@ export async function approveMove(
   const me = f?.quote?.pair[f.quote.index];
   if (seat?.phase !== 'game' || request.id !== seat.id || !f?.moveHash || f.phase !== 'playing' ||
       seat.game.result || me?.wallet !== person.wallet || me.key !== person.key) throw Error('Game changed.');
-  if (request.action === 'move' && request.order && BigInt(request.order.margin) > BigInt(seat.game.equity)) {
+  if (request.action === 'move' && BigInt(request.order.margin) > BigInt(seat.game.equity)) {
     throw Error('Insufficient paper margin.');
   }
-  if (request.action === 'move' && request.timing === 'start' &&
-      (!seat.game.setup || !request.order || !sameOrder(request.order, seat.game.setup.order) ||
-        seat.game.sequence || seat.game.pending || seat.game.side)) throw Error('Setup changed.');
+  if (request.action === 'move' &&
+      (request.timing !== 'start' || !seat.game.setup || seat.game.prices.length || !sameOrder(request.order, seat.game.setup.order) ||
+        seat.game.sequence || seat.game.entries || seat.game.pending || seat.game.side)) throw Error('Setup changed.');
   const stored = await SecureStore.getItemAsync(keyName(person.wallet));
   if (!stored || signal.aborted) throw Error('Session ended.');
   const tx = request.action === 'move'

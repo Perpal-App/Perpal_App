@@ -80,20 +80,17 @@ export function fundingTx(id: string, amount: string, q: Quote) {
 
 export function actionTx(
   id: string, key: string, blockhash: string, tick: number, sequence: number, move: Move | 'forfeit',
-  order?: PaperOrder, timing?: 'next' | 'start',
+  order?: PaperOrder, timing?: 'start',
 ) {
   const { board, acl } = accounts(id);
-  const action = { long: 1, short: 2, close: 3, reverse: 4, forfeit: 5 }[move];
-  if (timing === 'start' && (tick !== 0 || sequence !== 0 || !order || (move !== 'long' && move !== 'short'))) {
-    throw Error('Invalid first-mark instruction.');
+  if (tick !== 0 || sequence !== 0) throw Error('Invalid opening window.');
+  if (move === 'forfeit') {
+    if (timing !== undefined || order !== undefined) throw Error('Invalid forfeit.');
+  } else if (timing !== 'start' || (move !== 'long' && move !== 'short') || !isPaperOrder(order)) {
+    throw Error('Invalid opening pick.');
   }
-  if (timing && (move === 'forfeit' || ((move === 'long' || move === 'short') && !order))) {
-    throw Error('Invalid next-mark instruction.');
-  }
-  const flag = timing === 'start' ? 32 : timing === 'next' ? 16 : 0;
-  const data = move === 'forfeit' ? [0, 0, action] : [tick, sequence, action + flag];
+  const data = [0, 0, { long: 33, short: 34, forfeit: 5 }[move]];
   const keys = [sign(recorder), sign(new PublicKey(key), false), write(board), read(acl)];
-  if (order && (!isPaperOrder(order) || (move !== 'long' && move !== 'short'))) throw Error('Invalid paper order.');
   return new Transaction({ feePayer: recorder, recentBlockhash: blockhash }).add(order
     ? ix('place', keys, Uint8Array.from(data), u64(BigInt(order.margin)), Uint8Array.of(order.leverage))
     : ix('play', keys, Uint8Array.from(data)));

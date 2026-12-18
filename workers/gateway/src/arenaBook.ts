@@ -146,7 +146,7 @@ export class ArenaBook {
           req.action === 'rematch' || req.action === 'finish') {
         if (!round) return 'arena_round_changed';
         const change = play(round, host ? 'host' : 'guest', req, now);
-        if (change === 'arena_move_rejected' || change === 'arena_round_changed' ||
+        if (change === 'arena_round_changed' ||
             change === 'arena_setup_locked' || change === 'arena_side_missed') return change;
         if (change === 'restart') {
           // Only the same two players and terms may rematch. Rotate the ID to fence delayed inputs.

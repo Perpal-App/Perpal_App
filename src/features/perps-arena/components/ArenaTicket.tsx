@@ -9,7 +9,7 @@ import {
 } from '@/features/trade/arena';
 import { decimal, stakeUnits } from '@/integrations/perps-arena/funds';
 import {
-  ENTRY_LIMIT, LEVERAGE, liquidationMark, type GameView, type Move, type PaperOrder,
+  LEVERAGE, liquidationMark, type GameView, type Move, type PaperOrder,
 } from '@/integrations/perps-arena/game';
 import { interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { showAppToast } from '@/storage/appToast';
@@ -25,12 +25,9 @@ type Settings = {
 
 type Props = Settings & {
   submitting: Move | undefined;
-  locked: boolean;
-  ended: boolean;
   canEdit: boolean;
   preparing: boolean;
   onEdit: (field: Editor) => void;
-  onMove: (move: Move) => void;
 };
 
 function Field({ name, value, onEdit }: { name: string; value: string; onEdit: (() => void) | undefined }) {
@@ -49,54 +46,39 @@ function Field({ name, value, onEdit }: { name: string; value: string; onEdit: (
   );
 }
 
-export function ArenaTicket({ game, order, locked, ended, canEdit, preparing, submitting, onEdit, onMove }: Props) {
-  const { equity, pending, side, entry, entries, exposure } = game;
-  const left = ENTRY_LIMIT - entries;
-  const editable = canEdit && !side && !pending && !submitting && !ended && left > 0 && equity !== '0';
-  const risk = side && exposure ? exposure : order;
+export function ArenaTicket({ game, order, canEdit, preparing, submitting, onEdit }: Props) {
+  const { pending, side, entry, exposure } = game;
+  const direction = side ?? pending ?? submitting;
+  const label = direction === 'long' ? 'Long' : 'Short';
+  if (!preparing && !direction) {
+    const liquidated = game.entries > 0;
+    const waiting = !game.prices.length && !liquidated;
+    return (
+      <View style={styles.panel} accessibilityLiveRegion="polite">
+        <Text style={styles.heading}>{liquidated ? 'Position liquidated' : waiting ? 'Starting round' : 'No side locked'}</Text>
+        <Text style={styles.note}>
+          {liquidated ? 'Your PnL is final for this round.' : waiting ? 'Waiting for the first price…' : 'Your PnL stays at $0 this round.'}
+        </Text>
+      </View>
+    );
+  }
+  const risk = exposure ?? order;
   const size = BigInt(risk.margin) * BigInt(risk.leverage);
-  const over = !side && BigInt(order.margin) > BigInt(equity);
-  const blocked = locked || ended || !!pending || equity === '0';
-  const status = preparing && !canEdit && game.startsAt ? 'Checking setup…'
-    : preparing ? 'Choose Long or Short in the last 5s.'
-    : submitting ? 'Sending ' + submitting + '…'
-    : pending && game.atStart ? 'Opening ' + pending + ' · First BTC mark'
-    : pending ? 'Queued ' + pending + ' · Next mark'
-    : ended ? 'Waiting for the final mark'
-    : equity === '0' ? 'Paper balance exhausted'
-    : side && entry ? (side === 'long' ? 'Long' : 'Short') + ' from ' + dollars(entry) +
-      ' · Liq. ' + dollars(liquidationMark(entry, side, risk.leverage))
-    : !left ? 'No entries left' : over ? 'Reduce your paper margin' : 'Market · Isolated · No trading fees';
+  const title = preparing ? 'Paper trade' : side || game.sequence ? label + ' locked' : 'Locking ' + label + '…';
+  const status = preparing ? 'Choose your side in the last 5s. It locks for the round.'
+    : side && entry ? 'Entry ' + dollars(entry) + ' · Liq. ' + dollars(liquidationMark(entry, side, risk.leverage))
+    : pending && game.sequence ? 'Waiting for the first price…' : 'Confirming your pick…';
   return (
     <View style={styles.panel}>
+      <Text style={styles.heading} accessibilityLiveRegion="polite">{title}</Text>
       <View style={styles.row}>
-        <Text style={styles.heading}>Paper trade</Text>
-        <Text style={styles.note}>{left} {left === 1 ? 'entry' : 'entries'} left</Text>
-      </View>
-      <View style={styles.row}>
-        <Field name="Margin" value={dollars(risk.margin)} onEdit={editable ? () => onEdit('margin') : undefined} />
-        <Field name="Leverage" value={risk.leverage + '×'} onEdit={editable ? () => onEdit('leverage') : undefined} />
+        <Field name="Margin" value={dollars(risk.margin)} onEdit={canEdit ? () => onEdit('margin') : undefined} />
+        <Field name="Leverage" value={risk.leverage + '×'} onEdit={canEdit ? () => onEdit('leverage') : undefined} />
       </View>
       <View style={styles.row}>
         <Text style={styles.note}>Size {dollars(String(size))}</Text>
-        <Text accessibilityLiveRegion="polite" style={[styles.note, over && styles.error]}>{status}</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.note}>{status}</Text>
       </View>
-      {!preparing && <View style={styles.row}>
-        <ChunkyButton
-          releaseOnUI label={side ? 'Close' : 'Long'} variant={side ? 'primary' : 'green'} style={styles.half}
-          interactionLocked={!!submitting || !!pending}
-          disabled={blocked || (!side && (!left || over))}
-          onPress={() => onMove(side ? 'close' : 'long')}
-        />
-        <ChunkyButton
-          releaseOnUI label={side ? 'Reverse' : 'Short'} variant={side ? 'grey' : 'red'} style={styles.half}
-          interactionLocked={!!submitting || !!pending}
-          disabled={blocked || !left || over}
-          accessibilityHint={side ? 'Reopen the opposite side with the same leverage and up to the same margin.'
-            : 'Open a short using the selected paper margin and leverage.'}
-          onPress={() => onMove(side ? 'reverse' : 'short')}
-        />
-      </View>}
     </View>
   );
 }
@@ -171,10 +153,8 @@ const styles = StyleSheet.create({
     flexGrow: 1, flexBasis: '45%', minHeight: layout.minTouchTarget, justifyContent: 'center',
     paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, backgroundColor: light.fieldFill, borderRadius: radii.md,
   },
-  half: { flex: 1 },
   heading: { ...typography.cardHeading, color: light.text },
   note: { ...interfaceType.figureFootnote, color: light.textSecondary },
   value: { ...interfaceType.figureStrong, color: light.text },
   edit: { color: light.link },
-  error: { color: light.negative },
 });

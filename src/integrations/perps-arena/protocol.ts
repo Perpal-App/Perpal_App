@@ -1,4 +1,4 @@
-import { isGameView, isMove, isPaperOrder, ROUND_SECONDS, type GameView, type RoundRequest } from './game';
+import { isGameView, isMove, isPaperOrder, type GameView, type RoundRequest } from './game';
 import { approval, isFunding, type Funding, type FundingAction } from './funds';
 
 export type ArenaNetwork = 'devnet' | 'mainnet';
@@ -111,22 +111,9 @@ export function parseArenaRequest(value: unknown): ArenaRequest | null {
   if (action === 'setup' && fields === 4 && natural(revision) && isPaperOrder(data.order)) {
     return { action, id, revision, order: data.order };
   }
-  if (action === 'move' && isMove(data.move) && natural(data.sequence) &&
-      natural(data.tick) && data.tick < ROUND_SECONDS - 1) {
-    if (data.timing === 'start') {
-      if (fields !== 7 || data.sequence !== 0 || data.tick !== 0 ||
-          (data.move !== 'long' && data.move !== 'short') || !isPaperOrder(data.order)) return null;
-      return { action, id, move: data.move, sequence: 0, tick: 0, timing: 'start', order: data.order };
-    }
-    const next = data.timing === 'next';
-    const move = { action, id, move: data.move, sequence: data.sequence, tick: data.tick,
-      ...(next ? { timing: 'next' as const } : {}) } as const;
-    const expected = next ? 6 : 5;
-    if (fields === expected && (!next || move.move === 'close' || move.move === 'reverse')) return move;
-    if (fields === expected + 1 && (move.move === 'long' || move.move === 'short') && isPaperOrder(data.order)) {
-      return { ...move, order: data.order };
-    }
-    return null;
+  if (action === 'move' && fields === 7 && data.timing === 'start' && data.sequence === 0 &&
+      data.tick === 0 && isMove(data.move) && isPaperOrder(data.order)) {
+    return { action, id, move: data.move, sequence: 0, tick: 0, timing: 'start', order: data.order };
   }
   if (!natural(revision)) return null;
   if (action === 'ready' && fields === 3) return { action, id, revision };

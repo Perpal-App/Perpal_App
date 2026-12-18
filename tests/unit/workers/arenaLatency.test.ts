@@ -33,11 +33,11 @@ function fixture() {
   deals.save = () => undefined;
   deals.read = () => state;
   const request = {
-    id, action: 'move', sequence: 0, tick: 1, move: 'long', timing: 'next', order: { margin: '50000000', leverage: 7 },
+    id, action: 'move', sequence: 0, tick: 0, move: 'long', timing: 'start', order: { margin: '250000000', leverage: 5 },
   } as const;
-  const play = (index: 0 | 1, at = now, legacySignature = false) => {
+  const play = (index: 0 | 1, at = now - 500) => {
     const { key, seed } = players[index];
-    const tx = actionTx(id, key, blockhash, 1, 0, 'long', request.order, legacySignature ? undefined : 'next');
+    const tx = actionTx(id, key, blockhash, 0, 0, 'long', request.order, 'start');
     const proof = { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), seed)) };
     return deals.change({ id } as Room, state, index, request, at, proof);
   };
@@ -52,26 +52,26 @@ describe('Arena input latency', () => {
     const order = { margin: '123456789', leverage: 11 };
     const save = { action: 'setup', id, revision: 0, order } as const;
     const pick = { action: 'move', id, move: 'short', sequence: 0, tick: 0, timing: 'start', order } as const;
-    const proof = (timing: 'next' | 'start') => {
-      const tx = actionTx(id, players[0].key, blockhash, 0, 0, 'short', order, timing);
+    const proof = (side: 'long' | 'short') => {
+      const tx = actionTx(id, players[0].key, blockhash, 0, 0, side, order, 'start');
       return { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), players[0].seed)) };
     };
     state.chartAt = now - 5_000;
     expect(deals.change(room, state, 0, save, now - 5_001)).toBeNull();
     expect(deals.change(room, state, 0, save, now - 5_001)).toBe('arena_setup_locked');
     expect(deals.change(room, state, 0, { ...save, revision: 1 }, now - 5_000)).toBe('arena_setup_locked');
-    expect(deals.change(room, state, 0, pick, now - 5_001, proof('start'))).toBe('arena_side_missed');
-    expect(deals.change(room, state, 0, pick, now - 5_000, proof('next'))).toBe('arena_move_rejected');
+    expect(deals.change(room, state, 0, pick, now - 5_001, proof('short'))).toBe('arena_side_missed');
+    expect(deals.change(room, state, 0, pick, now - 5_000, proof('long'))).toBe('arena_move_rejected');
     const mismatch = { ...pick, order: { ...order, leverage: 10 } };
-    expect(deals.change(room, state, 0, mismatch, now - 4_000, proof('start'))).toBe('arena_side_missed');
-    expect(deals.change(room, state, 0, pick, now - 1, proof('start'))).toBe('arena_side_missed');
+    expect(deals.change(room, state, 0, mismatch, now - 4_000, proof('short'))).toBe('arena_side_missed');
+    expect(deals.change(room, state, 0, pick, now - 1, proof('short'))).toBe('arena_side_missed');
     state.chartAt = now - 1_000;
-    expect(deals.change(room, state, 0, pick, now, proof('start'))).toBe('arena_side_missed');
-    expect(deals.change(room, state, 0, pick, now - 900, proof('start'))).toBeNull();
+    expect(deals.change(room, state, 0, pick, now, proof('short'))).toBe('arena_side_missed');
+    expect(deals.change(room, state, 0, pick, now - 900, proof('short'))).toBeNull();
     expect(game(state, 0)).toMatchObject({ atStart: true, pending: 'short', side: null, setup: { order } });
     expect(game(state, 1)).toMatchObject({ pending: null, sequence: 0 });
     expect(JSON.stringify(game(state, 1))).not.toContain(order.margin);
-    expect(deals.change(room, state, 0, pick, now - 800, proof('start'))).toBe('arena_move_rejected');
+    expect(deals.change(room, state, 0, pick, now - 800, proof('short'))).toBe('arena_move_rejected');
   });
 
   it('sends the first available mark before reading the board when an opening is locked', async () => {
@@ -89,23 +89,26 @@ describe('Arena input latency', () => {
     expect(calls).toEqual(['tick', 'read']);
   });
 
-  it('accepts a signed opening before the first score only on a fresh feed, once, at the start', () => {
+  it('rejects late and duplicate picks even before the first price arrives', () => {
     const { play, state, now } = fixture();
-    expect(play(0, now - 1)).toBe('arena_move_rejected');
-    expect(play(0, now, true)).toBe('arena_move_rejected');
-    state.chartAt = now - 3_001;
-    expect(play(0)).toBe('arena_move_rejected');
-    state.chartAt = now;
-    expect(play(0, now + 2_000)).toBe('arena_move_rejected');
+    state.chartAt = now - 4_000;
+    expect(play(0)).toBe('arena_side_missed');
+    state.chartAt = now - 600;
+    expect(play(0, now)).toBe('arena_side_missed');
+    expect(play(0, now + 2_000)).toBe('arena_side_missed');
     expect(play(0)).toBeNull();
-    expect(state.inputs[0]?.timing).toBe('next');
+    expect(state.inputs[0]?.timing).toBe('start');
     expect(play(0)).toBe('arena_move_rejected');
+    state.inputs[0] = null;
+    state.score!.players[0]!.sequence = 1;
+    expect(play(0)).toBe('arena_side_missed');
   });
 
   it('dispatches both verified packets before a board read and reconciles ambiguous delivery', async () => {
-    const { play, state, deals } = fixture();
-    expect(play(0)).toBeNull();
-    expect(play(1)).toBeNull();
+    const { play, state, deals, now } = fixture();
+    state.score!.start = now + 3_000;
+    expect(play(0, now)).toBeNull();
+    expect(play(1, now)).toBeNull();
     const calls: string[] = [];
     const chain = {
       sign: (tx: Transaction) => tx,
@@ -122,8 +125,9 @@ describe('Arena input latency', () => {
   it('does not relay an expired order, a replay, or a move ahead of its observed deadline price', async () => {
     for (const condition of ['expired', 'replayed', 'observed']) {
       const { play, state, deals, now } = fixture();
-      expect(play(0)).toBeNull();
-      if (condition === 'expired') state.score!.start = now - 2_000;
+      state.score!.start = now + 3_000;
+      expect(play(0, now)).toBeNull();
+      if (condition === 'expired') state.score!.start = now;
       if (condition === 'replayed') state.score!.players[0]!.sequence++;
       if (condition === 'observed') state.marks.push(null, { slot: 2, at: now + 1_000, price: '100000000' });
       const send = jest.fn();

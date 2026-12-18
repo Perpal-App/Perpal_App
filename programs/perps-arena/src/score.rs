@@ -42,32 +42,23 @@ pub struct Position {
 
 impl Position {
     fn mark(&mut self, risk: &mut Exposure, price: u64, tick: u8) -> Result<()> {
-        let final_tick = tick == 30;
-        let mut liquidated = false;
-        if self.side != 0 {
-            let sign: i128 = if self.side == 1 { 1 } else { -1 };
-            let margin = i128::from(risk.margin);
-            let pnl = sign * margin * i128::from(risk.leverage)
-                * (i128::from(price) - i128::from(self.entry)) / i128::from(self.entry);
-            liquidated = pnl <= -margin;
-            self.equity = (i128::from(self.balance) + pnl.max(-margin))
-                .min(i128::from(u64::MAX)) as u64;
+        if self.side == 0 && self.pending != 0 {
+            require!(matches!(self.pending, 1 | 2) && self.entries == 0 &&
+                self.sequence == 1 && risk.after == FIRST_MARK, ArenaError::Conflict);
+            self.side = self.pending;
+            self.pending = 0;
+            self.entry = price;
+            self.entries = 1;
         }
-        if !final_tick && !liquidated && (self.pending == 0 ||
-            (risk.after != FIRST_MARK && tick <= risk.after)) { return Ok(()); }
-        let next = match self.pending {
-            1 | 2 => self.pending,
-            4 => 3 - self.side,
-            _ => 0,
-        };
-        self.balance = self.equity;
-        self.pending = 0;
-        self.side = if self.balance == 0 || final_tick || liquidated { 0 } else { next };
-        self.entry = if self.side > 0 { price } else { 0 };
-        if self.side > 0 {
-            self.entries += 1;
-            risk.margin = risk.margin.min(self.balance);
-        } else {
+        if self.side == 0 { return Ok(()); }
+        let sign: i128 = if self.side == 1 { 1 } else { -1 };
+        let margin = i128::from(risk.margin);
+        let pnl = sign * margin * i128::from(risk.leverage)
+            * (i128::from(price) - i128::from(self.entry)) / i128::from(self.entry);
+        self.equity = (i128::from(self.balance) + pnl.max(-margin))
+            .min(i128::from(u64::MAX)) as u64;
+        if pnl <= -margin || tick == 30 {
+            self.flatten();
             *risk = Exposure::default();
         }
         Ok(())
@@ -144,53 +135,25 @@ impl Board {
     fn queue(&mut self, signer: Pubkey, tick: u8, seq: u8, action: u8, order: Option<(u64,u8)>, now: i64) -> Result<()> {
         require!(self.starts > 0 && self.outcome == 0 && now < self.starts + 30, ArenaError::Stale);
         let index = self.keys.iter().position(|key| *key == signer).ok_or(ArenaError::Conflict)?;
+        require!(tick == 0 && seq == 0, ArenaError::Stale);
         if action == 5 {
+            require!(order.is_none(), ArenaError::Conflict);
             self.end(2 - index as u8, 2, now);
             return Ok(());
         }
         let position = &mut self.players[index];
-        // Bit 5 binds the signature to opening on the first live price. It
-        // cannot be submitted after zero or converted into a normal order.
-        if matches!(action, 33 | 34) {
-            require!(now >= self.starts - SIDE_SECONDS && now < self.starts &&
-                self.count == 0 && tick == 0 && seq == 0 && position.sequence == 0 &&
-                position.pending == 0 && position.entries == 0 && position.side == 0, ArenaError::Stale);
-            let (margin, leverage) = order.ok_or(ArenaError::Conflict)?;
-            require!(margin > 0 && margin <= position.balance && (1..=50).contains(&leverage),
-                ArenaError::Conflict);
-            self.risk[index] = Exposure { margin, leverage, after: FIRST_MARK };
-            position.sequence = 1;
-            position.pending = action - 32;
-            return Ok(());
-        }
-        let window = self.starts + i64::from(tick);
-        // Bit 4 signs next-mark execution. For these orders the signed tick is the
-        // deadline for admission, not an extra mark to skip after admission.
-        let next_mark = (17..=20).contains(&action);
-        let action = if next_mark { action - 16 } else { action };
-        let earliest = window - if next_mark { 1 } else { 2 };
-        require!((self.count > 0 || next_mark) && tick >= self.count.saturating_sub(1) && tick < 29 &&
-            now >= self.starts && now >= earliest && now <= window &&
-            position.pending == 0 && seq == position.sequence && position.equity > 0, ArenaError::Stale);
-        require!(match action {
-            1 | 2 => position.side == 0 && position.entries < 3,
-            3 => position.side != 0,
-            4 => position.side != 0 && position.entries < 3,
-            _ => false,
-        }, ArenaError::Conflict);
-        let risk = &mut self.risk[index];
-        if action == 1 || action == 2 {
-            let (margin, leverage) = order.unwrap_or((position.balance, 50));
-            require!(margin > 0 && margin <= position.balance && (1..=50).contains(&leverage),
-                ArenaError::Conflict);
-            risk.margin = margin;
-            risk.leverage = leverage;
-        } else {
-            require!(order.is_none(), ArenaError::Conflict);
-        }
-        risk.after = if next_mark { (now - self.starts) as u8 } else { tick };
-        position.sequence += 1;
-        position.pending = action;
+        // Only a signed pre-round pick may open a position. A liquidation
+        // clears the exposure but never resets the pick for this board.
+        require!(matches!(action, 33 | 34), ArenaError::Conflict);
+        require!(now >= self.starts - SIDE_SECONDS && now < self.starts && self.count == 0 &&
+            position.sequence == 0 && position.pending == 0 && position.entries == 0 &&
+            position.side == 0, ArenaError::Stale);
+        let (margin, leverage) = order.ok_or(ArenaError::Conflict)?;
+        require!(margin > 0 && margin <= position.balance && (1..=50).contains(&leverage),
+            ArenaError::Conflict);
+        self.risk[index] = Exposure { margin, leverage, after: FIRST_MARK };
+        position.sequence = 1;
+        position.pending = action - 32;
         Ok(())
     }
 

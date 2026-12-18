@@ -8,7 +8,6 @@ import { createWalletMultiAuthorityLegacySigner } from '../../../src/integration
 import { stakeReview } from '../../../src/features/perps-arena/stakeReview';
 
 import { parseArenaLobby, type ArenaRequest } from '../../../src/integrations/perps-arena/protocol';
-import { moveWindow } from '../../../src/integrations/perps-arena/game';
 import { actionTx, fundingTx, profile } from '../../../src/integrations/perps-arena/instructions';
 import { type Approval, type Quote } from '../../../src/integrations/perps-arena/funds';
 import { ArenaBook } from '../../../workers/gateway/src/arenaBook';
@@ -371,56 +370,47 @@ describe('Funded devnet Arena', () => {
     }
   });
 
-  it('binds margin and leverage to the session signature and the player balance', () => {
+  it('binds the opening pick to the player, saved setup and side, with no second attempt', () => {
     playing();
-    const order = { margin: '250000000', leverage: 7 };
-    const move = { action: 'move', move: 'short', tick: 1, sequence: 0, id, order } as const;
-    const signMove = (terms: typeof order) => {
-      const tx = actionTx(id, a.person.key, blockhash, 1, 0, 'short', terms);
+    deals.update(id, 0, d => {
+      d.score!.start = now + 4_000;
+      d.score!.prices = [];
+      d.chartAt = now;
+    });
+    const order = { margin: '250000000', leverage: 5 };
+    const move = { action: 'move', move: 'long', tick: 0, sequence: 0, timing: 'start', id, order } as const;
+    const signPick = (side: 'long' | 'short', terms = order) => {
+      const tx = actionTx(id, a.person.key, blockhash, 0, 0, side, terms, 'start');
       return { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), a.key)) };
     };
-    const proof = signMove(order);
+    const proof = signPick('long');
+    const flip = { ...move, move: 'short' } as const;
     const rejected = { error: 'arena_move_rejected' };
-    expect(call(a, { ...move, order: { ...order, leverage: 8 } }, proof)).toEqual(rejected);
-    expect(call(a, { ...move, order: { ...order, margin: '10000' } }, proof)).toEqual(rejected);
-    const over = { ...order, margin: '1000000001' };
-    expect(call(a, { ...move, order: over }, signMove(over))).toEqual(rejected);
+    for (const terms of [{ ...order, leverage: 8 }, { ...order, margin: '10000' }, { ...order, margin: '1000000001' }]) {
+      expect(call(a, { ...move, order: terms }, signPick('long', terms))).toEqual({ error: 'arena_side_missed' });
+      expect(call(a, move, signPick('long', terms))).toEqual(rejected);
+    }
+    expect(call(b, move, proof)).toEqual(rejected);
+    expect(call(a, flip, proof)).toEqual(rejected);
     call(a, move, proof);
-    expect(deals.read(id)?.inputs[0]?.order).toEqual(order);
-    expect(JSON.stringify(seat(b))).not.toContain(order.margin);
-  });
-
-  it('binds moves to a single player, round, tick and sequence', () => {
-    playing();
-    const move = { action: 'move', move: 'long', tick: 0, sequence: 0, id } as const;
-    const tx = actionTx(id, a.person.key, blockhash, 0, 0, 'long');
-    const proof = { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), a.key)) };
-    expect(call(b, move, proof)).toEqual({ error: 'arena_move_rejected' });
-    expect(call(a, { ...move, move: 'short' }, proof)).toEqual({ error: 'arena_move_rejected' });
-    call(a, move, proof);
-    expect(deals.read(id)?.inputs[0]?.move).toBe('long');
-    expect(call(a, move, proof)).toEqual({ error: 'arena_move_rejected' });
-    expect(call(a, { action: 'forfeit', id }, proof)).toEqual({ error: 'arena_move_rejected' });
+    expect(call(a, move, proof)).toEqual(rejected);
+    expect(call(a, flip, signPick('short'))).toEqual(rejected);
+    expect(call(a, { action: 'forfeit', id }, proof)).toEqual(rejected);
+    expect(deals.read(id)?.inputs[0]).toMatchObject({ move: 'long', order });
+    expect(seat(b)).toMatchObject({ game: { pending: null, sequence: 0 } });
     expect(JSON.stringify(seat(b))).not.toContain(proof.signature);
   });
 
-  it('accepts an upcoming signed window without ever filling a known price', () => {
+  it('cannot sign a manual trade or reopen once the match has started', () => {
     playing();
-    const tick = moveWindow(now, 1, now + 1_200)!;
-    expect(tick).toBe(2);
-    expect(moveWindow(now, 1, now + 9_000)).toBeNull();
-    expect(moveWindow(now, 30, now + 29_000)).toBeNull();
-    const tx = actionTx(id, a.person.key, blockhash, tick, 0, 'long');
+    const order = { margin: '250000000', leverage: 5 };
+    expect(() => actionTx(id, a.person.key, blockhash, 0, 0, 'long', order)).toThrow();
+    expect(() => actionTx(id, a.person.key, blockhash, 0, 1, 'long', order, 'start')).toThrow();
+    const tx = actionTx(id, a.person.key, blockhash, 0, 0, 'long', order, 'start');
     const proof = { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), a.key)) };
-    const move = { action: 'move', move: 'long', tick, sequence: 0, id } as const;
-    now += 1_900;
-    call(a, move, proof);
-    expect(deals.read(id)?.inputs[0]?.tick).toBe(2);
-    deals.update(id, 0, d => {
-      d.inputs[0] = null;
-      d.marks[3] = { slot: 18, price: '100000000', at: now };
-    });
-    expect(call(a, move, proof)).toEqual({ error: 'arena_move_rejected' });
+    const pick = { action: 'move', move: 'long', tick: 0, sequence: 0, timing: 'start', id, order } as const;
+    expect(call(a, pick, proof)).toEqual({ error: 'arena_side_missed' });
+    expect(deals.read(id)?.inputs[0]).toBeNull();
   });
 
   it('automatically starts settlement when the 15 second result window closes', async () => {

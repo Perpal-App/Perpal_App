@@ -1,6 +1,6 @@
 import {
-  ARENA_MARKET, ENTRY_LIMIT, LEVERAGE, OPENING_EQUITY, RESULT_WINDOW_MS, ROUND_SECONDS, SETUP_SECONDS, paperPnl,
-  INITIAL_SETUP, isPaperOrder, type GameView, type Move, type PaperOrder, type RoundRequest, type Setup,
+  ARENA_MARKET, LEVERAGE, OPENING_EQUITY, RESULT_WINDOW_MS, ROUND_SECONDS, SETUP_SECONDS, paperPnl,
+  INITIAL_SETUP, type GameView, type Move, type PaperOrder, type RoundRequest, type Setup,
 } from '../../../src/integrations/perps-arena/game';
 import { recordCandle, type CandleTape } from './arenaCandles';
 import { canLockSide, saveSetup } from './arenaSetup';
@@ -62,22 +62,17 @@ function close(player: Position, price: string | undefined) {
   delete player.exposure;
 }
 
-function apply(player: Position, price: string) {
-  const move = player.pending;
-  const previous = player.side;
-  const risk = player.exposure;
-  const floor = BigInt(player.balance) - BigInt(risk?.margin ?? player.balance);
-  const liquidated = previous && BigInt(equity(player, price)) <= floor;
-  if (!move && !liquidated) return;
-  close(player, price);
-  if (!move || liquidated || move === 'close' || player.balance === '0') return;
-  if (risk) player.exposure = {
-    leverage: risk.leverage,
-    margin: BigInt(risk.margin) > BigInt(player.balance) ? player.balance : risk.margin,
-  };
-  player.side = move === 'reverse' ? (previous === 'long' ? 'short' : 'long') : move;
+function apply(player: Position, price: string, opening: boolean) {
+  if (player.side) {
+    const floor = BigInt(player.balance) - BigInt(player.exposure?.margin ?? player.balance);
+    if (BigInt(equity(player, price)) <= floor) close(player, price);
+    return;
+  }
+  if (!opening || !player.pending || player.entries) return;
+  player.side = player.pending;
+  player.pending = null;
   player.entry = price;
-  player.entries++;
+  player.entries = 1;
 }
 
 function end(round: Round, reason: 'time' | 'feed' | 'forfeit', now: number, forfeited?: Player) {
@@ -116,8 +111,8 @@ export function advance(round: Round, now: number, mark?: Mark): boolean {
   if (tick === ROUND_SECONDS) {
     end(round, 'time', now);
   } else {
-    apply(round.host, mark.price);
-    apply(round.guest, mark.price);
+    apply(round.host, mark.price, tick === 0);
+    apply(round.guest, mark.price, tick === 0);
   }
   return true;
 }
@@ -146,28 +141,11 @@ export function play(round: Round, who: Player, request: RoundRequest, now: numb
     return 'update';
   }
   if (request.action !== 'move') return 'arena_round_changed';
-  const { move, sequence, tick } = request;
-  if (request.timing === 'start') {
-    if (player.pending || player.sequence || round.prices.length ||
-        !canLockSide(player.setup, request, round.startsAt, now, round.chartAt)) return 'arena_side_missed';
-    player.exposure = (player.setup ?? INITIAL_SETUP).order;
-    player.sequence++;
-    player.pending = move;
-    return 'update';
-  }
-  // Reject delayed packets even when the feed itself is running behind.
-  if (round.startsAt === null || !round.prices.length || tick !== round.prices.length - 1 ||
-      tick >= ROUND_SECONDS - 1 || now >= round.startsAt + (tick + 1) * 1_000 ||
-      player.pending || sequence !== player.sequence || player.balance === '0' ||
-      (move !== 'close' && player.entries >= ENTRY_LIMIT) ||
-      Boolean(player.side) !== (move === 'close' || move === 'reverse')) return 'arena_move_rejected';
-  if (request.order) {
-    if (player.side || !isPaperOrder(request.order) ||
-        BigInt(request.order.margin) > BigInt(player.balance)) return 'arena_move_rejected';
-    player.exposure = request.order;
-  }
-  player.sequence++;
-  player.pending = move;
+  if (player.pending || player.sequence || player.entries || player.side || round.prices.length ||
+      !canLockSide(player.setup, request, round.startsAt, now, round.chartAt)) return 'arena_side_missed';
+  player.exposure = (player.setup ?? INITIAL_SETUP).order;
+  player.sequence = 1;
+  player.pending = request.move;
   return 'update';
 }
 

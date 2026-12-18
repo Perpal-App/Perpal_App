@@ -44,7 +44,7 @@ const RAYS = 8;
 
 /**
  * The rules of the game as three battle cards: the battle, the round, and the prize. Every fact is the Arena's
- * own (the market, the paper funds, the round's length, entries and leverage, and the payout rule the stake
+ * own (the market, the paper funds, the round's length, side lock and leverage, and the payout rule the stake
  * approval states); none is a live figure, so none can go stale.
  */
 function banners(network: string | null): readonly Banner[] {
@@ -54,7 +54,7 @@ function banners(network: string | null): readonly Banner[] {
       facts: network === null ? ['PvP', 'BTC-PERP'] : ['PvP', 'BTC-PERP', network],
     },
     { id: 'round', tone: light.button.blue, scene: 'clock', title: '30-second battle',
-      facts: ['25s setup', '5s to pick a side', '3 entries', '1–50× leverage'] },
+      facts: ['25s setup', '5s to choose', 'One pick', '1–50× leverage'] },
     { id: 'prize', tone: light.button.green, scene: 'crown', title: 'Winner takes both', facts: ['Higher PnL wins', 'Ties refund'] },
   ];
 }

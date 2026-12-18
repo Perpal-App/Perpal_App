@@ -61,7 +61,7 @@ export function arenaToast(error: unknown): string {
       case 'arena_room_unavailable': return 'Room is full or expired.';
       case 'arena_changed': return 'The stake changed.';
       case 'arena_network_changed': return 'Arena switched networks.';
-      case 'arena_move_rejected': return 'Move missed its tick.';
+      case 'arena_move_rejected': return 'Action rejected. Check round.';
       case 'arena_setup_locked': return 'Setup locked. Check terms.';
       case 'arena_side_missed': return 'Side not locked. Check round.';
       case 'arena_round_changed': return 'The round changed.';

@@ -3,7 +3,7 @@ import { PublicKey } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
 import { accounts, actionTx, controlIx, profile, tickIx } from '../../../src/integrations/perps-arena/instructions';
-import { OPENING_EQUITY, RESULT_WINDOW_MS } from '../../../src/integrations/perps-arena/game';
+import { OPENING_EQUITY, RESULT_WINDOW_MS, openingPhase } from '../../../src/integrations/perps-arena/game';
 import { ArenaChain, ChainDelay, readBoard, type Score } from './arenaChain';
 import { ArenaDeals, type Deal } from './arenaDeals';
 import { ArenaPayout } from './arenaPayout';
@@ -90,14 +90,10 @@ export class ArenaDriver {
           if (live.missedStart && score.players[i]!.sequence) live.missedStart[i] = false;
           if (!action || action.move === 'forfeit') continue;
           if (score.players[i]!.sequence > action.sequence) live.inputs[i] = null;
-          else if (action.timing === 'start' && Date.now() >= score.start) {
+          else if (action.timing !== 'start' || Date.now() >= score.start) {
             live.inputs[i] = null;
             live.missedStart ??= [false, false];
             live.missedStart[i] = true;
-          }
-          else if (score.prices.length - 1 > action.tick || Date.now() >= score.start + (action.tick + 1) * 1_000) {
-            live.inputs[i] = null;
-            live.issue = 'The move missed its tick. Check your position.';
           }
         }
       }
@@ -111,11 +107,11 @@ export class ArenaDriver {
     await Promise.all(d.inputs.map(async (action, i) => {
       if (!action || (forfeit >= 0 && i !== forfeit)) return;
       if (action.move !== 'forfeit') {
-        if (action.timing === 'start' && now >= score.start) return;
-        if (action.sequence !== score.players[i]!.sequence || action.tick < score.prices.length - 1 ||
-            now >= score.start + (action.tick + 1) * 1_000) return;
-        // Do not let an order jump ahead of an already observed boundary price.
-        if (action.timing && d.marks.length > score.prices.length && d.marks.length > action.tick) return;
+        // Ignore any legacy live packet left in storage across a Worker upgrade.
+        const player = score.players[i]!;
+        if (action.timing !== 'start' || openingPhase(score.start, now) !== 'side' ||
+            action.sequence || action.tick || player.sequence || player.entries || player.pending ||
+            player.side || score.prices.length || d.marks.length) return;
       }
       const key = d.pair[i]!.key;
       const tx = actionTx(d.id, key, action.blockhash, action.tick, action.sequence,

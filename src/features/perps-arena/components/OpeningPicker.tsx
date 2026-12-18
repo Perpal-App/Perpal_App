@@ -37,7 +37,7 @@ export function OpeningPicker({ game, order, seconds, submitting, offline, ready
           accessibilityHint={hint} style={styles.half} onPress={() => onPick('short')} />
       </View>
       <Text style={styles.note}>
-        {side ? 'Entry uses the first live BTC mark.' : 'One tap locks your pick. Skip to start flat.'}
+        {side ? 'Entry uses the first live BTC mark.' : 'One tap locks your side for 30s. Skip to stay flat.'}
       </Text>
     </View>
   );

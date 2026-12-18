@@ -22,8 +22,8 @@ fn setup_is_outside_the_btc_scoring_clock() {
     let btc = 91_000_000_000;
     assert!(b.apply_mark(0, 1, btc, 129, 129).is_err());
     assert!(b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 129).is_err());
+    b.queue(b.keys[0], 0, 0, 33, Some((OPEN, 5)), 129).unwrap();
     mark(&mut b, 0, btc);
-    b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 130).unwrap();
     for tick in 1..30 { mark(&mut b, tick, btc); }
     assert_eq!(b.outcome, 0);
     mark(&mut b, 30, btc + 91_000_000);
@@ -56,9 +56,9 @@ fn sides_are_private_orders_locked_before_zero_and_filled_together() {
     mark(&mut b, 1, 101);
     assert_eq!(b.players[0].equity, OPEN + 5_000_000);
     assert_eq!(b.players[1].equity, OPEN - 30_000_000);
-    b.queue(a, 2, 1, 19, None, 101).unwrap();
+    assert!(b.queue(a, 2, 1, 19, None, 101).is_err());
     mark(&mut b, 2, 102);
-    assert_eq!(b.players[0].side, 0);
+    assert_eq!(b.players[0].side, 1);
 }
 
 #[test]
@@ -71,47 +71,46 @@ fn an_absent_side_stays_flat_and_missed_marks_are_never_invented() {
     assert_eq!(b.prices[0], 0);
     assert_eq!(b.players[0].entry, 103);
     assert_eq!(b.players[1].side, 0);
-    b.queue(b.keys[1], 3, 0, 17, terms, 102).unwrap();
+    assert!(b.queue(b.keys[1], 3, 0, 17, terms, 102).is_err());
     mark(&mut b, 3, 104);
-    assert_eq!(b.players[1].entry, 104);
+    assert_eq!(b.players[1].entry, 0);
 }
 
 #[test]
-fn next_mark_is_signed_and_never_fills_on_an_earlier_observation() {
+fn locked_side_rejects_legacy_orders_close_reverse_and_replay() {
     let mut b = board();
     let key = b.keys[0];
-    assert!(b.queue(key, 1, 0, 17, Some((OPEN, 2)), 99).is_err());
-    assert!(b.queue(key, 2, 0, 17, Some((OPEN, 2)), 100).is_err());
-    b.queue(key, 1, 0, 17, Some((OPEN, 2)), 100).unwrap();
+    let terms = Some((OPEN, 2));
+    b.queue(key, 0, 0, 33, terms, 99).unwrap();
+    for action in [1, 2, 3, 4, 17, 18, 19, 20, 33, 34] {
+        assert!(b.queue(key, 0, 0, action, terms, 99).is_err());
+    }
     mark(&mut b, 0, 100);
-    assert_eq!(b.players[0].side, 0);
+    for action in [1, 2, 3, 4, 17, 18, 19, 20, 33, 34] {
+        let order = if matches!(action, 3 | 4 | 19 | 20) { None } else { terms };
+        assert!(b.queue(key, 0, 0, action, order, 100).is_err());
+        assert!(b.queue(key, 0, 1, action, order, 100).is_err());
+        assert!(b.queue(key, 1, 1, action, order, 100).is_err());
+    }
     mark(&mut b, 1, 101);
-    assert_eq!(b.players[0].entry, 101);
-    assert!(b.queue(key, 2, 0, 20, None, 101).is_err());
-    // An order admitted one second late cannot use that second's mark.
-    b.queue(key, 2, 1, 20, None, 102).unwrap();
-    mark(&mut b, 2, 102);
-    assert_eq!(b.players[0].side, 1);
-    mark(&mut b, 3, 103);
-    assert_eq!(b.players[0].side, 2);
-    assert!(b.queue(key, 4, 2, 19, None, 105).is_err());
-    b.queue(key, 4, 2, 19, None, 103).unwrap();
-    mark(&mut b, 4, 104);
-    assert_eq!(b.players[0].side, 0);
+    let p = b.players[0];
+    assert_eq!((p.side, p.entry, p.entries, p.sequence), (1, 100, 1, 1));
+    assert_eq!(p.equity, OPEN + 20_000_000);
 }
 
 #[test]
 fn fresh_mark_recovers_after_a_gap_without_synthetic_fills() {
     let mut b = board();
     assert_eq!(Board::INIT_SPACE + 8, 480);
+    b.queue(b.keys[0], 0, 0, 33, Some((100_000_000, 5)), 99).unwrap();
     mark(&mut b, 0, 100);
-    b.queue(b.keys[0], 1, 0, 1, Some((100_000_000, 5)), 100).unwrap();
     mark(&mut b, 1, 101);
-    assert_eq!(b.players[0].side, 0);
+    assert_eq!(b.players[0].side, 1);
     assert!(b.apply_mark(4, 2, 100, 104, 104).is_err());
     assert!(b.apply_mark(4, 5, 100, 102, 104).is_err());
     mark(&mut b, 4, 105);
-    assert_eq!(b.players[0].entry, 105);
+    assert_eq!(b.players[0].entry, 100);
+    assert_eq!(b.players[0].equity, OPEN + 25_000_000);
     assert_eq!(b.prices[3], 0);
     assert!(b.apply_mark(13, 14, 105, 113, 113).is_err());
     assert!(b.apply_mark(6, 7, 105, 106, 115).is_err());
@@ -124,13 +123,12 @@ fn compare_signed_pnl_at_close() {
         (1, 1, 100, 3), (0, 0, 103, 3), (0, 1, 99, 1), (1, 0, 101, 1),
     ] {
         let mut game = board();
-        mark(&mut game, 0, 100);
         for (i, action) in [a,b].into_iter().enumerate() {
             if action != 0 {
-                game.queue(game.keys[i], 0, 0, action, Some((100_000_000, i as u8 + 1)), 100).unwrap();
+                game.queue(game.keys[i], 0, 0, 32 + action, Some((100_000_000, i as u8 + 1)), 99).unwrap();
             }
         }
-        for tick in 1..30 { mark(&mut game, tick, 100); }
+        for tick in 0..30 { mark(&mut game, tick, 100); }
         mark(&mut game, 30, close);
         assert_eq!(game.outcome, outcome);
         assert!(game.players.iter().all(|p| p.side == 0 && p.pending == 0));
@@ -141,25 +139,21 @@ fn compare_signed_pnl_at_close() {
 #[test]
 fn isolated_liquidation_preserves_uncommitted_cash_and_rejects_bad_terms() {
     let mut b = board();
-    mark(&mut b, 0, 100);
     for terms in [(0,1), (OPEN+1,1), (1,0), (1,51)] {
-        assert!(b.queue(b.keys[0], 0, 0, 1, Some(terms), 100).is_err());
+        assert!(b.queue(b.keys[0], 0, 0, 33, Some(terms), 99).is_err());
     }
-    b.queue(b.keys[0], 0, 0, 1, Some((100_000_000, 50)), 100).unwrap();
+    b.queue(b.keys[0], 0, 0, 33, Some((100_000_000, 50)), 99).unwrap();
+    mark(&mut b, 0, 100);
     mark(&mut b, 1, 100);
     mark(&mut b, 2, 90);
     assert_eq!(b.players[0].balance, OPEN - 100_000_000);
     assert_eq!(b.players[0].side, 0);
     assert!(b.queue(b.keys[0], 2, 0, 1, None, 102).is_err());
-    b.queue(b.keys[0], 2, 1, 2, None, 102).unwrap();
-    mark(&mut b, 3, 100);
-    b.queue(b.keys[0], 3, 2, 4, None, 103).unwrap();
-    mark(&mut b, 4, 99);
-    assert_eq!(b.players[0].side, 1);
-    b.queue(b.keys[0], 4, 3, 3, None, 104).unwrap();
-    mark(&mut b, 5, 99);
-    assert_eq!(b.players[0].balance, 1_350_000_000);
-    assert!(b.queue(b.keys[0], 5, 4, 1, None, 105).is_err());
+    assert!(b.queue(b.keys[0], 2, 1, 2, None, 102).is_err());
+    assert!(b.queue(b.keys[0], 0, 0, 34, Some((OPEN, 2)), 102).is_err());
+    mark(&mut b, 3, 150);
+    assert_eq!(b.players[0].side, 0);
+    assert_eq!(b.players[0].equity, OPEN - 100_000_000);
     b.queue(b.keys[1], 0, 0, 5, None, 105).unwrap();
     assert_eq!(b.outcome, 1);
 }

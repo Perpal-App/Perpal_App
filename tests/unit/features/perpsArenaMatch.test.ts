@@ -2,14 +2,13 @@
 import { chartCandle, signedPnl } from '../../../src/features/perps-arena/markSeries';
 import { projectedTime, roundClock, roundPollDelay, sampleClock } from '../../../src/features/perps-arena/roundClock';
 import { buildChartSeries } from '../../../src/features/trade/components/chart/chartSeries';
-import { nextMarkWindow, paperPnl } from '../../../src/integrations/perps-arena/game';
 import { recordCandle, type CandleTape } from '../../../workers/gateway/src/arenaCandles';
-import { isGameView, liquidationMark, moveWindow } from '../../../src/integrations/perps-arena/game';
+import { isGameView, liquidationMark, paperPnl } from '../../../src/integrations/perps-arena/game';
 import { parseArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 
 const id = '0a72e8a4-b7a2-4f87-9abd-6994b5496f54';
 const order = { margin: '150000001', leverage: 10 };
-const open = { action: 'move', id, sequence: 0, tick: 2, move: 'long', order };
+const open = { action: 'move', id, sequence: 0, tick: 0, timing: 'start', move: 'long', order };
 
 describe('Perps Arena order ticket', () => {
   it('requires explicit terms on a private pick and rejects malformed deadlines', () => {
@@ -24,28 +23,15 @@ describe('Perps Arena order ticket', () => {
     }
   });
 
-  it('accepts next-mark requests only with the exact fields for their side', () => {
-    const req = { ...open, timing: 'next' };
-    expect(parseArenaRequest(req)).toEqual(req);
-    expect(parseArenaRequest({ ...open, timing: 'instant' })).toBeNull();
-    expect(parseArenaRequest({ ...req, move: 'close' })).toBeNull();
-    const withoutOrder = { action: 'move', id, sequence: 1, tick: 4, timing: 'next' };
-    expect(parseArenaRequest({ ...withoutOrder, move: 'long' })).toBeNull();
-    for (const move of ['close', 'reverse']) {
-      expect(parseArenaRequest({ ...withoutOrder, move })).toEqual({ ...withoutOrder, move });
+  it('rejects legacy trades, next-mark packets and changes to a locked pick', () => {
+    const legacy = { action: 'move', id, sequence: 0, tick: 0 };
+    for (const move of ['long', 'short', 'close', 'reverse']) {
+      expect(parseArenaRequest({ ...legacy, move })).toBeNull();
+      expect(parseArenaRequest({ ...legacy, move, order })).toBeNull();
+      expect(parseArenaRequest({ ...legacy, move, timing: 'next', tick: 1 })).toBeNull();
+      expect(parseArenaRequest({ ...open, move, timing: 'next' })).toBeNull();
+      expect(parseArenaRequest({ ...open, move, sequence: 1 })).toBeNull();
     }
-  });
-
-  it('unlocks on a warm feed at zero and blocks stale or late taps', () => {
-    const start = 40_000;
-    expect(nextMarkWindow(start, -1, start - 1, start - 1_000)).toBeNull();
-    expect(nextMarkWindow(start, -1, start, start - 1_000)).toBe(1);
-    expect(nextMarkWindow(start, -1, start)).toBeNull();
-    expect(nextMarkWindow(start, -1, start, start - 3_001)).toBeNull();
-    expect(nextMarkWindow(start, 1, start + 2_020)).toBe(3);
-    expect(nextMarkWindow(start, 1, start + 5_020)).toBeNull();
-    expect(nextMarkWindow(start, 27, start + 28_999)).toBe(28);
-    expect(nextMarkWindow(start, 28, start + 29_000)).toBeNull();
   });
 
   it('shows the first whole microdollar mark that exhausts either side’s isolated margin', () => {
@@ -84,7 +70,11 @@ describe('Perps Arena order ticket', () => {
     expect(isGameView({ ...game, ticks: [0, 2, 29] })).toBe(false);
     expect(isGameView({ ...game, ticks: [0, 0, 30] })).toBe(false);
     expect(isGameView({ ...game, ranges: [] })).toBe(false);
-    expect(moveWindow(1_000, 31, 31_000)).toBeNull();
+    const active = { ...game, ticks: [0, 1, 2], result: null };
+    expect(isGameView(active)).toBe(true);
+    expect(isGameView({ ...active, entries: 2, sequence: 2 })).toBe(false);
+    expect(isGameView({ ...active, pending: 'reverse' })).toBe(false);
+    expect(isGameView({ ...game, entries: 2, sequence: 4 })).toBe(true);
   });
 });
 

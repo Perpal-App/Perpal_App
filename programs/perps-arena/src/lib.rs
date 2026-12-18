@@ -52,7 +52,7 @@ pub mod perps_arena {
     pub fn place(ctx: Context<Input>, tick: u8, sequence: u8, action: u8, margin: u64, leverage: u8) -> Result<()> {
         let board = &mut ctx.accounts.board;
         board.check_private(&ctx.accounts.permission, board.key())?;
-        require!(matches!(action, 1 | 2 | 17 | 18 | 33 | 34), ArenaError::Conflict);
+        require!(matches!(action, 33 | 34), ArenaError::Conflict);
         board.act(ctx.accounts.player.key(), tick, sequence, action, Some((margin, leverage)))
     }
 

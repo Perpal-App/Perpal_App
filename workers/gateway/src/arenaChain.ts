@@ -211,7 +211,7 @@ export function readBoard(id: string, account: BinaryAccount, quote: Quote, fund
       base58.encode(bytes.slice(56,88)) !== quote.pair[0].key ||
       base58.encode(bytes.slice(88,120)) !== quote.pair[1].key ||
       numberAt(120) * 1_000 !== funded || bytes[456]! > 31 || bytes[457]! > 4) throw Error('Invalid game.');
-  const moves: (Move | null)[] = [null, 'long', 'short', 'close', 'reverse'];
+  const moves: (Move | null)[] = [null, 'long', 'short'];
   return {
     start: numberAt(128) * 1_000, ended: numberAt(136) * 1_000, slot: numberAt(144),
     outcome: bytes[457]!, reason: bytes[458]!,
