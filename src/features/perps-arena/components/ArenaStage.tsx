@@ -3,6 +3,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
@@ -13,13 +14,25 @@ const stage = light.arenaStage;
 /** Where the light comes from, as a share of the stage's height: on the face-off, a little under centre. */
 export const STAGE_FOCUS = 0.52;
 const RAYS = 12;
-/** A few gold and white sparks, unevenly placed off the axis (share of width, share of height, size in dp). */
-const SPARKS = [
-  { x: 0.12, y: 0.2, size: dp(10), gold: true },
-  { x: 0.88, y: 0.28, size: dp(7), gold: false },
-  { x: 0.18, y: 0.82, size: dp(6), gold: false },
-  { x: 0.84, y: 0.76, size: dp(11), gold: true },
+/**
+ * The stage's stars: solid white four-point sparks at 90% opacity at their brightest, unevenly sized and placed
+ * off the axis so they scatter rather than line up, kept to the edges where the face-off is not (share of width,
+ * share of height, size in dp, and each one's own phase of the twinkle).
+ */
+const STARS = [
+  { x: 0.1, y: 0.14, size: dp(14), phase: 0 },
+  { x: 0.3, y: 0.08, size: dp(8), phase: 0.55 },
+  { x: 0.7, y: 0.1, size: dp(10), phase: 0.25 },
+  { x: 0.9, y: 0.22, size: dp(16), phase: 0.75 },
+  { x: 0.06, y: 0.5, size: dp(9), phase: 0.4 },
+  { x: 0.94, y: 0.56, size: dp(10), phase: 0.1 },
+  { x: 0.14, y: 0.86, size: dp(12), phase: 0.85 },
+  { x: 0.5, y: 0.92, size: dp(8), phase: 0.3 },
+  { x: 0.84, y: 0.84, size: dp(14), phase: 0.6 },
 ] as const;
+/** The brightest a star gets, and the faintest it fades to between twinkles (still clearly visible). */
+const STAR_PEAK = 0.9;
+const STAR_LOW = 0.35;
 
 /** Repeats `0 → 1` every `ms` while the screen is in front, from `delay`; stays at 0 under reduce motion. */
 function useLoop(ms: number, delay = 0) {
@@ -34,21 +47,47 @@ function useLoop(ms: number, delay = 0) {
   return value;
 }
 
-/** A four-point spark centred on (x, y), its sides curved in. */
-function spark(x: number, y: number, size: number) {
+/** A four-point spark filling a `size` box, its sides curved in. */
+function spark(size: number) {
   const s = size / 2;
-  return `M${x} ${y - s}Q${x} ${y} ${x + s} ${y}Q${x} ${y} ${x} ${y + s}Q${x} ${y} ${x - s} ${y}Q${x} ${y} ${x} ${y - s}Z`;
+  return `M${s} 0Q${s} ${s} ${size} ${s}Q${s} ${s} ${s} ${size}Q${s} ${s} 0 ${s}Q${s} ${s} ${s} 0Z`;
 }
 
 /**
- * The full-screen Arena stage: a violet radial light, white rays turning slowly round the face-off, and a few
- * gold sparks. The rays are one static drawing rotated on the UI thread (and cached as a texture), so the
+ * One star twinkling on the stage's shared clock, on its own phase: it brightens and swells a little, then
+ * fades back, transform and opacity only on the UI thread. Still (at its phase's level) under reduce motion.
+ */
+function Star({ clock, phase, size, x, y }: {
+  readonly clock: SharedValue<number>;
+  readonly phase: number;
+  readonly size: number;
+  readonly x: number;
+  readonly y: number;
+}) {
+  const twinkle = useAnimatedStyle(() => {
+    const wave = (Math.sin((clock.get() + phase) * Math.PI * 2) + 1) / 2;
+    return {
+      opacity: STAR_LOW + (STAR_PEAK - STAR_LOW) * wave,
+      transform: [{ scale: 0.7 + 0.3 * wave }, { rotate: `${wave * 20}deg` }],
+    };
+  });
+  return (
+    <Animated.View pointerEvents="none" style={[styles.star, { left: x - size / 2, top: y - size / 2 }, twinkle]}>
+      <Svg height={size} width={size}><Path d={spark(size)} fill={stage.ray} /></Svg>
+    </Animated.View>
+  );
+}
+
+/**
+ * The full-screen Arena stage: a violet radial light, white rays turning slowly round the face-off, and white
+ * stars twinkling at its edges. The rays are one static drawing rotated on the UI thread (and cached as a texture), so the
  * motion costs a transform a frame. Decorative and hidden from screen readers; fills its parent.
  */
 export function ArenaStage({ children }: { readonly children: ReactNode }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [box, setBox] = useState({ width: 0, height: 0 });
   const turn = useLoop(motion.arena.raysTurnMs);
+  const twinkle = useLoop(motion.arena.twinkleMs);
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get() * 360}deg` }] }));
   const { width, height } = box;
   const cy = height * STAGE_FOCUS;
@@ -97,12 +136,9 @@ export function ArenaStage({ children }: { readonly children: ReactNode }) {
               <Path d={rays} fill={`url(#${id}r)`} />
             </Svg>
           </Animated.View>
-          <Svg height={height} pointerEvents="none" style={StyleSheet.absoluteFill} width={width}>
-            {SPARKS.map((item) => (
-              <Path d={spark(item.x * width, item.y * height, item.size)} fill={item.gold ? stage.spark : stage.ray}
-                key={`${item.x}`} opacity={item.gold ? 1 : 0.7} />
-            ))}
-          </Svg>
+          {STARS.map((item) => (
+            <Star clock={twinkle} key={`${item.x}:${item.y}`} phase={item.phase} size={item.size} x={item.x * width} y={item.y * height} />
+          ))}
         </>
       ) : null}
       {children}
@@ -136,5 +172,6 @@ export function Radar({ size }: { readonly size: number }) {
 const styles = StyleSheet.create({
   stage: { flex: 1, overflow: 'hidden', backgroundColor: stage.mid },
   rays: { position: 'absolute' },
+  star: { position: 'absolute' },
   ring: { position: 'absolute', top: 0, left: 0, borderWidth: dp(2), borderColor: stage.ray },
 });

@@ -75,7 +75,7 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
   if (seat.phase === 'searching') {
     const single = seat.stakes.length === 1 ? seat.stakes[0]! : null;
     cover = (
-      <FaceOffArt grow left={you} level={single === null ? null : level(single)} note={network} right={null} tag="Searching"
+      <FaceOffArt grow left={you} level={single === null ? null : level(single)} right={null} tag="Searching"
         tone={arenaTone(single ?? seat.stakes[0]!)} />
     );
     title = 'Finding an opponent';
@@ -114,7 +114,7 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
       </View>
     );
   } else {
-    cover = <FaceOffArt grow left={you} level={level(seat.stake)} note={network} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
+    cover = <FaceOffArt grow left={you} level={level(seat.stake)} right={opponent} tag="Matched" tone={arenaTone(seat.stake)} />;
     title = 'Opponent found';
     facts = [
       ['Stake', `${seat.stake} ${unit}`],

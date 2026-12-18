@@ -194,18 +194,16 @@ const splitPlane = (width: number, height: number) =>
  * a match in it shares. `right` is the opponent's face, or null while one is being looked for. `level` adds
  * the stake's bars (its place among the four pools). Decorative: the card's text carries the facts.
  */
-export function FaceOffArt({ grow = false, left, level, note, right, tag, tone }: {
+export function FaceOffArt({ grow = false, left, level, right, tag, tone }: {
   /** Fills a full-screen card on the animated Arena stage: the face-off at its large size, centred. */
   readonly grow?: boolean;
   readonly left: ComponentType<AvatarProps>;
   readonly level?: number | null;
-  /** A second tag beside the first: the funds the match uses. */
-  readonly note?: string;
   readonly right: ComponentType<AvatarProps> | null;
   readonly tag: string;
   readonly tone: ArenaTone;
 }) {
-  if (grow) return <StageFaceOff left={left} level={level ?? null} note={note} right={right} tag={tag} />;
+  if (grow) return <StageFaceOff left={left} right={right} tag={tag} />;
   return (
     <Backdrop focusY={FACE_OFF_FOCUS} plane={splitPlane} tone={tone}>
       <View style={styles.pool}>
@@ -241,10 +239,8 @@ export function FaceOffArt({ grow = false, left, level, note, right, tag, tone }
  * The face-off on the full-screen Arena stage: large white-ringed faces, a gold VS badge on its deep gold lip,
  * the empty seat ringed in gold with radar rings rippling out of it, and white tags over the light.
  */
-function StageFaceOff({ left, level, note, right, tag }: {
+function StageFaceOff({ left, right, tag }: {
   readonly left: ComponentType<AvatarProps>;
-  readonly level: number | null;
-  readonly note: string | undefined;
   readonly right: ComponentType<AvatarProps> | null;
   readonly tag: string;
 }) {
@@ -252,20 +248,12 @@ function StageFaceOff({ left, level, note, right, tag }: {
   return (
     <ArenaStage>
       <View style={[styles.pool, styles.grow]}>
-        <View style={styles.poolTop}>
-          <View style={styles.tags}>
-            <Tag ink={stage.tagInk}>{tag}</Tag>
-            {note ? <Tag ink={stage.tagInk}>{note}</Tag> : null}
-          </View>
-          {level === null ? null : (
-            <View style={styles.bars}>
-              {ARENA_TIERS.map((item, index) => (
-                <View key={item} style={[styles.bar, { backgroundColor: index < level ? stage.gold : stage.barOff }]} />
-              ))}
-            </View>
-          )}
-        </View>
-        <View style={[styles.faceOff, styles.grow]}>
+        {/* One badge, centred over the face-off: the moment in large type on a white pill. */}
+        <View style={styles.stageCentre}>
+          <Animated.View entering={BADGE_IN}>
+            <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={styles.stagePill}>{tag}</Text>
+          </Animated.View>
+          <View style={styles.faceOff}>
           <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE_LARGE} /></Animated.View>
           <Animated.View entering={BADGE_IN} style={styles.vsLipSlot}><GoldVs /></Animated.View>
           <Animated.View entering={FROM_RIGHT}>
@@ -273,6 +261,7 @@ function StageFaceOff({ left, level, note, right, tag }: {
               ? <Unknown face={FACE_LARGE} ink={stage.tagInk} radar ring={stage.gold} />
               : <Player face={right} size={FACE_LARGE} />}
           </Animated.View>
+          </View>
         </View>
       </View>
     </ArenaStage>
@@ -371,6 +360,13 @@ const styles = StyleSheet.create({
   vsTextGold: { ...typography.welcome, color: light.arenaStage.goldInk, includeFontPadding: false },
   vsTextGoldCompact: { ...typography.navTitle, color: light.arenaStage.goldInk, includeFontPadding: false },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xxs, flexShrink: 1 },
+  // The stage's badge and face-off as one group, centred in the stage.
+  stageCentre: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  // Poppins Bold 20 on a white pill in the stage's violet ink (6.6:1), wide padding so it reads as one stamp.
+  stagePill: {
+    ...typography.navTitle, color: light.arenaStage.tagInk, backgroundColor: light.sheet, overflow: 'hidden',
+    paddingHorizontal: spacing.lg, paddingVertical: spacing.xxs, borderRadius: radii.pill, includeFontPadding: false,
+  },
   tagsBound: { right: spacing.xs },
   markLarge: { ...typography.welcome, includeFontPadding: false },
   grow: { flex: 1 },

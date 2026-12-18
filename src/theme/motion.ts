@@ -626,6 +626,8 @@ export const motion = {
      */
     raysTurnMs: 24_000,
     radarMs: 1800,
+    /** One twinkle of the stage's stars (bright, faint, bright), each star on its own phase of it. */
+    twinkleMs: 2_600,
     /** The banners' floating objects: one slow drift-and-sway loop, as the sign-in scene's objects float. */
     floatMs: 7_000,
     avatarIn: { duration: 320, dampingRatio: 0.65 },
