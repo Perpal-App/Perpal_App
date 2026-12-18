@@ -121,7 +121,7 @@ export function Reservation({ address, network, seat, busy, now, onAction, onCou
       ['Prize', `${arenaPot(seat.stake)} ${unit}`],
     ];
     body = seat.funding
-      ? <StakeApproval now={now} seat={seat} unit={unit} />
+      ? <StakeApproval now={now} seat={seat} />
       : <Text accessibilityLiveRegion="polite" style={styles.note}>{agreement(seat)}</Text>;
     actions = (
       <>
