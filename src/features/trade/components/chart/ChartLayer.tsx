@@ -16,6 +16,7 @@ import type { ChartInsets, ChartSeries } from '@/features/trade/components/chart
 import { candlePathsAt, linePathAt } from '@/features/trade/components/chart/chartZoom';
 import { light, motion } from '@/theme/tokens';
 import { useIsFocused } from 'expo-router';
+import { SEGMENT_HEIGHT, SEGMENT_WIDTH, useLineScroll, type LineFeed } from './useLineScroll';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const LINE_WIDTH = 3;
@@ -35,11 +36,13 @@ export type ChartView = { readonly zoom: SharedValue<number>; readonly shift: Sh
  * clipped at the price labels, so a zoomed drawing never runs under them.
  */
 export const ChartLayer = memo(function ChartLayer({
+  feed,
   id,
   insets,
   series,
   view,
 }: {
+  readonly feed?: LineFeed | undefined;
   readonly id: string;
   readonly insets: ChartInsets;
   readonly series: ChartSeries;
@@ -64,25 +67,54 @@ export const ChartLayer = memo(function ChartLayer({
         ))}
       </Svg>
       <View style={[styles.plot, { width: clipWidth, height: series.height }]}>
-        <Svg height={series.height} width={clipWidth}>
-          <Defs>
-            <LinearGradient id={fill} x1="0" x2="0" y1="0" y2="1">
-              <Stop offset="0" stopColor={color} stopOpacity={light.chart.fillOpacity} />
-              <Stop offset="1" stopColor={color} stopOpacity={0} />
-            </LinearGradient>
-          </Defs>
-          {series.mode === 'candle'
-            ? <CandleDrawing series={series} view={view} />
-            : <LineDrawing color={color} fill={fill} series={series} view={view} />}
-        </Svg>
+        {feed ? (
+          <RollingLine color={color} feed={feed} series={series} view={view} width={clipWidth} />
+        ) : (
+          <Svg height={series.height} width={clipWidth}>
+            <Defs>
+              <LinearGradient id={fill} x1="0" x2="0" y1="0" y2="1">
+                <Stop offset="0" stopColor={color} stopOpacity={light.chart.fillOpacity} />
+                <Stop offset="1" stopColor={color} stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            {series.mode === 'candle'
+              ? <CandleDrawing series={series} view={view} />
+              : <LineDrawing color={color} fill={fill} series={series} view={view} />}
+          </Svg>
+        )}
       </View>
     </>
   );
 });
 
+function RollingLine({ color, feed, series, view, width }: {
+  readonly color: string;
+  readonly feed: LineFeed;
+  readonly series: ChartSeries;
+  readonly view: ChartView;
+  readonly width: number;
+}) {
+  const { history, segment } = useLineScroll(series, view, feed);
+  // The curve stops at the last settled point. The short live segment
+  // extends from there without rebuilding an SVG path on every frame.
+  const settled = { ...series, xs: series.xs.slice(0, -1), ys: series.ys.slice(0, -1) };
+  return (
+    <>
+      <Animated.View style={[StyleSheet.absoluteFill, history]}>
+        <Svg height={series.height} width={width}>
+          <LineDrawing color={color} series={settled} view={view} />
+        </Svg>
+      </Animated.View>
+      {series.xs.length > 1 && (
+        <Animated.View style={[styles.segment, { backgroundColor: color }, segment]} />
+      )}
+    </>
+  );
+}
+
 function LineDrawing({ color, fill, series, view }: {
   readonly color: string;
-  readonly fill: string;
+  readonly fill?: string;
   readonly series: ChartSeries;
   readonly view: ChartView;
 }) {
@@ -93,13 +125,15 @@ function LineDrawing({ color, fill, series, view }: {
   }));
   const lineProps = useAnimatedProps(() => ({ d: path.get().line }));
   const areaProps = useAnimatedProps(() => {
+    if (!fill) return { d: '' };
     const { firstX, lastX, line } = path.get();
     return { d: line === '' ? '' : `${line}L${lastX.toFixed(1)},${floor}L${firstX.toFixed(1)},${floor}Z` };
   });
   return (
     <>
-      <AnimatedPath animatedProps={areaProps} fill={`url(#${fill})`} />
-      <AnimatedPath animatedProps={lineProps} fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth={LINE_WIDTH} />
+      {fill && <AnimatedPath animatedProps={areaProps} fill={`url(#${fill})`} />}
+      <AnimatedPath animatedProps={lineProps} fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round"
+        strokeWidth={fill ? LINE_WIDTH : SEGMENT_HEIGHT} />
     </>
   );
 }
@@ -153,6 +187,7 @@ export function LiveDot({ color, reduceMotion }: { readonly color: string; reado
 }
 
 const styles = StyleSheet.create({
+  segment: { position: 'absolute', top: 0, left: 0, width: SEGMENT_WIDTH, height: SEGMENT_HEIGHT },
   plot: { position: 'absolute', top: 0, left: 0, overflow: 'hidden' },
   liveDot: { width: LIVE_DOT, height: LIVE_DOT, alignItems: 'center', justifyContent: 'center' },
   halo: { position: 'absolute', width: LIVE_DOT, height: LIVE_DOT, borderRadius: LIVE_DOT / 2 },

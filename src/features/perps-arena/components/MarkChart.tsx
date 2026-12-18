@@ -1,43 +1,46 @@
-import { memo, useDeferredValue, type ReactNode } from 'react';
+import { useIsFocused } from 'expo-router';
+import { memo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { formatPerpPrice } from '@/domain/money/amount';
 import { MarketPriceChart } from '@/features/trade/arena';
 import { ARENA_MARKET, type GameView, type LiveCandle } from '@/integrations/perps-arena/game';
+import { useAppActive } from '@/navigation/useAppActive';
 import { dp, interfaceType, light, spacing, typography } from '@/theme/tokens';
 
-import { arenaCandles, chartCandle } from '../markSeries';
+import { arenaCandles } from '../markSeries';
 
-const ticks: never[] = [];
+const noHistory: never[] = [];
 const fixed = () => undefined;
 
 type Props = { game: GameView; countdown: number; live: boolean; waiting: string; children?: ReactNode };
 
-function sameBars(a: LiveCandle[] | undefined, b: LiveCandle[] | undefined) {
+function sameMarks(a: LiveCandle[] | undefined, b: LiveCandle[] | undefined) {
   if (a === b && a?.length) return true;
   return !!a?.length && a.length === b?.length && a.every((bar, i) => {
     const other = b[i]!;
-    return bar.timeMs === other.timeMs && bar.open === other.open && bar.close === other.close &&
-      bar.high === other.high && bar.low === other.low;
+    return bar.timeMs === other.timeMs && bar.close === other.close;
   });
 }
 
-// Keep the Market Details renderer mounted beneath the final count. At zero no fetch,
-// layout measurement or chart reveal has to finish before the live candles are visible.
-const Candles = memo(function Candles({ game, live }: Pick<Props, 'game' | 'live'>) {
-  const bars = arenaCandles(game);
-  const last = bars.at(-1);
-  if (!last) return null;
-  const candles = bars.map(chartCandle);
+// Measure the canvas even before the first mark. The picker only covers it, so
+// uncovering the line at zero never depends on another poll or a chart reveal.
+type LineProps = Pick<Props, 'game' | 'live'> & { paused: boolean };
+
+const PriceLine = memo(function PriceLine({ game, live, paused }: LineProps) {
+  const marks = arenaCandles(game);
+  const last = marks.at(-1);
+  const ticks = marks.map(({ timeMs, close }) => ({ t: timeMs, v: Number(close) / 1e6 }));
   return (
     <MarketPriceChart
       fixedSeconds
-      candles={candles}
-      liveAt={last.timeMs}
-      livePrice={live ? candles.at(-1)!.close : null}
-      livePriceText={live ? formatPerpPrice({ baseUnits: BigInt(last.close), decimals: 6 }) : null}
+      paused={paused}
+      candles={noHistory}
+      liveAt={last?.timeMs ?? 0}
+      livePrice={live ? ticks.at(-1)?.v ?? null : null}
+      livePriceText={live && last ? formatPerpPrice({ baseUnits: BigInt(last.close), decimals: 6 }) : null}
       liveTicks={ticks}
-      mode="candle"
+      mode="line"
       range="LIVE"
       status="ready"
       title={(game.market ?? ARENA_MARKET) + '-PERP'}
@@ -45,24 +48,22 @@ const Candles = memo(function Candles({ game, live }: Pick<Props, 'game' | 'live
       onRangeChange={fixed}
     />
   );
-}, (a, b) => a.live === b.live && a.game.market === b.game.market && sameBars(a.game.candles, b.game.candles));
+}, (a, b) => a.live === b.live && a.paused === b.paused && a.game.market === b.game.market &&
+  sameMarks(a.game.candles, b.game.candles));
 
 export const MarkChart = memo(function MarkChart({ game, countdown, live, waiting, children }: Props) {
-  // Candle layout may yield to gestures. The clock, score and order gate never do.
-  const deferred = useDeferredValue(game);
-  const ready = !!(game.candles?.length || game.prices.length);
-  const chart = deferred.candles?.length || deferred.prices.length ? deferred : game;
+  const focused = useIsFocused();
+  const active = useAppActive();
+  const ready = !!(game.candles?.length || (game.startsAt !== null && game.prices.length));
   const finalCount = countdown > 0 && countdown <= 3;
-  const hidden = !!children || finalCount || game.startsAt === null;
+  const hidden = !ready || !!children || finalCount || game.startsAt === null;
   return (
     <View style={styles.plot}>
-      {ready && (
-        <View accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={hidden ? 'none' : 'auto'} style={[hidden && styles.hidden, !!children && StyleSheet.absoluteFill]}>
-          <Candles game={chart} live={live} />
-        </View>
-      )}
-      {children ?? ((hidden || !ready) && (
+      <View accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={hidden ? 'none' : 'auto'} style={[hidden && styles.hidden, !!children && StyleSheet.absoluteFill]}>
+        <PriceLine game={game} live={live} paused={hidden || !focused || !active} />
+      </View>
+      {children ?? (hidden && (
         <View style={styles.overlay} accessibilityLiveRegion="polite">
           {finalCount ? (
             <Text style={styles.digit}>{countdown}</Text>
@@ -78,7 +79,7 @@ export const MarkChart = memo(function MarkChart({ game, countdown, live, waitin
   );
 }, (a, b) => a.children === b.children && a.live === b.live && a.countdown === b.countdown && a.waiting === b.waiting &&
   a.game.startsAt === b.game.startsAt && a.game.market === b.game.market &&
-  (a.game === b.game || sameBars(a.game.candles, b.game.candles)));
+  (a.game === b.game || sameMarks(a.game.candles, b.game.candles)));
 
 const styles = StyleSheet.create({
   plot: { minHeight: dp(280), justifyContent: 'center' },

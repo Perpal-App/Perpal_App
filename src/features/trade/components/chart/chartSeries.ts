@@ -68,6 +68,8 @@ export type ChartSeries = {
   readonly lastX: number;
   readonly lastY: number;
   readonly lastLabel: string;
+  /** Price scale of a rolling line, for keeping prior marks steady during a rescale. */
+  readonly scale?: { readonly middle: number; readonly perPixel: number };
   /** Price labels down the right edge. */
   readonly levels: readonly Level[];
   /** Per point, for the readout while scrubbing. */
@@ -101,10 +103,17 @@ export function buildChartSeries(input: {
   const definition = CHART_RANGES.find((range) => range.id === input.range);
   if (definition === undefined || input.width <= 0) return null;
   const bars = input.mode === 'candle' ? liveCandles(input.candles.slice(-definition.count), input.live) : [];
-  const points = input.mode === 'candle'
+  const samples = input.mode === 'candle'
     ? bars.map((bar) => ({ t: bar.timeMs, v: bar.close }))
     : seriesPoints(input, definition.count);
-  if (points.length < (input.fixedSeconds && input.mode === 'candle' ? 1 : 2)) return null;
+  const secondsLine = input.fixedSeconds && input.mode === 'line';
+  const latest = samples.at(-1)?.t ?? 0;
+  // Keep the time scale stable as the first marks arrive. A single mark already
+  // has a real position and price, even before there's a segment to draw.
+  const points = secondsLine
+    ? samples.filter(point => latest - point.t < definition.count * 1_000)
+    : samples;
+  if (points.length < (input.fixedSeconds ? 1 : 2)) return null;
 
   const { insets } = input;
   const plotWidth = input.width - insets.left - insets.right;
@@ -127,9 +136,14 @@ export function buildChartSeries(input: {
   const pad = (max - min) * 0.08 || max * 0.002 || 1;
   const low = min - pad;
   const span = max + pad - low;
-  const xOf = (t: number) => input.fixedSeconds && bars.length
-    ? insets.left + plotWidth - slot / 2 - (points[points.length - 1]!.t - t) * slot / 1_000
-    : insets.left + slot / 2 + ((t - start) / (end - start)) * (plotWidth - slot);
+  const xOf = (t: number) => {
+    if (secondsLine) {
+      return insets.left + plotWidth - (1 + (latest - t) / 1_000) * plotWidth / definition.count;
+    }
+    return input.fixedSeconds && bars.length
+      ? insets.left + plotWidth - slot / 2 - (latest - t) * slot / 1_000
+      : insets.left + slot / 2 + ((t - start) / (end - start)) * (plotWidth - slot);
+  };
   const yOf = (v: number) => insets.top + (1 - (v - low) / span) * plotHeight;
   const laid = points.map((point) => ({ x: xOf(point.t), y: yOf(point.v) }));
   const controls = monotoneControls(laid);
@@ -163,6 +177,7 @@ export function buildChartSeries(input: {
     lastX: last.x,
     lastY: last.y,
     lastLabel: formatChartPrice(closing, false),
+    ...(secondsLine ? { scale: { middle: (min + max) / 2, perPixel: span / plotHeight } } : {}),
     levels: levels.filter((level, index) => index === 0 || levels[index - 1]?.label !== level.label),
     prices: points.map((point) => formatChartPrice(point.v)),
     times: points.map((point) => time(point.t)),

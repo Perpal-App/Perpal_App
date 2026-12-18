@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { ChartLayer, LIVE_DOT, LiveDot, type ChartView } from '@/features/trade/components/chart/ChartLayer';
+import type { LineFeed } from './useLineScroll';
 import { viewX } from '@/features/trade/components/chart/chartZoom';
 import type { ChartInsets, ChartSeries } from '@/features/trade/components/chart/chartSeries';
 import { FitText } from '@/components/ui/FitText';
@@ -36,6 +37,7 @@ export const PILL_HEIGHT = 22;
  */
 export const RevealLayer = memo(function RevealLayer({
   dim,
+  feed,
   insets,
   leaving,
   onLeft,
@@ -45,6 +47,7 @@ export const RevealLayer = memo(function RevealLayer({
   view,
 }: {
   readonly dim: SharedValue<number>;
+  readonly feed?: LineFeed | undefined;
   readonly insets: ChartInsets;
   readonly leaving: boolean;
   readonly onLeft: (key: string) => void;
@@ -103,7 +106,7 @@ export const RevealLayer = memo(function RevealLayer({
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, layerStyle]}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.clip, clipStyle]}>
         <Animated.View renderToHardwareTextureAndroid={revealing} shouldRasterizeIOS={revealing} style={[StyleSheet.absoluteFill, drawingStyle]}>
-          <ChartLayer id={series.key} insets={insets} series={series} view={view} />
+          <ChartLayer feed={feed} id={series.key} insets={insets} series={series} view={view} />
         </Animated.View>
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, axesStyle]}>
@@ -132,6 +135,7 @@ export function LiveEnd({
   dim,
   showDot = true,
   insets,
+  instant = false,
   liveX,
   liveY,
   reduceMotion,
@@ -142,6 +146,7 @@ export function LiveEnd({
   readonly dim: SharedValue<number>;
   readonly insets: ChartInsets;
   readonly liveX: SharedValue<number>;
+  readonly instant?: boolean;
   readonly showDot?: boolean;
   readonly liveY: SharedValue<number>;
   readonly reduceMotion: boolean;
@@ -150,9 +155,9 @@ export function LiveEnd({
   readonly view: ChartView;
 }) {
   const { plotLeft, plotRight } = series;
-  const shown = useSharedValue(reduceMotion ? 1 : 0);
+  const shown = useSharedValue(reduceMotion || instant ? 1 : 0);
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || instant) return;
     shown.set(withDelay(chart.revealDelayMs + chart.revealMs * 0.7, withTiming(1, FADE_IN)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
