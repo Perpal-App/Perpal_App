@@ -10,7 +10,7 @@ import { dp, textCap } from '@/theme/density';
 import { light, motion, typography } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
-import { twoDecimals } from '../markSeries';
+import { shortAmount, twoDecimals } from '../markSeries';
 import { ButtonCountdown } from './ButtonCountdown';
 import { StatKey, statTone, type StatTone } from './StatKey';
 
@@ -48,7 +48,7 @@ export function SettlementKey({ seat }: { seat: Seat }) {
   const value = `${twoDecimals(f.payout ?? String(due), 6, true)} USDC`;
   const tone: StatTone = refund ? 'refund' : win ? 'gain' : 'loss';
   const label = refund ? (paid ? 'Refunded' : 'Refund') : win ? (paid ? 'Paid out' : 'Payout') : 'Payout';
-  const cost = paid && f.cost ? `${twoDecimals(f.cost, 9)} SOL` : null;
+  const cost = paid && f.cost ? `${shortAmount(f.cost, 9)} SOL` : null;
   // While the rematch vote is open nothing is moving yet, so the key's end stays empty; the loader is the transfer.
   const settling = !paid && f.phase !== 'result';
   const ink = statTone(tone).label;

@@ -25,6 +25,24 @@ export function twoDecimals(units: string, digits: number, trim = false) {
   return shown ? `${whole}.${shown}` : whole;
 }
 
+/**
+ * A small non-negative amount with only as many decimals as it takes to show it: two significant digits once
+ * past the leading zeros, rounded half up, trailing zeros dropped (`1528260` lamports, 9 → `0.0015`). One or
+ * more whole units keeps two decimals (`1.25`). Never a `<` or `>` bound.
+ */
+export function shortAmount(units: string, digits: number) {
+  const value = BigInt(units);
+  const padded = units.padStart(digits + 1, '0');
+  if (value === 0n || padded.slice(0, -digits).replace(/^0+/, '') !== '') return twoDecimals(units, digits, true);
+  const first = padded.slice(-digits).search(/[1-9]/);
+  const places = Math.min(digits, Math.max(2, first + 2));
+  const scale = 10n ** BigInt(digits - places);
+  const rounded = String((value + scale / 2n) / scale).padStart(places + 1, '0');
+  const fraction = rounded.slice(-places).replace(/0+$/, '');
+  const whole = rounded.slice(0, -places);
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
 /** A dollar figure from microdollars, always two decimals (`$1,000.00`, `$1.12`). */
 export function dollars(micros: string) {
   const cents = pnlCents(micros);
