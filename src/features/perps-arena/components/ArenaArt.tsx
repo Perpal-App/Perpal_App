@@ -67,10 +67,11 @@ export function arenaFace(index: number): ComponentType<AvatarProps> {
 }
 
 /**
- * The gold VS badge on its deep gold lip, ringed in white and tilted like a versus stamp (ink 9.3:1 on gold).
+ * The VS badge: white lettering on a graphite silver face on its deeper lip, ringed in white and tilted like a
+ * versus stamp (white on the face 4.0:1; the lettering is large bold, needing 3:1).
  * `compact` sets it in the 20 heading for a banner; otherwise the 28 headline of the full-screen face-off.
  */
-export function GoldVs({ compact = false }: { readonly compact?: boolean }) {
+export function VsBadge({ compact = false }: { readonly compact?: boolean }) {
   return (
     <View style={styles.vsLip}>
       <View style={styles.vsGold}>
@@ -236,7 +237,7 @@ export function FaceOffArt({ grow = false, left, level, right, tag, tone }: {
 }
 
 /**
- * The face-off on the full-screen Arena stage: large white-ringed faces, a gold VS badge on its deep gold lip,
+ * The face-off on the full-screen Arena stage: large white-ringed faces, the silver VS badge on its lip,
  * the empty seat ringed in gold with radar rings rippling out of it, and white tags over the light.
  */
 function StageFaceOff({ left, right, tag }: {
@@ -248,20 +249,18 @@ function StageFaceOff({ left, right, tag }: {
   return (
     <ArenaStage>
       <View style={[styles.pool, styles.grow]}>
-        {/* One badge, centred over the face-off: the moment in large type on a white pill. */}
-        <View style={styles.stageCentre}>
-          <Animated.View entering={BADGE_IN}>
-            <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={styles.stagePill}>{tag}</Text>
-          </Animated.View>
-          <View style={styles.faceOff}>
+        {/* One badge at the top centre, the moment on a white pill; the face-off centred in the space under it. */}
+        <Animated.View entering={BADGE_IN} style={styles.stageTop}>
+          <Text maxFontSizeMultiplier={textCap(1.1)} numberOfLines={1} style={styles.stagePill}>{tag}</Text>
+        </Animated.View>
+        <View style={[styles.faceOff, styles.grow]}>
           <Animated.View entering={FROM_LEFT}><Player face={left} size={FACE_LARGE} /></Animated.View>
-          <Animated.View entering={BADGE_IN} style={styles.vsLipSlot}><GoldVs /></Animated.View>
+          <Animated.View entering={BADGE_IN} style={styles.vsLipSlot}><VsBadge /></Animated.View>
           <Animated.View entering={FROM_RIGHT}>
             {right === null
               ? <Unknown face={FACE_LARGE} ink={stage.tagInk} radar ring={stage.gold} />
               : <Player face={right} size={FACE_LARGE} />}
           </Animated.View>
-          </View>
         </View>
       </View>
     </ArenaStage>
@@ -353,19 +352,18 @@ const styles = StyleSheet.create({
   vsLipSlot: { zIndex: 1, marginHorizontal: -VS_OVERLAP * 1.5 },
   vsLip: {
     paddingBottom: dp(3), borderRadius: radii.pill,
-    backgroundColor: light.arenaStage.goldLip, borderWidth: dp(3), borderColor: light.sheet,
+    backgroundColor: light.arenaStage.silverLip, borderWidth: dp(3), borderColor: light.sheet,
     transform: [{ rotate: '-8deg' }],
   },
-  vsGold: { paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.arenaStage.gold },
-  vsTextGold: { ...typography.welcome, color: light.arenaStage.goldInk, includeFontPadding: false },
-  vsTextGoldCompact: { ...typography.navTitle, color: light.arenaStage.goldInk, includeFontPadding: false },
+  vsGold: { paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: light.arenaStage.silver },
+  vsTextGold: { ...typography.welcome, color: light.textOnSolid, includeFontPadding: false },
+  vsTextGoldCompact: { ...typography.navTitle, color: light.textOnSolid, includeFontPadding: false },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xxs, flexShrink: 1 },
-  // The stage's badge and face-off as one group, centred in the stage.
-  stageCentre: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-  // Poppins Bold 20 on a white pill in the stage's violet ink (6.6:1), wide padding so it reads as one stamp.
+  stageTop: { alignSelf: 'center' },
+  // Medium: Poppins SemiBold 14 on a white pill in the stage's violet ink (6.6:1).
   stagePill: {
-    ...typography.navTitle, color: light.arenaStage.tagInk, backgroundColor: light.sheet, overflow: 'hidden',
-    paddingHorizontal: spacing.lg, paddingVertical: spacing.xxs, borderRadius: radii.pill, includeFontPadding: false,
+    ...typography.chipLabel, color: light.arenaStage.tagInk, backgroundColor: light.sheet, overflow: 'hidden',
+    paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radii.pill, includeFontPadding: false,
   },
   tagsBound: { right: spacing.xs },
   markLarge: { ...typography.welcome, includeFontPadding: false },

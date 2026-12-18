@@ -513,6 +513,9 @@ export const light = {
     gold: '#FFB21F',
     goldLip: '#D98200',
     goldInk: neutral[12],
+    /** The VS badge's silver: neutral 9's graphite grey (white on it 4.0:1, its lettering is large bold), on a neutral 11 lip. */
+    silver: neutral[9],
+    silverLip: neutral[11],
     barOff: violet[7],
     tagInk: violet[11],
     /**

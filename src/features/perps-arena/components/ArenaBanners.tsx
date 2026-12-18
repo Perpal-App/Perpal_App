@@ -12,7 +12,7 @@ import { LoopCarousel } from '@/features/home/public';
 import { dp, textCap } from '@/theme/density';
 import { light, motion, radii, spacing, typography } from '@/theme/tokens';
 
-import { ArenaPlayer, GoldVs, arenaFace } from './ArenaArt';
+import { ArenaPlayer, VsBadge, arenaFace } from './ArenaArt';
 
 /** Each banner's face: a raised button colour, white lettering on it (violet 5.30, blue 4.94, green 4.70:1). */
 type Tone = { readonly face: string; readonly lip: string; readonly label: string };
@@ -71,7 +71,7 @@ function Scene({ scene, tone }: { readonly scene: Banner['scene']; readonly tone
         {/* Crossed behind the badge, as an arcade poster has them: the cross on the VS, the hilts below it. */}
         <View style={styles.swords}><Icon3D grounded name="swords" size={SWORDS} /></View>
         <ArenaPlayer face={arenaFace(0)} size={FACE} />
-        <View style={styles.vs}><GoldVs compact /></View>
+        <View style={styles.vs}><VsBadge compact /></View>
         <ArenaPlayer face={arenaFace(5)} size={FACE} />
       </View>
     );
