@@ -339,10 +339,11 @@ export function RoomArt({ friend = arenaFace(8), grow = false, note, you = arena
             ))}
           </View>
         )}
-        <View style={[styles.topLeft, styles.tags, styles.tagsBound]}>
-          <Tag ink={stage.tagInk}>Private</Tag>
-          {note ? <Tag ink={stage.tagInk}>{note}</Tag> : null}
-        </View>
+        {note ? (
+          <View style={[styles.topLeft, styles.tags, styles.tagsBound]}>
+            <Tag ink={stage.tagInk}>{note}</Tag>
+          </View>
+        ) : null}
       </ArenaStage>
     </View>
   );
