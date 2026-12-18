@@ -5,7 +5,7 @@ import { recordClientTelemetry } from '@/integrations/observability/clientTeleme
 import { showAppToast, TOAST_MESSAGE_LIMIT } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
 
-export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet' | 'price-alert';
+export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet' | 'price-alert' | 'arena';
 export type InAppNotificationStatus =
   | 'accepted'
   | 'cancelled'
@@ -388,7 +388,7 @@ function parse(value: unknown): readonly InAppNotification[] {
       typeof item.createdAtMs !== 'number' ||
       !Number.isFinite(item.createdAtMs) ||
       item.version !== 2 ||
-      !['trade', 'funding', 'withdrawal', 'wallet', 'price-alert'].includes(String(item.kind)) ||
+      !['trade', 'funding', 'withdrawal', 'wallet', 'price-alert', 'arena'].includes(String(item.kind)) ||
       !['success', 'error', 'info'].includes(String(item.outcome)) ||
       !validStatus(item.status) ||
       !validCorrelationKeys(item.correlationKeys)

@@ -49,6 +49,7 @@ const AWAY = { duration: 180, easing: Easing.in(Easing.cubic) } as const;
 
 /** Each row's subheading names its kind, so a line like `BTC $47,560 → $47,559.7` says what it is. */
 const KIND_LABELS: Readonly<Record<InAppNotificationKind, string>> = {
+  arena: 'Perps Arena',
   trade: 'Trade',
   funding: 'Funding',
   withdrawal: 'Send',
@@ -58,6 +59,7 @@ const KIND_LABELS: Readonly<Record<InAppNotificationKind, string>> = {
 const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 const MARKS: Readonly<Record<InAppNotificationKind, Icon3DName>> = {
+  arena: 'swords',
   trade: 'trend',
   funding: 'deposit',
   withdrawal: 'withdraw',
@@ -126,7 +128,8 @@ export const NotificationRow = memo(function NotificationRow({
   const spoken = isPriceAlert ? alertText?.spoken ?? item.message : [title, amount].filter(Boolean).join(', ');
   const statusTone = summary.facts.find((fact) => fact.status !== undefined)?.status ?? null;
   // The kind and the time; the day is the section header above.
-  const subheading = `${KIND_LABELS[item.kind]} · ${TIME.format(new Date(item.createdAtMs))}`;
+  const category = summary.arenaIcon ? KIND_LABELS.arena : KIND_LABELS[item.kind];
+  const subheading = `${category} · ${TIME.format(new Date(item.createdAtMs))}`;
 
   const glide = reduceMotion ? {} : { layout: CARD_RESIZE };
   return (
@@ -146,7 +149,7 @@ export const NotificationRow = memo(function NotificationRow({
           <Pressable
             accessibilityActions={unread ? undefined : [{ name: 'delete', label: 'Delete' }]}
             accessibilityHint={expanded ? 'Hides the details' : 'Shows the details'}
-            accessibilityLabel={`${KIND_LABELS[item.kind]}, ${spoken}${unread ? ', unread' : ''}`}
+            accessibilityLabel={`${category}, ${spoken}${unread ? ', unread' : ''}`}
             accessibilityRole="button"
             accessibilityState={{ expanded }}
             onAccessibilityAction={(event) => {
@@ -159,7 +162,7 @@ export const NotificationRow = memo(function NotificationRow({
               <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.mark}>
                 {alertAsset !== undefined && alertLogos !== undefined
                   ? <AssetMark asset={alertAsset} logos={alertLogos} size={MARK} />
-                  : <Icon3D name={MARKS[item.kind]} size={MARK} />}
+                  : <Icon3D name={summary.arenaIcon ?? MARKS[item.kind]} size={MARK} />}
                 {statusTone === null || statusTone === 'info' ? null : <OutcomeBadge tone={statusTone} />}
               </View>
               {/* The title over its subheading (the kind and the time). */}

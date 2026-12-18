@@ -1,4 +1,5 @@
 import type { Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { arenaNotice, arenaTitles, type ArenaEvent } from '@/features/perps-arena/notifications';
 import { isStalePending, type InAppNotification } from '@/storage/inAppNotifications';
 import { friendlyNotificationMessage, withoutVenueName } from '@/storage/notificationText';
 
@@ -17,6 +18,7 @@ export type NotificationFact = {
 export type NotificationStatusTone = 'done' | 'failed' | 'pending' | 'cancelled' | 'info';
 
 export type NotificationSummary = {
+  readonly arenaIcon?: Icon3DName;
   /** The line's words: the pair for a swap (`pair` draws it with logos), a short name otherwise. */
   readonly title: string;
   readonly pair: readonly [string, string] | null;
@@ -24,6 +26,20 @@ export type NotificationSummary = {
   readonly amount: string | null;
   readonly amountToken: string | null;
   readonly facts: readonly NotificationFact[];
+};
+
+const ARENA_MARKS: Readonly<Record<ArenaEvent, Icon3DName>> = {
+  win: 'crown',
+  loss: 'sadFace',
+  refund: 'roundTrip',
+  confirming: 'hourglass',
+  playing: 'swords',
+  review: 'retry',
+  payout: 'coinPair',
+  returning: 'roundTrip',
+  settling: 'stopwatch',
+  ended: 'clock',
+  complete: 'swords',
 };
 
 const SHORT_TITLES: Readonly<Record<string, string>> = {
@@ -65,6 +81,18 @@ const SEND_MESSAGE = /^([<\d][\d.,]*)\s+([A-Za-z0-9]{2,10})\s+reached\s+(\S+?)\.
  * failure's reason is always a readable sentence, never a diagnostic.
  */
 export function summarizeNotification(item: InAppNotification): NotificationSummary {
+  const arena = arenaNotice(item);
+  if (arena) {
+    const { event, amount, detail } = arena;
+    const icon = ARENA_MARKS[event];
+    const label = event === 'win' ? 'Prize' : event === 'loss' ? 'Stake lost' : 'Refund';
+    const facts: NotificationFact[] = [];
+    if (amount && (event === 'win' || event === 'loss' || event === 'refund')) {
+      facts.push({ icon, label, value: amount });
+    }
+    facts.push({ icon: 'info', label: 'Details', value: detail });
+    return { arenaIcon: icon, title: arenaTitles[event], pair: null, amount, amountToken: null, facts };
+  }
   const stale = isStalePending(item, Date.now());
   const failed = item.outcome === 'error' || stale;
   // No time fact: the row's subheading already shows the time, under the day's header.

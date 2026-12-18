@@ -12,6 +12,23 @@ const round = { strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
  * thing its place is about: the prize and the round's clock.
  */
 export const ARENA_ICONS = {
+  // A downturned mouth and raised inner brows keep the expression clear at row size.
+  sadFace: {
+    shape: circle(12, 11.5, 10.2),
+    tone: light.object3dGold,
+    details: () => (
+      <G>
+        <G fill="none" stroke={light.object3dInk.base} {...round}>
+          <Path d="M6.1 8.4Q8 8.3 9.3 6.8M14.7 6.8Q16 8.3 17.9 8.4" strokeWidth={1.45} />
+          <Path d="M8.1 10.8v1.4M15.9 10.8v1.4" strokeWidth={2.35} />
+          <Path d="M8.7 17.2Q12 13.4 15.3 17.2" strokeWidth={1.9} />
+        </G>
+        <Path d="M17.8 12.8Q19.8 15.1 19.5 16.3a1.8 1.8 0 0 1-3.5 0Q15.8 15.1 17.8 12.8Z"
+          fill={light.object3dSky.base} />
+        <Circle cx={17.3} cy={15.7} r={0.55} fill={light.textOnSolid} />
+      </G>
+    ),
+  },
   // The prize: a gold cup on a short stem and a rounded base, its two handles line-built and extruded with
   // it, a deeper rim band across the top and one white glint down the cup's upper left.
   trophy: {
