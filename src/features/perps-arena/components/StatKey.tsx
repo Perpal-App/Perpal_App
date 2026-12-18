@@ -10,16 +10,21 @@ import { light, radii, spacing, typography } from '@/theme/tokens';
 /** The coins beside a stat's two lines: a little taller than both, so the object leads the key. */
 const STAT_ICON = dp(40);
 
-export type StatTone = 'violet' | 'green' | 'grey' | 'loss';
-
 /**
- * A tone's face, lip and lettering. The solid ones are the raised buttons' faces; `loss` is the subtle red
- * key (`filterKey.red`: a pale red face on its deeper red lip, the deep red ink 5.4:1 on it).
+ * `violet`, `green` and `grey` are the raised buttons' solid faces (the lobby's stake and prize facts).
+ * `refund`, `gain` and `loss` are the soft keys a result uses for its payout, one family so a win, a loss
+ * and a refund differ only in hue: the 3D object's tint over white on a deeper lip, in a deep ink
+ * (`filterKey`: violet 6.4:1, green 5.4:1, red 5.4:1 on the fill).
  */
+export type StatTone = 'violet' | 'green' | 'grey' | 'refund' | 'gain' | 'loss';
+
+const SOFT = { refund: 'violet', gain: 'green', loss: 'red' } as const;
+
+/** A tone's face, lip and lettering. */
 export function statTone(tone: StatTone): { readonly face: string; readonly lip: string; readonly label: string } {
-  if (tone === 'loss') {
-    const red = light.filterKey.red;
-    return { face: red.fill, lip: red.lip, label: red.ink };
+  if (tone === 'refund' || tone === 'gain' || tone === 'loss') {
+    const key = light.filterKey[SOFT[tone]];
+    return { face: key.fill, lip: key.lip, label: key.ink };
   }
   return light.button[tone];
 }
@@ -27,7 +32,7 @@ export function statTone(tone: StatTone): { readonly face: string; readonly lip:
 /**
  * One Arena stat as a game's key: a solid face on its own lip in a deeper step of the same hue, a 3D object,
  * then the label over the figure in the gamified Poppins stat roles. Violet is a stake (white 5.30:1), green a
- * prize or payout (white 4.70:1), grey a neutral figure (14.8:1), the subtle red nothing won (5.4:1). `children` sits at the key's
+ * prize (white 4.70:1), grey a neutral figure (14.8:1); a result's payout uses the soft keys (see `StatTone`). `children` sits at the key's
  * right end (a second figure, or a loader while the figure is pending). Read as one element.
  */
 export function StatKey({ accessibilityLabel, children, icon, label, style, tone, value }: {

@@ -14,6 +14,7 @@ import { light, motion, spacing } from '@/theme/tokens';
 
 import { ArenaPlayer, StagePill } from './ArenaArt';
 import { ArenaStage } from './ArenaStage';
+import { Confetti } from './Confetti';
 import { GooeyWord } from './GooeyWord';
 
 const WIN = motion.arena.win;
@@ -36,7 +37,6 @@ const FACE = dp(88);
 const SEAT = FACE + dp(6);
 const CROWN = dp(52);
 const SAD = dp(34);
-const AURA_RING = dp(4);
 const BOB = dp(3);
 /** Coins and sparks thrown out of the winner, then falling a little as they fade. */
 const GRAVITY = dp(36);
@@ -97,40 +97,10 @@ function Piece({ clock, particle }: { readonly clock: SharedValue<number>; reado
   );
 }
 
-/**
- * Two gold rings rippling out of the winner's seat, half a beat apart: the power-up glow. A loop, so it
- * runs only while the screen is in front; none under reduce motion.
- */
-function Aura() {
-  const focused = useIsFocused();
-  const reduceMotion = useReducedMotion();
-  const clock = useSharedValue(0);
-  useEffect(() => {
-    if (!focused || reduceMotion) return;
-    clock.set(withDelay(ART_IN.duration, withRepeat(withTiming(1, { duration: WIN.auraMs, easing: Easing.linear }), -1, false)));
-    return () => { cancelAnimation(clock); clock.set(0); };
-  }, [clock, focused, reduceMotion]);
-  if (reduceMotion) return null;
-  return (
-    <>
-      <AuraRing clock={clock} phase={0} />
-      <AuraRing clock={clock} phase={0.5} />
-    </>
-  );
-}
-
-function AuraRing({ clock, phase }: { readonly clock: SharedValue<number>; readonly phase: number }) {
-  const style = useAnimatedStyle(() => {
-    const t = clock.get();
-    const p = t <= 0 ? 0 : (t + phase) % 1;
-    return { opacity: t <= 0 ? 0 : 0.9 * (1 - p), transform: [{ scale: 1 + p * 0.9 }] };
-  });
-  return <Animated.View pointerEvents="none" style={[styles.aura, style]} />;
-}
 
 /**
  * Your seat on the result's stage. A win grows on a landing spring, wears a 3D crown that lands on it and
- * then bobs, ripples a gold aura, and throws out a burst of coins and sparks once; a loss settles a little
+ * then bobs, and throws out a burst of coins and sparks once; a loss settles a little
  * smaller with a sad face at its foot; a draw or a void round stays as it was. The entrance is on the outer
  * view, the lift's scale on the one inside it, so the two never share a transform.
  */
@@ -162,7 +132,6 @@ function Seat({ face, state }: {
   return (
     <Animated.View entering={reduceMotion ? CALM_IN : FACE_IN} style={styles.seatSlot}>
       <Animated.View style={[styles.seat, liftStyle]}>
-        {state === 'won' ? <Aura /> : null}
         <ArenaPlayer face={face} size={FACE} />
         {state === 'won' ? (
           <Animated.View entering={reduceMotion ? CALM_IN : CROWN_IN} style={styles.crown}>
@@ -216,6 +185,8 @@ export function ResultStage({ mood, tag, voided, you }: {
           </Animated.View>
         </View>
       </View>
+      {/* A win's confetti rains over the whole stage once, in front of the scene. */}
+      {mood === 'won' ? <Confetti /> : null}
     </ArenaStage>
   );
 }
@@ -228,11 +199,6 @@ const styles = StyleSheet.create({
   // Over the word, so the crown and the burst are never cut by it.
   seatSlot: { zIndex: 1 },
   seat: { width: SEAT, height: SEAT, alignItems: 'center', justifyContent: 'center' },
-  // A gold ring the seat's size, scaled out from it (border width fixed; only scale and opacity move).
-  aura: {
-    position: 'absolute', width: SEAT, height: SEAT, borderRadius: SEAT / 2,
-    borderWidth: AURA_RING, borderColor: light.arenaStage.gold,
-  },
   // The crown sits on the face's top, tipped a little, overlapping the ring.
   crown: { position: 'absolute', top: -CROWN * 0.62, alignSelf: 'center' },
   sad: { position: 'absolute', right: -dp(4), bottom: -dp(4) },

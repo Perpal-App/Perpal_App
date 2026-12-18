@@ -639,10 +639,11 @@ export const motion = {
      */
     mood: { popIn: { duration: 300, dampingRatio: 0.55 }, outMs: 140, bumpMs: 140, loopMs: 1_100 },
     /**
-     * A win on the result's stage. The winner's face grows to `liftScale` (the other settles to `lostScale`)
-     * on a landing spring, the crown drops onto it after `crownDelayMs`, coins and sparks burst out of it once
-     * over `burstMs`, and a gold aura ripples out of it every `auraMs` while the screen is in front (the crown
-     * bobbing on `bobMs`). The payout key pops once after `payoutDelayMs`. Under reduce motion: the end state.
+     * A win on the result's stage. Your face grows to `liftScale` (a loss settles to `lostScale`) on a
+     * landing spring, the crown drops onto it after `crownDelayMs` and bobs on `bobMs` while the screen is in
+     * front, coins and sparks burst out of it once over `burstMs`, and confetti falls across the stage once:
+     * each piece over `confettiMs`, the pieces let go across `confettiStaggerMs`. The payout key pops once after
+     * `payoutDelayMs`. Under reduce motion: the end state, no confetti.
      */
     win: {
       lift: { duration: 340, dampingRatio: 0.6 },
@@ -651,7 +652,8 @@ export const motion = {
       crownIn: { duration: 340, dampingRatio: 0.5 },
       crownDelayMs: 240,
       burstMs: 1_100,
-      auraMs: 2_200,
+      confettiMs: 2_400,
+      confettiStaggerMs: 900,
       bobMs: 2_400,
       payoutDelayMs: 520,
       payoutPulseMs: 160,

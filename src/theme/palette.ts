@@ -528,12 +528,19 @@ export const light = {
     codeKey: violet[12],
     /**
      * The result's big word on the stage, set as game lettering: a solid face in a thick rounded edge and a
-     * dropped lip, both in violet12 (the stage's darkest step). Win in the stage gold (8.9:1 on the edge),
-     * Lose in the 3D red's light step (6.7:1), Draw and Void in white (14.6:1).
+     * dropped lip, both in violet12 (the stage's darkest step). The face takes the screen's one hue for the
+     * outcome, the base step of the same 3D objects as the payout key and the PnL inks: Win in the 3D green
+     * (5.1:1 on the edge), Lose in the 3D red (3.3:1; the word is 56 bold, which needs 3:1), Draw and Void
+     * in white (14.6:1).
      */
     shoutEdge: violet[12],
-    shoutWin: '#FFB21F',
-    shoutLose: '#FF8A80',
+    shoutWin: '#18B25A',
+    shoutLose: '#E5383B',
     shoutEven: '#FFFFFF',
+    /**
+     * A win's confetti: the stage's own celebration colours only (the 3D gold, green and sky bases, and
+     * white), so it reads as the same party as the crown, the coins and the word. No red, which means loss.
+     */
+    confetti: ['#FFB21F', '#18B25A', '#33A3F0', '#FFFFFF'],
   },
 } as const;

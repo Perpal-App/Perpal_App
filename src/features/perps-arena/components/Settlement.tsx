@@ -32,8 +32,8 @@ export function votingSeconds(seat: Seat, now: number): number {
 }
 
 /**
- * What the round paid, as one stat key: the payout in the win green with two coins, a refund (a draw or a
- * void round returns each stake) in the stake violet with one, nothing won in the subtle red. The figure is the server's
+ * What the round paid, as one soft stat key: the payout in the soft green with two coins, a refund (a draw or
+ * a void round returns each stake) in the soft violet with one, nothing won in the soft red. The figure is the server's
  * payout once it has one, otherwise what the outcome is due. While the transfer settles a loader holds the key's
  * right end; once paid, the label turns past tense and the SOL the transactions cost (before rent rebates) takes
  * that place. The key's height and its figure never move.
@@ -46,7 +46,7 @@ export function SettlementKey({ seat }: { seat: Seat }) {
   const due = stakeUnits(stake) * (refund ? 1n : win ? 2n : 0n);
   const paid = f.phase === 'paid';
   const value = `${twoDecimals(f.payout ?? String(due), 6, true)} USDC`;
-  const tone: StatTone = refund ? 'violet' : win ? 'green' : 'loss';
+  const tone: StatTone = refund ? 'refund' : win ? 'gain' : 'loss';
   const label = refund ? (paid ? 'Refunded' : 'Refund') : win ? (paid ? 'Paid out' : 'Payout') : 'Payout';
   const cost = paid && f.cost ? `${twoDecimals(f.cost, 9)} SOL` : null;
   // While the rematch vote is open nothing is moving yet, so the key's end stays empty; the loader is the transfer.
