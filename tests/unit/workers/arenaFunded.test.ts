@@ -340,6 +340,21 @@ describe('Funded devnet Arena', () => {
     }
   });
 
+  it('preloads BTC before the clock, keeping both scores public and the orders private', () => {
+    playing();
+    deals.update(id, 0, d => {
+      d.score!.start = now + 15_000;
+      d.score!.prices = [];
+      d.score!.players[1]!.equity = '999226429';
+    });
+    deals.observe({ slot: 11, price: '55000000', at: now }, now, 'SOL');
+    deals.observe({ slot: 12, price: '90345000000', at: now }, now);
+    expect(deals.read(id)?.marks).toEqual([]);
+    expect(seat(a)).toMatchObject({ game: { market: 'BTC', prices: [], opponentPnl: '-773571',
+      candles: [{ close: '90345000000' }] } });
+    expect(seat(b)).toMatchObject({ game: { opponentPnl: '0', prices: [] } });
+  });
+
   it('shares candle extrema without changing the price used by PER', () => {
     playing();
     const price = '100000000';

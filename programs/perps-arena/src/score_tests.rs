@@ -15,6 +15,24 @@ fn mark(b: &mut Board, tick: u8, price: u64) {
 }
 
 #[test]
+fn setup_is_outside_the_btc_scoring_clock() {
+    let mut b = board();
+    b.starts = 100 + SETUP_SECONDS;
+    assert_eq!(b.starts, 115);
+    let btc = 91_000_000_000;
+    assert!(b.apply_mark(0, 1, btc, 114, 114).is_err());
+    assert!(b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 114).is_err());
+    mark(&mut b, 0, btc);
+    b.queue(b.keys[0], 0, 0, 1, Some((OPEN, 5)), 115).unwrap();
+    for tick in 1..30 { mark(&mut b, tick, btc); }
+    assert_eq!(b.outcome, 0);
+    mark(&mut b, 30, btc + 91_000_000);
+    assert_eq!(b.ended, 145);
+    assert_eq!(b.players[0].equity, OPEN + 5_000_000);
+    assert_eq!(b.outcome, 1);
+}
+
+#[test]
 fn fresh_mark_recovers_after_a_gap_without_synthetic_fills() {
     let mut b = board();
     assert_eq!(Board::INIT_SPACE + 8, 480);

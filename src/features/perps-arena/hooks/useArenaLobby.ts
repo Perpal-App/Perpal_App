@@ -12,6 +12,7 @@ import { useAppActive } from '@/navigation/useAppActive';
 import { usePushLanded } from '@/navigation/usePushLanded';
 import { captureInAppNotificationScope } from '@/storage/inAppNotifications';
 import { notifyArena, notifyArenaEnded } from './arenaActivity';
+import { sampleClock, type ClockSample } from '../roundClock';
 
 export type ArenaAction = Exclude<ArenaRequest, { action: 'status' } | { action: 'renew' | 'leave' }>
   | { action: 'leave'; id: string };
@@ -20,7 +21,7 @@ type Flight = { controller: AbortController; userAction: boolean };
 /**
  * `notice` is the latest reason as one toast line; the screen shows it as a toast, never as a line on screen.
  */
-type View = { lobby: ArenaLobby | null; notice: string | null; busy: boolean; offline: boolean };
+type View = { lobby: ArenaLobby | null; notice: string | null; busy: boolean; offline: boolean; sample?: ClockSample };
 const initial: View = { lobby: null, notice: null, busy: false, offline: false };
 
 function interval(lobby: ArenaLobby) {
@@ -108,21 +109,24 @@ export function useArenaLobby(session: TradingSession) {
       const proof = seat?.phase === 'game' && !seat.funding && latest.current?.network === 'mainnet'
         ? undefined : await approveMove(person, seat, intent, signal);
       if (signal.aborted) return false;
+      const sent = performance.now();
       const lobby = await requestArena(signer, intent, signal, latest.current?.network, person, proof);
+      const sample = sampleClock(lobby.now, sent, performance.now());
       if (signal.aborted) return false;
       const previous = latest.current?.seat;
       const ended = previous && !lobby.seat && !['leave','finish','dismiss'].includes(request.action);
       retries.current = 0;
       latest.current = lobby;
-      notifyArena(lobby, scope);
+      notifyArena(lobby, scope, previous);
       // A seat that ends without this player leaving is an event, not a state: it goes to the bell and a toast.
       if (ended) notifyArenaEnded(scope);
       setView((prev) => {
         const keep = !ended && !userAction && !prev.offline && previous?.phase === lobby.seat?.phase &&
           previous?.id === lobby.seat?.id;
-        return { lobby, busy: false, offline: false, notice: keep ? prev.notice : null };
+        return { lobby, sample, busy: false, offline: false, notice: keep ? prev.notice : null };
       });
-      delay = interval(lobby);
+      delay = lobby.seat?.funding?.phase === 'playing'
+        ? Math.max(100, interval(lobby) - (sample.received - sent)) : interval(lobby);
       return true;
     } catch (cause) {
       if (signal.aborted) return false;
@@ -131,6 +135,7 @@ export function useArenaLobby(session: TradingSession) {
       // A changed offer or an expired seat must be reconciled before another action.
       if (conflict) {
         try {
+          const sent = performance.now();
           const lobby = await requestArena(signer, { action: 'status' }, signal, undefined,
             await arenaIdentity(mainWalletAddress));
           if (signal.aborted) return false;
@@ -140,9 +145,10 @@ export function useArenaLobby(session: TradingSession) {
             next?.phase === 'paired' && next.id === request.id && next.stake === previous.stake &&
             next.funding?.renewed && next.revision !== request.revision;
           latest.current = lobby;
-          notifyArena(lobby, scope);
+          notifyArena(lobby, scope, previous);
           // An old signature can never move to the replacement quote. Its button is the next action.
-          setView({ lobby, notice: refreshed ? null : arenaToast(cause), busy: false, offline: false });
+          setView({ lobby, sample: sampleClock(lobby.now, sent, performance.now()),
+            notice: refreshed ? null : arenaToast(cause), busy: false, offline: false });
           delay = interval(lobby);
           return false;
         } catch {
@@ -150,7 +156,7 @@ export function useArenaLobby(session: TradingSession) {
         }
       }
       if (cause instanceof GatewayError && cause.status === 400 && latest.current) {
-        setView({ lobby: latest.current, busy: false, offline: false, notice: arenaToast(cause) });
+        setView(prev => ({ ...prev, busy: false, offline: false, notice: arenaToast(cause) }));
         delay = interval(latest.current);
         return false;
       }
@@ -161,10 +167,10 @@ export function useArenaLobby(session: TradingSession) {
       const live = !!latest.current?.seat?.funding || latest.current?.seat?.phase === 'game';
       retries.current = Math.min(6, retries.current + 1);
       delay = Math.min(live ? 5_000 : 30_000, (live ? 350 : 1_000) * 2 ** retries.current) + Math.random() * 250;
-      setView({
-        lobby: latest.current, busy: false, offline: true,
+      setView(prev => ({
+        ...prev, busy: false, offline: true,
         notice: userAction || retries.current >= 2 ? arenaToast(cause) : null,
-      });
+      }));
       return false;
     } finally {
       if (request.action === 'ready') setApproving(false);

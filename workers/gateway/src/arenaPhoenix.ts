@@ -1,3 +1,4 @@
+import { ARENA_MARKET, type ArenaMarket } from '../../../src/integrations/perps-arena/game';
 import type { Mark } from './arenaRound';
 
 function unsigned(value: unknown): number | null {
@@ -9,7 +10,7 @@ function record(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-export function phoenixMark(frame: unknown, now: number): Mark | null {
+export function phoenixMark(frame: unknown, now: number, market: ArenaMarket = ARENA_MARKET): Mark | null {
   if (typeof frame !== 'string' || frame.length > 32_768) return null;
   try {
     // Read the literal token before IEEE-754 rounding can change a fill.
@@ -17,7 +18,7 @@ export function phoenixMark(frame: unknown, now: number): Mark | null {
       key === 'markPrice' && typeof value === 'number' ? ctx?.source ?? null : value));
     if (batch?.channel !== 'marketStatsV2' || !Array.isArray(batch.stats) || batch.stats.length !== 1) return null;
     const item = record(batch.stats[0]);
-    if (!item || item.symbol !== 'SOL' || typeof item.markPrice !== 'string') return null;
+    if (!item || item.symbol !== market || typeof item.markPrice !== 'string') return null;
     const slot = unsigned(item.markPriceSlot);
     const head = unsigned(batch.slot);
     const timestamp = unsigned(item.timestamp);
@@ -46,6 +47,7 @@ export class ArenaPhoenix {
   constructor(
     private readonly origin: string | undefined,
     private readonly receive: (mark: Mark, now: number) => void,
+    private readonly market: ArenaMarket = ARENA_MARKET,
   ) {}
 
   stop() {
@@ -79,14 +81,14 @@ export class ArenaPhoenix {
       socket.addEventListener('message', (event) => {
         if (this.socket !== socket) return;
         const now = Date.now();
-        const mark = phoenixMark(event.data, now);
+        const mark = phoenixMark(event.data, now, this.market);
         if (!mark || mark.slot <= this.lastSlot) return;
         this.lastSlot = mark.slot;
         this.lastUpdate = now;
         this.failures = 0;
         this.receive(mark, now);
       });
-      socket.send(JSON.stringify({ type: 'subscribe', subscription: { channel: 'marketStatsV2', symbols: ['SOL'] } }));
+      socket.send(JSON.stringify({ type: 'subscribe', subscription: { channel: 'marketStatsV2', symbols: [this.market] } }));
     } catch {
       this.backoff();
     } finally {

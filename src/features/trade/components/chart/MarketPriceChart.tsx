@@ -32,6 +32,7 @@ import { dp } from '@/theme/density';
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 const CANVAS_HEIGHT = dp(260);
+const LIVE_HEIGHT = dp(148);
 /** Room on the right for the price labels and the live pill, and at the foot for the times. */
 // No time labels along the foot any more, so the plot runs nearly to the canvas's bottom edge.
 const INSETS: ChartInsets = { top: 12, right: 72, bottom: 12, left: 0 };
@@ -64,6 +65,7 @@ const ZOOM_SETTLE = { duration: chart.fadeOutMs * 2, easing: Easing.out(Easing.c
  */
 export const MarketPriceChart = memo(function MarketPriceChart({
   candles,
+  fixedSeconds = false,
   liveAt,
   livePrice,
   livePriceText,
@@ -76,6 +78,8 @@ export const MarketPriceChart = memo(function MarketPriceChart({
   title,
 }: {
   readonly candles: readonly MarketCandle[];
+  /** A fixed one-second candle feed owns its interval and has no history selector. */
+  readonly fixedSeconds?: boolean;
   readonly liveAt: number;
   /** The live mark, as a display float, so the line ends where the price is now. */
   readonly livePrice: number | null;
@@ -95,7 +99,8 @@ export const MarketPriceChart = memo(function MarketPriceChart({
   const [width, setWidth] = useState(0);
   const series = useMemo(() => buildChartSeries({
     candles,
-    height: CANVAS_HEIGHT,
+    height: fixedSeconds ? LIVE_HEIGHT : CANVAS_HEIGHT,
+    fixedSeconds,
     insets: INSETS,
     live: livePrice,
     liveAt,
@@ -103,7 +108,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
     range,
     ticks: liveTicks,
     width,
-  }), [candles, liveAt, livePrice, liveTicks, mode, range, width]);
+  }), [candles, fixedSeconds, liveAt, livePrice, liveTicks, mode, range, width]);
 
   // The layer on screen and the one it replaced, so a new range can draw in over the old one fading
   // out. Each layer owns its animation (`RevealLayer`), so a new one is hidden on its first frame.
@@ -339,7 +344,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
       <View accessibilityLabel={`${title}, ${priceSource}${restPrice ? `, ${restPrice}` : ''}${current === null ? '' : `, ${current.change} ${(RANGE_WORDS[range] || 'live').toLowerCase()}`}`} accessible style={styles.readout}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.source}>{priceSource}</Text>
+          <Text style={styles.source}>{fixedSeconds ? 'Phoenix · 1s' : priceSource}</Text>
         </View>
         <View style={styles.priceLine}>
           <Animated.View importantForAccessibility="no-hide-descendants" style={restPriceStyle}>
@@ -367,7 +372,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
           accessibilityHint="Drag across the chart to read past prices. Pinch to zoom, double-tap to fit"
           accessibilityLabel={`${range === 'LIVE' ? 'Live' : range} ${mode === 'candle' ? 'candle' : 'price'} chart`}
           onLayout={onLayout}
-          style={styles.canvas}
+          style={[styles.canvas, fixedSeconds && styles.liveCanvas]}
         >
           {[previous, current].map((layer) => (layer === null || (layer === previous && layer.key === current?.key) ? null : (
             <RevealLayer
@@ -389,6 +394,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
               key={current.key}
               liveX={liveX}
               liveY={liveY}
+              showDot={!fixedSeconds}
               reduceMotion={reduceMotion}
               scrubbing={scrubbing}
               series={current}
@@ -405,10 +411,12 @@ export const MarketPriceChart = memo(function MarketPriceChart({
         </View>
       </GestureDetector>
 
-      <View style={styles.controls}>
-        <ChartRangeSelector onSelect={onRangeChange} selected={range} />
-        <ChartModeToggle mode={mode} onChange={onModeChange} />
-      </View>
+      {!fixedSeconds && (
+        <View style={styles.controls}>
+          <ChartRangeSelector onSelect={onRangeChange} selected={range} />
+          <ChartModeToggle mode={mode} onChange={onModeChange} />
+        </View>
+      )}
     </View>
   );
 });
@@ -444,6 +452,7 @@ const styles = StyleSheet.create({
   time: { ...typography.caption, flex: 1, padding: 0, color: colors.textSecondary, includeFontPadding: false },
   // Clipped, so the reveal's travelling clip never draws past the canvas.
   canvas: { height: CANVAS_HEIGHT, marginTop: spacing.xs, overflow: 'hidden' },
+  liveCanvas: { height: LIVE_HEIGHT, marginTop: 0 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   guide: {
     position: 'absolute',

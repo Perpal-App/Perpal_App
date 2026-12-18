@@ -51,10 +51,10 @@ function banners(network: string | null): readonly Banner[] {
   return [
     {
       id: 'battle', tone: light.button.violet, scene: 'battle', title: 'Perps battle',
-      facts: network === null ? ['PvP', 'SOL-PERP'] : ['PvP', 'SOL-PERP', network],
+      facts: network === null ? ['PvP', 'BTC-PERP'] : ['PvP', 'BTC-PERP', network],
     },
-    { id: 'round', tone: light.button.blue, scene: 'clock', title: '30-second battle', facts: ['Higher balance wins', '3 entries', '50× paper leverage'] },
-    { id: 'prize', tone: light.button.green, scene: 'crown', title: 'Winner takes both', facts: ['Top balance wins', 'Ties refund'] },
+    { id: 'round', tone: light.button.blue, scene: 'clock', title: '30-second battle', facts: ['15s setup', '3 entries', '1–50× leverage'] },
+    { id: 'prize', tone: light.button.green, scene: 'crown', title: 'Winner takes both', facts: ['Higher PnL wins', 'Ties refund'] },
   ];
 }
 

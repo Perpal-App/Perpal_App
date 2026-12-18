@@ -5,8 +5,8 @@ import { phoenixMark } from '../../../workers/gateway/src/arenaPhoenix';
 const start = 50_000;
 const id = '0a72e8a4-b7a2-4f87-9abd-6994b5496f54';
 function open() {
-  const round = newRound(start - 4_000);
-  advance(round, start - 3_000, { at: start - 3_000, slot: 1, price: '99000000' });
+  const round = newRound(start - 16_000);
+  advance(round, start - 15_000, { at: start - 15_000, slot: 1, price: '99000000' });
   advance(round, start, { at: start, slot: 2, price: '100000000' });
   return round;
 }
@@ -67,9 +67,10 @@ describe('Arena paper rounds', () => {
   it('reads exact decimal micro prices and rejects stale market slots', () => {
     const frame = (slot: number) => JSON.stringify({
       channel: 'marketStatsV2', slot,
-      stats: [{ symbol: 'SOL', markPriceSlot: 12, markPrice: '122.12345678', timestamp: 50 }],
+      stats: [{ symbol: 'BTC', markPriceSlot: 12, markPrice: '90122.12345678', timestamp: 50 }],
     });
-    expect(phoenixMark(frame(13), start)?.price).toBe('122123456');
+    expect(phoenixMark(frame(13), start)?.price).toBe('90122123456');
+    expect(phoenixMark(frame(13).replace('BTC', 'SOL'), start)).toBeNull();
     expect(phoenixMark(frame(14), start)?.slot).toBe(14);
     expect(phoenixMark(frame(11), start)).toBeNull();
     expect(phoenixMark(frame(19), start)).toBeNull();

@@ -1,92 +1,84 @@
-import { memo, useMemo, useState } from 'react';
+import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { G, Line, Rect } from 'react-native-svg';
 
-import { ChartModeToggle } from '@/features/trade/arena';
-import { ROUND_SECONDS, type MarkRange } from '@/integrations/perps-arena/game';
-import { dp, interfaceType, light, spacing } from '@/theme/tokens';
+import { formatPerpPrice } from '@/domain/money/amount';
+import { MarketPriceChart } from '@/features/trade/arena';
+import { ARENA_MARKET, type GameView, type LiveCandle } from '@/integrations/perps-arena/game';
+import { dp, interfaceType, light, spacing, typography } from '@/theme/tokens';
 
-import { markBars, markSeries } from '../markSeries';
-import { MarkLine } from './MarkLine';
+import { arenaCandles, chartCandle } from '../markSeries';
 
-/** Retain all significant decimals when scores or prices differ by less than a cent. */
-export function dollars(micros: string) {
-  const raw = micros.padStart(7, '0');
-  const units = raw.slice(0, -6).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const cents = raw.slice(-6).replace(/0+$/, '').padEnd(2, '0');
-  return '$' + units + '.' + cents;
+const ticks: never[] = [];
+const fixed = () => undefined;
+
+type Props = { game: GameView; countdown: number; live: boolean; waiting: string };
+
+function sameBars(a: LiveCandle[] | undefined, b: LiveCandle[] | undefined) {
+  return !!a?.length && a.length === b?.length && a.every((bar, i) => {
+    const other = b[i]!;
+    return bar.timeMs === other.timeMs && bar.open === other.open && bar.close === other.close &&
+      bar.high === other.high && bar.low === other.low;
+  });
 }
 
-const HEIGHT = dp(140);
-const PAD = dp(12);
-type Props = {
-  prices: string[]; ticks: number[] | undefined; ranges: MarkRange[] | undefined; live: boolean; waiting: string;
-};
-
-function Chart({ prices, ticks, ranges, live, waiting }: Props) {
-  const [mode, setMode] = useState<'line' | 'candle'>('line');
-  const [width, setWidth] = useState(0);
-  const { points, low, high } = useMemo(() => markSeries(
-    prices, ticks, width, HEIGHT, PAD, mode === 'candle' ? ranges : undefined,
-  ), [mode, prices, ranges, ticks, width]);
-  const last = prices.at(-1);
-  const bar = Math.max(dp(2), (width - 2 * PAD) / ROUND_SECONDS * 0.7);
-  const label = last
-    ? 'Phoenix SOL-PERP, one-second ' + (mode === 'line' ? 'line' : 'candles') +
-      '. Low ' + dollars(String(low)) + ', high ' + dollars(String(high)) + '.'
-    : waiting;
-
+// Keep the Market Details renderer mounted beneath the final count. At zero no fetch,
+// layout measurement or chart reveal has to finish before the live candles are visible.
+const Candles = memo(function Candles({ game, live }: Pick<Props, 'game' | 'live'>) {
+  const bars = arenaCandles(game);
+  const last = bars.at(-1);
+  if (!last) return null;
+  const candles = bars.map(chartCandle);
   return (
-    <View style={styles.chart}>
-      <View style={styles.row}>
-        <Text style={styles.price}>{last ? dollars(last) : '—'}</Text>
-        <View style={styles.controls}>
-          <Text style={styles.tick}>1s</Text>
-          <ChartModeToggle mode={mode} onChange={setMode} />
+    <MarketPriceChart
+      fixedSeconds
+      candles={candles}
+      liveAt={last.timeMs}
+      livePrice={live ? candles.at(-1)!.close : null}
+      livePriceText={live ? formatPerpPrice({ baseUnits: BigInt(last.close), decimals: 6 }) : null}
+      liveTicks={ticks}
+      mode="candle"
+      range="LIVE"
+      status="ready"
+      title={(game.market ?? ARENA_MARKET) + '-PERP'}
+      onModeChange={fixed}
+      onRangeChange={fixed}
+    />
+  );
+}, (a, b) => a.live === b.live && a.game.market === b.game.market && sameBars(a.game.candles, b.game.candles));
+
+export function MarkChart({ game, countdown, live, waiting }: Props) {
+  const ready = !!(game.candles?.length || game.prices.length);
+  const finalCount = countdown > 0 && countdown <= 3;
+  const hidden = finalCount || game.startsAt === null;
+  return (
+    <View style={styles.plot}>
+      {ready && (
+        <View accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={hidden ? 'none' : 'auto'} style={hidden && styles.hidden}>
+          <Candles game={game} live={live} />
         </View>
-      </View>
-      <View accessible accessibilityRole="image" accessibilityLabel={label}
-        onLayout={event => setWidth(event.nativeEvent.layout.width)} style={styles.plot}>
-        {width > 2 * PAD && (
-          <Svg width={width} height={HEIGHT} style={StyleSheet.absoluteFill}>
-            {[PAD, HEIGHT / 2, HEIGHT - PAD].map(y => (
-              <Line key={y} x1={0} x2={width} y1={y} y2={y} stroke={light.separator} strokeWidth={StyleSheet.hairlineWidth} />
-            ))}
-            {mode === 'candle' && markBars(points).map(candle => {
-              const ink = candle.change > 0 ? light.positive : candle.change < 0 ? light.negative : light.textSecondary;
-              return (
-                <G key={candle.tick}>
-                  <Line x1={candle.x} x2={candle.x} y1={candle.top} y2={candle.bottom} stroke={ink} strokeWidth={dp(1.5)} />
-                  <Rect width={bar} height={Math.max(dp(2), candle.height)} fill={ink}
-                    x={candle.x - bar / 2} y={candle.y - Math.max(0, dp(2) - candle.height) / 2} />
-                </G>
-              );
-            })}
-          </Svg>
-        )}
-        {last && width > 2 * PAD && mode === 'line' && <MarkLine points={points} live={live} />}
-        {!last && <Text style={styles.waiting}>{waiting}</Text>}
-      </View>
-      <View style={styles.row}>
-        <Text style={styles.tick}>0s</Text>
-        <Text style={styles.tick}>15s</Text>
-        <Text style={styles.tick}>{ROUND_SECONDS}s</Text>
-      </View>
+      )}
+      {(hidden || !ready) && (
+        <View style={styles.overlay} accessibilityLiveRegion="polite">
+          {finalCount ? (
+            <Text style={styles.digit}>{countdown}</Text>
+          ) : countdown > 0 ? (
+            <>
+              <Text style={styles.title}>Set up your trade</Text>
+              <Text style={styles.note}>Choose your margin and leverage below.</Text>
+            </>
+          ) : <Text style={styles.note}>{waiting}</Text>}
+        </View>
+      )}
     </View>
   );
 }
 
-// Unchanged lobby polls must not restart the live-line animation.
-export const MarkChart = memo(Chart, (a, b) => a.live === b.live && a.waiting === b.waiting &&
-  a.prices.length === b.prices.length && a.prices.every((p, i) => p === b.prices[i] && a.ticks?.[i] === b.ticks?.[i] &&
-    a.ranges?.[i]?.low === b.ranges?.[i]?.low && a.ranges?.[i]?.high === b.ranges?.[i]?.high));
-
 const styles = StyleSheet.create({
-  chart: { gap: spacing.xxs },
-  plot: { height: HEIGHT, justifyContent: 'center' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  price: { ...interfaceType.figureLarge, color: light.text },
-  tick: { ...interfaceType.figureCaption, color: light.textSecondary },
-  waiting: { ...interfaceType.body, color: light.textSecondary, backgroundColor: light.sheet, textAlign: 'center' },
+  plot: { minHeight: dp(280), justifyContent: 'center' },
+  hidden: { opacity: 0 },
+  overlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
+  digit: { ...typography.balance, fontVariant: ['tabular-nums'], color: light.link },
+  title: { ...typography.cardHeading, color: light.text, textAlign: 'center' },
+  note: { ...interfaceType.body, color: light.textSecondary, textAlign: 'center' },
 });

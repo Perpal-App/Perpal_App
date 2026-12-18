@@ -8,6 +8,7 @@ pub const BOARD: &[u8] = b"round-v2";
 pub const OPEN: u64 = 1_000_000_000;
 pub const VOID: u8 = 4;
 pub const START_LIMIT: i64 = 30;
+const SETUP_SECONDS: i64 = 15;
 pub const PROOF_LIMIT: i64 = 180;
 // Missing seconds have no price. Only a new live observation can fill an order.
 const MAX_SKIP: u8 = 6;
@@ -199,7 +200,7 @@ pub fn open(ctx: Context<PrivateBoard>) -> Result<()> {
     }.invoke_signed(&[seeds])?;
     board.sealed = true;
     if now > board.funded + START_LIMIT { board.end(VOID, 3, now); }
-    else { board.starts = now + 3; }
+    else { board.starts = now + SETUP_SECONDS; }
     Ok(())
 }
 

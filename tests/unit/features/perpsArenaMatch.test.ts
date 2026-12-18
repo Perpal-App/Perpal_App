@@ -1,5 +1,9 @@
 /** @jest-environment node */
-import { markBars, markSeries } from '../../../src/features/perps-arena/markSeries';
+import { chartCandle, signedPnl } from '../../../src/features/perps-arena/markSeries';
+import { projectedTime, roundClock, sampleClock } from '../../../src/features/perps-arena/roundClock';
+import { buildChartSeries } from '../../../src/features/trade/components/chart/chartSeries';
+import { paperPnl } from '../../../src/integrations/perps-arena/game';
+import { recordCandle, type CandleTape } from '../../../workers/gateway/src/arenaCandles';
 import { isGameView, liquidationMark, moveWindow } from '../../../src/integrations/perps-arena/game';
 import { parseArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 
@@ -48,20 +52,52 @@ describe('Perps Arena order ticket', () => {
   });
 });
 
+describe('Arena clock and scores', () => {
+  it('keeps the setup separate and starts immediately at the common deadline', () => {
+    const start = 25_000;
+    expect(roundClock(start, 10_000).setup).toBe(15);
+    expect(roundClock(start, 21_999).countdown).toBe(false);
+    for (const i of [3, 2, 1]) {
+      expect(roundClock(start, start - i * 1_000)).toMatchObject({ setup: i, countdown: true, seconds: 30 });
+    }
+    expect(roundClock(start, start)).toMatchObject({ countdown: false, seconds: 30, elapsed: 0 });
+    expect(roundClock(start, start + 30_000).seconds).toBe(0);
+  });
+
+  it('advances on monotonic time through slow polls, sleep and retries', () => {
+    const sample = sampleClock(24_600, 100, 500);
+    expect(projectedTime(sample, 700)).toBe(25_000);
+    expect(roundClock(25_000, projectedTime(sample, 5_700)).seconds).toBe(25);
+    expect(roundClock(25_000, projectedTime(sample, 60_000)).seconds).toBe(0);
+    expect(sampleClock(10_000, 5, 5_005).now).toBe(10_350);
+  });
+
+  it('keeps small gains, losses and flat scores distinct', () => {
+    expect(signedPnl(paperPnl('999226429'))).toBe('−$0.773571');
+    expect(signedPnl(paperPnl('1000000001'))).toBe('+$0.000001');
+    expect(signedPnl(paperPnl('1000000000'))).toBe('$0.00');
+  });
+});
+
 describe('Phoenix one-second chart', () => {
-  it.each([216, 256, 283, 315, 334])('keeps adjacent candles and the endpoint within %i points', width => {
-    const prices = ['100', '103', '103', '99', '100'];
-    const ranges = prices.map((p, i) => i === 1 ? { low: '98', high: '104' } : { low: p, high: p });
-    const { points } = markSeries(prices, [0, 1, 2, 4, 30], width, 140, 12, ranges);
-    const bars = markBars(points);
-    expect(points[0]?.x).toBe(12);
-    expect(points.at(-1)?.x).toBeCloseTo(width - 12);
-    expect(points.every(p => p.top >= 12 && p.bottom <= 128)).toBe(true);
-    expect(bars[1]?.change).toBe(1);
-    expect(bars[1]!.top).toBeLessThan(bars[1]!.y);
-    expect(bars[1]!.bottom).toBeGreaterThan(points[0]!.y);
-    expect(bars[2]?.height).toBe(0);
-    expect(bars[3]?.height).toBe(0);
-    expect(points[3]?.adjacent).toBe(false);
+  it.each([216, 256, 283, 315, 334])('shares Market Details geometry at %i points', width => {
+    const tape: CandleTape = {};
+    const draw = () => buildChartSeries({
+      mode: 'candle', range: 'LIVE', candles: tape.candles!.map(chartCandle), live: null, ticks: [],
+      liveAt: 0, width, height: 148, fixedSeconds: true, insets: { left: 0, right: 72, top: 12, bottom: 12 },
+    })!;
+    recordCandle(tape, { price: '90000000000', at: 10_000, slot: 1 });
+    expect(draw().xs).toHaveLength(1);
+    recordCandle(tape, { price: '90003000000', at: 11_000, slot: 2 });
+    recordCandle(tape, { price: '90001000000', at: 11_250, slot: 3 });
+    expect(recordCandle(tape, { price: '90000000000', at: 11_050, slot: 4 })).toBe(false);
+    recordCandle(tape, { price: '90007000000', at: 13_000, slot: 5 });
+    const { xs, candles, times } = draw();
+    expect(xs).toHaveLength(3);
+    expect(xs[2]! - xs[1]!).toBeCloseTo(2 * (xs[1]! - xs[0]!));
+    expect(times[0]).not.toBe(times[1]);
+    expect(candles.wickTops[1]).toBeLessThan(candles.bodyTops[1]!);
+    expect(candles.bodyHeights[2]).toBe(1.5);
+    expect(xs.every(x => x >= 0 && x <= width - 72)).toBe(true);
   });
 });

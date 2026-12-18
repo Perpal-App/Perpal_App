@@ -7,7 +7,10 @@ import {
 } from '../../../src/integrations/perps-arena/funds';
 import type { ArenaSeat, ArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 import { actionTx, fundingTx, profile } from '../../../src/integrations/perps-arena/instructions';
-import { OPENING_EQUITY, type GameView, type MarkRange, type Move, type PaperOrder } from '../../../src/integrations/perps-arena/game';
+import {
+  ARENA_MARKET, OPENING_EQUITY, paperPnl, type ArenaMarket, type GameView, type MarkRange, type Move, type PaperOrder,
+} from '../../../src/integrations/perps-arena/game';
+import { recordCandle, type CandleTape } from './arenaCandles';
 import type { Score } from './arenaChain';
 import type { ArenaCall, Room, Rejection } from './arenaBook';
 import type { Mark } from './arenaRound';
@@ -17,7 +20,8 @@ export type Payment = {
   slot: number; amounts: string[]; costs: string[];
   balances: ({ usdc: string; lamports: string } | null)[];
 };
-export type Deal = {
+export type Deal = CandleTape & {
+  market?: ArenaMarket;
   id: string; revision: number; amount: string; pair: Pair; phase: Funding['phase'];
   presence?: [number, number];
   renewed?: boolean;
@@ -57,6 +61,9 @@ export function game(deal: Deal, index: number): GameView {
   });
   return {
     ...p, startsAt: score?.start || null, ticks, ranges, prices: ticks.map(i => samples[i]!),
+    market: deal.market ?? 'SOL',
+    opponentPnl: paperPnl(score?.players[other]?.equity ?? OPENING_EQUITY),
+    ...(!score?.outcome && deal.candles ? { candles: deal.candles } : {}),
     pending: !score?.outcome && move && move !== 'forfeit' ? move : p.pending,
     result: score?.outcome ? {
       outcome: score.outcome === 4 ? 'void' : score.outcome === 3 ? 'tie'
@@ -118,7 +125,7 @@ export class ArenaDeals {
     const b = this.identity(guest);
     if (!a || !b || a.wallet === b.wallet || a.key === b.key) throw Error('Distinct players required.');
     this.save({
-      id, revision, amount, pair: [a,b], phase: 'preparing', quote: null, signatures: [null,null],
+      id, revision, amount, market: ARENA_MARKET, pair: [a,b], phase: 'preparing', quote: null, signatures: [null,null],
       funded: 0, score: null, inputs: [null,null], marks: [], blockhash: null, issue: null,
       until: 0, replay: [false,false], returned: false, payment: null, attempt: null, retry: 0, failures: 0,
     });
@@ -183,20 +190,26 @@ export class ArenaDeals {
     ).toArray().map(r => JSON.parse(r.body) as Deal);
   }
 
-  needsFeed() {
-    return this.sql.exec("SELECT 1 FROM deals WHERE phase IN ('delegating','playing') LIMIT 1").toArray().length > 0;
+  needsFeed(market: ArenaMarket = ARENA_MARKET) {
+    return this.sql.exec(`SELECT 1 FROM deals WHERE phase IN ('delegating','playing')
+      AND COALESCE(json_extract(body,'$.market'), 'SOL') = ? LIMIT 1`, market).toArray().length > 0;
   }
 
-  observe(mark: Mark, now: number) {
+  observe(mark: Mark, now: number, market: ArenaMarket = ARENA_MARKET) {
     const rows = this.sql.exec<{ body: string }>("SELECT body FROM deals WHERE phase = 'playing'").toArray();
     for (const row of rows) {
       const d: Deal = JSON.parse(row.body);
-      if (!d.score?.start || d.score.outcome || d.marks.length >= 31) continue;
+      if ((d.market ?? 'SOL') !== market || !d.score?.start || d.score.outcome || d.marks.length >= 31) continue;
       // Index by source time, not the number of frames received. A missed second
       // stays empty and cannot permanently block the next valid observation.
       const tick = Math.min(30, Math.floor((mark.at - d.score.start) / 1_000));
       if (mark.at < now - 3_000 || mark.at > now + 1_000 || now > d.score.start + 39_000 ||
           (d.marks.at(-1)?.slot ?? d.score.slot) >= mark.slot) continue;
+      if (!recordCandle(d, mark)) continue;
+      if (tick < 0) {
+        this.save(d);
+        continue;
+      }
       // A later observation inside the same second can add a candle wick. It must
       // never overwrite the immutable boundary price or be submitted for scoring.
       const last = d.marks[tick];
@@ -204,8 +217,8 @@ export class ArenaDeals {
         const range = includePrice(last.range ?? includePrice(undefined, last.price), mark.price);
         if (range.low !== (last.range?.low ?? last.price) || range.high !== (last.range?.high ?? last.price)) {
           last.range = range;
-          this.save(d);
         }
+        this.save(d);
         continue;
       }
       if (tick < d.marks.length || tick < d.score.prices.length || tick > d.marks.length + 6) continue;
@@ -265,6 +278,7 @@ export class ArenaDeals {
       this.present(room, d, index, now);
       if (d.signatures.every(Boolean)) {
         delete d.balances;
+        d.market = ARENA_MARKET;
         d.phase = 'broadcast';
         d.retry = 0;
         // A signed submission is durably recoverable even after the reservation would have expired.

@@ -130,6 +130,7 @@ export const RevealLayer = memo(function RevealLayer({
  */
 export function LiveEnd({
   dim,
+  showDot = true,
   insets,
   liveX,
   liveY,
@@ -141,6 +142,7 @@ export function LiveEnd({
   readonly dim: SharedValue<number>;
   readonly insets: ChartInsets;
   readonly liveX: SharedValue<number>;
+  readonly showDot?: boolean;
   readonly liveY: SharedValue<number>;
   readonly reduceMotion: boolean;
   readonly scrubbing: SharedValue<number>;
@@ -179,9 +181,11 @@ export function LiveEnd({
           <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.pillText}>{series.lastLabel}</Text>
         </View>
       </Animated.View>
-      <Animated.View pointerEvents="none" style={[styles.liveAnchor, dotStyle]}>
-        <LiveDot color={tone} reduceMotion={reduceMotion} />
-      </Animated.View>
+      {showDot && (
+        <Animated.View pointerEvents="none" style={[styles.liveAnchor, dotStyle]}>
+          <LiveDot color={tone} reduceMotion={reduceMotion} />
+        </Animated.View>
+      )}
     </>
   );
 }

@@ -58,12 +58,12 @@ function useSessionRecovery(session: ReturnType<typeof useTradingSession>) {
 
 function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const gutter = useContentGutter();
-  const { lobby, busy, offline, notice, send } = useArenaLobby(session);
+  const { lobby, busy, offline, notice, send, sample } = useArenaLobby(session);
   useSessionRecovery(session);
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
   const seat = lobby?.seat;
-  const network = !lobby ? null : lobby.network === 'devnet' ? 'Devnet · test funds' : 'Paper match';
+  const network = !lobby ? null : lobby.network === 'devnet' ? 'Test funds' : 'Paper match';
   const unit = arenaUnit(lobby?.network);
   const canEdit = task?.mode === 'counter'
     ? seat?.phase === 'paired' && seat.id === task.id && task.revision === seat.revision
@@ -124,6 +124,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
       <LiveMatch
         key={seat.id}
         seat={seat}
+        sample={sample}
         now={lobby.now}
         busy={busy}
         offline={offline}

@@ -1,19 +1,21 @@
 import { useSyncExternalStore } from 'react';
 
-import type { ArenaLobby } from '@/integrations/perps-arena/protocol';
+import type { ArenaLobby, ArenaSeat } from '@/integrations/perps-arena/protocol';
 import { decimal } from '@/integrations/perps-arena/funds';
+import { showAppToast } from '@/storage/appToast';
 import {
   publishInAppNotification, readInAppNotificationStatus, readVisibleNotifications, subscribeInAppNotifications,
   type InAppNotificationScopeToken,
 } from '@/storage/inAppNotifications';
 
-const active = 'Perps Arena · Devnet';
-const pending = 'Arena settlement · Devnet';
+const active = 'Perps Arena';
+const pending = 'Arena settlement';
 
 function currentActivity() {
   const note = readVisibleNotifications().find(n =>
-    n.kind === 'funding' && n.status === 'info' && (n.title === pending || n.title === active));
-  return note?.title === pending ? 'Check payout' : note ? 'Resume match' : null;
+    n.kind === 'funding' && n.status === 'info' && (n.title === pending || n.title === active ||
+      n.title === 'Arena settlement · Devnet' || n.title === 'Perps Arena · Devnet'));
+  return note?.title.startsWith(pending) ? 'Check payout' : note ? 'Resume match' : null;
 }
 
 export function useArenaActivity() {
@@ -32,8 +34,19 @@ export function notifyArenaEnded(scopeToken: InAppNotificationScopeToken | null)
   });
 }
 
-export function notifyArena(lobby: ArenaLobby, scopeToken: InAppNotificationScopeToken | null) {
+function notifyPosition(previous: ArenaSeat | null | undefined, current: ArenaSeat) {
+  if (previous?.phase !== 'game' || current.phase !== 'game' || previous.id !== current.id ||
+      current.game.result || previous.game.side === current.game.side) return;
+  const message = !current.game.side ? 'Position closed.' : previous.game.side ? 'Position reversed.'
+    : current.game.side === 'long' ? 'Long opened.' : 'Short opened.';
+  showAppToast({ outcome: current.game.side ? 'success' : 'info', message });
+}
+
+export function notifyArena(
+  lobby: ArenaLobby, scopeToken: InAppNotificationScopeToken | null, previous?: ArenaSeat | null,
+) {
   const seat = lobby.seat;
+  if (seat) notifyPosition(previous, seat);
   if (lobby.network !== 'devnet' || !seat || seat.phase === 'searching' || !seat.funding) return;
   const f = seat.funding;
   const match = { namespace: 'wallet-operation' as const, value: 'arena.devnet.' + seat.id };
@@ -44,7 +57,8 @@ export function notifyArena(lobby: ArenaLobby, scopeToken: InAppNotificationScop
     if (f.renewed && readInAppNotificationStatus(match) === 'info') {
       publishInAppNotification({
         scopeToken, correlations, kind: 'funding', status: 'info', outcome: 'info',
-        title: 'Arena stake · Devnet', message: 'No stake locked. Both players can approve a fresh stake.',
+        title: 'Arena stake', message: 'No stake locked. Both players can approve a fresh stake.',
+        toast: 'Review your stake again.',
       });
     }
     return;
@@ -52,14 +66,16 @@ export function notifyArena(lobby: ArenaLobby, scopeToken: InAppNotificationScop
   const paid = f.phase === 'paid';
   const result = seat.phase === 'game' && seat.game.result;
   const refund = result && (result.outcome === 'tie' || result.outcome === 'void');
-  const title = paid ? (refund ? 'Arena refund · Devnet' : 'Arena settled · Devnet') : result ? pending : active;
-  const message = paid ? `Received ${decimal(f.payout!)} test USDC on a ${seat.stake} USDC stake.`
-    : f.phase === 'refresh' ? 'Transfer confirmed. Updating devnet balances.'
+  const title = paid ? (refund ? 'Arena refund' : 'Arena settled') : result ? pending : active;
+  const message = paid ? `Received ${decimal(f.payout!)} USDC on a ${seat.stake} USDC stake.`
+    : f.phase === 'refresh' ? 'Transfer confirmed. Updating balances.'
       : result ? 'Reopen Perps Arena to check settlement.'
-        : f.phase === 'broadcast' ? 'Confirming both stakes on devnet.'
-          : `Reopen Perps Arena to resume your ${seat.stake} test USDC match.`;
+        : f.phase === 'broadcast' ? 'Confirming both stakes.'
+          : `Reopen Perps Arena to resume your ${seat.stake} USDC match.`;
+  const toast = paid ? (refund ? 'Stake refunded.' : f.payout === '0' ? 'Match settled.' : 'Winnings received.')
+    : result ? 'Settling match…' : f.phase === 'broadcast' ? 'Confirming stakes…' : 'Stakes locked.';
   publishInAppNotification({
     scopeToken, correlations, kind: 'funding', status: paid ? 'settled' : 'info',
-    outcome: paid ? 'success' : 'info', title, message,
+    outcome: paid ? 'success' : 'info', title, message, toast,
   });
 }

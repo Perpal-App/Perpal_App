@@ -1,5 +1,5 @@
 /** Display controls only. Arena never submits to the Phoenix order book. */
-export { ChartModeToggle } from './components/chart/ChartRangeSelector';
+export { MarketPriceChart } from './components/chart/MarketPriceChart';
 export { AmountKeypad } from './components/orderTicket/AmountKeypad';
 export { CollateralCard } from './components/orderTicket/CollateralCard';
 export { LeverageEditor } from './components/orderTicket/LeverageEditor';

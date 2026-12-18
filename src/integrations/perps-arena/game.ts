@@ -1,4 +1,7 @@
 export const ROUND_SECONDS = 30;
+export const SETUP_SECONDS = 15;
+export const ARENA_MARKET = 'BTC';
+export type ArenaMarket = typeof ARENA_MARKET | 'SOL';
 export const ENTRY_LIMIT = 3;
 export const LEVERAGE = 50;
 export const OPENING_EQUITY = '1000000000'; // micro dollars
@@ -13,6 +16,11 @@ export function moveWindow(start: number | null, count: number, now: number): nu
 export type Move = 'long' | 'short' | 'reverse' | 'close';
 export type PaperOrder = { margin: string; leverage: number };
 export type MarkRange = { low: string; high: string };
+export type LiveCandle = MarkRange & { timeMs: number; open: string; close: string };
+
+export function paperPnl(equity: string) {
+  return String(BigInt(equity) - BigInt(OPENING_EQUITY));
+}
 
 /** First integer mark where the isolated loss reaches the full paper margin. */
 export function liquidationMark(entry: string, side: 'long' | 'short', leverage: number) {
@@ -35,6 +43,11 @@ export type RoundRequest =
 
 export type GameView = {
   startsAt: number | null;
+  market?: ArenaMarket;
+  /** Both public scores use the same board revision. No opponent order details. */
+  opponentPnl?: string;
+  /** Warm-up and live Phoenix marks for the chart only, never for execution. */
+  candles?: LiveCandle[];
   prices: string[];
   /** Missing seconds have no price. Each sample retains its actual round second. */
   ticks?: number[];
@@ -78,6 +91,14 @@ export function isGameView(value: unknown): value is GameView {
   const game = value as Partial<GameView>;
   const { prices, startsAt, side, entry, entries, sequence, equity, pending, result } = game;
   const ticks = game.ticks;
+  if (game.market !== undefined && game.market !== ARENA_MARKET && game.market !== 'SOL') return false;
+  if (game.opponentPnl !== undefined && (typeof game.opponentPnl !== 'string' ||
+      !/^(0|-?[1-9]\d{0,63})$/.test(game.opponentPnl) || BigInt(game.opponentPnl) < -BigInt(OPENING_EQUITY))) return false;
+  const bars = game.candles;
+  if (bars !== undefined && (!Array.isArray(bars) || bars.length > ROUND_SECONDS ||
+      bars.some((bar, i) => !bar || !integer(bar.timeMs) || bar.timeMs % 1_000 !== 0 ||
+        (i > 0 && bar.timeMs <= bars[i - 1]!.timeMs) || ![bar.open, bar.high, bar.low, bar.close].every(price) ||
+        [bar.open, bar.close].some(v => BigInt(v) < BigInt(bar.low) || BigInt(v) > BigInt(bar.high))))) return false;
   if (!Array.isArray(prices) || prices.length > ROUND_SECONDS + 1 || !prices.every(price)) return false;
   const ranges = game.ranges;
   if (ranges !== undefined && (!Array.isArray(ranges) || ranges.length !== prices.length ||

@@ -1,7 +1,8 @@
 import {
-  ENTRY_LIMIT, LEVERAGE, OPENING_EQUITY, RESULT_WINDOW_MS, ROUND_SECONDS,
+  ARENA_MARKET, ENTRY_LIMIT, LEVERAGE, OPENING_EQUITY, RESULT_WINDOW_MS, ROUND_SECONDS, SETUP_SECONDS, paperPnl,
   isPaperOrder, type GameView, type Move, type PaperOrder, type RoundRequest,
 } from '../../../src/integrations/perps-arena/game';
+import { recordCandle, type CandleTape } from './arenaCandles';
 
 export type Mark = { price: string; slot: number; at: number };
 export type Player = 'host' | 'guest';
@@ -15,7 +16,7 @@ type Position = {
   exposure?: PaperOrder;
   rematch: boolean;
 };
-export type Round = {
+export type Round = CandleTape & {
   recording: boolean;
   host: Position;
   guest: Position;
@@ -95,7 +96,8 @@ export function advance(round: Round, now: number, mark?: Mark): boolean {
   }
   if (!mark || mark.slot <= round.lastSlot || mark.at > now + 1_000 || mark.at < now - 3_000) return false;
   if (round.startsAt === null) {
-    round.startsAt = now + 3_000;
+    recordCandle(round, mark);
+    round.startsAt = now + SETUP_SECONDS * 1_000;
     round.deadline = round.startsAt + 1_750;
     round.lastSlot = mark.slot;
     return true;
@@ -103,7 +105,8 @@ export function advance(round: Round, now: number, mark?: Mark): boolean {
   // A delayed frame can fill only one tick. Never backfill a missing price.
   const tick = round.prices.length;
   const due = round.startsAt + tick * 1_000;
-  if (now < due) return false;
+  if (now < due || mark.at < due) return recordCandle(round, mark);
+  if (!recordCandle(round, mark)) return false;
   round.prices.push(mark.price);
   round.lastSlot = mark.slot;
   round.deadline = due + 2_750;
@@ -157,6 +160,8 @@ export function viewRound(round: Round, who: Player): GameView {
   const { result, startsAt, prices } = round;
   return {
     startsAt, prices, side: player.side, entry: player.entry, entries: player.entries,
+    market: ARENA_MARKET, opponentPnl: paperPnl(equity(other, prices.at(-1))),
+    ...(!result && round.candles ? { candles: round.candles } : {}),
     ...(player.side && player.exposure ? { exposure: player.exposure } : {}),
     equity: equity(player, prices[prices.length - 1]), sequence: player.sequence, pending: player.pending,
     result: result && {

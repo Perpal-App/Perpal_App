@@ -58,7 +58,7 @@ describe('Perps Arena lobby', () => {
     call('b', { action: 'ready', revision: 0, id });
     expect(call('a', { action: 'leave', id })).toEqual({ error: 'arena_round_changed' });
     book.tick(now, { at: now, price: '100000000', slot: 42 });
-    now += 3_000;
+    now += 15_000;
     book.tick(now, { at: now, price: '100000000', slot: 43 });
     const key = randomUUID();
     const move = { action: 'move', tick: 0, sequence: 0, move: 'long', id } as const;

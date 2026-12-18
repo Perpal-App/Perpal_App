@@ -32,12 +32,11 @@ export function Settlement({ seat, now, busy, offline, onAction }: Props) {
     <View style={styles.stack}>
       <View style={styles.payment}>
         <Text style={styles.note}>{refund ? 'Refund' : 'Payout'}</Text>
-        <Text style={styles.amount}>{decimal(gross)} test USDC</Text>
+        <Text style={styles.amount}>{decimal(gross)} USDC</Text>
         <Text style={styles.status} accessibilityLiveRegion={voting ? 'none' : 'polite'}>{label}</Text>
       </View>
       {paid ? (
         <>
-          <Text style={styles.note}>Available · {decimal(f.usdc!)} USDC · {decimal(f.lamports!, 9)} SOL</Text>
           <Text style={styles.note}>Cost before rent rebates · {decimal(f.cost!, 9)} SOL</Text>
           {again && (f.reviewed ? <Text style={styles.note}>Waiting for your opponent to review a new stake.</Text> : (
             <ChunkyButton label="Review new stake" disabled={disabled} onPress={() => onAction({ action: 'rematch', id })} />

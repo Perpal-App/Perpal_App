@@ -50,11 +50,11 @@ export function arenaIssueToast(issue: string): { readonly message: string; read
 export function arenaToast(error: unknown): string {
   if (error instanceof GatewayError) {
     switch (error.code) {
-      case 'arena_rpc': return 'Devnet is unavailable.';
+      case 'arena_rpc': return 'Network unavailable.';
       case 'arena_balances': return 'Checking both balances.';
       case 'arena_quote_expired': return 'Review the refreshed stake.';
-      case 'arena_sol': return 'Not enough devnet SOL.';
-      case 'arena_usdc': return 'Not enough devnet USDC.';
+      case 'arena_sol': return 'Not enough SOL.';
+      case 'arena_usdc': return 'Not enough USDC.';
       case 'arena_simulation': return 'Funding check failed.';
       case 'arena_cancelled': return 'Wallet approval stopped.';
       case 'arena_room_unavailable': return 'Room is full or expired.';

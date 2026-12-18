@@ -88,6 +88,7 @@ const LEVELS = 4;
  */
 export function buildChartSeries(input: {
   readonly candles: readonly MarketCandle[];
+  readonly fixedSeconds?: boolean;
   readonly mode: ChartMode;
   readonly range: ChartRange;
   readonly live: number | null;
@@ -103,7 +104,7 @@ export function buildChartSeries(input: {
   const points = input.mode === 'candle'
     ? bars.map((bar) => ({ t: bar.timeMs, v: bar.close }))
     : seriesPoints(input, definition.count);
-  if (points.length < 2) return null;
+  if (points.length < (input.fixedSeconds && input.mode === 'candle' ? 1 : 2)) return null;
 
   const { insets } = input;
   const plotWidth = input.width - insets.left - insets.right;
@@ -121,11 +122,14 @@ export function buildChartSeries(input: {
     if (bar.high > max) max = bar.high;
   }
   // Candles sit inside the canvas: half a slot of room at each end so the first and last bodies fit.
-  const slot = bars.length > 1 ? (input.width - input.insets.left - input.insets.right) / bars.length : 0;
+  const slot = input.fixedSeconds && bars.length ? plotWidth / Math.max(12, (end - start) / 1_000 + 1)
+    : bars.length > 1 ? plotWidth / bars.length : 0;
   const pad = (max - min) * 0.08 || max * 0.002 || 1;
   const low = min - pad;
   const span = max + pad - low;
-  const xOf = (t: number) => insets.left + slot / 2 + ((t - start) / (end - start)) * (plotWidth - slot);
+  const xOf = (t: number) => input.fixedSeconds && bars.length
+    ? insets.left + plotWidth - slot / 2 - (points[points.length - 1]!.t - t) * slot / 1_000
+    : insets.left + slot / 2 + ((t - start) / (end - start)) * (plotWidth - slot);
   const yOf = (v: number) => insets.top + (1 - (v - low) / span) * plotHeight;
   const laid = points.map((point) => ({ x: xOf(point.t), y: yOf(point.v) }));
   const controls = monotoneControls(laid);
@@ -134,7 +138,7 @@ export function buildChartSeries(input: {
 
   const open = (points[0] as LiveTick).v;
   const closing = (points[points.length - 1] as LiveTick).v;
-  const time = timeFormatter(input.range);
+  const time = input.fixedSeconds ? secondLabel : timeFormatter(input.range);
   const changeOf = (value: number) => changeText(open, value);
   const levels = Array.from({ length: LEVELS }, (_, index) => {
     const value = max - ((max - min) * index) / (LEVELS - 1);
@@ -166,6 +170,11 @@ export function buildChartSeries(input: {
     rising: points.map((point) => (point.v >= open ? 1 : 0)),
     change: changeOf(closing),
   };
+}
+
+function secondLabel(timeMs: number) {
+  const date = new Date(timeMs);
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
 }
 
 function candleGeometry(

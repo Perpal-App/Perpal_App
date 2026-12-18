@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionCard } from '@/components/ui/ActionCard';
@@ -12,8 +12,9 @@ import {
   ENTRY_LIMIT, LEVERAGE, liquidationMark, type GameView, type Move, type PaperOrder,
 } from '@/integrations/perps-arena/game';
 import { interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { showAppToast } from '@/storage/appToast';
 
-import { dollars } from './MarkChart';
+import { dollars } from '../markSeries';
 
 export type Editor = 'margin' | 'leverage';
 
@@ -25,6 +26,7 @@ type Settings = {
 type Props = Settings & {
   locked: boolean;
   ended: boolean;
+  countdown: boolean;
   onEdit: (field: Editor) => void;
   onMove: (move: Move) => void;
 };
@@ -45,10 +47,10 @@ function Field({ name, value, onEdit }: { name: string; value: string; onEdit: (
   );
 }
 
-export function ArenaTicket({ game, order, locked, ended, onEdit, onMove }: Props) {
+export function ArenaTicket({ game, order, locked, ended, countdown, onEdit, onMove }: Props) {
   const { equity, pending, side, entry, entries, exposure } = game;
   const left = ENTRY_LIMIT - entries;
-  const editable = !side && !pending && !ended && left > 0 && equity !== '0';
+  const editable = !side && !pending && !ended && !countdown && left > 0 && equity !== '0';
   const risk = side && exposure ? exposure : order;
   const size = BigInt(risk.margin) * BigInt(risk.leverage);
   const over = !side && BigInt(order.margin) > BigInt(equity);
@@ -71,9 +73,8 @@ export function ArenaTicket({ game, order, locked, ended, onEdit, onMove }: Prop
       </View>
       <View style={styles.row}>
         <Text style={styles.note}>Size {dollars(String(size))}</Text>
-        <Text style={styles.note}>Equity {dollars(equity)}</Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.note, over && styles.error]}>{status}</Text>
       </View>
-      <Text accessibilityLiveRegion="polite" style={[styles.note, over && styles.error]}>{status}</Text>
       <View style={styles.row}>
         <ChunkyButton
           label={side ? 'Close' : 'Long'} variant={side ? 'primary' : 'green'} style={styles.half}
@@ -92,9 +93,10 @@ export function ArenaTicket({ game, order, locked, ended, onEdit, onMove }: Prop
   );
 }
 
-export function OrderEditor({ game, order, field, visible, clock, onClose, onSave }: Settings & {
+export function OrderEditor({ game, order, field, visible, clock, countdown, onClose, onSave }: Settings & {
   field: Editor;
   visible: boolean;
+  countdown: boolean;
   clock: string;
   onClose: () => void;
   onSave: (next: PaperOrder) => void;
@@ -107,8 +109,16 @@ export function OrderEditor({ game, order, field, visible, clock, onClose, onSav
   const over = margin > BigInt(game.equity);
   const amount = field === 'margin';
   const title = amount ? 'Paper margin' : 'Leverage';
+  // Keep a valid draft when the start signal takes the screen. Never submit a trade here.
+  useEffect(() => {
+    if (!visible || !countdown) return;
+    if (amount && (margin === 0n || over)) {
+      onClose();
+      showAppToast({ outcome: 'info', message: 'Previous margin kept.' });
+    } else onSave({ margin: String(margin), leverage });
+  }, [amount, countdown, leverage, margin, onClose, onSave, over, visible]);
   return (
-    <ActionCard visible={visible} accessibilityLabel={title} onClose={onClose}>
+    <ActionCard visible={visible && !countdown} accessibilityLabel={title} onClose={onClose}>
       <View style={styles.editor}>
         <View style={styles.row}>
           <Text style={styles.heading}>{title}</Text>

@@ -11,6 +11,7 @@ import type { WorkerEnv } from './env';
 export class PerpsArenaState extends DurableObject<WorkerEnv> {
   private book!: ArenaBook;
   private readonly feed: ArenaPhoenix;
+  private readonly previousFeed: ArenaPhoenix;
   private readonly journal: ArenaJournal | undefined;
   private deals?: ArenaDeals;
   private driver?: ArenaDriver;
@@ -45,6 +46,10 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
       else if (network === 'mainnet') throw new Error('Mainnet session unavailable');
       this.book = new ArenaBook(sql, network, this.journal);
     }
+    // Already funded rounds must finish on their original market during a rollout.
+    this.previousFeed = new ArenaPhoenix(env.PHOENIX_API_ORIGIN, (mark, now) => {
+      ctx.storage.transactionSync(() => this.deals?.observe(mark, now, 'SOL'));
+    }, 'SOL');
     this.feed = new ArenaPhoenix(env.PHOENIX_API_ORIGIN, (mark, now) => {
       if (this.deals) {
         ctx.storage.transactionSync(() => this.deals!.observe(mark, now));
@@ -63,7 +68,7 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
         const current = await this.ctx.storage.getAlarm();
         if (current === null || current > now + 25) await this.ctx.storage.setAlarm(now + 25);
       }
-      return { ...result, engine: 'per-stakes-v4' as const };
+      return { ...result, engine: 'per-stakes-v5' as const };
     }
     const active = this.book.nextDeadline() !== null;
     if (active || call.request.action !== 'status') {
@@ -84,7 +89,8 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     if (this.deals && this.driver) {
       const tasks = this.deals.due(now);
       const feed = this.deals.needsFeed() ? this.feed.connect() : this.feed.stop();
-      await Promise.all([feed, ...tasks.map(d => this.driver!.run(d))]);
+      const legacy = this.deals.needsFeed('SOL') ? this.previousFeed.connect() : this.previousFeed.stop();
+      await Promise.all([feed, legacy, ...tasks.map(d => this.driver!.run(d))]);
       const next = this.deals.next();
       const wake = Math.min(next ?? Infinity, expiry ?? Infinity);
       const scheduled = await this.ctx.storage.getAlarm();

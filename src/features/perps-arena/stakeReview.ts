@@ -22,7 +22,7 @@ function missing(gap: StakeGap) {
   const compact = amounts.map(amount => '+' + amount.replace(' ', '')).join(' ');
   const shortfall = full.length <= TOAST_MESSAGE_LIMIT ? full
     : compact.length <= TOAST_MESSAGE_LIMIT ? compact : 'Add USDC and SOL';
-  return { shortfall, note: full + ' on devnet. Balances update automatically.' };
+  return { shortfall, note: full + '. Balances update automatically.' };
 }
 
 export function stakeReview(seat: Paired, now: number): Review {
@@ -37,7 +37,7 @@ export function stakeReview(seat: Paired, now: number): Review {
     };
   }
   const gap = f.readiness;
-  if (!gap) return { seconds, action: 'wait', note: 'Checking devnet balances…' };
+  if (!gap) return { seconds, action: 'wait', note: 'Checking balances…' };
   if (hasShortfall(gap)) {
     return { seconds, action: 'check', ...missing(gap) };
   }

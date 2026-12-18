@@ -8,12 +8,15 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { HomeScreenHeader } from '@/features/home/public';
 import { moveWindow, ROUND_SECONDS, type Move, type PaperOrder } from '@/integrations/perps-arena/game';
 import { arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
-import { interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { interfaceType, layout, light, radii, spacing } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
+import { useRoundTime } from '../hooks/useRoundTime';
+import { roundClock, type ClockSample } from '../roundClock';
 import { ArenaTicket, OrderEditor, type Editor } from './ArenaTicket';
 import { MarkChart } from './MarkChart';
 import { MatchResult } from './MatchResult';
+import { PnlRow } from './PnlRow';
 
 export type MatchProps = {
   seat: Extract<ArenaSeat, { phase: 'game' }>;
@@ -23,8 +26,8 @@ export type MatchProps = {
   onAction: (action: ArenaAction) => void;
 };
 
-export function LiveMatch(props: MatchProps) {
-  const { seat, now, busy, offline, onAction } = props;
+export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined }) {
+  const { seat, busy, offline, onAction } = props;
   const { game, funding, stake, id } = seat;
   const gutter = useContentGutter();
   const { startsAt, prices, result, side, sequence, pending, ticks } = game;
@@ -32,11 +35,10 @@ export function LiveMatch(props: MatchProps) {
   const [editor, setEditor] = useState<{ key: number; field: Editor; visible: boolean } | null>(null);
   const [order, setOrder] = useState<PaperOrder>({ margin: '250000000', leverage: 5 });
   const tick = ticks?.at(-1) ?? prices.length - 1;
-  const elapsed = startsAt === null ? null : Math.floor((now - startsAt) / 1_000);
-  const clock = elapsed === null ? '30s' : elapsed < 0 ? 'Starts in ' + -elapsed + 's'
-    : Math.max(0, ROUND_SECONDS - elapsed) + 's';
+  const now = useRoundTime(props.sample, props.now, startsAt, result?.until);
+  const { elapsed, setup, countdown, clock } = roundClock(startsAt, now);
   const ended = tick >= ROUND_SECONDS - 1 || (elapsed !== null && elapsed >= ROUND_SECONDS - 1);
-  const behind = tick >= 0 && elapsed !== null && elapsed - tick > 3;
+  const behind = elapsed !== null && elapsed - tick > 3;
   const ready = !funding || (funding.phase === 'playing' && !!funding.moveHash);
   const target = funding ? moveWindow(startsAt, tick + 1, now) : tick;
   const locked = busy || offline || behind || !ready || tick < 0 || ended || !!pending ||
@@ -49,29 +51,26 @@ export function LiveMatch(props: MatchProps) {
   };
   const waiting = offline ? 'Reconnecting…' : funding?.phase === 'broadcast' ? 'Confirming both stakes…'
     : funding?.phase === 'delegating' ? 'Opening private round…' : 'Waiting for Phoenix…';
-  const canForfeit = ready && !busy && !offline && !result && (elapsed === null || elapsed < ROUND_SECONDS);
-  const pot = arenaPot(stake) + ' USDC pot · ' + (funding ? 'Devnet' : 'Paper');
+  const canForfeit = ready && !busy && !offline && !result && elapsed !== null && elapsed >= 0 && elapsed < ROUND_SECONDS;
+  const pot = arenaPot(stake) + (funding ? ' USDC pot' : ' paper USDC pot');
   const close = () => setEditor(current => current && { ...current, visible: false });
 
   return (
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
         <HomeScreenHeader title="Perps Arena" fallback="/home" />
-        {result ? <MatchResult {...props} pot={pot} /> : (
+        {result ? <MatchResult {...props} now={now} pot={pot} /> : (
           <>
             <View style={styles.panel}>
               <View style={styles.row}>
-                <Text style={styles.title}>SOL-PERP</Text>
+                <Text style={styles.note}>{offline ? 'Offline' : behind ? 'Feed delayed' : pot}</Text>
                 <Text style={styles.timer}>{clock}</Text>
               </View>
-              <View style={styles.row}>
-                <Text style={styles.note}>{offline ? 'Offline' : behind ? 'Feed delayed' : 'Phoenix'}</Text>
-                <Text style={styles.note}>{pot}</Text>
-              </View>
-              <MarkChart prices={prices} ticks={ticks} ranges={game.ranges} live={!offline && !behind} waiting={waiting} />
+              <MarkChart game={game} countdown={setup} live={!offline && !behind} waiting={waiting} />
+              <PnlRow game={game} />
             </View>
             <ArenaTicket
-              game={game} order={order} locked={locked} ended={ended}
+              game={game} order={order} locked={locked} ended={ended} countdown={countdown}
               onEdit={field => setEditor(prev => ({ field, visible: true, key: (prev?.key ?? 0) + 1 }))}
               onMove={move}
             />
@@ -82,7 +81,7 @@ export function LiveMatch(props: MatchProps) {
       </AppScreen>
       {editor && !result && (
         <OrderEditor key={editor.key} field={editor.field} visible={editor.visible && !side && !ended && !pending}
-          game={game} order={order} clock={clock} onClose={close}
+          game={game} order={order} clock={clock} countdown={countdown} onClose={close}
           onSave={next => { setOrder(next); close(); }} />
       )}
       <ConfirmDialog
@@ -103,7 +102,6 @@ const styles = StyleSheet.create({
   },
   panel: { borderRadius: radii.panel, backgroundColor: light.sheet, padding: spacing.md, gap: spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
-  title: { ...typography.cardHeading, color: light.text },
   timer: { ...interfaceType.figureLead, color: light.link },
   note: { ...interfaceType.figureFootnote, color: light.textSecondary },
 });
