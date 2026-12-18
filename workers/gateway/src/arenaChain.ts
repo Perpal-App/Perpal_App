@@ -4,7 +4,7 @@ import { PublicKey, Transaction, type TransactionInstruction } from '@solana/web
 import { Buffer } from 'buffer';
 
 import { accounts, ata, profile, tag } from '../../../src/integrations/perps-arena/instructions';
-import type { Participant, Quote } from '../../../src/integrations/perps-arena/funds';
+import { stakeGap, type Pair, type Participant, type Quote, type StakeGap } from '../../../src/integrations/perps-arena/funds';
 import type { GameView, Move } from '../../../src/integrations/perps-arena/game';
 
 export type Block = { blockhash: string; lastValidBlockHeight: number };
@@ -101,7 +101,9 @@ export class ArenaChain {
     return data.value;
   }
 
-  async read(er: boolean, keys: PublicKey[], minimum = 0): Promise<AccountResponse> {
+  async read(
+    er: boolean, keys: PublicKey[], minimum = 0, commitment: 'confirmed' | 'finalized' = 'confirmed',
+  ): Promise<AccountResponse> {
     if (er && keys.length === 1) {
       const single = await this.rpc<{ context: { slot: number }; value: BinaryAccount | null }>(
         true, 'getAccountInfo', [keys[0]!.toBase58(), { commitment: 'confirmed', encoding: 'base64' }],
@@ -109,7 +111,7 @@ export class ArenaChain {
       return { context: single.context, value: [single.value] };
     }
     return this.rpc<AccountResponse>(er, 'getMultipleAccounts', [
-      keys.map(k => k.toBase58()), { commitment: 'confirmed', encoding: 'base64', ...(minimum ? { minContextSlot: minimum } : {}) },
+      keys.map(k => k.toBase58()), { commitment, encoding: 'base64', ...(minimum ? { minContextSlot: minimum } : {}) },
     ]);
   }
 
@@ -138,16 +140,45 @@ export class ArenaChain {
     return signature;
   }
 
+  /** One devnet snapshot for both players. Store deficits only, never the opponent's balance. */
+  async stakeBalances(pair: Pair, amount: string, minimum = 0) {
+    const keys = pair.flatMap(p => {
+      const key = new PublicKey(p.wallet);
+      return [key, ata(key)];
+    });
+    const { context, value } = await this.read(false, keys, minimum);
+    if (!Number.isSafeInteger(context.slot) || context.slot < Math.max(1, minimum) || value.length !== 4) {
+      throw new ChainDelay('devnet balances');
+    }
+    const gap = (index: 0 | 1): StakeGap => {
+      const wallet = value[index * 2];
+      const token = value[index * 2 + 1];
+      const lamports = wallet === null ? 0 : wallet?.lamports;
+      if (lamports === undefined || !Number.isSafeInteger(lamports) || lamports < 0 || token === undefined) {
+        throw new ChainDelay('devnet balances');
+      }
+      const usdc = token === null ? 0n : walletUnits(pair[index], token);
+      return stakeGap(amount, index, usdc, BigInt(lamports));
+    };
+    const gaps: [StakeGap, StakeGap] = [gap(0), gap(1)];
+    return { slot: context.slot, gaps };
+  }
+
   async wallet(person: Participant, slot: number) {
     const key = new PublicKey(person.wallet);
     const { value: [wallet, token], context } = await this.read(false, [key, ata(key)], slot);
     if (context.slot < slot || !wallet || !Number.isSafeInteger(wallet.lamports) || !token ||
         token.owner !== profile.protocol.token) throw Error('Waiting for wallet.');
-    const bytes = base64.decode(token.data[0]);
-    if (bytes.length !== 165 || base58.encode(bytes.slice(0, 32)) !== profile.usdc ||
-        base58.encode(bytes.slice(32, 64)) !== person.wallet) throw Error('Wrong account.');
-    return { usdc: String(new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(64, true)), lamports: String(wallet.lamports) };
+    return { usdc: String(walletUnits(person, token)), lamports: String(wallet.lamports) };
   }
+}
+
+function walletUnits(person: Participant, token: BinaryAccount): bigint {
+  if (token.owner !== profile.protocol.token || token.data[1] !== 'base64') throw Error('Wrong account.');
+  const bytes = base64.decode(token.data[0]);
+  if (bytes.length !== 165 || base58.encode(bytes.slice(0, 32)) !== profile.usdc ||
+      base58.encode(bytes.slice(32, 64)) !== person.wallet) throw Error('Wrong account.');
+  return new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(64, true);
 }
 
 function bytesOf(account: BinaryAccount, name: string, id: string, size: number) {

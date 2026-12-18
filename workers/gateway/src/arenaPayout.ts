@@ -3,7 +3,7 @@ import { PublicKey, Transaction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
 import { accounts, ata, fundingTx, payoutIx, profile, tag } from '../../../src/integrations/perps-arena/instructions';
-import { FUNDING_FEE, SETTLEMENT_FEE, stakeUnits } from '../../../src/integrations/perps-arena/funds';
+import { FUNDING_FEE, hasShortfall, SETTLEMENT_FEE, stakeUnits } from '../../../src/integrations/perps-arena/funds';
 import { ChainDelay, readStake, type ArenaChain, type Score } from './arenaChain';
 import type { ArenaDeals, Deal, Payment } from './arenaDeals';
 
@@ -76,6 +76,12 @@ export function verifyReceipt(d: Deal, sig: string, tx: Confirmed): { payment: P
   return { score, payment: { amounts, costs, balances: [null,null], slot } };
 }
 
+function nextBalanceRead(expires: number, balances: NonNullable<Deal['balances']>) {
+  const deadline = expires * 1_000;
+  const next = Date.now() + (balances.gaps.some(hasShortfall) ? 5_000 : 12_000);
+  return next >= deadline - 3_000 ? deadline : next;
+}
+
 export class ArenaPayout {
   constructor(private readonly deals: ArenaDeals, private readonly chain: ArenaChain) {}
 
@@ -87,8 +93,9 @@ export class ArenaPayout {
   }
 
   async quote(d: Deal) {
-    const [block, genesis] = await Promise.all([
-      this.chain.latest(false), this.chain.rpc<string>(false, 'getGenesisHash', []), this.chain.latest(true),
+    const [block, genesis, balances] = await Promise.all([
+      this.chain.latest(false), this.chain.rpc<string>(false, 'getGenesisHash', []),
+      this.chain.stakeBalances(d.pair, d.amount), this.chain.latest(true),
     ]);
     if (genesis !== profile.genesis) throw new ChainDelay('network check');
     const q = {
@@ -100,9 +107,21 @@ export class ArenaPayout {
       if (live.phase !== 'preparing') return;
       live.quote = q;
       live.phase = 'review';
-      live.retry = q.expires * 1_000;
+      live.balances = balances;
+      live.retry = nextBalanceRead(q.expires, balances);
       live.issue = null;
-      this.deals.sql.exec('UPDATE rooms SET expires = ? WHERE id = ?', q.expires * 1_000 + 10_000, d.id);
+    });
+  }
+
+  async review(d: Deal) {
+    const q = d.quote!;
+    if (Date.now() >= q.expires * 1_000) return this.deals.refreshQuote(d, Date.now());
+    const balances = await this.chain.stakeBalances(d.pair, d.amount, d.balances?.slot);
+    this.deals.update(d.id, d.revision, live => {
+      // The final signature can arrive while the RPC read is in flight.
+      if (live.phase !== 'review' || live.quote?.blockhash !== q.blockhash) return;
+      live.balances = balances;
+      live.retry = nextBalanceRead(q.expires, balances);
     });
   }
 
@@ -122,26 +141,22 @@ export class ArenaPayout {
       return;
     }
     if (Date.now() >= q.expires * 1_000) {
-      // The two partial signatures must no longer be capable of funding after a restart.
-      if (await this.chain.rpc<number>(false, 'getBlockHeight', [{ commitment: 'finalized' }]) <= q.height) return;
-      const last = await this.chain.read(false, [vault]);
-      if (last.value[0]) return;
-      this.fail(d);
+      // A phone timeout cannot prove absence. Pin the final escrow read to a slot
+      // past the blockhash lifetime, even if the RPC provider changes between calls.
+      const { absoluteSlot, blockHeight } = await this.chain.rpc<{ absoluteSlot: number; blockHeight: number }>(
+        false, 'getEpochInfo', [{ commitment: 'finalized' }],
+      );
+      if (!Number.isSafeInteger(absoluteSlot) || absoluteSlot < 1 ||
+          !Number.isSafeInteger(blockHeight) || blockHeight <= q.height) return;
+      const last = await this.chain.read(false, [vault], absoluteSlot, 'finalized');
+      if (!Number.isSafeInteger(last.context.slot) || last.context.slot < absoluteSlot ||
+          last.value.length !== 1 || last.value[0] !== null) return;
+      this.deals.refreshQuote(d, Date.now());
       return;
     }
     const tx = fundingTx(d.id, d.amount, q);
     d.pair.forEach((player,i) => tx.addSignature(new PublicKey(player.wallet), Buffer.from(base64.decode(d.signatures[i]!))));
     await this.chain.send(false, tx);
-  }
-
-  fail(d: Deal) {
-    this.deals.update(d.id, d.revision, live => {
-      live.phase = 'failed';
-      live.issue = 'The stake agreement expired. No stakes are locked.';
-      live.signatures = [null,null];
-      live.quote = null;
-      this.deals.sql.exec('UPDATE rooms SET expires = ? WHERE id = ?', Date.now() + 120_000, d.id);
-    });
   }
 
   async settle(d: Deal) {

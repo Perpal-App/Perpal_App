@@ -1,5 +1,7 @@
 export type Participant = { wallet: string; key: string };
 export type Pair = [Participant, Participant];
+export type StakeGap = { missingUsdc: string; missingLamports: string };
+export type StakeReadiness = StakeGap & { opponentReady: boolean };
 export type Quote = {
   pair: Pair;
   blockhash: string;
@@ -9,6 +11,8 @@ export type Quote = {
 };
 export type Funding = {
   reviewed: boolean;
+  renewed?: boolean;
+  readiness?: StakeReadiness | null;
   phase: 'preparing' | 'review' | 'broadcast' | 'delegating' | 'playing' | 'result' |
     'settling' | 'refresh' | 'paid' | 'failed';
   quote: Quote | null;
@@ -26,6 +30,16 @@ export type FundingAction =
   | { action: 'dismiss' | 'retry'; id: string };
 
 export const FEE_CAP = 15_000_000;
+export const stakeReserve = (index: 0 | 1) => index === 0 ? FEE_CAP : FEE_CAP / 2;
+export const hasShortfall = (gap: StakeGap) => gap.missingUsdc !== '0' || gap.missingLamports !== '0';
+
+export function stakeGap(stake: string, index: 0 | 1, usdc: bigint, lamports: bigint): StakeGap {
+  const missing = (value: bigint) => value > 0n ? String(value) : '0';
+  return {
+    missingUsdc: missing(stakeUnits(stake) - usdc),
+    missingLamports: missing(BigInt(stakeReserve(index)) - lamports),
+  };
+}
 export const FUNDING_FEE = 10_000;
 export const SETTLEMENT_FEE = 5_000;
 export const validKey = (v: unknown): v is string =>
@@ -51,6 +65,11 @@ export function isFunding(value: unknown): value is Funding {
   if (!value || typeof value !== 'object') return false;
   const f = value as Funding;
   const q = f.quote;
+  if (f.renewed !== undefined && typeof f.renewed !== 'boolean') return false;
+  const readiness = f.readiness;
+  if (readiness != null && (f.phase !== 'review' || typeof readiness.opponentReady !== 'boolean' ||
+      ![readiness.missingUsdc, readiness.missingLamports].every(v =>
+        typeof v === 'string' && /^(0|[1-9]\d{0,19})$/.test(v)))) return false;
   if (typeof f.reviewed !== 'boolean' || !['preparing','review','broadcast','delegating','playing','result','settling','refresh','paid','failed']
     .includes(f.phase) || (f.issue !== null && (typeof f.issue !== 'string' || f.issue.length > 160)) ||
     (f.moveHash !== null && !validKey(f.moveHash)) || ![f.payout, f.usdc, f.lamports, f.cost].every(amount) ||

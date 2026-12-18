@@ -2,7 +2,9 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { base58, base64 } from '@scure/base';
 import { PublicKey } from '@solana/web3.js';
 
-import type { Approval, Funding, Pair, Participant, Quote } from '../../../src/integrations/perps-arena/funds';
+import {
+  hasShortfall, type Approval, type Funding, type Pair, type Participant, type Quote, type StakeGap,
+} from '../../../src/integrations/perps-arena/funds';
 import type { ArenaSeat, ArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 import { actionTx, fundingTx, profile } from '../../../src/integrations/perps-arena/instructions';
 import { OPENING_EQUITY, type GameView, type Move } from '../../../src/integrations/perps-arena/game';
@@ -17,6 +19,9 @@ export type Payment = {
 };
 export type Deal = {
   id: string; revision: number; amount: string; pair: Pair; phase: Funding['phase'];
+  presence?: [number, number];
+  renewed?: boolean;
+  balances?: { slot: number; gaps: [StakeGap, StakeGap] };
   quote: Quote | null; signatures: (string | null)[]; funded: number; score: Score | null;
   inputs: (SignedInput | null)[]; marks: Mark[]; blockhash: string | null; issue: string | null;
   until: number; replay: boolean[]; returned: boolean; payment: Payment | null;
@@ -25,6 +30,7 @@ export type Deal = {
 };
 const idle = { side: null, equity: OPENING_EQUITY, entry: null, entries: 0, sequence: 0, pending: null };
 const BEFORE = new Set<Funding['phase']>(['preparing','review','failed']);
+const PAIR_LEASE_MS = 120_000;
 const ACTIVE = "phase NOT IN ('failed','paid')";
 
 export function game(deal: Deal, index: number): GameView {
@@ -117,6 +123,39 @@ export class ArenaDeals {
     this.save(deal);
   }
 
+  /** Only an active player can extend their side of an unfunded pairing. */
+  private present(room: Room, d: Deal, index: 0 | 1, now: number) {
+    const initial = room.expires - PAIR_LEASE_MS;
+    d.presence ??= [initial, initial];
+    d.presence[index] = now;
+    const expires = Math.min(...d.presence) + PAIR_LEASE_MS;
+    if (expires > room.expires) this.sql.exec('UPDATE rooms SET expires = ? WHERE id = ?', expires, d.id);
+  }
+
+  /** Replace only the transaction. The room ID, stake, opponents and play keys stay fixed. */
+  refreshQuote(d: Deal, now: number) {
+    this.update(d.id, d.revision, live => {
+      if (live.phase !== d.phase || live.quote?.blockhash !== d.quote?.blockhash || live.funded) return;
+      if (live.phase === 'broadcast') {
+        // The caller has ruled out a landed or still valid joint submission.
+        live.presence = [now, now];
+        this.sql.exec('UPDATE rooms SET expires = ? WHERE id = ?', now + PAIR_LEASE_MS, d.id);
+      } else if (live.phase !== 'failed' && (live.phase !== 'review' || live.signatures.every(Boolean))) {
+        return;
+      }
+      live.revision += 1;
+      live.renewed = true;
+      live.phase = 'preparing';
+      delete live.balances;
+      live.quote = null;
+      live.signatures = [null, null];
+      live.issue = null;
+      live.failures = 0;
+      live.retry = 0;
+      this.sql.exec('UPDATE rooms SET revision = ? WHERE id = ?', live.revision, live.id);
+    });
+  }
+
   next() {
     return this.sql.exec<{ at: number | null }>(`SELECT min(retry) AS at FROM deals WHERE ${ACTIVE}`).one().at;
   }
@@ -148,8 +187,14 @@ export class ArenaDeals {
   view(d: Deal, room: Room, index: 0 | 1): ArenaSeat {
     const payment = d.payment;
     const balance = payment?.balances[index];
+    const gaps = d.balances?.gaps;
     const funding: Funding = {
       reviewed: !!(index === 0 ? room.host_ok : room.guest_ok),
+      ...(d.renewed && BEFORE.has(d.phase) ? { renewed: true } : {}),
+      ...(d.phase === 'review' ? {
+        readiness: gaps && !d.failures
+          ? { ...gaps[index], opponentReady: !hasShortfall(gaps[index === 0 ? 1 : 0]) } : null,
+      } : {}),
       phase: d.phase, quote: d.quote && { ...d.quote, index }, moveHash: d.blockhash,
       slot: payment?.slot ?? null, payout: payment?.amounts[index] ?? null,
       usdc: balance?.usdc ?? null, lamports: balance?.lamports ?? null,
@@ -165,21 +210,29 @@ export class ArenaDeals {
 
   change(room: Room, d: Deal, index: 0 | 1, req: ArenaRequest, now: number, proof?: Approval): Rejection | null {
     const q = d.quote;
-    if (req.action === 'retry') {
-      d.retry = 0;
+    if (req.action === 'renew') {
+      if (!BEFORE.has(d.phase)) return null;
+      this.present(room, d, index, now);
+      if (d.phase === 'review' && !d.balances) d.retry = 0;
+    } else if (req.action === 'retry') {
       if (d.phase === 'failed') {
-        this.create(d.id, d.amount, d.revision + 1, room.host, room.guest!);
-        this.sql.exec('UPDATE rooms SET revision = revision + 1, expires = ? WHERE id = ?', now + 120_000, d.id);
+        this.refreshQuote(d, now);
         return null;
       }
+      // A second client can still be retrying the previous revision.
+      if (BEFORE.has(d.phase) && !(d.phase === 'review' && d.balances?.gaps.some(hasShortfall))) return null;
+      d.retry = 0;
     } else if (req.action === 'fund') {
       if (d.phase !== 'review' || !q || req.revision !== d.revision || d.signatures[index] ||
           req.approval.blockhash !== q.blockhash || now >= q.expires * 1_000 - 2_000) return 'arena_changed';
+      if (d.failures || !d.balances || d.balances.gaps.some(hasShortfall)) return 'arena_balances';
       const tx = fundingTx(d.id, d.amount, q);
       if (!ed25519.verify(base64.decode(req.approval.signature), tx.serializeMessage(),
         base58.decode(d.pair[index].wallet))) return 'arena_changed';
       d.signatures[index] = req.approval.signature;
+      this.present(room, d, index, now);
       if (d.signatures.every(Boolean)) {
+        delete d.balances;
         d.phase = 'broadcast';
         d.retry = 0;
         // A signed submission is durably recoverable even after the reservation would have expired.
@@ -241,12 +294,23 @@ export class ArenaDeals {
     } else if (req.action === 'counter' && BEFORE.has(d.phase)) {
       if (!room.code || d.revision !== req.revision || req.stake === d.amount) return 'arena_changed';
       this.sql.exec('UPDATE rooms SET revision = revision + 1, stake = ? WHERE id = ?', req.stake, d.id);
-      this.create(d.id, req.stake, d.revision + 1, room.host, room.guest!);
+      this.present(room, d, index, now);
+      d.amount = req.stake;
+      d.revision += 1;
+      d.phase = 'preparing';
+      d.renewed = false;
+      delete d.balances;
+      d.signatures = [null, null];
+      d.quote = null;
+      d.retry = 0;
+      d.failures = 0;
+      d.issue = null;
+      this.save(d);
       return null;
     } else if (req.action === 'leave' && BEFORE.has(d.phase)) {
       this.sql.exec('DELETE FROM rooms WHERE id = ?', d.id);
       return null;
-    } else if (req.action !== 'renew') return 'arena_round_changed';
+    } else return 'arena_round_changed';
     this.save(d);
     return null;
   }

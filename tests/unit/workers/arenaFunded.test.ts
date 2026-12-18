@@ -5,6 +5,7 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { base58, base64 } from '@scure/base';
 import { Keypair, Transaction } from '@solana/web3.js';
 import { createWalletMultiAuthorityLegacySigner } from '../../../src/integrations/solana/walletTransactionAuthority';
+import { stakeReview } from '../../../src/features/perps-arena/stakeReview';
 
 import { parseArenaLobby, type ArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 import { moveWindow } from '../../../src/integrations/perps-arena/game';
@@ -14,7 +15,7 @@ import { ArenaBook } from '../../../workers/gateway/src/arenaBook';
 import { ArenaDeals } from '../../../workers/gateway/src/arenaDeals';
 import { ArenaDriver } from '../../../workers/gateway/src/arenaDriver';
 import { ArenaPayout } from '../../../workers/gateway/src/arenaPayout';
-import type { ArenaChain } from '../../../workers/gateway/src/arenaChain';
+import { ArenaChain, type BinaryAccount } from '../../../workers/gateway/src/arenaChain';
 
 const pub = (seed: Uint8Array) => base58.encode(ed25519.getPublicKey(seed));
 function actor() {
@@ -25,12 +26,16 @@ function actor() {
 const a = actor();
 const b = actor();
 const blockhash = base58.encode(randomBytes(32));
+const enough = (): Awaited<ReturnType<ArenaChain['stakeBalances']>> => ({
+  slot: 1, gaps: [{ missingUsdc: '0', missingLamports: '0' }, { missingUsdc: '0', missingLamports: '0' }],
+});
 const flat = { side: null, equity: '1000000000', entries: 0, sequence: 0, entry: null, pending: null };
 
 describe('Funded devnet Arena', () => {
   let db: DatabaseSync;
   let book: ArenaBook;
   let deals: ArenaDeals;
+  let chain: ArenaChain;
   let now: number;
   let id: string;
   let quote: Quote;
@@ -45,9 +50,14 @@ describe('Funded devnet Arena', () => {
     if (!lobby) throw Error('Invalid devnet state');
     return lobby.seat;
   }
-  const sign = (p: typeof a, stake = '1.25'): ArenaRequest => ({
-    action: 'fund', id, revision: 0,
-    approval: { blockhash, signature: base64.encode(ed25519.sign(
+  function paired(p: typeof a) {
+    const s = seat(p);
+    if (s?.phase !== 'paired') throw Error('Expected paired opponents');
+    return s;
+  }
+  const sign = (p: typeof a, stake = '1.25', revision = 0): ArenaRequest => ({
+    action: 'fund', id, revision,
+    approval: { blockhash: quote.blockhash, signature: base64.encode(ed25519.sign(
       fundingTx(id, stake, quote).serializeMessage(), p.wallet,
     )) },
   });
@@ -72,8 +82,9 @@ describe('Funded devnet Arena', () => {
       error: 'arena_room_unavailable',
     });
     call(b, { action: 'join', code: room.code });
-    const chain = {
+    chain = {
       latest: async () => ({ blockhash, lastValidBlockHeight: 100 }),
+      stakeBalances: async () => enough(),
       rpc: async (_: boolean, method: string) => method === 'getGenesisHash' ? profile.genesis : { value: 10000 },
     } as unknown as ArenaChain;
     await new ArenaPayout(deals, chain).quote(deals.read(id)!);
@@ -131,15 +142,172 @@ describe('Funded devnet Arena', () => {
     expect(deals.read(id)?.revision).toBe(1);
   });
 
-  it('rejects expired agreements and releases the unpaired approval without a transaction', async () => {
+  it('refreshes the same match and requires fresh taps after one approval expires', async () => {
+    const old = sign(b);
     call(a, sign(a));
+    expect(stakeReview(paired(a), now).action).toBe('signed');
     now = quote.expires * 1000;
-    expect(call(b, sign(b))).toEqual({ error: 'arena_changed' });
+    expect(call(b, old)).toEqual({ error: 'arena_changed' });
+    expect(stakeReview(paired(a), now).action).toBe('wait');
     const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
-    try { await new ArenaDriver(deals, {} as ArenaChain).run(deals.read(id)!); }
-    finally { clock.mockRestore(); }
-    expect(seat(a)?.funding?.phase).toBe('failed');
-    expect(deals.due(now)).toHaveLength(0);
+    const driver = new ArenaDriver(deals, chain);
+    try {
+      const expired = deals.read(id)!;
+      await driver.run(expired);
+      await driver.run(expired);
+      expect(deals.due(now)).toHaveLength(1);
+      const fresh = base58.encode(randomBytes(32));
+      chain.latest = async () => ({ blockhash: fresh, lastValidBlockHeight: 240 });
+      await driver.run(deals.read(id)!);
+      for (const p of [a,b]) {
+        const s = paired(p);
+        expect(s.id === id && s.stake === '1.25' && s.revision === 1).toBe(true);
+        expect(s.agreed || s.opponentAgreed).toBe(false);
+        expect(s.funding?.renewed).toBe(true);
+        expect(stakeReview(s, now).action).toBe('sign');
+      }
+      expect(call(b, old)).toEqual({ error: 'arena_changed' });
+      quote = paired(a).funding!.quote!;
+      expect(quote.blockhash === fresh).toBe(true);
+      call(b, sign(b, '1.25', 1));
+      expect(paired(a).opponentAgreed).toBe(true);
+      call(a, sign(a, '1.25', 1));
+      expect(deals.read(id)?.phase).toBe('broadcast');
+    } finally { clock.mockRestore(); }
+  });
+
+  it('keeps active opponents together and releases an idle seat after two minutes', () => {
+    for (let i = 0; i < 10; i++) {
+      now += 15_000;
+      for (const p of [a,b]) call(p, { action: 'renew', id });
+    }
+    expect(paired(a).expiresAt).toBe(now + 120_000);
+    now += 119_999;
+    call(a, { action: 'renew', id });
+    expect(paired(b).id === id).toBe(true);
+    now += 1;
+    book.prune(now);
+    expect(seat(a) === null && seat(b) === null).toBe(true);
+    expect(deals.read(id) === null).toBe(true);
+  });
+
+  it('retains the quick-match tier across a renewal and ignores retries for a superseded quote', async () => {
+    call(a, { action: 'leave', id });
+    call(a, { action: 'queue', stakes: ['1', '2'] });
+    call(b, { action: 'queue', stakes: ['2'] });
+    id = paired(a).id;
+    const payout = new ArenaPayout(deals, chain);
+    await payout.quote(deals.read(id)!);
+    now = paired(b).funding!.quote!.expires * 1000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await payout.review(deals.read(id)!);
+      await payout.quote(deals.read(id)!);
+      call(b, { action: 'retry', id });
+      for (const p of [a,b]) {
+        const s = paired(p);
+        expect(s.mode === 'quick' && s.id === id && s.stake === '2' && s.revision === 1).toBe(true);
+        expect(stakeReview(s, now).action).toBe('sign');
+      }
+    } finally { clock.mockRestore(); }
+  });
+
+  it('hides stale readiness during an RPC failure and recovers without losing the pair', async () => {
+    const driver = new ArenaDriver(deals, chain);
+    chain.stakeBalances = async () => { throw Error('Unavailable'); };
+    await driver.run(deals.read(id)!);
+    expect(stakeReview(paired(b), now).action).toBe('wait');
+    expect(call(a, sign(a))).toEqual({ error: 'arena_balances' });
+    chain.stakeBalances = async () => enough();
+    await driver.run(deals.read(id)!);
+    expect(stakeReview(paired(a), now).action).toBe('sign');
+    expect(paired(b).id === id).toBe(true);
+  });
+
+  it('rechecks both balances, withholds private deficits and enables one-tap signing after top-up', async () => {
+    const payout = new ArenaPayout(deals, chain);
+    const gap = enough();
+    gap.gaps[0] = { missingUsdc: '1', missingLamports: '1' };
+    chain.stakeBalances = async () => gap;
+    await payout.review(deals.read(id)!);
+    expect(stakeReview(paired(a), now)).toMatchObject({
+      action: 'check', shortfall: '+0.000001USDC +0.000000001SOL',
+    });
+    expect(paired(b).funding?.readiness).toEqual({ ...enough().gaps[1], opponentReady: false });
+    expect(stakeReview(paired(b), now).shortfall).toBe('Opponent needs funds');
+    expect(call(b, sign(b))).toEqual({ error: 'arena_balances' });
+    expect(deals.read(id)!.retry).toBeLessThanOrEqual(Date.now() + 5_000);
+    call(a, { action: 'retry', id });
+    chain.stakeBalances = async () => enough();
+    await new ArenaDriver(deals, chain).run(deals.due(now)[0]!);
+    expect(stakeReview(paired(a), now).action).toBe('sign');
+    expect(stakeReview(paired(b), now).action).toBe('sign');
+    expect(paired(a).revision).toBe(0);
+    call(b, { action: 'leave', id });
+    expect(seat(a) === null).toBe(true);
+  });
+
+  it('checks the canonical token accounts and exact per-player SOL reserve at a fresh slot', async () => {
+    const data = Buffer.alloc(165);
+    data.set(base58.decode(profile.usdc));
+    data.set(base58.decode(a.person.wallet), 32);
+    data.writeBigUInt64LE(1_000_000n, 64);
+    const token: BinaryAccount = {
+      data: [data.toString('base64'), 'base64'], owner: profile.protocol.token, lamports: 0,
+    };
+    const reader = Object.create(ArenaChain.prototype) as ArenaChain;
+    reader.read = async (_, keys) => {
+      expect(keys.length).toBe(4);
+      return {
+        context: { slot: 42 },
+        value: [{ ...token, lamports: 14_999_999 }, token, null, null],
+      };
+    };
+    expect((await reader.stakeBalances(quote.pair, '1.25', 42)).gaps).toEqual([
+      { missingUsdc: '250000', missingLamports: '1' },
+      { missingUsdc: '1250000', missingLamports: '7500000' },
+    ]);
+    await expect(reader.stakeBalances(quote.pair, '1.25', 43)).rejects.toThrow();
+    data.set(base58.decode(b.person.wallet), 32);
+    token.data[0] = data.toString('base64');
+    await expect(reader.stakeBalances(quote.pair, '1.25')).rejects.toThrow();
+  });
+
+  it('never replaces a joint submission until finalized expiry and proven absence of escrow', async () => {
+    call(a, sign(a));
+    const checking = new ArenaPayout(deals, chain).review(deals.read(id)!);
+    call(b, sign(b));
+    await checking;
+    expect(deals.read(id)?.balances).toBeUndefined();
+    const payout = new ArenaPayout(deals, chain);
+    let height = quote.height;
+    let slot = 499;
+    let landed = false;
+    chain.rpc = jest.fn().mockImplementation(async () => ({ blockHeight: height, absoluteSlot: 500 }));
+    chain.read = async (_, __, min, commitment) => {
+      if (min) {
+        expect(min).toBe(500);
+        expect(commitment).toBe('finalized');
+      }
+      return { context: { slot }, value: [min && landed ? {} as BinaryAccount : null] };
+    };
+    now = quote.expires * 1_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await payout.broadcast(deals.read(id)!);
+      expect(deals.read(id)?.phase).toBe('broadcast');
+      height += 1;
+      await payout.broadcast(deals.read(id)!);
+      expect(deals.read(id)?.phase).toBe('broadcast');
+      slot = 500;
+      landed = true;
+      await payout.broadcast(deals.read(id)!);
+      expect(deals.read(id)?.phase).toBe('broadcast');
+      landed = false;
+      await payout.broadcast(deals.read(id)!);
+      expect(paired(a).funding?.phase).toBe('preparing');
+      expect(paired(b).expiresAt).toBe(now + 120_000);
+    } finally { clock.mockRestore(); }
   });
 
   function playing() {

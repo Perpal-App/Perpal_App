@@ -6,7 +6,7 @@ import type { TradingSession } from '@/wallet/trading/TradingSessionContext';
 import { GatewayError } from '@/integrations/api/gatewayClient';
 
 import { fundingTx, profile, ata } from './instructions';
-import { FEE_CAP, FUNDING_FEE, stakeUnits, type Participant } from './funds';
+import { FUNDING_FEE, hasShortfall, stakeReserve, stakeUnits, type Participant } from './funds';
 import type { ArenaLobby, ArenaRequest } from './protocol';
 
 async function devRpc<T>(method: string, params: unknown[], signal: AbortSignal): Promise<T> {
@@ -45,11 +45,15 @@ export async function approveStake(
   const q = f?.quote;
   if (lobby?.network !== 'devnet' || seat?.phase !== 'paired' || seat.id !== id || seat.agreed ||
       revision !== seat.revision || !q || f.phase !== 'review') return reject('arena_changed');
+  if (!f.readiness || hasShortfall(f.readiness) || !f.readiness.opponentReady) {
+    return reject('arena_balances');
+  }
   const me = q.pair[q.index];
   const other = q.pair[q.index === 0 ? 1 : 0];
   const expiry = q.expires * 1_000;
   const current = () => {
-    if (signal.aborted || Date.now() >= expiry - 2_000 || expiry > Date.now() + 75_000 ||
+    if (Date.now() >= expiry - 2_000) reject('arena_quote_expired');
+    if (signal.aborted || expiry > Date.now() + 75_000 ||
         me.wallet !== session.mainWalletAddress || me.key !== person.key ||
         person.wallet !== me.wallet) reject('arena_changed');
   };
@@ -74,7 +78,7 @@ export async function approveStake(
   ]).catch(() => reject('arena_rpc'));
   if (genesis !== profile.genesis || fee.value !== FUNDING_FEE || !Number.isSafeInteger(height) ||
       height > q.height - 4 || q.height > height + 165) return reject('arena_changed');
-  const minimum = q.index === 0 ? FEE_CAP : FEE_CAP / 2;
+  const minimum = stakeReserve(q.index);
   if (!balances[0] || balances[0].lamports < minimum) return reject('arena_sol');
   const units = (account: Balances[number]) => {
     if (!account?.data || account.data[1] !== 'base64') return 0n;

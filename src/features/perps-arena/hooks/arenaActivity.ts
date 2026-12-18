@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { ArenaLobby } from '@/integrations/perps-arena/protocol';
 import { decimal } from '@/integrations/perps-arena/funds';
 import {
-  publishInAppNotification, readVisibleNotifications, subscribeInAppNotifications,
+  publishInAppNotification, readInAppNotificationStatus, readVisibleNotifications, subscribeInAppNotifications,
   type InAppNotificationScopeToken,
 } from '@/storage/inAppNotifications';
 
@@ -36,13 +36,17 @@ export function notifyArena(lobby: ArenaLobby, scopeToken: InAppNotificationScop
   const seat = lobby.seat;
   if (lobby.network !== 'devnet' || !seat || seat.phase === 'searching' || !seat.funding) return;
   const f = seat.funding;
-  if (f.phase === 'preparing' || f.phase === 'review') return;
-  const correlations = [{ namespace: 'wallet-operation' as const, value: 'arena.devnet.' + seat.id }];
-  if (f.phase === 'failed') {
-    if (currentActivity()) publishInAppNotification({
-      scopeToken, correlations, kind: 'funding', status: 'cancelled', outcome: 'info',
-      title: 'Arena expired · Devnet', message: 'Both stakes were not locked. No match started.',
-    });
+  const match = { namespace: 'wallet-operation' as const, value: 'arena.devnet.' + seat.id };
+  const correlations = [match];
+  if (seat.phase === 'paired') {
+    // A proven unsuccessful joint submission must stop advertising a live round.
+    // Ordinary quote rotations have no funding event to record.
+    if (f.renewed && readInAppNotificationStatus(match) === 'info') {
+      publishInAppNotification({
+        scopeToken, correlations, kind: 'funding', status: 'info', outcome: 'info',
+        title: 'Arena stake · Devnet', message: 'No stake locked. Both players can approve a fresh stake.',
+      });
+    }
     return;
   }
   const paid = f.phase === 'paid';

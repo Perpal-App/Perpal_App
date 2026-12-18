@@ -18,7 +18,7 @@ export type Room = {
 };
 export type Rejection = 'arena_busy' | 'arena_expired' | 'arena_room_unavailable' | 'arena_changed'
   | 'arena_move_rejected' | 'arena_round_changed' | 'arena_recording_busy'
-  | 'idempotency_conflict';
+  | 'idempotency_conflict' | 'arena_balances';
 type Result = ArenaLobby | { error: Rejection };
 export type ArenaCall = {
   owner: string; request: ArenaRequest; key: string; bodyHash: string;

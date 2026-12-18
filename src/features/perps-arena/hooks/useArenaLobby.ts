@@ -32,15 +32,13 @@ function interval(lobby: ArenaLobby) {
     }
     return seat.game.result && seat.game.result.until <= lobby.now && seat.record !== 'pending' ? 10_000 : 600;
   }
-  if (seat?.phase === 'paired') return 900;
+  if (seat?.phase === 'paired') return seat.funding?.phase === 'failed' ? 250 : 900;
   return seat ? 2_500 : 12_000;
 }
 
 /**
- * Funding phases the server drives by itself but can stall in (a confirmation, the round's opening, the payout,
- * a failed quote). The app nudges them with the server's `retry`, which only resets the server's own backoff
- * or, after a failure, prepares a fresh quote that both players must still approve and sign. Nothing is
- * signed or sent on the player's behalf. This replaces the old Check status and Request fresh quote buttons.
+ * A legacy expired quote needs an immediate retry. Other stalled phases use
+ * backoff. A retry can never authorize the wallet or substitute for a stake tap.
  */
 const STALLED: ReadonlySet<Funding['phase']> = new Set(['broadcast', 'delegating', 'result', 'settling', 'refresh', 'failed']);
 const NUDGE_FIRST_MS = 15_000;
@@ -56,7 +54,9 @@ function nudgeDue(nudge: { current: Nudge | null }, seat: NonNullable<ArenaLobby
   }
   const key = `${seat.id}:${phase}`;
   const now = Date.now();
-  if (nudge.current?.key !== key) nudge.current = { key, at: now + NUDGE_FIRST_MS, count: 0 };
+  if (nudge.current?.key !== key) {
+    nudge.current = { key, at: phase === 'failed' ? now : now + NUDGE_FIRST_MS, count: 0 };
+  }
   if (now < nudge.current.at) return false;
   nudge.current.count += 1;
   nudge.current.at = now + Math.min(NUDGE_MAX_MS, NUDGE_FIRST_MS * 2 ** nudge.current.count);
@@ -78,6 +78,7 @@ export function useArenaLobby(session: TradingSession) {
   const latest = useRef<ArenaLobby | null>(null);
   const retries = useRef(0);
   const nudge = useRef<Nudge | null>(null);
+  const presence = useRef<{ id: string; next: number } | null>(null);
 
   const clear = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -124,16 +125,23 @@ export function useArenaLobby(session: TradingSession) {
       return true;
     } catch (cause) {
       if (signal.aborted) return false;
-      const conflict = cause instanceof GatewayError && cause.status === 409;
+      const conflict = cause instanceof GatewayError &&
+        (cause.status === 409 || cause.code === 'arena_quote_expired' || cause.code === 'arena_balances');
       // A changed offer or an expired seat must be reconciled before another action.
       if (conflict) {
         try {
           const lobby = await requestArena(signer, { action: 'status' }, signal, undefined,
             await arenaIdentity(mainWalletAddress));
           if (signal.aborted) return false;
+          const previous = latest.current?.seat;
+          const next = lobby.seat;
+          const refreshed = request.action === 'ready' && previous?.phase === 'paired' &&
+            next?.phase === 'paired' && next.id === request.id && next.stake === previous.stake &&
+            next.funding?.renewed && next.revision !== request.revision;
           latest.current = lobby;
           notifyArena(lobby, scope);
-          setView({ lobby, notice: arenaToast(cause), busy: false, offline: false });
+          // An old signature can never move to the replacement quote. Its button is the next action.
+          setView({ lobby, notice: refreshed ? null : arenaToast(cause), busy: false, offline: false });
           delay = interval(lobby);
           return false;
         } catch {
@@ -165,9 +173,19 @@ export function useArenaLobby(session: TradingSession) {
           timer.current = setTimeout(() => {
             const snapshot = latest.current;
             const seat = snapshot?.seat;
-            const renew = snapshot && seat?.phase === 'searching' && seat.expiresAt - snapshot.now < 13_000;
             const retry = seat && nudgeDue(nudge, seat);
-            void run(renew ? { action: 'renew', id: seat.id } : retry ? { action: 'retry', id: seat.id } : { action: 'status' });
+            if (retry) return void run({ action: 'retry', id: seat.id });
+            if (snapshot && seat?.phase === 'searching' && seat.expiresAt - snapshot.now < 13_000) {
+              return void run({ action: 'renew', id: seat.id });
+            }
+            // Keep the two-minute reservation alive independently of the 55-second quote.
+            // Use the next scheduled lobby poll, never a parallel timer or wallet prompt.
+            if (snapshot && seat?.phase === 'paired' && seat.funding &&
+                (presence.current?.id !== seat.id || snapshot.now >= presence.current.next)) {
+              presence.current = { id: seat.id, next: snapshot.now + 15_000 };
+              return void run({ action: 'renew', id: seat.id });
+            }
+            void run({ action: 'status' });
           }, delay);
         }
       }
@@ -178,6 +196,7 @@ export function useArenaLobby(session: TradingSession) {
     latest.current = null;
     retries.current = 0;
     nudge.current = null;
+    presence.current = null;
     setView(initial);
     if (enabled) void run({ action: 'status' });
     return clear;

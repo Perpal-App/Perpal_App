@@ -38,9 +38,7 @@ export class ArenaDriver {
     try {
       switch (d.phase) {
         case 'preparing': await this.payouts.quote(d); break;
-        case 'review':
-          if (d.quote && now >= d.quote.expires * 1_000) this.payouts.fail(d);
-          break;
+        case 'review': await this.payouts.review(d); break;
         case 'broadcast': await this.payouts.broadcast(d); break;
         case 'playing':
         case 'delegating':
@@ -54,9 +52,13 @@ export class ArenaDriver {
       });
     } catch (error) {
       change(live => {
+        if (live.phase !== d.phase) return;
         live.failures = Math.min(6, live.failures + 1);
         const quick = live.phase === 'playing' || live.phase === 'delegating';
         live.retry = Date.now() + Math.min(quick ? 850 : 12_000, 160 * 2 ** live.failures) + Math.random() * 100;
+        if (live.phase === 'review' && live.quote) {
+          live.retry = Math.min(live.retry, live.quote.expires * 1_000);
+        }
         if (live.failures > 1) {
           const step = error instanceof ChainDelay ? error.stage : live.phase;
           live.issue = 'Connection delayed (' + step + '). Retrying from the last confirmed state.';

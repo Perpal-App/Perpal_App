@@ -42,7 +42,7 @@ export async function requestArena(
 export function arenaIssueToast(issue: string): { readonly message: string; readonly outcome: 'info' | 'error' } {
   if (issue.startsWith('Connection')) return { message: 'Connection delayed. Retrying.', outcome: 'info' };
   if (issue.startsWith('The move missed')) return { message: 'Move missed its tick.', outcome: 'error' };
-  if (issue.startsWith('The stake agreement expired')) return { message: 'Stake quote expired.', outcome: 'info' };
+  if (issue.startsWith('The stake agreement expired')) return { message: 'Refreshing stake…', outcome: 'info' };
   return { message: 'Arena hit a snag. Retrying.', outcome: 'info' };
 }
 
@@ -51,6 +51,8 @@ export function arenaToast(error: unknown): string {
   if (error instanceof GatewayError) {
     switch (error.code) {
       case 'arena_rpc': return 'Devnet is unavailable.';
+      case 'arena_balances': return 'Checking both balances.';
+      case 'arena_quote_expired': return 'Review the refreshed stake.';
       case 'arena_sol': return 'Not enough devnet SOL.';
       case 'arena_usdc': return 'Not enough devnet USDC.';
       case 'arena_simulation': return 'Funding check failed.';
