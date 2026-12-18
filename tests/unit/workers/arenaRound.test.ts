@@ -12,6 +12,23 @@ function open() {
 }
 
 describe('Arena paper rounds', () => {
+  it('respects isolated margin and ranks two losses by signed PnL', () => {
+    const round = open();
+    const action = { action: 'move', move: 'long', id, tick: 0, sequence: 0 } as const;
+    const order = { margin: '100000000', leverage: 5 };
+    expect(play(round, 'host', { ...action, order }, start)).toBe('update');
+    expect(play(round, 'guest', { ...action, order: { ...order, leverage: 50 } }, start)).toBe('update');
+    for (let tick = 1; tick <= 30; tick++) {
+      const at = start + 1_000 * tick;
+      advance(round, at, { at, slot: tick + 2, price: tick === 1 ? '100000000' : '95000000' });
+      if (tick === 1) expect(viewRound(round, 'host').exposure).toEqual(order);
+      if (tick === 2) expect(viewRound(round, 'guest')).toMatchObject({ side: null, equity: '900000000' });
+    }
+    expect(viewRound(round, 'host')).toMatchObject({
+      equity: '975000000', result: { outcome: 'win', opponentEquity: '900000000' },
+    });
+  });
+
   it('fills both players on the next mark and reveals the opponent only at the close', () => {
     const round = open();
     const action = { action: 'move', move: 'long', id, tick: 0, sequence: 0 } as const;
@@ -53,6 +70,8 @@ describe('Arena paper rounds', () => {
       stats: [{ symbol: 'SOL', markPriceSlot: 12, markPrice: '122.12345678', timestamp: 50 }],
     });
     expect(phoenixMark(frame(13), start)?.price).toBe('122123456');
+    expect(phoenixMark(frame(14), start)?.slot).toBe(14);
+    expect(phoenixMark(frame(11), start)).toBeNull();
     expect(phoenixMark(frame(19), start)).toBeNull();
     expect(phoenixMark(frame(13), start + 5_000)).toBeNull();
   });

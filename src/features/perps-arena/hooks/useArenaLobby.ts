@@ -105,7 +105,8 @@ export function useArenaLobby(session: TradingSession) {
       const intent = request.action === 'ready' && seat?.funding
         ? await approveStake(currentSession.current, person, latest.current, request.id, request.revision, signal)
         : request;
-      const proof = await approveMove(person, seat, intent, signal);
+      const proof = seat?.phase === 'game' && !seat.funding && latest.current?.network === 'mainnet'
+        ? undefined : await approveMove(person, seat, intent, signal);
       if (signal.aborted) return false;
       const lobby = await requestArena(signer, intent, signal, latest.current?.network, person, proof);
       if (signal.aborted) return false;
@@ -193,14 +194,22 @@ export function useArenaLobby(session: TradingSession) {
   }, [clear, enabled, mainWalletAddress, signer]);
 
   useEffect(() => {
-    latest.current = null;
+    // Re-enter the same game after a phone interruption. Hold its last snapshot
+    // read-only until the first fresh response, including during settlement.
+    // The screen is keyed by wallet so an identity change always starts clean.
+    const held = latest.current;
+    if (held?.seat?.phase === 'game' && mainWalletAddress) {
+      setView({ lobby: held, notice: null, busy: false, offline: true });
+    } else {
+      latest.current = null;
+      setView(initial);
+    }
     retries.current = 0;
     nudge.current = null;
     presence.current = null;
-    setView(initial);
     if (enabled) void run({ action: 'status' });
     return clear;
-  }, [enabled, run, clear]);
+  }, [enabled, run, clear, mainWalletAddress]);
 
   return {
     ...view,

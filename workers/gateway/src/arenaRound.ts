@@ -1,6 +1,6 @@
 import {
   ENTRY_LIMIT, LEVERAGE, OPENING_EQUITY, RESULT_WINDOW_MS, ROUND_SECONDS,
-  type GameView, type Move, type RoundRequest,
+  isPaperOrder, type GameView, type Move, type PaperOrder, type RoundRequest,
 } from '../../../src/integrations/perps-arena/game';
 
 export type Mark = { price: string; slot: number; at: number };
@@ -12,6 +12,7 @@ type Position = {
   entries: number;
   sequence: number;
   pending: Move | null;
+  exposure?: PaperOrder;
   rematch: boolean;
 };
 export type Round = {
@@ -45,8 +46,9 @@ function equity(player: Position, price: string | undefined): string {
   const entry = BigInt(player.entry);
   const amount = BigInt(player.balance);
   const change = (BigInt(price) - entry) * (player.side === 'long' ? 1n : -1n);
-  const value = amount + amount * BigInt(LEVERAGE) * change / entry;
-  return String(value > 0n ? value : 0n);
+  const margin = BigInt(player.exposure?.margin ?? player.balance);
+  const pnl = margin * BigInt(player.exposure?.leverage ?? LEVERAGE) * change / entry;
+  return String(amount + (pnl < -margin ? -margin : pnl));
 }
 
 function close(player: Position, price: string | undefined) {
@@ -54,14 +56,22 @@ function close(player: Position, price: string | undefined) {
   player.entry = null;
   player.side = null;
   player.pending = null;
+  delete player.exposure;
 }
 
 function apply(player: Position, price: string) {
   const move = player.pending;
   const previous = player.side;
-  if (!move && equity(player, price) !== '0') return;
+  const risk = player.exposure;
+  const floor = BigInt(player.balance) - BigInt(risk?.margin ?? player.balance);
+  const liquidated = previous && BigInt(equity(player, price)) <= floor;
+  if (!move && !liquidated) return;
   close(player, price);
-  if (!move || move === 'close' || player.balance === '0') return;
+  if (!move || liquidated || move === 'close' || player.balance === '0') return;
+  if (risk) player.exposure = {
+    leverage: risk.leverage,
+    margin: BigInt(risk.margin) > BigInt(player.balance) ? player.balance : risk.margin,
+  };
   player.side = move === 'reverse' ? (previous === 'long' ? 'short' : 'long') : move;
   player.entry = price;
   player.entries++;
@@ -131,6 +141,11 @@ export function play(round: Round, who: Player, request: RoundRequest, now: numb
       player.pending || sequence !== player.sequence || player.balance === '0' ||
       (move !== 'close' && player.entries >= ENTRY_LIMIT) ||
       Boolean(player.side) !== (move === 'close' || move === 'reverse')) return 'arena_move_rejected';
+  if (request.order) {
+    if (player.side || !isPaperOrder(request.order) ||
+        BigInt(request.order.margin) > BigInt(player.balance)) return 'arena_move_rejected';
+    player.exposure = request.order;
+  }
   player.sequence++;
   player.pending = move;
   return 'update';
@@ -142,6 +157,7 @@ export function viewRound(round: Round, who: Player): GameView {
   const { result, startsAt, prices } = round;
   return {
     startsAt, prices, side: player.side, entry: player.entry, entries: player.entries,
+    ...(player.side && player.exposure ? { exposure: player.exposure } : {}),
     equity: equity(player, prices[prices.length - 1]), sequence: player.sequence, pending: player.pending,
     result: result && {
       reason: result.reason, until: result.until, requested: player.rematch, invited: other.rematch,

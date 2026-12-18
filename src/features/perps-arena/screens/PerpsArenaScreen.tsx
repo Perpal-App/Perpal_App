@@ -1,6 +1,6 @@
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
@@ -8,7 +8,7 @@ import { ActionCard } from '@/components/ui/ActionCard';
 import { HomeScreenHeader } from '@/features/home/public';
 import { showAppToast } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
-import { colors, interfaceType, layout, spacing } from '@/theme/tokens';
+import { layout, spacing } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 import { ArenaBanners } from '../components/ArenaBanners';
@@ -119,6 +119,18 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     return () => subscription.remove();
   }, [stepOut]));
 
+  if (seat?.phase === 'game' && lobby) {
+    return (
+      <LiveMatch
+        key={seat.id}
+        seat={seat}
+        now={lobby.now}
+        busy={busy}
+        offline={offline}
+        onAction={(action) => void send(action)}
+      />
+    );
+  }
   return (
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
@@ -129,19 +141,8 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
         */}
         {!seat ? (
           <View style={[styles.bleed, { marginHorizontal: -gutter }]}><ArenaBanners gutter={gutter} network={network} /></View>
-        ) : seat.phase === 'game' && network !== null ? (
-          <Text style={styles.network}>{network}</Text>
         ) : null}
-        {seat?.phase === 'game' && lobby ? (
-          <LiveMatch
-            key={seat.id}
-            seat={seat}
-            now={lobby.now}
-            busy={busy}
-            offline={offline}
-            onAction={(action) => void send(action)}
-          />
-        ) : seat && seat.phase !== 'game' ? (
+        {seat && seat.phase !== 'game' ? (
           <Reservation
             address={session.mainWalletAddress}
             network={network ?? ''}
@@ -193,5 +194,4 @@ const styles = StyleSheet.create({
     gap: spacing.xl, paddingTop: spacing.xs, paddingBottom: spacing.xl,
   },
   bleed: { alignSelf: 'stretch' },
-  network: { ...interfaceType.caption, color: colors.textSecondary },
 });

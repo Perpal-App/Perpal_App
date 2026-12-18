@@ -26,7 +26,9 @@ export function phoenixMark(frame: unknown, now: number): Mark | null {
     if (at > now + 1_000 || at < now - 3_000 || !/^\d{1,9}(?:\.\d{1,24})?$/.test(item.markPrice)) return null;
     const [whole, fraction = ''] = item.markPrice.split('.');
     const price = BigInt(whole + fraction.padEnd(6, '0').slice(0, 6));
-    return price > 0n ? { price: String(price), slot, at } : null;
+    // Phoenix publishes a new market snapshot even if its underlying mark did not change.
+    // Use the publication slot for ordering after checking the underlying mark's age above.
+    return price > 0n ? { price: String(price), slot: head, at } : null;
   } catch {
     return null;
   }
@@ -39,6 +41,7 @@ export class ArenaPhoenix {
   private retryAt = 0;
   private failures = 0;
   private lastSlot = 0;
+  private lastUpdate = 0;
 
   constructor(
     private readonly origin: string | undefined,
@@ -52,6 +55,7 @@ export class ArenaPhoenix {
   }
 
   async connect() {
+    if (this.socket && Date.now() - this.lastUpdate > 3_500) this.stop();
     if (this.socket || this.connecting || Date.now() < this.retryAt || !this.origin) return;
     this.connecting = true;
     try {
@@ -65,6 +69,7 @@ export class ArenaPhoenix {
       const socket = response.webSocket;
       if (!socket || response.status !== 101) throw new Error('Phoenix unavailable');
       this.socket = socket;
+      this.lastUpdate = Date.now();
       const lost = () => {
         if (this.socket === socket) this.backoff();
       };
@@ -77,6 +82,7 @@ export class ArenaPhoenix {
         const mark = phoenixMark(event.data, now);
         if (!mark || mark.slot <= this.lastSlot) return;
         this.lastSlot = mark.slot;
+        this.lastUpdate = now;
         this.failures = 0;
         this.receive(mark, now);
       });

@@ -46,7 +46,14 @@ pub mod perps_arena {
     pub fn play(ctx: Context<Input>, tick: u8, sequence: u8, action: u8) -> Result<()> {
         let board = &mut ctx.accounts.board;
         board.check_private(&ctx.accounts.permission, board.key())?;
-        board.act(ctx.accounts.player.key(), tick, sequence, action)
+        board.act(ctx.accounts.player.key(), tick, sequence, action, None)
+    }
+
+    pub fn place(ctx: Context<Input>, tick: u8, sequence: u8, action: u8, margin: u64, leverage: u8) -> Result<()> {
+        let board = &mut ctx.accounts.board;
+        board.check_private(&ctx.accounts.permission, board.key())?;
+        require!(action == 1 || action == 2, ArenaError::Conflict);
+        board.act(ctx.accounts.player.key(), tick, sequence, action, Some((margin, leverage)))
     }
 
     pub fn commit_round(ctx: Context<PrivateBoard>) -> Result<()> {

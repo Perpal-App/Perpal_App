@@ -8,16 +8,39 @@ export const RESULT_WINDOW_MS = 15_000;
 export function moveWindow(start: number | null, count: number, now: number): number | null {
   if (!start || count < 1 || now < start) return null;
   const tick = Math.min(ROUND_SECONDS - 2, Math.max(count, Math.floor((now - start) / 1_000) + 1));
-  return tick >= count - 1 && tick <= count + 2 && now < start + (tick + 1) * 1_000 ? tick : null;
+  return tick >= count - 1 && tick <= count + 6 && now < start + (tick + 1) * 1_000 ? tick : null;
 }
 export type Move = 'long' | 'short' | 'reverse' | 'close';
+export type PaperOrder = { margin: string; leverage: number };
+export type MarkRange = { low: string; high: string };
+
+/** First integer mark where the isolated loss reaches the full paper margin. */
+export function liquidationMark(entry: string, side: 'long' | 'short', leverage: number) {
+  const price = BigInt(entry);
+  const step = BigInt(leverage);
+  const distance = (price + step - 1n) / step;
+  return String(side === 'long' ? price - distance : price + distance);
+}
+
+export function isPaperOrder(value: unknown): value is PaperOrder {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 2) return false;
+  const { margin, leverage } = value as PaperOrder;
+  return typeof margin === 'string' && /^[1-9]\d{0,19}$/.test(margin) && BigInt(margin) <= 18_446_744_073_709_551_615n &&
+    Number.isInteger(leverage) && leverage >= 1 && leverage <= LEVERAGE;
+}
+
 export type RoundRequest =
-  | { action: 'move'; id: string; move: Move; sequence: number; tick: number }
+  | { action: 'move'; id: string; move: Move; sequence: number; tick: number; order?: PaperOrder }
   | { action: 'forfeit' | 'rematch' | 'finish'; id: string };
 
 export type GameView = {
   startsAt: number | null;
   prices: string[];
+  /** Missing seconds have no price. Each sample retains its actual round second. */
+  ticks?: number[];
+  /** Phoenix extrema between consecutive fills, for candle display only. */
+  ranges?: MarkRange[];
+  exposure?: PaperOrder;
   side: 'long' | 'short' | null;
   entry: string | null;
   equity: string;
@@ -54,17 +77,26 @@ export function isGameView(value: unknown): value is GameView {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const game = value as Partial<GameView>;
   const { prices, startsAt, side, entry, entries, sequence, equity, pending, result } = game;
-  if (!Array.isArray(prices) || prices.length > ROUND_SECONDS + 1 || !prices.every(price) ||
-      (startsAt === null ? prices.length > 0 : !integer(startsAt)) ||
+  const ticks = game.ticks;
+  if (!Array.isArray(prices) || prices.length > ROUND_SECONDS + 1 || !prices.every(price)) return false;
+  const ranges = game.ranges;
+  if (ranges !== undefined && (!Array.isArray(ranges) || ranges.length !== prices.length ||
+      ranges.some((range, i) => !range || !price(range.low) || !price(range.high) ||
+        BigInt(range.low) > BigInt(prices[i]!) || BigInt(range.high) < BigInt(prices[i]!)))) return false;
+  if (ticks !== undefined && (!Array.isArray(ticks) || ticks.length !== prices?.length ||
+      ticks.some((tick, i) => !integer(tick, ROUND_SECONDS) || (i > 0 && tick <= ticks[i - 1]!)))) return false;
+  if (game.exposure !== undefined && (!side || !isPaperOrder(game.exposure))) return false;
+  if ((startsAt === null ? prices.length > 0 : !integer(startsAt)) ||
       !integer(entries, ENTRY_LIMIT) || !integer(sequence, ENTRY_LIMIT * 2) || !amount(equity) ||
       (pending !== null && !isMove(pending)) ||
       (side === null ? entry !== null : (side !== 'long' && side !== 'short') || !price(entry))) return false;
-  if (result === null) return prices.length <= ROUND_SECONDS;
+  const lastTick = ticks?.at(-1) ?? prices.length - 1;
+  if (result === null) return lastTick < ROUND_SECONDS;
   return !!result && side === null && pending === null && amount(result.opponentEquity) &&
     integer(result.until) && typeof result.requested === 'boolean' && typeof result.invited === 'boolean' &&
     (result.reason === 'feed' ? result.outcome === 'void'
       : result.reason === 'receipt' ? prices.length === 0 && ['win', 'loss', 'tie'].includes(result.outcome)
       : result.reason === 'forfeit' ? result.outcome === 'win' || result.outcome === 'loss'
-        : result.reason === 'time' && prices.length === ROUND_SECONDS + 1 &&
+        : result.reason === 'time' && lastTick === ROUND_SECONDS &&
           (result.outcome === 'win' || result.outcome === 'loss' || result.outcome === 'tie'));
 }

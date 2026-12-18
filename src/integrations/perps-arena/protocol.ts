@@ -1,4 +1,4 @@
-import { isGameView, isMove, ROUND_SECONDS, type GameView, type RoundRequest } from './game';
+import { isGameView, isMove, isPaperOrder, ROUND_SECONDS, type GameView, type RoundRequest } from './game';
 import { approval, isFunding, type Funding, type FundingAction } from './funds';
 
 export type ArenaNetwork = 'devnet' | 'mainnet';
@@ -108,9 +108,14 @@ export function parseArenaRequest(value: unknown): ArenaRequest | null {
   }
   if ((action === 'leave' || action === 'renew') && fields === 2) return { action, id };
   if ((action === 'forfeit' || action === 'rematch' || action === 'finish') && fields === 2) return { action, id };
-  if (action === 'move' && fields === 5 && isMove(data.move) && natural(data.sequence) &&
+  if (action === 'move' && isMove(data.move) && natural(data.sequence) &&
       natural(data.tick) && data.tick < ROUND_SECONDS - 1) {
-    return { action, id, move: data.move, sequence: data.sequence, tick: data.tick };
+    const move = { action, id, move: data.move, sequence: data.sequence, tick: data.tick } as const;
+    if (fields === 5) return move;
+    if (fields === 6 && (move.move === 'long' || move.move === 'short') && isPaperOrder(data.order)) {
+      return { ...move, order: data.order };
+    }
+    return null;
   }
   if (!natural(revision)) return null;
   if (action === 'ready' && fields === 3) return { action, id, revision };

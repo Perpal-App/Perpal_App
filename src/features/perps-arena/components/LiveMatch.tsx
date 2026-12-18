@@ -1,17 +1,21 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AppScreen } from '@/components/layout/AppScreen';
+import { useContentGutter } from '@/components/layout/useContentGutter';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { ENTRY_LIMIT, LEVERAGE, moveWindow, ROUND_SECONDS, type Move } from '@/integrations/perps-arena/game';
+import { HomeScreenHeader } from '@/features/home/public';
+import { moveWindow, ROUND_SECONDS, type Move, type PaperOrder } from '@/integrations/perps-arena/game';
 import { arenaPot, type ArenaSeat } from '@/integrations/perps-arena/protocol';
-import { colors, interfaceType, light, radii, spacing, typography } from '@/theme/tokens';
+import { interfaceType, layout, light, radii, spacing, typography } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
-import { dollars, MarkChart } from './MarkChart';
-import { Settlement } from './Settlement';
+import { ArenaTicket, OrderEditor, type Editor } from './ArenaTicket';
+import { MarkChart } from './MarkChart';
+import { MatchResult } from './MatchResult';
 
-type Props = {
+export type MatchProps = {
   seat: Extract<ArenaSeat, { phase: 'game' }>;
   now: number;
   busy: boolean;
@@ -19,167 +23,87 @@ type Props = {
   onAction: (action: ArenaAction) => void;
 };
 
-const outcomes = { win: 'You won', loss: 'Opponent won', tie: 'Draw', void: 'Round void' };
-const moves = { long: 'Long', short: 'Short', close: 'Close', reverse: 'Reverse' };
+export function LiveMatch(props: MatchProps) {
+  const { seat, now, busy, offline, onAction } = props;
+  const { game, funding, stake, id } = seat;
+  const gutter = useContentGutter();
+  const { startsAt, prices, result, side, sequence, pending, ticks } = game;
+  const [confirm, setConfirm] = useState(false);
+  const [editor, setEditor] = useState<{ key: number; field: Editor; visible: boolean } | null>(null);
+  const [order, setOrder] = useState<PaperOrder>({ margin: '250000000', leverage: 5 });
+  const tick = ticks?.at(-1) ?? prices.length - 1;
+  const elapsed = startsAt === null ? null : Math.floor((now - startsAt) / 1_000);
+  const clock = elapsed === null ? '30s' : elapsed < 0 ? 'Starts in ' + -elapsed + 's'
+    : Math.max(0, ROUND_SECONDS - elapsed) + 's';
+  const ended = tick >= ROUND_SECONDS - 1 || (elapsed !== null && elapsed >= ROUND_SECONDS - 1);
+  const behind = tick >= 0 && elapsed !== null && elapsed - tick > 3;
+  const ready = !funding || (funding.phase === 'playing' && !!funding.moveHash);
+  const target = funding ? moveWindow(startsAt, tick + 1, now) : tick;
+  const locked = busy || offline || behind || !ready || tick < 0 || ended || !!pending ||
+    game.equity === '0' || startsAt === null || target === null ||
+    (!funding && now >= startsAt + (tick + 1) * 1_000);
+  const move = (direction: Move) => {
+    if (locked || target === null) return;
+    const opening = direction === 'long' || direction === 'short';
+    onAction({ action: 'move', move: direction, id, sequence, tick: target, ...(opening ? { order } : {}) });
+  };
+  const waiting = offline ? 'Reconnecting…' : funding?.phase === 'broadcast' ? 'Confirming both stakes…'
+    : funding?.phase === 'delegating' ? 'Opening private round…' : 'Waiting for Phoenix…';
+  const canForfeit = ready && !busy && !offline && !result && (elapsed === null || elapsed < ROUND_SECONDS);
+  const pot = arenaPot(stake) + ' USDC pot · ' + (funding ? 'Devnet' : 'Paper');
+  const close = () => setEditor(current => current && { ...current, visible: false });
 
-function Score({ label, equity }: { label: string; equity: string }) {
-  return (
-    <View style={styles.score}>
-      <Text style={styles.note}>{label}</Text>
-      <Text style={styles.value}>{dollars(equity)}</Text>
-    </View>
-  );
-}
-
-function Result({ seat, now, busy, offline, onAction }: Props) {
-  const { id, game, stake } = seat;
-  const { result } = game;
-  if (!result) return null;
-  const seconds = Math.max(0, Math.ceil((result.until - now) / 1_000));
-  const canReplay = result.reason !== 'feed' && seconds > 0;
-  const message = result.reason === 'feed' ? 'The round could not be verified.'
-    : result.reason === 'receipt' ? 'Final scores recovered from the devnet payout.'
-    : result.reason === 'forfeit' ? (result.outcome === 'win' ? 'Your opponent forfeited.' : 'You forfeited.')
-      : result.outcome === 'tie' ? 'Both players finished with the same equity.' : 'Final paper equity';
   return (
     <>
-      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
-        {outcomes[result.outcome]}
-      </Text>
-      <Text style={styles.note}>{message}</Text>
-      {!seat.funding && seat.record !== 'paper' && (
-        <Text accessibilityLiveRegion="polite" style={styles.note}>
-          {seat.record === 'confirmed' ? 'Match record confirmed on MagicBlock PER' : 'MagicBlock record pending'}
-        </Text>
-      )}
-      {result.reason !== 'feed' && (
-        <View style={styles.row}>
-          <Score label="You" equity={game.equity} />
-          <Score label="Opponent" equity={result.opponentEquity} />
-        </View>
-      )}
-      {seat.funding ? <Settlement seat={seat} now={now} busy={busy} offline={offline} onAction={onAction} /> : (
-      <>
-      {canReplay && (
-        <>
-          <Text style={styles.note}>
-            {result.requested ? 'Waiting for opponent' : result.invited ? 'Opponent wants a rematch' : 'Rematch available'}
-            {' · '}{seconds}s
-          </Text>
-          {!result.requested && (
-            <ChunkyButton
-              label={`Rematch · ${stake} USDC`}
-              accessibilityHint="Play again with the same paper stake if both players accept."
-              disabled={busy || offline}
-              onPress={() => onAction({ action: 'rematch', id })}
+      <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
+        <HomeScreenHeader title="Perps Arena" fallback="/home" />
+        {result ? <MatchResult {...props} pot={pot} /> : (
+          <>
+            <View style={styles.panel}>
+              <View style={styles.row}>
+                <Text style={styles.title}>SOL-PERP</Text>
+                <Text style={styles.timer}>{clock}</Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={styles.note}>{offline ? 'Offline' : behind ? 'Feed delayed' : 'Phoenix'}</Text>
+                <Text style={styles.note}>{pot}</Text>
+              </View>
+              <MarkChart prices={prices} ticks={ticks} ranges={game.ranges} live={!offline && !behind} waiting={waiting} />
+            </View>
+            <ArenaTicket
+              game={game} order={order} locked={locked} ended={ended}
+              onEdit={field => setEditor(prev => ({ field, visible: true, key: (prev?.key ?? 0) + 1 }))}
+              onMove={move}
             />
-          )}
-        </>
+            <ChunkyButton label="Forfeit" variant="grey" size="compact"
+              disabled={!canForfeit} onPress={() => setConfirm(true)} />
+          </>
+        )}
+      </AppScreen>
+      {editor && !result && (
+        <OrderEditor key={editor.key} field={editor.field} visible={editor.visible && !side && !ended && !pending}
+          game={game} order={order} clock={clock} onClose={close}
+          onSave={next => { setOrder(next); close(); }} />
       )}
-      <ChunkyButton
-        label={canReplay ? 'Finish' : 'Back to lobby'}
-        disabled={busy || offline}
-        variant={canReplay ? 'grey' : 'primary'}
-        onPress={() => onAction({ action: 'finish', id })}
+      <ConfirmDialog
+        visible={confirm && !result} title="Forfeit match?" tone="negative"
+        message="Your opponent wins the pot. Leaving this screen alone keeps your position open."
+        confirmLabel="Forfeit" cancelLabel="Keep playing" confirmDisabled={!canForfeit}
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => { setConfirm(false); if (canForfeit) onAction({ action: 'forfeit', id }); }}
       />
-      </>
-      )}
     </>
   );
 }
 
-export function LiveMatch(props: Props) {
-  const { seat, now, busy, offline, onAction } = props;
-  const { game, stake, id } = seat;
-  const { startsAt, prices, result, side, entry, entries, sequence, pending } = game;
-  const [confirm, setConfirm] = useState(false);
-  const tick = prices.length - 1;
-  const countdown = startsAt === null ? null : Math.ceil((startsAt - now) / 1_000);
-  const seconds = startsAt === null ? ROUND_SECONDS : Math.max(0, ROUND_SECONDS + Math.min(0, countdown ?? 0));
-  const target = seat.funding ? moveWindow(startsAt, prices.length, now) : tick;
-  const locked = busy || offline || tick < 0 || tick >= ROUND_SECONDS - 1 || !!pending ||
-    game.equity === '0' || startsAt === null || target === null ||
-    (!seat.funding && now >= startsAt + (tick + 1) * 1_000);
-  const out = entries >= ENTRY_LIMIT;
-  const move = (direction: Move) => {
-    if (!locked && target !== null) onAction({ action: 'move', move: direction, id, sequence, tick: target });
-  };
-  const info = pending ? moves[pending] + ' queued for a live mark'
-    : game.equity === '0' ? 'Zero equity · Trading stopped'
-      : tick >= ROUND_SECONDS - 1 ? 'Closing on the final mark'
-        : side && entry ? moves[side] + ' from ' + dollars(entry) : 'Flat';
-  return (
-    <View style={styles.card}>
-      {result ? <Result {...props} /> : seat.funding &&
-        (seat.funding.phase === 'broadcast' || seat.funding.phase === 'delegating') ? (
-        <>
-          <Text style={styles.title} accessibilityLiveRegion="polite">
-            {seat.funding.phase === 'broadcast' ? 'Confirming both stakes' : 'Stakes locked'}
-          </Text>
-          <Text style={styles.note}>
-            {seat.funding.phase === 'broadcast' ? 'Waiting for Solana devnet confirmation.'
-              : 'Opening your private MagicBlock round. Reopen Arena to resume.'}
-          </Text>
-        </>
-      ) : (
-        <>
-          <View style={styles.row}>
-            <Text style={styles.value}>SOL-PERP</Text>
-            <Text style={styles.timer}>{countdown && countdown > 0 ? `Starts in ${countdown}s` : seconds + 's'}</Text>
-          </View>
-          <Text style={styles.note}>Phoenix · 1s marks · {arenaPot(stake)} {seat.funding ? 'test' : 'paper'} USDC pot</Text>
-          {tick < 0 ? (
-            <Text style={styles.note} accessibilityLiveRegion="polite">
-              {startsAt === null ? 'Connecting to Phoenix…' : 'Waiting for the opening mark…'}
-            </Text>
-          ) : <MarkChart prices={prices} />}
-          <View style={styles.row}>
-            <Score label="Paper equity" equity={game.equity} />
-            <Text style={styles.note}>
-              {ENTRY_LIMIT - entries} {ENTRY_LIMIT - entries === 1 ? 'entry' : 'entries'} left · {LEVERAGE}×
-            </Text>
-          </View>
-          <Text style={styles.note} accessibilityLiveRegion="polite">{info}</Text>
-          <View style={styles.row}>
-            <ChunkyButton
-              label={side ? 'Close' : 'Long'}
-              variant={side ? 'primary' : 'green'}
-              style={styles.half}
-              disabled={locked || (!side && out)}
-              onPress={() => move(side ? 'close' : 'long')}
-            />
-            <ChunkyButton
-              label={side ? 'Reverse' : 'Short'}
-              variant={side ? 'grey' : 'red'}
-              style={styles.half}
-              disabled={locked || out}
-              onPress={() => move(side ? 'reverse' : 'short')}
-            />
-          </View>
-          <ChunkyButton
-            label="Forfeit" variant="grey" size="compact"
-            disabled={busy || offline} onPress={() => setConfirm(true)}
-          />
-          <ConfirmDialog
-            visible={confirm} title="Forfeit match?" tone="negative"
-            message="Your opponent wins the pot. Leaving this screen alone keeps your position open."
-            confirmLabel="Forfeit" cancelLabel="Keep playing" confirmDisabled={busy || offline}
-            onCancel={() => setConfirm(false)}
-            onConfirm={() => { setConfirm(false); onAction({ action: 'forfeit', id }); }}
-          />
-        </>
-      )}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  card: { borderRadius: radii.panel, backgroundColor: light.sheet, padding: spacing.md, gap: spacing.xs },
+  content: {
+    width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center',
+    gap: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.xl,
+  },
+  panel: { borderRadius: radii.panel, backgroundColor: light.sheet, padding: spacing.md, gap: spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
-  score: { gap: spacing.xxs, maxWidth: '100%' },
-  half: { flex: 1 },
   title: { ...typography.cardHeading, color: light.text },
   timer: { ...interfaceType.figureLead, color: light.link },
-  value: { ...interfaceType.figureLead, color: light.text },
-  note: { ...typography.bodyCompact, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  note: { ...interfaceType.figureFootnote, color: light.textSecondary },
 });

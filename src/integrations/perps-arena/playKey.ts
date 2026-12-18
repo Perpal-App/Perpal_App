@@ -38,8 +38,11 @@ export async function approveMove(
   const me = f?.quote?.pair[f.quote.index];
   if (seat?.phase !== 'game' || request.id !== seat.id || !f?.moveHash || f.phase !== 'playing' ||
       seat.game.result || me?.wallet !== person.wallet || me.key !== person.key) throw Error('Game changed.');
+  if (request.action === 'move' && request.order && BigInt(request.order.margin) > BigInt(seat.game.equity)) {
+    throw Error('Insufficient paper margin.');
+  }
   const tx = request.action === 'move'
-    ? actionTx(seat.id, person.key, f.moveHash, request.tick, request.sequence, request.move)
+    ? actionTx(seat.id, person.key, f.moveHash, request.tick, request.sequence, request.move, request.order)
     : actionTx(seat.id, person.key, f.moveHash, 0, 0, 'forfeit');
   const stored = await SecureStore.getItemAsync(keyName(person.wallet));
   if (!stored || signal.aborted || tx.feePayer?.toBase58() !== profile.recorder) throw Error('Session ended.');

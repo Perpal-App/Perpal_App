@@ -4,7 +4,7 @@ import { Buffer } from 'buffer';
 
 import profiles from '../../../programs/perps-arena/profiles.json';
 import { type Quote, stakeUnits } from './funds';
-import type { Move } from './game';
+import { isPaperOrder, type Move, type PaperOrder } from './game';
 
 export const profile = profiles.devnet;
 const dev = profile.protocol;
@@ -68,13 +68,16 @@ export function fundingTx(id: string, amount: string, q: Quote) {
 
 export function actionTx(
   id: string, key: string, blockhash: string, tick: number, sequence: number, move: Move | 'forfeit',
+  order?: PaperOrder,
 ) {
   const { board, acl } = accounts(id);
   const action = { long: 1, short: 2, close: 3, reverse: 4, forfeit: 5 }[move];
   const data = move === 'forfeit' ? [0, 0, action] : [tick, sequence, action];
-  return new Transaction({ feePayer: recorder, recentBlockhash: blockhash }).add(
-    ix('play', [sign(recorder), sign(new PublicKey(key), false), write(board), read(acl)], Uint8Array.from(data)),
-  );
+  const keys = [sign(recorder), sign(new PublicKey(key), false), write(board), read(acl)];
+  if (order && (!isPaperOrder(order) || (move !== 'long' && move !== 'short'))) throw Error('Invalid paper order.');
+  return new Transaction({ feePayer: recorder, recentBlockhash: blockhash }).add(order
+    ? ix('place', keys, Uint8Array.from(data), u64(BigInt(order.margin)), Uint8Array.of(order.leverage))
+    : ix('play', keys, Uint8Array.from(data)));
 }
 
 export function controlIx(id: string, operation: 'open_round' | 'commit_round') {

@@ -63,7 +63,7 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
         const current = await this.ctx.storage.getAlarm();
         if (current === null || current > now + 25) await this.ctx.storage.setAlarm(now + 25);
       }
-      return { ...result, engine: 'per-stakes-v3' as const };
+      return { ...result, engine: 'per-stakes-v4' as const };
     }
     const active = this.book.nextDeadline() !== null;
     if (active || call.request.action !== 'status') {
@@ -83,9 +83,8 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     const deadline = this.book.nextDeadline();
     if (this.deals && this.driver) {
       const tasks = this.deals.due(now);
-      if (this.deals.needsFeed()) await this.feed.connect();
-      else this.feed.stop();
-      await Promise.all(tasks.map(d => this.driver!.run(d)));
+      const feed = this.deals.needsFeed() ? this.feed.connect() : this.feed.stop();
+      await Promise.all([feed, ...tasks.map(d => this.driver!.run(d))]);
       const next = this.deals.next();
       const wake = Math.min(next ?? Infinity, expiry ?? Infinity);
       const scheduled = await this.ctx.storage.getAlarm();

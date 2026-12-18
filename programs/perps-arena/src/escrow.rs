@@ -115,7 +115,16 @@ pub fn settle(ctx: Context<Settle>) -> Result<()> {
     let mut scores = [OPEN, OPEN];
     let returned = a.board.owner == &crate::ID;
     if returned {
-        let board = Board::try_deserialize(&mut &a.board.try_borrow_data()?[..])?;
+        // Preserve settlement of earlier boards whose signed result predates per-player sizing.
+        let data = a.board.try_borrow_data()?;
+        let board = if data.len() == 460 {
+            let mut legacy = data.to_vec();
+            legacy.resize(8 + Board::INIT_SPACE, 0);
+            Board::try_deserialize(&mut legacy.as_slice())?
+        } else {
+            Board::try_deserialize(&mut &data[..])?
+        };
+        drop(data);
         require!(board.round == stake.round && board.funded == stake.funded, ArenaError::Conflict);
         if board.outcome != 0 {
             require!(stake.delegated && board.sealed && board.recorder == RECORDER, ArenaError::Conflict);

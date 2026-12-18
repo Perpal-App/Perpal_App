@@ -323,6 +323,58 @@ describe('Funded devnet Arena', () => {
     });
   }
 
+  it('advances on the next fresh Phoenix second without inventing prices for a gap', () => {
+    playing();
+    const mark = { price: '100000100', slot: 12, at: now + 3_000 };
+    deals.observe(mark, mark.at);
+    deals.observe({ ...mark, at: now + 4_000 }, now + 4_000);
+    deals.observe({ ...mark, at: now + 1_000, slot: 13 }, now + 4_000);
+    expect(deals.read(id)?.marks).toEqual([null, null, null, mark]);
+    deals.update(id, 0, d => {
+      d.score!.prices.push('0', '0', mark.price);
+      d.score!.slot = mark.slot;
+    });
+    now += 3_000;
+    for (const p of [a, b]) {
+      expect(seat(p)).toMatchObject({ game: { prices: ['100000000', mark.price], ticks: [0, 3] } });
+    }
+  });
+
+  it('shares candle extrema without changing the price used by PER', () => {
+    playing();
+    const price = '100000000';
+    deals.update(id, 0, d => { d.marks = [{ slot: 10, price, at: now }]; });
+    deals.observe({ slot: 11, price: '100100000', at: now + 500 }, now + 500);
+    deals.observe({ slot: 12, price: '99900000', at: now + 800 }, now + 800);
+    deals.observe({ slot: 13, price, at: now + 1_000 }, now + 1_000);
+    deals.update(id, 0, d => { d.score!.prices.push(price); });
+    expect(deals.read(id)?.marks[0]?.price).toBe(price);
+    for (const p of [a, b]) {
+      expect(seat(p)).toMatchObject({ game: {
+        prices: [price, price], ranges: [{ low: price, high: price }, { low: '99900000', high: '100100000' }],
+      } });
+    }
+  });
+
+  it('binds margin and leverage to the session signature and the player balance', () => {
+    playing();
+    const order = { margin: '250000000', leverage: 7 };
+    const move = { action: 'move', move: 'short', tick: 1, sequence: 0, id, order } as const;
+    const signMove = (terms: typeof order) => {
+      const tx = actionTx(id, a.person.key, blockhash, 1, 0, 'short', terms);
+      return { blockhash, signature: base64.encode(ed25519.sign(tx.serializeMessage(), a.key)) };
+    };
+    const proof = signMove(order);
+    const rejected = { error: 'arena_move_rejected' };
+    expect(call(a, { ...move, order: { ...order, leverage: 8 } }, proof)).toEqual(rejected);
+    expect(call(a, { ...move, order: { ...order, margin: '10000' } }, proof)).toEqual(rejected);
+    const over = { ...order, margin: '1000000001' };
+    expect(call(a, { ...move, order: over }, signMove(over))).toEqual(rejected);
+    call(a, move, proof);
+    expect(deals.read(id)?.inputs[0]?.order).toEqual(order);
+    expect(JSON.stringify(seat(b))).not.toContain(order.margin);
+  });
+
   it('binds moves to a single player, round, tick and sequence', () => {
     playing();
     const move = { action: 'move', move: 'long', tick: 0, sequence: 0, id } as const;

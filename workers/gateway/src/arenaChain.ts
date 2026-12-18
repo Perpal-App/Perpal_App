@@ -181,9 +181,9 @@ function walletUnits(person: Participant, token: BinaryAccount): bigint {
   return new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(64, true);
 }
 
-function bytesOf(account: BinaryAccount, name: string, id: string, size: number) {
+function bytesOf(account: BinaryAccount, name: string, id: string, size: number, legacySize?: number) {
   const bytes = base64.decode(account.data[0]);
-  if (account.owner !== profile.program || bytes.length !== size ||
+  if (account.owner !== profile.program || (bytes.length !== size && bytes.length !== legacySize) ||
       !tag('account:' + name).every((b, i) => b === bytes[i]) ||
       !accounts(id).round.every((b, i) => b === bytes[i + 8])) throw Error('Wrong match account.');
   return bytes;
@@ -200,11 +200,11 @@ export function readStake(id: string, account: BinaryAccount, quote: Quote, amou
 
 export type Score = {
   start: number; ended: number; outcome: number; reason: number; slot: number; prices: string[];
-  players: Pick<GameView, 'side' | 'equity' | 'entry' | 'entries' | 'sequence' | 'pending'>[];
+  players: Pick<GameView, 'side' | 'equity' | 'entry' | 'entries' | 'sequence' | 'pending' | 'exposure'>[];
 };
 
 export function readBoard(id: string, account: BinaryAccount, quote: Quote, funded: number): Score {
-  const bytes = bytesOf(account, 'Board', id, 460);
+  const bytes = bytesOf(account, 'Board', id, 480, 460);
   const v = new DataView(bytes.buffer, bytes.byteOffset);
   const numberAt = (p: number) => Number(v.getBigUint64(p, true));
   if (base58.encode(bytes.slice(24,56)) !== profile.recorder ||
@@ -216,7 +216,10 @@ export function readBoard(id: string, account: BinaryAccount, quote: Quote, fund
     start: numberAt(128) * 1_000, ended: numberAt(136) * 1_000, slot: numberAt(144),
     outcome: bytes[457]!, reason: bytes[458]!,
     prices: Array.from({ length: bytes[456]! }, (_, i) => String(v.getBigUint64(152 + 8 * i, true))),
-    players: [400, 428].map(offset => ({
+    players: [400, 428].map((offset, i) => ({
+      ...(bytes.length === 480 && bytes[offset + 24] ? {
+        exposure: { margin: String(v.getBigUint64(460 + 10 * i, true)), leverage: bytes[468 + 10 * i]! },
+      } : {}),
       equity: String(v.getBigUint64(offset + 8, true)),
       entry: bytes[offset + 24] ? String(v.getBigUint64(offset + 16, true)) : null,
       side: bytes[offset + 24] === 1 ? 'long' : bytes[offset + 24] === 2 ? 'short' : null,

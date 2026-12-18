@@ -7,12 +7,12 @@ import {
 } from '../../../src/integrations/perps-arena/funds';
 import type { ArenaSeat, ArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 import { actionTx, fundingTx, profile } from '../../../src/integrations/perps-arena/instructions';
-import { OPENING_EQUITY, type GameView, type Move } from '../../../src/integrations/perps-arena/game';
+import { OPENING_EQUITY, type GameView, type MarkRange, type Move, type PaperOrder } from '../../../src/integrations/perps-arena/game';
 import type { Score } from './arenaChain';
 import type { ArenaCall, Room, Rejection } from './arenaBook';
 import type { Mark } from './arenaRound';
 
-export type SignedInput = Approval & { tick: number; sequence: number; move: Move | 'forfeit' };
+export type SignedInput = Approval & { tick: number; sequence: number; move: Move | 'forfeit'; order?: PaperOrder };
 export type Payment = {
   slot: number; amounts: string[]; costs: string[];
   balances: ({ usdc: string; lamports: string } | null)[];
@@ -23,7 +23,8 @@ export type Deal = {
   renewed?: boolean;
   balances?: { slot: number; gaps: [StakeGap, StakeGap] };
   quote: Quote | null; signatures: (string | null)[]; funded: number; score: Score | null;
-  inputs: (SignedInput | null)[]; marks: Mark[]; blockhash: string | null; issue: string | null;
+  inputs: (SignedInput | null)[]; marks: ((Mark & { range?: MarkRange }) | null)[];
+  blockhash: string | null; issue: string | null;
   until: number; replay: boolean[]; returned: boolean; payment: Payment | null;
   attempt: { signature: string; hash: string; height: number } | null;
   retry: number; failures: number;
@@ -33,13 +34,29 @@ const BEFORE = new Set<Funding['phase']>(['preparing','review','failed']);
 const PAIR_LEASE_MS = 120_000;
 const ACTIVE = "phase NOT IN ('failed','paid')";
 
+function includePrice(range: MarkRange | undefined, price: string): MarkRange {
+  if (!range) return { low: price, high: price };
+  return {
+    low: BigInt(price) < BigInt(range.low) ? price : range.low,
+    high: BigInt(price) > BigInt(range.high) ? price : range.high,
+  };
+}
+
 export function game(deal: Deal, index: number): GameView {
   const { score } = deal;
   const other = 1 - index;
   const p = score?.players[index] ?? idle;
   const move = deal.inputs[index]?.move;
+  const samples = score?.prices ?? [];
+  const ticks = samples.flatMap((price, i) => price === '0' ? [] : [i]);
+  const ranges = ticks.map((tick, i) => {
+    const previous = deal.marks[tick - 1];
+    const open = i > 0 && ticks[i - 1] === tick - 1 && previous && previous.price === samples[tick - 1]
+      ? includePrice(previous.range, previous.price) : undefined;
+    return includePrice(open, samples[tick]!);
+  });
   return {
-    ...p, startsAt: score?.start || null, prices: score?.prices ?? [],
+    ...p, startsAt: score?.start || null, ticks, ranges, prices: ticks.map(i => samples[i]!),
     pending: !score?.outcome && move && move !== 'forfeit' ? move : p.pending,
     result: score?.outcome ? {
       outcome: score.outcome === 4 ? 'void' : score.outcome === 3 ? 'tie'
@@ -175,9 +192,24 @@ export class ArenaDeals {
     for (const row of rows) {
       const d: Deal = JSON.parse(row.body);
       if (!d.score?.start || d.score.outcome || d.marks.length >= 31) continue;
-      const due = d.score.start + d.marks.length * 1_000;
-      if (now < due || now > due + 3_000 || mark.at < due - 3_000 || mark.at >= due + 2_000 ||
-          (d.marks.at(-1)?.slot ?? 0) >= mark.slot) continue;
+      // Index by source time, not the number of frames received. A missed second
+      // stays empty and cannot permanently block the next valid observation.
+      const tick = Math.min(30, Math.floor((mark.at - d.score.start) / 1_000));
+      if (mark.at < now - 3_000 || mark.at > now + 1_000 || now > d.score.start + 39_000 ||
+          (d.marks.at(-1)?.slot ?? d.score.slot) >= mark.slot) continue;
+      // A later observation inside the same second can add a candle wick. It must
+      // never overwrite the immutable boundary price or be submitted for scoring.
+      const last = d.marks[tick];
+      if (last && tick === d.marks.length - 1 && mark.at >= last.at) {
+        const range = includePrice(last.range ?? includePrice(undefined, last.price), mark.price);
+        if (range.low !== (last.range?.low ?? last.price) || range.high !== (last.range?.high ?? last.price)) {
+          last.range = range;
+          this.save(d);
+        }
+        continue;
+      }
+      if (tick < d.marks.length || tick < d.score.prices.length || tick > d.marks.length + 6) continue;
+      while (d.marks.length < tick) d.marks.push(null);
       d.marks.push(mark);
       d.retry = 0;
       this.save(d);
@@ -244,16 +276,19 @@ export class ArenaDeals {
           (d.inputs[index] && req.action !== 'forfeit')) return 'arena_move_rejected';
       const input: SignedInput = req.action === 'move' ? {
         ...proof, move: req.move, sequence: req.sequence, tick: req.tick,
+        ...(req.order ? { order: req.order } : {}),
       } : { ...proof, tick: 0, sequence: 0, move: 'forfeit' };
       if (req.action === 'move') {
         const p = s.players[index]!;
-        if (!s.prices.length || req.tick < s.prices.length - 1 || req.tick > s.prices.length + 2 ||
-            req.sequence !== p.sequence || p.pending || p.equity === '0' || d.marks[req.tick + 1] ||
+        if (!s.prices.length || req.tick < s.prices.length - 1 || req.tick > s.prices.length + 6 ||
+            req.tick > Math.floor((now - s.start) / 1_000) + 2 ||
+            (req.order && BigInt(req.order.margin) > BigInt(p.equity)) ||
+            req.sequence !== p.sequence || p.pending || p.equity === '0' || d.marks.length > req.tick + 1 ||
             now >= s.start + (req.tick + 1) * 1_000 || (req.move !== 'close' && p.entries >= 3) ||
             Boolean(p.side) !== (req.move === 'close' || req.move === 'reverse')) return 'arena_move_rejected';
       }
       const key = d.pair[index].key;
-      const tx = actionTx(d.id, key, input.blockhash, input.tick, input.sequence, input.move);
+      const tx = actionTx(d.id, key, input.blockhash, input.tick, input.sequence, input.move, input.order);
       if (!ed25519.verify(base64.decode(proof.signature), tx.serializeMessage(), base58.decode(key))) {
         return 'arena_move_rejected';
       }

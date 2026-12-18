@@ -85,7 +85,7 @@ export class ArenaDriver {
           const action = live.inputs[i];
           if (!action || action.move === 'forfeit') continue;
           if (score.players[i]!.sequence > action.sequence) live.inputs[i] = null;
-          else if (score.prices.length - 1 > action.tick) {
+          else if (score.prices.length - 1 > action.tick || Date.now() >= score.start + (action.tick + 1) * 1_000) {
             live.inputs[i] = null;
             live.issue = 'The move missed its tick. Check your position.';
           }
@@ -136,16 +136,16 @@ export class ArenaDriver {
     if (!state) return;
     const next = score.prices.length;
     const due = score.start + next * 1_000;
-    if (score.outcome || now > due + 5_000) {
+    if (score.outcome || now > due + 10_000) {
       await this.chain.send(true, this.chain.tx(controlIx(d.id,'commit_round'), hash));
       return;
     }
     for (const i of [0,1] as const) {
       const action = state.inputs[i];
       if (!action || (action.move !== 'forfeit' &&
-          (action.sequence !== score.players[i]!.sequence || action.tick !== next - 1))) continue;
+          (action.sequence !== score.players[i]!.sequence || action.tick < next - 1))) continue;
       const key = state.pair[i].key;
-      const tx = actionTx(d.id, key, action.blockhash, action.tick, action.sequence, action.move);
+      const tx = actionTx(d.id, key, action.blockhash, action.tick, action.sequence, action.move, action.order);
       tx.addSignature(new PublicKey(key), Buffer.from(base64.decode(action.signature)));
       try {
         await this.chain.send(true, this.chain.sign(tx));
@@ -156,9 +156,10 @@ export class ArenaDriver {
       }
       if (action.move === 'forfeit') return;
     }
-    const mark = state.marks[next];
-    if (mark && now >= due) {
-      await this.chain.send(true, this.chain.tx(tickIx(d.id, next, mark), hash));
+    const tick = state.marks.findIndex((mark, i) => i >= next && !!mark && mark.slot > score.slot);
+    const mark = state.marks[tick];
+    if (mark && Date.now() >= score.start + tick * 1_000) {
+      await this.chain.send(true, this.chain.tx(tickIx(d.id, tick, mark), hash));
     }
   }
 }

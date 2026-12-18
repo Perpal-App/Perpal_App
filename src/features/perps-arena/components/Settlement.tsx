@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { decimal, stakeUnits } from '@/integrations/perps-arena/funds';
 import type { ArenaSeat } from '@/integrations/perps-arena/protocol';
-import { colors, interfaceType, spacing, typography } from '@/theme/tokens';
+import { interfaceType, light, radii, spacing } from '@/theme/tokens';
 
 import type { ArenaAction } from '../hooks/useArenaLobby';
 
@@ -24,22 +24,21 @@ export function Settlement({ seat, now, busy, offline, onAction }: Props) {
   const voting = f.phase === 'result' && seconds > 0;
   const paid = f.phase === 'paid';
   const gross = f.payout ?? String(due);
-  const delta = BigInt(gross) - stakeUnits(stake);
   const label = paid ? 'Balance updated' : f.phase === 'refresh' ? 'Updating wallet'
     : voting ? 'Settling in ' + seconds + 's' : refund ? 'Refund pending' : 'Settling match';
   const again = result.requested && result.invited;
   const disabled = offline || busy;
   return (
     <View style={styles.stack}>
-      <Text style={styles.amount}>{decimal(gross)} USDC {paid ? 'received' : refund ? 'refund due' : 'due'}</Text>
-      <Text style={styles.note}>
-        Net change · {delta > 0n ? '+' : delta < 0n ? '−' : ''}{decimal(String(delta < 0n ? -delta : delta))} test USDC
-      </Text>
-      <Text style={styles.amount} accessibilityLiveRegion={voting ? 'none' : 'polite'}>{label}</Text>
+      <View style={styles.payment}>
+        <Text style={styles.note}>{refund ? 'Refund' : 'Payout'}</Text>
+        <Text style={styles.amount}>{decimal(gross)} test USDC</Text>
+        <Text style={styles.status} accessibilityLiveRegion={voting ? 'none' : 'polite'}>{label}</Text>
+      </View>
       {paid ? (
         <>
           <Text style={styles.note}>Available · {decimal(f.usdc!)} USDC · {decimal(f.lamports!, 9)} SOL</Text>
-          <Text style={styles.note}>Your share before any rent rebates · {decimal(f.cost!, 9)} SOL</Text>
+          <Text style={styles.note}>Cost before rent rebates · {decimal(f.cost!, 9)} SOL</Text>
           {again && (f.reviewed ? <Text style={styles.note}>Waiting for your opponent to review a new stake.</Text> : (
             <ChunkyButton label="Review new stake" disabled={disabled} onPress={() => onAction({ action: 'rematch', id })} />
           ))}
@@ -53,7 +52,7 @@ export function Settlement({ seat, now, busy, offline, onAction }: Props) {
               <ChunkyButton label={result.invited ? 'Accept rematch' : 'Rematch'} disabled={disabled}
                 onPress={() => onAction({ action: 'rematch', id })} />
             )}
-          <ChunkyButton label="Finish" variant="grey" disabled={disabled}
+          <ChunkyButton label="Settle now" variant="grey" disabled={disabled}
             onPress={() => onAction({ action: 'finish', id })} />
         </>
       ) : null}
@@ -62,7 +61,9 @@ export function Settlement({ seat, now, busy, offline, onAction }: Props) {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: spacing.xs },
-  note: { ...typography.bodyCompact, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
-  amount: { ...interfaceType.figureLead, color: colors.textPrimary },
+  stack: { gap: spacing.sm },
+  payment: { gap: spacing.xxs, padding: spacing.md, borderRadius: radii.md, backgroundColor: light.fieldFill },
+  note: { ...interfaceType.figureFootnote, color: light.textSecondary },
+  amount: { ...interfaceType.figureLead, color: light.text },
+  status: { ...interfaceType.figureStrong, color: light.link },
 });
