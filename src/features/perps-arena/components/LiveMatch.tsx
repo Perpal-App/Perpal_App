@@ -50,7 +50,7 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
   const [editor, setEditor] = useState<{ key: number; field: Editor; visible: boolean } | null>(null);
   const order = game.setup?.order ?? INITIAL_SETUP.order;
   const tick = ticks?.at(-1) ?? prices.length - 1;
-  const now = useRoundTime(props.sample, props.now, startsAt, result?.until);
+  const { now, opensAt } = useRoundTime(props.sample, props.now, startsAt, result?.until);
   const { elapsed, setup, phase, clock } = roundClock(startsAt, now);
   const picking = phase === 'side' && !!game.setup;
   const preparing = phase !== 'live';
@@ -100,7 +100,8 @@ export function LiveMatch(props: MatchProps & { sample: ClockSample | undefined;
                   <RollingText anchor="right" style={styles.clockText} text={clock} />
                 </View>
               </View>
-              <MarkChart game={game} countdown={setup} live={!offline && !behind} pnl={paperPnl(game.equity)} waiting={waiting}>
+              <MarkChart game={game} countdown={setup} opensAt={opensAt} started={!preparing}
+                live={!offline && !behind} pnl={paperPnl(game.equity)} waiting={waiting}>
                 {picking ? (
                   <OpeningPicker game={game} order={order} seconds={setup} submitting={props.submitting}
                     offline={offline} ready={canPick} onPick={pick} />

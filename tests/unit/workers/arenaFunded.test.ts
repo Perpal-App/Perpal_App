@@ -339,7 +339,7 @@ describe('Funded devnet Arena', () => {
     }
   });
 
-  it('preloads BTC before the clock, keeping both scores public and the orders private', () => {
+  it('keeps the BTC feed fresh without drawing setup history or revealing orders', () => {
     playing();
     deals.update(id, 0, d => {
       d.score!.start = now + 15_000;
@@ -349,9 +349,19 @@ describe('Funded devnet Arena', () => {
     deals.observe({ slot: 11, price: '55000000', at: now }, now, 'SOL');
     deals.observe({ slot: 12, price: '90345000000', at: now }, now);
     expect(deals.read(id)?.marks).toEqual([]);
-    expect(seat(a)).toMatchObject({ game: { market: 'BTC', prices: [], opponentPnl: '-773571',
-      candles: [{ close: '90345000000' }] } });
+    expect(deals.read(id)?.chartAt).toBe(now);
+    expect(seat(a)).toMatchObject({ game: { market: 'BTC', prices: [], opponentPnl: '-773571' } });
     expect(seat(b)).toMatchObject({ game: { opponentPnl: '0', prices: [] } });
+    for (const p of [a, b]) expect(seat(p)).not.toHaveProperty('game.candles');
+    const start = Math.ceil((now + 15_000) / 1000) * 1000;
+    deals.update(id, 0, d => { d.score!.start = start; });
+    const opened: string[] = [];
+    deals.observe({ slot: 13, price: '90000000000', at: start }, start, 'BTC', opened);
+    deals.observe({ slot: 14, price: '90100000000', at: start + 50 }, start + 50, 'BTC', opened);
+    expect(opened).toEqual([id]);
+    for (const p of [a, b]) expect(seat(p)).toMatchObject({ game: {
+      prices: [], candles: [{ timeMs: start, close: '90000000000' }],
+    } });
   });
 
   it('shares candle extrema without changing the price used by PER', () => {

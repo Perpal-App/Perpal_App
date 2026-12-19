@@ -43,6 +43,8 @@ export type ArenaSeat = Reservation & (
 export type ArenaLobby = {
   network: ArenaNetwork;
   now: number;
+  /** Exclude the server's opening wait from network latency estimates. */
+  openingWaitMs?: number;
   waiting: Record<Tier, number>;
   seat: ArenaSeat | null;
 };
@@ -159,5 +161,8 @@ export function parseArenaLobby(value: unknown): ArenaLobby | null {
     seat.funding = funding;
   }
   if (!seat && data.seat !== null) return null;
-  return { now: data.now, network: data.network, waiting, seat };
+  const wait = data.openingWaitMs;
+  if (wait !== undefined && (!natural(wait) || wait > 700)) return null;
+  return { now: data.now, network: data.network, waiting, seat,
+    ...(wait !== undefined ? { openingWaitMs: wait } : {}) };
 }

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 
 import { isArenaNetwork } from '../../../src/integrations/perps-arena/protocol';
 import { ArenaBook, type ArenaCall } from './arenaBook';
+import { ArenaOpening, openingWait } from './arenaOpening';
 import { ArenaPhoenix } from './arenaPhoenix';
 import { ArenaJournal } from './arenaPer';
 import type { ArenaDeals } from './arenaDeals';
@@ -11,6 +12,7 @@ import type { WorkerEnv } from './env';
 
 export class PerpsArenaState extends DurableObject<WorkerEnv> {
   private book!: ArenaBook;
+  private readonly opening = new ArenaOpening();
   private readonly feed: ArenaPhoenix;
   private readonly previousFeed: ArenaPhoenix;
   private readonly journal: ArenaJournal | undefined;
@@ -55,7 +57,9 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     }, 'SOL');
     this.feed = new ArenaPhoenix(env.PHOENIX_API_ORIGIN, (mark, now) => {
       if (this.deals) {
-        const accepted = ctx.storage.transactionSync(() => this.deals!.observe(mark, now));
+        const first: string[] = [];
+        const accepted = ctx.storage.transactionSync(() => this.deals!.observe(mark, now, undefined, first));
+        for (const id of first) this.opening.publish(id);
         // Only new price boundaries wake the driver. PER checks its clock during
         // the price update, so starting a round requires no scheduled instruction.
         if (accepted) void ctx.storage.setAlarm(now).catch(() => undefined);
@@ -71,6 +75,18 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     const result = this.relay ? await this.relay.execute(call)
       : this.ctx.storage.transactionSync(() => this.book.execute(call, now));
     if (this.deals) {
+      if (call.request.action === 'status' && 'seat' in result) {
+        const wait = openingWait(result);
+        if (wait && !this.deals.read(wait.id)?.marks.length) {
+          // Wake on this match's first persisted Phoenix mark, independently
+          // of the PER receipt. Both phones read the same immutable boundary.
+          await this.opening.wait(wait.id, wait.ms);
+          const sampledAt = Date.now();
+          const fresh = this.ctx.storage.transactionSync(() => this.book.execute(call, sampledAt));
+          return { ...fresh, openingWaitMs: Math.min(700, Math.max(0, sampledAt - now)),
+            engine: 'per-rooms-v8' as const };
+        }
+      }
       // A cold or interrupted object can have overdue work but no usable alarm.
       // An ordinary setup poll can wake the existing job, never run a second quote.
       const preparing = 'seat' in result && result.seat?.funding?.phase === 'preparing';

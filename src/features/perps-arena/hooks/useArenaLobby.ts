@@ -35,7 +35,7 @@ function interval(lobby: ArenaLobby) {
     if (seat.funding) {
       if (seat.funding.phase === 'paid' && !seat.funding.reviewed) return 5_000;
       return seat.funding.phase === 'playing'
-        ? roundPollDelay(seat.game.startsAt, lobby.now, 0, !!seat.game.atStart) : 800;
+        ? roundPollDelay(seat.game.startsAt, lobby.now, 0, !seat.game.prices.length) : 800;
     }
     return seat.game.result && seat.game.result.until <= lobby.now && seat.record !== 'pending' ? 10_000 : 600;
   }
@@ -130,7 +130,7 @@ export function useArenaLobby(session: TradingSession) {
       const sent = performance.now();
       if (request.action === 'move') timing.dispatch(sent);
       const lobby = await requestArena(signer, intent, signal, latest.current?.network, person, proof);
-      const sample = sampleClock(lobby.now, sent, performance.now());
+      const sample = sampleClock(lobby.now, sent, performance.now(), lobby.openingWaitMs);
       if (signal.aborted) return false;
       timing.observe(lobby, sample.received);
       const previous = latest.current?.seat;
@@ -147,7 +147,7 @@ export function useArenaLobby(session: TradingSession) {
       });
       const next = lobby.seat;
       delay = next?.phase === 'game' && next.funding?.phase === 'playing'
-        ? roundPollDelay(next.game.startsAt, sample.now, sample.received - sent, !!next.game.atStart)
+        ? roundPollDelay(next.game.startsAt, sample.now, sample.received - sent, !next.game.prices.length)
         : interval(lobby);
       return true;
     } catch (cause) {
@@ -170,7 +170,7 @@ export function useArenaLobby(session: TradingSession) {
           latest.current = lobby;
           notifyArena(lobby, scope, previous);
           // An old signature can never move to the replacement quote. Its button is the next action.
-          setView({ lobby, sample: sampleClock(lobby.now, sent, performance.now()),
+          setView({ lobby, sample: sampleClock(lobby.now, sent, performance.now(), lobby.openingWaitMs),
             notice: refreshed ? null : arenaToast(cause), busy: false, offline: false });
           delay = interval(lobby);
           return false;

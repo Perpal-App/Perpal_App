@@ -60,10 +60,14 @@ export function signedPnl(micros: string) {
 
 /** Old matches and a reconnected feed can still draw from the accepted PER price boundaries. */
 export function arenaCandles(game: GameView): LiveCandle[] {
-  if (game.candles?.length) return game.candles;
   const { prices, ticks, ranges, startsAt } = game;
   if (startsAt === null) return [];
-  return prices.map((close, i) => {
+  // Older gateway snapshots can contain setup history. Never let it set the
+  // chart origin, even for a reconnect or when the opening second was missed.
+  const openingAt = startsAt + (ticks?.[0] ?? 0) * 1_000;
+  const bars = game.candles?.filter(bar => bar.timeMs >= openingAt);
+  if (bars?.length && !prices.length) return bars;
+  const confirmed = prices.map((close, i) => {
     const tick = ticks?.[i] ?? i;
     const adjacent = i > 0 && (ticks?.[i - 1] ?? i - 1) === tick - 1;
     const open = adjacent ? prices[i - 1]! : close;
@@ -74,6 +78,12 @@ export function arenaCandles(game: GameView): LiveCandle[] {
       high: ranges?.[i]?.high ?? (up ? close : open),
     };
   });
+  if (!bars?.length) return confirmed;
+  // The initial entry is the common PER mark. Later display quotes may still
+  // advance within their second while a board update is in flight.
+  const first = confirmed[0]!;
+  return [first, ...confirmed.slice(1).filter(bar => bar.timeMs < bars[0]!.timeMs),
+    ...bars.filter(bar => bar.timeMs > first.timeMs)];
 }
 
 /** Display floats are confined to the Market Details renderer. */

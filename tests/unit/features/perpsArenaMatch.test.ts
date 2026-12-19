@@ -1,9 +1,9 @@
 /** @jest-environment node */
-import { chartCandle, signedPnl } from '../../../src/features/perps-arena/markSeries';
+import { arenaCandles, chartCandle, signedPnl } from '../../../src/features/perps-arena/markSeries';
 import { projectedTime, roundClock, roundPollDelay, sampleClock } from '../../../src/features/perps-arena/roundClock';
 import { buildChartSeries } from '../../../src/features/trade/components/chart/chartSeries';
 import { recordCandle, type CandleTape } from '../../../workers/gateway/src/arenaCandles';
-import { isGameView, liquidationMark, paperPnl } from '../../../src/integrations/perps-arena/game';
+import { type GameView, isGameView, liquidationMark, paperPnl } from '../../../src/integrations/perps-arena/game';
 import { parseArenaRequest } from '../../../src/integrations/perps-arena/protocol';
 
 const id = '0a72e8a4-b7a2-4f87-9abd-6994b5496f54';
@@ -80,11 +80,13 @@ describe('Perps Arena order ticket', () => {
 
 describe('Arena clock and scores', () => {
   it('aligns a single poll to zero and leaves headroom for actions under the per-minute limit', () => {
-    expect(roundPollDelay(30_000, 29_950, 200, true)).toBe(150);
+    expect(roundPollDelay(30_000, 29_950, 200, true)).toBe(50);
+    expect(roundPollDelay(30_000, 29_700, 200, true)).toBe(200);
+    expect(roundPollDelay(30_000, 30_050, 200, true)).toBe(150);
     expect(roundPollDelay(30_000, 29_950, 200, false)).toBe(300);
     let polls = 0;
     for (let now = 0; now < 60_000;) {
-      now += roundPollDelay(30_000, now, 200, now >= 25_000 && now < 30_000) + 200;
+      now += roundPollDelay(30_000, now, 200, now < 30_500) + 200;
       polls++;
     }
     expect(polls).toBeLessThan(100);
@@ -116,6 +118,7 @@ describe('Arena clock and scores', () => {
     expect(projectedTime(sample, 700)).toBe(25_000);
     expect(roundClock(25_000, projectedTime(sample, 5_700)).seconds).toBe(25);
     expect(roundClock(25_000, projectedTime(sample, 60_000)).seconds).toBe(0);
+    expect(sampleClock(30_000, 100, 800, 500).now).toBe(30_100);
     expect(sampleClock(10_000, 5, 5_005).now).toBe(10_350);
   });
 
@@ -128,6 +131,22 @@ describe('Arena clock and scores', () => {
 });
 
 describe('Phoenix one-second chart', () => {
+  it('discards warm-up quotes and preserves the shared entry across late and revised samples', () => {
+    const bar = (timeMs: number, close: string) => ({ timeMs, close, open: close, high: close, low: close });
+    const match: GameView = {
+      startsAt: 30_000, prices: [], candles: [bar(29_000, '88000000000')], equity: '1000000000',
+      entries: 0, entry: null, pending: null, side: null, sequence: 0, result: null,
+    };
+    expect(arenaCandles(match)).toEqual([]);
+    match.candles!.push(bar(32_000, '90000000000'));
+    expect(arenaCandles(match)).toEqual([bar(32_000, '90000000000')]);
+    match.prices = ['89900000000'];
+    match.ticks = [2];
+    match.candles!.push(bar(33_000, '90100000000'));
+    expect(arenaCandles(match)).toEqual([bar(32_000, '89900000000'), bar(33_000, '90100000000')]);
+    expect(arenaCandles({ ...match, startsAt: null })).toEqual([]);
+  });
+
   it.each([216, 256, 283, 315, 334])('shares Market Details geometry at %i points', width => {
     const tape: CandleTape = {};
     const draw = () => buildChartSeries({

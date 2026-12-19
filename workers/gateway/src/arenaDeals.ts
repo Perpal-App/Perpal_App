@@ -11,7 +11,7 @@ import {
   ARENA_MARKET, INITIAL_SETUP, OPENING_EQUITY, paperPnl,
   type ArenaMarket, type GameView, type MarkRange, type Move, type PaperOrder, type Setup,
 } from '../../../src/integrations/perps-arena/game';
-import { recordCandle, type CandleTape } from './arenaCandles';
+import { observeFeed, recordCandle, type CandleTape } from './arenaCandles';
 import { canLockSide, saveSetup } from './arenaSetup';
 import type { Score } from './arenaChain';
 import type { ArenaCall, Room, Rejection } from './arenaBook';
@@ -61,6 +61,18 @@ export function game(deal: Deal, index: number): GameView {
   const move = deal.inputs[index]?.move;
   const samples = score?.prices ?? [];
   const setup = deal.setups?.[index] ?? INITIAL_SETUP;
+  // Exclude any setup history persisted by an earlier gateway. The opening
+  // point stays fixed even when another quote lands in the same second.
+  const candles = score?.start && !score.outcome
+    ? deal.candles?.filter(bar => bar.timeMs >= score.start) : undefined;
+  const first = candles?.[0];
+  if (first && score?.start) {
+    const tick = (first.timeMs - score.start) / 1_000;
+    const price = samples[tick] || deal.marks[tick]?.price;
+    if (price && price !== '0') {
+      candles[0] = { timeMs: first.timeMs, open: price, high: price, low: price, close: price };
+    }
+  }
   const ticks = samples.flatMap((price, i) => price === '0' ? [] : [i]);
   const ranges = ticks.map((tick, i) => {
     const previous = deal.marks[tick - 1];
@@ -74,7 +86,7 @@ export function game(deal: Deal, index: number): GameView {
     ...(deal.inputs[index]?.timing === 'start' ? { atStart: true } : {}),
     market: deal.market ?? 'SOL',
     opponentPnl: paperPnl(score?.players[other]?.equity ?? OPENING_EQUITY),
-    ...(!score?.outcome && deal.candles ? { candles: deal.candles } : {}),
+    ...(candles?.length ? { candles } : {}),
     pending: !score?.outcome && move && move !== 'forfeit' ? move : p.pending,
     result: score?.outcome ? {
       outcome: score.outcome === 4 ? 'void' : score.outcome === 3 ? 'tie'
@@ -206,7 +218,7 @@ export class ArenaDeals {
       AND COALESCE(json_extract(body,'$.market'), 'SOL') = ? LIMIT 1`, market).toArray().length > 0;
   }
 
-  observe(mark: Mark, now: number, market: ArenaMarket = ARENA_MARKET) {
+  observe(mark: Mark, now: number, market: ArenaMarket = ARENA_MARKET, openings?: string[]) {
     let accepted = false;
     const rows = this.sql.exec<{ body: string }>("SELECT body FROM deals WHERE phase = 'playing'").toArray();
     for (const row of rows) {
@@ -218,11 +230,11 @@ export class ArenaDeals {
       if (tick >= 0 && now < d.score.start) continue;
       if (mark.at < now - 3_000 || mark.at > now + 1_000 || now > d.score.start + 39_000 ||
           (d.marks.at(-1)?.slot ?? d.score.slot) >= mark.slot) continue;
-      if (!recordCandle(d, mark)) continue;
       if (tick < 0) {
-        this.save(d);
+        if (observeFeed(d, mark)) this.save(d);
         continue;
       }
+      if (!recordCandle(d, mark)) continue;
       // A later observation inside the same second can add a candle wick. It must
       // never overwrite the immutable boundary price or be submitted for scoring.
       const last = d.marks[tick];
@@ -235,6 +247,7 @@ export class ArenaDeals {
         continue;
       }
       if (tick < d.marks.length || tick < d.score.prices.length || tick > d.marks.length + 6) continue;
+      if (!d.marks.length) openings?.push(d.id);
       while (d.marks.length < tick) d.marks.push(null);
       d.marks.push(mark);
       accepted = true;

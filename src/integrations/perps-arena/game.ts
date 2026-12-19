@@ -56,7 +56,7 @@ export type GameView = {
   market?: ArenaMarket;
   /** Both public scores use the same board revision. No opponent order details. */
   opponentPnl?: string;
-  /** Warm-up and live Phoenix marks for the chart only, never for execution. */
+  /** Live Phoenix samples starting at the round boundary. Fills come from PER. */
   candles?: LiveCandle[];
   prices: string[];
   /** Missing seconds have no price. Each sample retains its actual round second. */
