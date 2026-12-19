@@ -100,6 +100,13 @@ impl Board {
         self.reason = reason;
     }
 
+    pub fn expire(&mut self, now: i64) -> Result<()> {
+        require!(self.starts > 0 && self.outcome == 0 &&
+            now > self.starts + i64::from(self.count) + MARK_TIMEOUT, ArenaError::Stale);
+        self.end(VOID, 3, now);
+        Ok(())
+    }
+
     pub fn step(&mut self, tick: u8, slot: u64, price: u64, observed: i64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         self.apply_mark(tick, slot, price, observed, now)
@@ -191,13 +198,13 @@ pub fn open(ctx: Context<PrivateBoard>) -> Result<()> {
     Ok(())
 }
 
-pub fn finish(ctx: Context<PrivateBoard>) -> Result<()> {
+pub fn finish(ctx: Context<PrivateBoard>, owners: Option<[Pubkey; 2]>) -> Result<()> {
     let board = &mut ctx.accounts.board;
     let now = Clock::get()?.unix_timestamp;
     board.check_private(&ctx.accounts.permission, board.key())?;
     if board.outcome == 0 {
-        require!(now > board.starts + i64::from(board.count) + MARK_TIMEOUT, ArenaError::Stale);
-        board.end(VOID, 3, now);
+        require!(owners.is_none(), ArenaError::Stale);
+        board.expire(now)?;
     }
     let seeds: &[&[u8]] = &[BOARD, &board.round, &[ctx.bumps.board]];
     CloseEphemeralPermissionCpi {
@@ -209,11 +216,15 @@ pub fn finish(ctx: Context<PrivateBoard>) -> Result<()> {
         permission_program: ctx.accounts.permission_program.to_account_info(),
     }.invoke_signed(&[seeds])?;
     board.exit(&crate::ID)?;
+    let actions = owners.map(|wallets| actions::after_return(
+        board.key(), &board.round, ctx.accounts.recorder.to_account_info(), wallets,
+    ));
     MagicIntentBundleBuilder::new(
         board.to_account_info(), ctx.accounts.magic_context.to_account_info(),
         ctx.accounts.magic_program.to_account_info(),
     ).magic_fee_vault(ctx.accounts.fees.to_account_info())
         .commit_and_undelegate(&[board.to_account_info()])
+        .add_post_undelegate_actions(actions)
         .build_and_invoke_signed(&[seeds])?;
     Ok(())
 }

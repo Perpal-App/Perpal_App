@@ -2,12 +2,13 @@ import { base64 } from '@scure/base';
 import { PublicKey } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
-import { accounts, actionTx, controlIx, profile, tickIx } from '../../../src/integrations/perps-arena/instructions';
+import { accounts, actionTx, commitPayoutIx, controlIx, expireRoundIx, profile, tickIx } from '../../../src/integrations/perps-arena/instructions';
 import { OPENING_EQUITY, RESULT_WINDOW_MS, openingPhase } from '../../../src/integrations/perps-arena/game';
 import { ArenaChain, ChainDelay, readBoard, type Score } from './arenaChain';
 import { ArenaDeals, type Deal } from './arenaDeals';
 import { ArenaPayout } from './arenaPayout';
 
+const callbackGrace = 10_000;
 const safetyWindow = 180_000;
 const unscored = () => ({
   equity: OPENING_EQUITY, entry: null, side: null, sequence: 0, entries: 0, pending: null,
@@ -79,11 +80,15 @@ export class ArenaDriver {
         if (!live.until) live.until = score.ended + RESULT_WINDOW_MS;
         live.phase = returned && Date.now() >= live.until ? 'settling' : 'result';
         live.inputs = [null,null];
-        live.retry = returned ? Math.max(Date.now(), live.until) : Date.now() + 750;
+        live.retry = Math.max(live.until, Date.now() + (returned ? 0 : 750));
       } else {
         live.phase = 'playing';
-        if (!live.inputs.some(Boolean) && !live.marks.length && score.start > Date.now() + 1_200) {
-          live.retry = Math.min(score.start - 600, Date.now() + 3_000);
+        if (!live.inputs.some(Boolean) && live.marks.length <= score.prices.length && live.retry > 0) {
+          // New picks and marks wake us directly. Keep a watchdog for socket
+          // recovery, a fresh signing hash in setup, and missing-price expiry.
+          const now = Date.now();
+          live.retry = score.start > now + 1_200
+            ? Math.min(score.start - 600, now + 3_000) : now + 1_500;
         }
         for (const i of [0,1]) {
           const action = live.inputs[i];
@@ -140,6 +145,7 @@ export class ArenaDriver {
     if (d.phase === 'result' || now > recovery) {
       const { value: [base] } = await this.chain.read(false, [board]);
       if (!base) return this.payouts.recover(d);
+      if (d.actionAt && now < d.actionAt + callbackGrace) return;
       if (base?.owner === profile.program) {
         const score = readBoard(d.id, base, d.quote!, d.funded);
         if (score.outcome) {
@@ -190,8 +196,17 @@ export class ArenaDriver {
     if (!state) return;
     const next = score.prices.length;
     const due = score.start + next * 1_000;
-    if (score.outcome || now > due + 10_000) {
-      await this.chain.send(true, this.chain.tx(controlIx(d.id,'commit_round'), hash));
+    if (score.outcome) {
+      if (Date.now() < state.until) return;
+      // Persist intent first. If delivery was ambiguous, check base ownership on
+      // subsequent wakes before trying the no-action recovery instruction.
+      const ix = state.actionAt ? controlIx(d.id, 'commit_round') : commitPayoutIx(d.id, state.quote!);
+      if (!state.actionAt) this.deals.update(d.id, d.revision, live => { live.actionAt = Date.now(); });
+      await this.chain.send(true, this.chain.tx(ix, hash));
+      return;
+    }
+    if (now > due + 10_000) {
+      await this.chain.send(true, this.chain.tx(expireRoundIx(d.id), hash));
       return;
     }
     if (state.inputs.some(input => input?.move === 'forfeit')) return;

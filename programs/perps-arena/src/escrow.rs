@@ -4,9 +4,9 @@ use anchor_lang::solana_program::{
 };
 use spl_token_interface::{instruction as token, state::Account as Token};
 
-const LOCK: &[u8] = b"stake-v2";
-const POT: &[u8] = b"pot-v2";
-const ATA: Pubkey = pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+pub(crate) const LOCK: &[u8] = b"stake-v2";
+pub(crate) const POT: &[u8] = b"pot-v2";
+pub(crate) const ATA: Pubkey = pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const MAX_ADVANCE: u64 = 15_000_000;
 const SIGNATURE_FEE: u64 = 5_000;
 const ROLLUP_RESERVE: u64 = 250_000;
@@ -108,6 +108,12 @@ pub fn delegate_board(ctx: Context<DelegateBoard>) -> Result<()> {
 
 pub fn settle(ctx: Context<Settle>) -> Result<()> {
     let a = ctx.accounts;
+    distribute(&a.payout, ctx.bumps.payout.stake, Some(&a.payer))
+}
+
+// Both routes consume the same stake PDA. Only the standalone fallback pays
+// a signature reimbursement. A Magic Action creates no accounts and needs no rent.
+pub fn distribute<'info>(a: &PayoutAccounts<'info>, bump: u8, payer: Option<&Signer<'info>>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let stake = &a.stake;
     let mut outcome = VOID;
@@ -137,8 +143,9 @@ pub fn settle(ctx: Context<Settle>) -> Result<()> {
     }
     // A committed outcome always takes precedence over the proof timeout.
     if ended == 0 {
-        require!(now >= stake.funded + PROOF_LIMIT, ArenaError::Stale);
-    } else if a.payer.key() != RECORDER {
+        // Only the existing delayed recovery path can refund an unreturned board.
+        require!(payer.is_some() && now >= stake.funded + PROOF_LIMIT, ArenaError::Stale);
+    } else if payer.is_some_and(|p| p.key() != RECORDER) {
         require!(now >= ended + 15, ArenaError::Stale);
     }
     validate_wallet(&a.host_usdc, stake.host)?;
@@ -147,7 +154,7 @@ pub fn settle(ctx: Context<Settle>) -> Result<()> {
     let balance = Token::unpack(&a.pot.try_borrow_data()?)?.amount;
     require!(balance >= total, ArenaError::Conflict);
     let host_due = match outcome { 1 => total, 2 => 0, _ => stake.amount };
-    let signer = &[LOCK, stake.round.as_ref(), &[ctx.bumps.stake]];
+    let signer = &[LOCK, stake.round.as_ref(), &[bump]];
     // A third-party dust transfer cannot strand the matched stake or prevent closure.
     for (dest, qty) in [(&a.host_usdc, balance - (total - host_due)), (&a.guest_usdc, total - host_due)] {
         if qty > 0 {
@@ -165,9 +172,10 @@ pub fn settle(ctx: Context<Settle>) -> Result<()> {
         board.assign(&anchor_lang::system_program::ID);
         board.resize(0)?;
     }
-    let available = stake.get_lamports().checked_sub(SIGNATURE_FEE).ok_or(ArenaError::Conflict)?;
-    stake.sub_lamports(SIGNATURE_FEE + available / 2)?;
-    a.payer.add_lamports(SIGNATURE_FEE)?;
+    let fee = if payer.is_some() { SIGNATURE_FEE } else { 0 };
+    let available = stake.get_lamports().checked_sub(fee).ok_or(ArenaError::Conflict)?;
+    stake.sub_lamports(fee + available / 2)?;
+    if let Some(payer) = payer { payer.add_lamports(fee)?; }
     a.guest.add_lamports(available / 2)?;
     // Anchor closes the stake PDA to the host. Closing it consumes this match's sole payout right.
     emit!(Paid { round: stake.round, outcome, host_due, guest_due: total - host_due,
@@ -233,6 +241,11 @@ pub struct DelegateBoard<'info> {
 pub struct Settle<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    pub payout: PayoutAccounts<'info>,
+}
+
+#[derive(Accounts)]
+pub struct PayoutAccounts<'info> {
     /// CHECK: Bound by the original escrow.
     #[account(mut)]
     pub host: UncheckedAccount<'info>,

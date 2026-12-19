@@ -105,6 +105,24 @@ export function controlIx(id: string, operation: 'open_round' | 'commit_round') 
   ]);
 }
 
+export function commitPayoutIx(id: string, q: Quote) {
+  return ix('commit_payout', controlIx(id, 'commit_round').keys,
+    ...q.pair.map(p => new PublicKey(p.wallet).toBytes()));
+}
+
+export function expireRoundIx(id: string) {
+  const { board, acl } = accounts(id);
+  return ix('expire_round', [sign(recorder), write(board), read(acl)]);
+}
+
+// For receipt verification only. The delegation program supplies the final three accounts.
+export function actionPayoutIx(id: string, q: Quote) {
+  return ix('payout_action', [
+    ...payoutIx(id, q).keys.slice(1), read(programId), read(recorder),
+    sign(pda(delegation, text('balance'), recorder.toBytes(), Uint8Array.of(255)), false),
+  ]);
+}
+
 export function tickIx(id: string, index: number, mark: { price: string; slot: number; at: number }) {
   const { board, acl } = accounts(id);
   return ix('tick', [sign(recorder), write(board), read(acl)], Uint8Array.of(index),

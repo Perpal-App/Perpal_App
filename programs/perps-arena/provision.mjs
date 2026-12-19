@@ -46,8 +46,6 @@ async function submit(rpc, signers, instructions) {
 async function provision() {
   const recorder = await key('recorder');
   const signer = recorder.publicKey;
-  const [session] = PublicKey.findProgramAddressSync([Buffer.from('arena-v1'), signer.toBuffer()], programId);
-  const permission = mb.permissionPdaFromAccount(session);
   phase = 'TEE attestation';
   await mb.verifyTeeRpcIntegrity(config.tee);
   phase = 'TEE authentication';
@@ -61,49 +59,59 @@ async function provision() {
   const genesis = await base.getGenesisHash();
   requireState(genesis === config.genesis);
   requireState((await base.getAccountInfo(programId))?.executable === true);
-  const deployed = await base.getAccountInfo(session);
-  if (!deployed?.owner.equals(mb.DELEGATION_PROGRAM_ID)) {
-    phase = 'base initialization and delegation';
-    const payer = await key('deployer');
-    requireState(!signer.equals(payer.publicKey));
-    const payerMeta = sign(payer.publicKey, true);
-    const system = read(SystemProgram.programId);
-    const setup = [];
-    if (!deployed) {
-      setup.push(instruction('initialize', [payerMeta, sign(signer), write(session), system]));
-    } else {
-      requireState(deployed.owner.equals(programId) && deployed.data.subarray(8, 40).equals(signer.toBuffer()));
+  async function setupPrivate(seed, account, init, delegate, seal) {
+    const [session] = PublicKey.findProgramAddressSync([Buffer.from(seed), signer.toBuffer()], programId);
+    const permission = mb.permissionPdaFromAccount(session);
+    const deployed = await base.getAccountInfo(session);
+    if (!deployed?.owner.equals(mb.DELEGATION_PROGRAM_ID)) {
+      phase = 'base initialization and delegation';
+      const payer = await key('deployer');
+      requireState(!signer.equals(payer.publicKey));
+      const payerMeta = sign(payer.publicKey, true);
+      const system = read(SystemProgram.programId);
+      const setup = [];
+      if (!deployed) {
+        setup.push(instruction(init, [payerMeta, sign(signer), write(session), system]));
+      } else {
+        requireState(deployed.owner.equals(programId) && deployed.data.subarray(8, 40).equals(signer.toBuffer()));
+      }
+      setup.push(instruction(delegate, [
+        payerMeta, sign(signer),
+        write(mb.delegateBufferPdaFromDelegatedAccountAndOwnerProgram(session, programId)),
+        write(mb.delegationRecordPdaFromDelegatedAccount(session)),
+        write(mb.delegationMetadataPdaFromDelegatedAccount(session)),
+        write(session), read(programId), read(mb.DELEGATION_PROGRAM_ID), system,
+      ]));
+      await submit(base, [payer, recorder], setup);
     }
-    setup.push(instruction('delegate', [
-      payerMeta, sign(signer),
-      write(mb.delegateBufferPdaFromDelegatedAccountAndOwnerProgram(session, programId)),
-      write(mb.delegationRecordPdaFromDelegatedAccount(session)),
-      write(mb.delegationMetadataPdaFromDelegatedAccount(session)),
-      write(session), read(programId), read(mb.DELEGATION_PROGRAM_ID), system,
-    ]));
-    await submit(base, [payer, recorder], setup);
-  }
-  phase = 'delegation propagation';
-  const getSession = async () => {
-    for (let attempt = 0; attempt < 25; attempt++) {
-      const data = await er.getAccountInfo(session);
-      if (data?.owner.equals(programId) && data.data.subarray(0, 8).equals(discriminator('account:Session')) &&
-          data.data.subarray(8, 40).equals(signer.toBuffer())) return data.data;
-      await sleep(1_000);
+    phase = 'delegation propagation';
+    const getSession = async () => {
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const data = await er.getAccountInfo(session);
+        if (data?.owner.equals(programId) && data.data.subarray(0, 8).equals(discriminator('account:' + account)) &&
+            data.data.subarray(8, 40).equals(signer.toBuffer())) return data.data;
+        await sleep(1_000);
+      }
+      throw new Error('Delegation timed out');
+    };
+    if ((await getSession())[40] !== 1) {
+      phase = 'private permission creation';
+      await submit(er, [recorder], [instruction(seal, [
+        sign(signer, true), write(session), write(permission), write(mb.EPHEMERAL_VAULT_ID),
+        read(mb.MAGIC_PROGRAM_ID), read(mb.PERMISSION_PROGRAM_ID),
+      ])]);
     }
-    throw new Error('Delegation timed out');
-  };
-  if ((await getSession())[40] !== 1) {
-    phase = 'private permission creation';
-    await submit(er, [recorder], [instruction('make_private', [
-      sign(signer, true), write(session), write(permission), write(mb.EPHEMERAL_VAULT_ID),
-      read(mb.MAGIC_PROGRAM_ID), read(mb.PERMISSION_PROGRAM_ID),
-    ])]);
+    phase = 'private permission verification';
+    const acl = await er.getAccountInfo(permission);
+    requireState((await getSession())[40] === 1 && acl?.owner.equals(mb.PERMISSION_PROGRAM_ID) &&
+      acl.data.subarray(2, 34).equals(session.toBuffer()) && acl.data[34] === 1);
+    return { session, permission };
   }
-  phase = 'private permission verification';
-  const acl = await er.getAccountInfo(permission);
-  requireState((await getSession())[40] === 1 && acl?.owner.equals(mb.PERMISSION_PROGRAM_ID) &&
-    acl.data.subarray(2, 34).equals(session.toBuffer()) && acl.data[34] === 1);
+
+  const { session, permission } = await setupPrivate('arena-v1', 'Session', 'initialize', 'delegate', 'make_private');
+  if (network === 'devnet') {
+    await setupPrivate('arena-lobby-v1', 'Lobby', 'init_lobby', 'delegate_lobby', 'seal_lobby');
+  }
   // Only the unfunded recorder and short-lived access token belong on the Worker.
   await writeFile(join(directory, 'binding.json'), JSON.stringify({
     network, program: config.program, session: session.toBase58(), permission: permission.toBase58(),

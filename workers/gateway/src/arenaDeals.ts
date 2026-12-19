@@ -36,6 +36,8 @@ export type Deal = CandleTape & {
   inputs: (SignedInput | null)[]; marks: ((Mark & { range?: MarkRange }) | null)[];
   blockhash: string | null; issue: string | null;
   until: number; replay: boolean[]; returned: boolean; payment: Payment | null;
+  actionAt?: number;
+  privateRoom?: boolean;
   attempt: { signature: string; hash: string; height: number } | null;
   retry: number; failures: number;
 };
@@ -129,12 +131,12 @@ export class ArenaDeals {
     return row ? JSON.parse(row.person) : null;
   }
 
-  create(id: string, amount: string, revision: number, host: string, guest: string) {
+  create(id: string, amount: string, revision: number, host: string, guest: string, privateRoom = false) {
     const a = this.identity(host);
     const b = this.identity(guest);
     if (!a || !b || a.wallet === b.wallet || a.key === b.key) throw Error('Distinct players required.');
     this.save({
-      id, revision, amount, market: ARENA_MARKET, pair: [a,b], phase: 'preparing', quote: null, signatures: [null,null],
+      id, revision, amount, privateRoom, market: ARENA_MARKET, pair: [a,b], phase: 'preparing', quote: null, signatures: [null,null],
       funded: 0, score: null, inputs: [null,null], marks: [], blockhash: null, issue: null,
       until: 0, replay: [false,false], returned: false, payment: null, attempt: null, retry: 0, failures: 0,
     });
@@ -205,7 +207,7 @@ export class ArenaDeals {
   }
 
   observe(mark: Mark, now: number, market: ArenaMarket = ARENA_MARKET) {
-    let opening = false;
+    let accepted = false;
     const rows = this.sql.exec<{ body: string }>("SELECT body FROM deals WHERE phase = 'playing'").toArray();
     for (const row of rows) {
       const d: Deal = JSON.parse(row.body);
@@ -235,11 +237,11 @@ export class ArenaDeals {
       if (tick < d.marks.length || tick < d.score.prices.length || tick > d.marks.length + 6) continue;
       while (d.marks.length < tick) d.marks.push(null);
       d.marks.push(mark);
-      if (!d.score.prices.length && tick <= 6 && d.marks.slice(0, tick).every(m => !m)) opening = true;
+      accepted = true;
       d.retry = 0;
       this.save(d);
     }
-    return opening;
+    return accepted;
   }
 
   view(d: Deal, room: Room, index: 0 | 1): ArenaSeat {
@@ -267,7 +269,7 @@ export class ArenaDeals {
     return { ...common, phase: 'game', game: game(d,index), record: d.returned ? 'confirmed' : 'pending' };
   }
 
-  change(room: Room, d: Deal, index: 0 | 1, req: ArenaRequest, now: number, proof?: Approval): Rejection | null {
+  change(room: Room, d: Deal, index: 0 | 1, req: ArenaRequest, now: number, proof?: Approval, nextRoom?: string): Rejection | null {
     const q = d.quote;
     if (req.action === 'renew') {
       if (!BEFORE.has(d.phase)) return null;
@@ -289,7 +291,8 @@ export class ArenaDeals {
       if (!ed25519.verify(base64.decode(req.approval.signature), tx.serializeMessage(),
         base58.decode(d.pair[index].wallet))) return 'arena_changed';
       d.signatures[index] = req.approval.signature;
-      this.present(room, d, index, now);
+      // Only confirmed PER renewals may extend a private reservation.
+      if (!d.privateRoom) this.present(room, d, index, now);
       if (d.signatures.every(Boolean)) {
         delete d.balances;
         d.market = ARENA_MARKET;
@@ -331,12 +334,13 @@ export class ArenaDeals {
       if (!d.replay.every(Boolean) || !room.guest || room.host.startsWith('left:') ||
           room.guest.startsWith('left:')) return 'arena_round_changed';
       if (index === 0 ? room.guest_ok : room.host_ok) {
-        const id = crypto.randomUUID();
+        if (d.privateRoom && !nextRoom) return 'arena_round_changed';
+        const id = nextRoom ?? crypto.randomUUID();
         this.sql.exec('DELETE FROM deals WHERE id = ?', d.id);
         this.sql.exec(`
           UPDATE rooms SET id = ?, revision = 0, expires = ?, host_ok = 0, guest_ok = 0 WHERE id = ?
         `, id, now + 120_000, d.id);
-        this.create(id, d.amount, 0, room.host, room.guest);
+        this.create(id, d.amount, 0, room.host, room.guest, d.privateRoom);
       } else {
         this.sql.exec(index === 0 ? 'UPDATE rooms SET host_ok = 1, expires = ? WHERE id = ?'
           : 'UPDATE rooms SET guest_ok = 1, expires = ? WHERE id = ?', now + 120_000, d.id);

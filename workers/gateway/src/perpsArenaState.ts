@@ -5,6 +5,7 @@ import { ArenaBook, type ArenaCall } from './arenaBook';
 import { ArenaPhoenix } from './arenaPhoenix';
 import { ArenaJournal } from './arenaPer';
 import type { ArenaDeals } from './arenaDeals';
+import type { ArenaMatchRelay } from './arenaMatchRelay';
 import type { ArenaDriver } from './arenaDriver';
 import type { WorkerEnv } from './env';
 
@@ -15,6 +16,7 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
   private readonly journal: ArenaJournal | undefined;
   private deals?: ArenaDeals;
   private driver?: ArenaDriver;
+  private relay?: ArenaMatchRelay;
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
@@ -30,8 +32,8 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     if (funded) {
       if (!secret) throw Error('Missing devnet deployment.');
       void ctx.blockConcurrencyWhile(async () => {
-        const [{ ArenaDeals }, { ArenaDriver }, { ArenaChain, verifyDeployment }] = await Promise.all([
-          import('./arenaDeals'), import('./arenaDriver'), import('./arenaChain'),
+        const [{ ArenaDeals }, { ArenaDriver }, { ArenaChain, verifyDeployment }, { ArenaMatchRelay }] = await Promise.all([
+          import('./arenaDeals'), import('./arenaDriver'), import('./arenaChain'), import('./arenaMatchRelay'),
         ]);
         this.deals = new ArenaDeals(sql);
         const helius = env.HELIUS_API_KEY?.trim();
@@ -39,7 +41,8 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
         if (!helius && !alchemy) throw Error('Missing Arena devnet RPC.');
         const chain = new ArenaChain(verifyDeployment(secret), helius, alchemy);
         this.driver = new ArenaDriver(this.deals, chain);
-        this.book = new ArenaBook(sql, network, undefined, this.deals);
+        this.book = new ArenaBook(sql, network, undefined, this.deals, true);
+        this.relay = new ArenaMatchRelay(ctx.storage, this.book, this.deals, chain);
       });
     } else {
       if (secret) this.journal = new ArenaJournal(ctx.storage, network, secret);
@@ -52,10 +55,10 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
     }, 'SOL');
     this.feed = new ArenaPhoenix(env.PHOENIX_API_ORIGIN, (mark, now) => {
       if (this.deals) {
-        const opening = ctx.storage.transactionSync(() => this.deals!.observe(mark, now));
-        // The mark is persisted and the regular alarm owns recovery. Wake it
-        // immediately for the first live observation instead of waiting a poll.
-        if (opening) void ctx.storage.setAlarm(now).catch(() => undefined);
+        const accepted = ctx.storage.transactionSync(() => this.deals!.observe(mark, now));
+        // Only new price boundaries wake the driver. PER checks its clock during
+        // the price update, so starting a round requires no scheduled instruction.
+        if (accepted) void ctx.storage.setAlarm(now).catch(() => undefined);
       } else {
         ctx.storage.transactionSync(() => this.book.tick(now, mark));
         if (this.book.nextDeadline() === null) this.feed.stop();
@@ -65,7 +68,8 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
 
   async lobby(call: ArenaCall) {
     const now = Date.now();
-    const result = this.ctx.storage.transactionSync(() => this.book.execute(call, now));
+    const result = this.relay ? await this.relay.execute(call)
+      : this.ctx.storage.transactionSync(() => this.book.execute(call, now));
     if (this.deals) {
       // A cold or interrupted object can have overdue work but no usable alarm.
       // An ordinary setup poll can wake the existing job, never run a second quote.
@@ -77,7 +81,7 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
           await this.ctx.storage.setAlarm(wake);
         }
       }
-      return { ...result, engine: 'per-stakes-v7' as const };
+      return { ...result, engine: 'per-rooms-v8' as const };
     }
     const active = this.book.nextDeadline() !== null;
     if (active || call.request.action !== 'status') {
@@ -100,8 +104,13 @@ export class PerpsArenaState extends DurableObject<WorkerEnv> {
       const feed = this.deals.needsFeed() ? this.feed.connect() : this.feed.stop();
       const legacy = this.deals.needsFeed('SOL') ? this.previousFeed.connect() : this.previousFeed.stop();
       await Promise.all([feed, legacy, ...tasks.map(d => this.driver!.run(d))]);
+      // A failed lobby RPC must never delay a live mark or a player's opening pick.
+      if (this.relay?.pending() && !this.deals.needsFeed() && !this.deals.needsFeed('SOL')) {
+        await this.relay.recover().catch(() => undefined);
+      }
       const next = this.deals.next();
-      const wake = Math.min(next ?? Infinity, expiry ?? Infinity);
+      const wake = Math.min(next ?? Infinity, expiry ?? Infinity,
+        this.relay?.pending() ? Date.now() + 1_500 : Infinity);
       const scheduled = await this.ctx.storage.getAlarm();
       if (Number.isFinite(wake) && (scheduled === null || scheduled > wake)) {
         await this.ctx.storage.setAlarm(Math.max(Date.now() + 30, wake));

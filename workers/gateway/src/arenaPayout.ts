@@ -2,38 +2,63 @@ import { base58, base64 } from '@scure/base';
 import { PublicKey, Transaction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
-import { accounts, ata, fundingTx, payoutIx, profile, tag } from '../../../src/integrations/perps-arena/instructions';
+import { accounts, actionPayoutIx, ata, fundingTx, payoutIx, profile, tag } from '../../../src/integrations/perps-arena/instructions';
 import { FUNDING_FEE, hasShortfall, SETTLEMENT_FEE, stakeUnits } from '../../../src/integrations/perps-arena/funds';
 import { ChainDelay, readStake, type ArenaChain, type Score } from './arenaChain';
 import type { ArenaDeals, Deal, Payment } from './arenaDeals';
 
 type TokenRow = { accountIndex: number; mint: string; uiTokenAmount: { amount: string } };
+type Instruction = { programIdIndex: number; accounts: number[]; data: string };
 type Confirmed = {
   slot: number; transaction: { signatures: string[]; message: {
     accountKeys: string[];
-    instructions: { programIdIndex: number; accounts: number[]; data: string }[];
+    instructions: Instruction[];
   } };
-  meta: { err: unknown; fee: number; logMessages: string[]; postTokenBalances: TokenRow[]; preTokenBalances: TokenRow[] };
+  meta: {
+    loadedAddresses?: { writable: string[]; readonly: string[] };
+    innerInstructions?: { index: number; instructions: Instruction[] }[] | null;
+    err: unknown; fee: number; logMessages: string[]; postTokenBalances: TokenRow[]; preTokenBalances: TokenRow[] };
 };
 
 export function verifyReceipt(d: Deal, sig: string, tx: Confirmed): { payment: Payment; score: Score } {
   const { meta, transaction, slot } = tx;
-  const { accountKeys: keys, instructions } = transaction.message;
-  const expectedIx = payoutIx(d.id, d.quote!);
-  const ix = instructions.find(i => keys[i.programIdIndex] === profile.program &&
-    i.data === base58.encode(expectedIx.data));
+  const { accountKeys, instructions } = transaction.message;
   if (!meta || meta.err !== null || !Number.isSafeInteger(slot) || slot <= 0 ||
-      transaction.signatures[0] !== sig || !ix || ix.accounts.length !== expectedIx.keys.length ||
-      !expectedIx.keys.every((k,i) => i === 0 || k.pubkey.toBase58() === keys[ix.accounts[i]!]) ||
-      (d.attempt?.signature === sig && (keys[0] !== profile.recorder || meta.fee !== SETTLEMENT_FEE))) {
+      transaction.signatures[0] !== sig) throw Error('Unconfirmed payout.');
+  const keys = [...accountKeys, ...meta.loadedAddresses?.writable ?? [], ...meta.loadedAddresses?.readonly ?? []];
+  const matches = (ix: Instruction, expected: ReturnType<typeof payoutIx>, direct: boolean) =>
+    keys[ix.programIdIndex] === profile.program && ix.data === base58.encode(expected.data) &&
+    ix.accounts.length === expected.keys.length &&
+    expected.keys.every((k,i) => (direct && i === 0) || k.pubkey.toBase58() === keys[ix.accounts[i]!]);
+  const direct = payoutIx(d.id, d.quote!);
+  const callback = actionPayoutIx(d.id, d.quote!);
+  const standalone = instructions.some(ix => matches(ix, direct, true));
+  const magic = meta.innerInstructions?.some(group => {
+    const outer = instructions[group.index];
+    return outer && keys[outer.programIdIndex] === profile.protocol.delegation &&
+      group.instructions.some(ix => matches(ix, callback, false));
+  });
+  if ((!standalone && !magic) || (d.attempt?.signature === sig &&
+      (!standalone || keys[0] !== profile.recorder || meta.fee !== SETTLEMENT_FEE))) {
     throw Error('Unconfirmed payout.');
   }
-  const start = meta.logMessages.indexOf('Program ' + profile.program + ' invoke [1]');
-  const end = meta.logMessages.indexOf('Program ' + profile.program + ' success', start);
-  if (start < 0 || end <= start) throw Error('Missing program invocation.');
-  const row = meta.logMessages.slice(start, end).find(line => line.startsWith('Program data: '));
-  if (!row) throw Error('Missing receipt.');
-  const bytes = base64.decode(row.slice(14));
+  // Ignore data emitted by other programs in the same transaction, including nested CPIs.
+  const stack: string[] = [];
+  const receipts: string[] = [];
+  for (const line of meta.logMessages) {
+    const invoke = /^Program (\w+) invoke \[\d+\]$/.exec(line);
+    if (invoke) stack.push(invoke[1]!);
+    else if (/^Program \w+ (success|failed:)/.test(line)) stack.pop();
+    else if (line.startsWith('Program data: ') && stack.at(-1) === profile.program &&
+        ((standalone && stack.length === 1) ||
+          (magic && stack.length === 2 && stack[0] === profile.protocol.delegation))) {
+      const data = base64.decode(line.slice(14));
+      if (tag('event:Paid').every((b,i) => data[i] === b) &&
+          accounts(d.id).round.every((b,i) => data[i + 8] === b)) receipts.push(line);
+    }
+  }
+  if (receipts.length !== 1 || stack.length) throw Error('Missing receipt.');
+  const bytes = base64.decode(receipts[0]!.slice(14));
   const fields = new DataView(bytes.buffer, bytes.byteOffset);
   const { round, pot } = accounts(d.id);
   const outcome = bytes[24]!;

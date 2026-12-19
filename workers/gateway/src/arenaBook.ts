@@ -26,7 +26,7 @@ export type ArenaCall = {
   person?: Participant; proof?: Approval;
 };
 
-function inviteCode(): string {
+export function inviteCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(ARENA_CODE_LENGTH));
   return Array.from(bytes, (byte) => ARENA_CODE_ALPHABET[byte % ARENA_CODE_ALPHABET.length]).join('');
 }
@@ -37,6 +37,7 @@ export class ArenaBook {
     private readonly sql: SqlStorage, private readonly network: ArenaNetwork,
     private readonly journal?: ArenaJournal,
     private readonly deals?: ArenaDeals,
+    private readonly requireLobby = false,
   ) {
     sql.exec(`
       CREATE TABLE IF NOT EXISTS rooms (
@@ -104,24 +105,33 @@ export class ArenaBook {
   }
 
   execute(call: ArenaCall, now: number): Result {
-    const { key, owner, bodyHash, request } = call;
+    const { owner, request } = call;
     if (this.deals && !this.deals.register(call, now)) return { error: 'arena_changed' };
     this.tick(now);
     if (request.action === 'status') return this.snapshot(owner, now);
     this.prune(now);
+    const replay = this.replay(call);
+    if (replay) return replay;
+    if (this.requireLobby && !('id' in request)) return { error: 'arena_recording_busy' };
+    return this.record(call, now, this.change(owner, request, now, call.proof));
+  }
+
+  replay({ owner, key, bodyHash }: ArenaCall): Result | undefined {
     const replay = this.sql.exec<{ hash: string; result: string }>(
       'SELECT hash, result FROM receipts WHERE owner = ? AND request_id = ?', owner, key,
     ).toArray()[0];
     if (replay) return replay.hash === bodyHash ? JSON.parse(replay.result) as Result : { error: 'idempotency_conflict' };
+    return undefined;
+  }
 
-    const error = this.change(owner, request, now, call.proof);
+  record({ owner, key, bodyHash }: ArenaCall, now: number, error: Rejection | null): Result {
     const result = error ? { error } : this.snapshot(owner, now);
     this.sql.exec('INSERT INTO receipts VALUES (?,?,?,?,?)',
       owner, key, bodyHash, JSON.stringify(result), now + REPLAY_LIFETIME);
     return result;
   }
 
-  private room(owner: string, now: number) {
+  room(owner: string, now: number) {
     return this.sql.exec<Room>(
       'SELECT * FROM rooms WHERE (host = ? OR guest = ?) AND expires > ?', owner, owner, now,
     ).toArray()[0];
@@ -227,10 +237,10 @@ export class ArenaBook {
     return null;
   }
 
-  private pair(id: string, guest: string, stake: string, now: number) {
+  pair(id: string, guest: string, stake: string, now: number, privateRoom = false) {
     if (this.deals) {
       const { host } = this.sql.exec<{ host: string }>('SELECT host FROM rooms WHERE id = ?', id).one();
-      this.deals.create(id, stake, 0, host, guest);
+      this.deals.create(id, stake, 0, host, guest, privateRoom);
     }
     this.sql.exec('DELETE FROM queue WHERE room = ?', id);
     this.sql.exec('UPDATE rooms SET guest = ?, stake = ?, expires = ? WHERE id = ?',

@@ -15,6 +15,21 @@ fn mark(b: &mut Board, tick: u8, price: u64) {
 }
 
 #[test]
+fn missing_price_refunds_only_after_deadline_and_never_overwrites_a_winner() {
+    let mut b = board();
+    mark(&mut b, 0, 99_000_000_000);
+    let deadline = b.starts + 1 + MARK_TIMEOUT;
+    assert!(b.expire(deadline).is_err());
+    b.expire(deadline + 1).unwrap();
+    assert_eq!((b.outcome, b.reason), (VOID, 3));
+    assert!(b.expire(deadline + 2).is_err());
+    let mut decided = board();
+    decided.end(1, 2, 102);
+    assert!(decided.expire(200).is_err());
+    assert_eq!(decided.outcome, 1);
+}
+
+#[test]
 fn setup_is_outside_the_btc_scoring_clock() {
     let mut b = board();
     b.starts = 100 + SETUP_SECONDS;

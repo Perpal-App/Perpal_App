@@ -12,6 +12,10 @@ include!(concat!(env!("OUT_DIR"), "/network.rs"));
 
 mod score;
 mod escrow;
+mod actions;
+mod lobby;
+use lobby::*;
+use actions::*;
 use score::*;
 use escrow::*;
 
@@ -24,6 +28,32 @@ const VAULT: Pubkey = pubkey!("MagicVau1t999999999999999999999999999999999");
 #[program]
 pub mod perps_arena {
     use super::*;
+
+    pub fn init_lobby(ctx: Context<InitLobby>) -> Result<()> {
+        lobby::initialize_lobby(ctx)
+    }
+
+    pub fn delegate_lobby(ctx: Context<DelegateLobby>) -> Result<()> {
+        ctx.accounts.delegate_lobby(
+            &ctx.accounts.payer,
+            &[LOBBY, RECORDER.as_ref()],
+            DelegateConfig { validator: Some(TEE), ..Default::default() },
+        )?;
+        Ok(())
+    }
+
+    pub fn seal_lobby(ctx: Context<SealLobby>) -> Result<()> {
+        lobby::seal(ctx)
+    }
+
+    pub fn matchmake(ctx: Context<Matchmake>, change: RoomChange) -> Result<()> {
+        let data = ctx.accounts.permission.try_borrow_data()?;
+        let acl = EphemeralPermission::from_bytes(&data)?;
+        let lobby = &mut ctx.accounts.lobby;
+        require!(lobby.sealed && acl.private && acl.permissioned_account == lobby.key(),
+            ArenaError::PermissionRequired);
+        lobby.apply(change, Clock::get()?.unix_timestamp)
+    }
 
     pub fn lock_stakes(ctx: Context<Fund>, round: [u8; 16], amount: u64, expires: i64, keys: [Pubkey; 2]) -> Result<()> {
         escrow::fund(ctx, round, amount, expires, keys)
@@ -57,7 +87,21 @@ pub mod perps_arena {
     }
 
     pub fn commit_round(ctx: Context<PrivateBoard>) -> Result<()> {
-        score::finish(ctx)
+        score::finish(ctx, None)
+    }
+
+    pub fn expire_round(ctx: Context<Step>) -> Result<()> {
+        let board = &mut ctx.accounts.board;
+        board.check_private(&ctx.accounts.permission, board.key())?;
+        board.expire(Clock::get()?.unix_timestamp)
+    }
+
+    pub fn commit_payout(ctx: Context<PrivateBoard>, owners: [Pubkey; 2]) -> Result<()> {
+        score::finish(ctx, Some(owners))
+    }
+
+    pub fn payout_action(ctx: Context<ActionPayout>) -> Result<()> {
+        escrow::distribute(&ctx.accounts.payout, ctx.bumps.payout.stake, None)
     }
 
     pub fn payout(ctx: Context<Settle>) -> Result<()> {
