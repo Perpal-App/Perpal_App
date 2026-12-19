@@ -22,16 +22,17 @@ const errors: (Rejection | null)[] = [
 ];
 const digest = (s: string) => Buffer.from(sha256(Buffer.from(s)));
 const actor = (owner: string) => digest(owner).subarray(0, 16);
-const uuid = (data: Buffer) => data.subarray(0,16).toString('hex')
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
+const uuid = (data: Uint8Array) => hex(data.subarray(0,16))
   .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 const number = (value: bigint) => {
-  const b = Buffer.alloc(8);
-  b.writeBigUInt64LE(value);
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, value, true);
   return b;
 };
 type Member = Participant & { actor: string };
 export function matches(p: Member | null, owner: string, identity: Participant | null | undefined) {
-  return !!p && !!identity && p.actor === actor(owner).toString('hex') &&
+  return !!p && !!identity && p.actor === hex(actor(owner)) &&
     p.wallet === identity.wallet && p.key === identity.key;
 }
 
@@ -76,20 +77,21 @@ export function lobbyIx(c: Pending) {
   });
 }
 
-function member(b: Buffer): Member {
-  return { actor: b.subarray(0,16).toString('hex'), wallet: base58.encode(b.subarray(16,48)),
+function member(b: Uint8Array): Member {
+  return { actor: hex(b.subarray(0,16)), wallet: base58.encode(b.subarray(16,48)),
     key: base58.encode(b.subarray(48,80)) };
 }
 
-function room(b: Buffer) {
+function room(b: Uint8Array) {
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const id = uuid(b);
   const host = member(b.subarray(16));
   const guest = b.subarray(96,112).some(Boolean) ? member(b.subarray(96)) : null;
-  const code = b.subarray(176,184).some(Boolean) ? b.subarray(176,184).toString('utf8') : null;
+  const code = b.subarray(176,184).some(Boolean) ? Buffer.from(b.subarray(176,184)).toString('utf8') : null;
   const mask = b[184]!;
-  const amount = b.readBigUInt64LE(185);
+  const amount = view.getBigUint64(185, true);
   const stake = amount ? decimal(String(amount)) : null;
-  const until = [Number(b.readBigInt64LE(193)) * 1000, Number(b.readBigInt64LE(201)) * 1000];
+  const until = [Number(view.getBigInt64(193, true)) * 1000, Number(view.getBigInt64(201, true)) * 1000];
   const expires = guest ? Math.min(...until) : until[0]!;
   if (!until.every(Number.isSafeInteger) || expires <= 0 || (code && !validArenaCode(code)) ||
       (stake && !arenaStake(stake)) || (code || guest ? mask !== 0 || !stake : !mask || mask > 15 || stake)) {
@@ -100,15 +102,16 @@ function room(b: Buffer) {
 
 export function decodeLobby(account: BinaryAccount | undefined | null) {
   if (account?.owner !== profile.program || account.data[1] !== 'base64') throw Error('Lobby unavailable.');
-  const b = Buffer.from(base64.decode(account.data[0]));
+  const b = base64.decode(account.data[0]);
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const size = 209;
-  if (b.length !== 102 + 32 * size || !b.subarray(0,8).equals(tag('account:Lobby')) ||
-      !b.subarray(8,40).equals(recorder.toBuffer()) || b[40] !== 1 ||
-      b[81]! >= errors.length || b.readUInt32LE(98) > 32) throw Error('Invalid private lobby.');
+  if (b.length !== 102 + 32 * size || !tag('account:Lobby').every((v,i) => v === b[i]) ||
+      !recorder.toBytes().every((v,i) => v === b[8+i]) || b[40] !== 1 ||
+      b[81]! >= errors.length || view.getUint32(98, true) > 32) throw Error('Invalid private lobby.');
   return {
-    revision: b.readBigUInt64LE(41), digest: b.subarray(49,81).toString('hex'),
+    revision: view.getBigUint64(41, true), digest: hex(b.subarray(49,81)),
     error: errors[b[81]!] ?? null, selected: uuid(b.subarray(82)),
-    rooms: Array.from({ length: b.readUInt32LE(98) }, (_, i) => room(b.subarray(102 + size * i))),
+    rooms: Array.from({ length: view.getUint32(98, true) }, (_, i) => room(b.subarray(102 + size * i))),
   };
 }
 export type Ledger = ReturnType<typeof decodeLobby>;
