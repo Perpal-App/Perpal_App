@@ -1,7 +1,7 @@
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { CARD_RESIZE } from '@/components/ui/ActionCard';
 import { NATIVE_MINT } from '@solana/spl-token';
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
@@ -98,51 +98,79 @@ export function AssetList({
           key={asset.id}
           {...(reduceMotion ? {} : { entering: FADE_IN, exiting: FADE_OUT, layout: CARD_RESIZE })}
         >
-          <View
+          <AssetCard
             accessibilityLabel={[
               asset.symbol, asset.source, asset.amount, asset.usd,
               ...(asset.breakdown === undefined ? [] : [
                 `Wallet ${asset.breakdown.wallet}`, `Trading ${asset.breakdown.trading}`,
               ]),
             ].filter(Boolean).join(', ')}
-            accessible
-            style={styles.card}
+            amount={asset.amount}
+            logo={<TokenLogo size={LOGO_SIZE} url={asset.logoUrl} />}
+            source={asset.source}
+            symbol={asset.symbol}
+            value={asset.usd}
           >
-            <TokenLogo size={LOGO_SIZE} url={asset.logoUrl} />
-            <View style={styles.body}>
-              <View style={styles.line}>
-                <Text numberOfLines={1} style={styles.symbol}>{asset.symbol}</Text>
-                {asset.usd === null ? (
-                  <Text style={[styles.usd, styles.absent]}>–</Text>
-                ) : (
-                  <RollingText style={styles.usd} text={asset.usd} />
-                )}
-              </View>
-              <View style={styles.line}>
-                <FitText containerStyle={styles.shrink} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.source}>{asset.source}</FitText>
-                <RollingText style={styles.amount} text={asset.amount} />
-              </View>
-              {asset.breakdown === undefined ? null : (
-                <>
-                  <View style={styles.line}>
-                    <Text style={styles.source}>Wallet</Text>
-                    <Text style={[styles.amount, styles.shrink]}>{asset.breakdown.wallet}</Text>
-                  </View>
-                  <View style={styles.line}>
-                    <Text style={styles.source}>Trading</Text>
-                    <Text style={[styles.amount, styles.shrink]}>{asset.breakdown.trading}</Text>
-                  </View>
-                </>
-              )}
-            </View>
-          </View>
+            {asset.breakdown === undefined ? null : (
+              <>
+                <View style={styles.line}>
+                  <Text style={styles.source}>Wallet</Text>
+                  <Text style={[styles.amount, styles.shrink]}>{asset.breakdown.wallet}</Text>
+                </View>
+                <View style={styles.line}>
+                  <Text style={styles.source}>Trading</Text>
+                  <Text style={[styles.amount, styles.shrink]}>{asset.breakdown.trading}</Text>
+                </View>
+              </>
+            )}
+          </AssetCard>
         </Animated.View>
       ))}
     </View>
   );
 }
 
-function AssetSkeleton() {
+/** The logo slot's size on an asset card, for a mark drawn in place of a fetched logo. */
+export const ASSET_LOGO_SIZE = LOGO_SIZE;
+
+/**
+ * One asset's card, the markets list's shape: the logo, then two lines on one centre (the ticker and its lead
+ * figure, then where it is held and the token amount), the figures rolling as they refresh. `value` null is a
+ * dash; `children` adds lines under the two (the combined USDC's breakdown). Read as one element.
+ */
+export function AssetCard({ accessibilityLabel, amount, children, logo, source, symbol, value }: {
+  readonly accessibilityLabel: string;
+  readonly amount: string;
+  readonly children?: ReactNode;
+  readonly logo: ReactNode;
+  readonly source: string;
+  readonly symbol: string;
+  readonly value: string | null;
+}) {
+  return (
+    <View accessibilityLabel={accessibilityLabel} accessible style={styles.card}>
+      {logo}
+      <View style={styles.body}>
+        <View style={styles.line}>
+          <Text numberOfLines={1} style={styles.symbol}>{symbol}</Text>
+          {value === null ? (
+            <Text style={[styles.usd, styles.absent]}>–</Text>
+          ) : (
+            <RollingText style={styles.usd} text={value} />
+          )}
+        </View>
+        <View style={styles.line}>
+          <FitText containerStyle={styles.shrink} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.source}>{source}</FitText>
+          <RollingText style={styles.amount} text={amount} />
+        </View>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/** A loading asset card, the shape of the one coming. */
+export function AssetSkeleton() {
   return (
     <View style={styles.card}>
       <Skeleton height={LOGO_SIZE} radius={radii.pill} width={LOGO_SIZE} />
@@ -196,7 +224,7 @@ function byFixedRank(left: Asset, right: Asset): number {
  * A token amount short enough for the row: two places from 1 up, four significant figures under 1
  * (`0.8361`, `0.001981`), never the token's full precision.
  */
-function rowAmount(baseUnits: bigint, decimals: number, symbol: string): string {
+export function rowAmount(baseUnits: bigint, decimals: number, symbol: string): string {
   const scale = 10n ** BigInt(decimals);
   if (baseUnits >= scale) return `${toastAmount(baseUnits, decimals)} ${symbol}`;
   const digits = baseUnits.toString().padStart(decimals, '0');

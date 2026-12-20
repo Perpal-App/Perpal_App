@@ -163,9 +163,9 @@ export function AccountScreen() {
         <RiseInView animateLayout delay={motion.rise.stagger * 2} style={gutter}>
           <SettingsGroup title="Account">
             <SettingsToggleRow
-              hint="Shows test SOL and USDC in Portfolio. Trading and transfers stay on mainnet."
+              hint="Shows your test SOL and USDC in Portfolio. Trading and transfers stay on mainnet."
               icon="pie"
-              label="Show devnet balances"
+              label="Devnet balances"
               onChange={wallet.address === null ? null : (visible) => {
                 if (wallet.address && !setDevnetBalancesVisible(wallet.address, visible)) {
                   showAppToast({ outcome: 'error', message: 'Couldn’t save preference' });

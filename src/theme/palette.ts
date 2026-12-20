@@ -104,6 +104,14 @@ export const light = {
   textPlaceholder: neutral[10],
   textOnSolid: '#FFFFFF',
   link: violet[11],
+  /**
+   * The on/off switch, set as iOS sets it: a pale grey track when off (neutral 6), the brand violet when on
+   * (5.30:1 on white), and a white thumb carrying a soft shadow, so the knob reads on either track. State is
+   * also the thumb's side and the row's accessible checked state, never colour alone.
+   */
+  toggle: { off: neutral[6], on: violet[9], thumb: '#FFFFFF', shadow: '#000000' },
+  /** SOL's token logo drawn in place (devnet has no fetched logo): Solana's gradient mark on its dark disc. */
+  solanaPlate: neutral[12],
 
   // Lines. `outline` identifies an input (3:1, WCAG 1.4.11); `separator` only divides.
   outline: '#8A8A8A',

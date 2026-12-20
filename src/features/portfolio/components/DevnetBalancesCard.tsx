@@ -1,10 +1,41 @@
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
+import { SolanaMark } from '@/assets/svg/brand/SolanaMark';
+import { LineIcon } from '@/assets/svg/line/LineIcon';
+import { UsdcMark } from '@/assets/svg/UsdcMark';
+import { Loader } from '@/components/feedback/Loader';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { formatAmountWithCommas, type Amount } from '@/domain/money/amount';
+import type { Amount } from '@/domain/money/amount';
+import { ASSET_LOGO_SIZE, AssetCard, AssetSkeleton, rowAmount } from '@/features/portfolio/components/AssetList';
 import { useDevnetBalances } from '@/features/portfolio/hooks/useDevnetBalances';
-import { layout, light, radii, spacing, typography } from '@/theme/tokens';
+import { showAppToast } from '@/storage/appToast';
+import { dp } from '@/theme/density';
+import { colors, interfaceType, layout, light, motion, radii, spacing } from '@/theme/tokens';
 
+const REFRESH_ICON = dp(18);
+const KEY = dp(36);
+const SLOT_IN = FadeIn.duration(motion.valueFadeMs);
+const SLOT_OUT = FadeOut.duration(motion.swapCheck.exitMs);
+const HIDDEN = '•••••';
+
+/** SOL's logo in the asset cards' slot: Solana's gradient mark centred on its dark disc. */
+function SolLogo() {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.solPlate}>
+      <SolanaMark width={ASSET_LOGO_SIZE * 0.5} />
+    </View>
+  );
+}
+
+/**
+ * The devnet wallet's test funds under the assets, set as the mainnet asset cards are: a section heading with
+ * a round refresh key (a loader while it reads), then one card per token with its logo, the amount as the lead
+ * figure, and where it is held. "Test funds" stands where a dollar value would, so nobody reads them as
+ * money (they are left out of the portfolio total). A failed read is a toast, once; the cards keep their last
+ * figures, and the key reads again.
+ */
 export function DevnetBalancesCard({ owner, hidden }: {
   readonly owner: string;
   readonly hidden: boolean;
@@ -12,77 +43,88 @@ export function DevnetBalancesCard({ owner, hidden }: {
   const { balances, status, refresh } = useDevnetBalances(owner);
   const loading = status === 'loading';
   const failed = status === 'error';
+  const toasted = useRef(false);
+  useEffect(() => {
+    if (!failed) {
+      toasted.current = false;
+      return;
+    }
+    if (toasted.current) return;
+    toasted.current = true;
+    showAppToast({ outcome: 'error', message: 'Couldn’t load devnet funds.' });
+  }, [failed]);
+  const row = (symbol: 'SOL' | 'USDC', amount: Amount | undefined) => {
+    const figure = amount === undefined ? null : rowAmount(amount.baseUnits, amount.decimals, symbol);
+    const shown = hidden ? HIDDEN : figure;
+    return (
+      <AssetCard
+        accessibilityLabel={`${symbol}, devnet wallet, ${hidden ? 'hidden' : figure ?? 'unavailable'}, test funds`}
+        amount="Test funds"
+        key={symbol}
+        logo={symbol === 'SOL' ? <SolLogo /> : <UsdcMark size={ASSET_LOGO_SIZE} />}
+        source="Devnet wallet"
+        symbol={symbol}
+        value={shown}
+      />
+    );
+  };
   return (
-    <View style={styles.card}>
-      <View style={styles.line}>
-        <Text accessibilityRole="header" style={styles.heading}>Devnet balances</Text>
+    <View style={styles.section}>
+      <View style={styles.head}>
+        <Text accessibilityRole="header" style={styles.heading}>Devnet</Text>
         <PressableScale
           accessibilityLabel={loading ? 'Refreshing devnet balances' : 'Refresh devnet balances'}
           accessibilityRole="button"
           accessibilityState={{ busy: loading, disabled: loading }}
           disabled={loading}
+          hitSlop={(layout.minTouchTarget - KEY) / 2}
           onPress={refresh}
-          style={styles.refresh}
+          pressedScale={0.92}
+          style={styles.key}
         >
-          <Text style={loading ? styles.note : styles.link}>
-            {loading ? 'Updating…' : failed ? 'Retry' : 'Refresh'}
-          </Text>
+          {loading ? (
+            <Animated.View entering={SLOT_IN} exiting={SLOT_OUT} key="loader">
+              <Loader color={light.link} />
+            </Animated.View>
+          ) : (
+            <Animated.View entering={SLOT_IN} exiting={SLOT_OUT} key="icon">
+              <LineIcon color={light.link} name="retry" size={REFRESH_ICON} />
+            </Animated.View>
+          )}
         </PressableScale>
       </View>
-      {failed ? (
-        <Text accessibilityLiveRegion="polite" style={styles.note}>Couldn’t load test funds.</Text>
+      {balances === null ? (
+        <View accessibilityLabel="Loading devnet balances" accessibilityRole="progressbar" style={styles.list}>
+          <AssetSkeleton />
+          <AssetSkeleton />
+        </View>
       ) : (
-        <>
-          <BalanceRow amount={balances?.sol} hidden={hidden} symbol="SOL" />
-          <BalanceRow amount={balances?.usdc} hidden={hidden} symbol="USDC" />
-          <Text style={styles.note}>Test funds don’t count toward your total.</Text>
-        </>
+        <Animated.View entering={SLOT_IN} style={styles.list}>
+          {row('SOL', balances.sol)}
+          {row('USDC', balances.usdc)}
+        </Animated.View>
       )}
     </View>
   );
 }
 
-function BalanceRow({ amount, hidden, symbol }: {
-  readonly amount: Amount | undefined;
-  readonly hidden: boolean;
-  readonly symbol: 'SOL' | 'USDC';
-}) {
-  const value = amount && !hidden ? formatAmountWithCommas(amount) : null;
-  return (
-    <View
-      accessible
-      accessibilityLabel={`Devnet ${symbol}, ${hidden ? 'hidden' : value ?? 'loading'}`}
-      style={styles.line}
-    >
-      <Text style={styles.symbol}>{symbol}</Text>
-      <Text style={styles.amount}>{hidden ? '•••••' : value ?? '—'}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  card: {
-    marginTop: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    paddingTop: spacing.xxs,
-    gap: spacing.xs,
-    borderRadius: radii.lg,
-    borderCurve: 'continuous',
+  // Its own section under the assets, on the same 8 gap as the asset cards.
+  section: { marginTop: spacing.lg, gap: spacing.xs },
+  head: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
+    paddingHorizontal: spacing.xxs, minHeight: KEY,
+  },
+  // The Portfolio sections' heading (Open orders), 16.9:1 on the page.
+  heading: { ...interfaceType.headline, color: colors.textPrimary },
+  // A round white key on the grey page, the refresh line icon in the link violet (6.6:1 on white).
+  key: {
+    width: KEY, height: KEY, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center',
     backgroundColor: light.sheet,
   },
-  line: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    columnGap: spacing.sm,
-    rowGap: spacing.xxs,
+  list: { gap: spacing.xs },
+  solPlate: {
+    width: ASSET_LOGO_SIZE, height: ASSET_LOGO_SIZE, borderRadius: ASSET_LOGO_SIZE / 2, flexShrink: 0,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: light.solanaPlate,
   },
-  heading: { ...typography.rowLabel, color: light.text },
-  refresh: { minHeight: layout.minTouchTarget, minWidth: layout.minTouchTarget, justifyContent: 'center' },
-  link: { ...typography.label, color: light.link },
-  symbol: { ...typography.assetTicker, color: light.text },
-  amount: { ...typography.assetValue, color: light.text, textAlign: 'right', marginLeft: 'auto' },
-  note: { ...typography.assetDetail, color: light.textSecondary },
 });

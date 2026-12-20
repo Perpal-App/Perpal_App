@@ -263,6 +263,16 @@ export const motion = {
    * control switches arriving under it: a short fade with `travel` points of slide from the side the thumb
    * went, so the content and the control read as one movement.
    */
+  /**
+   * The on/off switch, tuned like UIKit's: the thumb slides across on `slide` (a short soft settle, no
+   * visible bounce) while the track's colour crossfades on the same duration; held under a finger the thumb
+   * stretches to `stretch` of its width toward where it will go, released on `press`.
+   */
+  toggle: {
+    slide: { duration: 300, dampingRatio: 0.86 },
+    press: { duration: 180, dampingRatio: 1 },
+    stretch: 1.22,
+  },
   segment: {
     slide: { duration: 380, dampingRatio: 0.88 },
     press: { duration: 220, dampingRatio: 1 },
