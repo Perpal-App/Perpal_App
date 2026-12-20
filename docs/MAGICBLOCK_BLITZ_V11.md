@@ -27,47 +27,47 @@ Keep the same portrait crop for all 16 images. The width is set to 144 px.
 <table align="center">
   <tr>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Perps Arena lobby with match options" src="URL_01" /><br> -->
+      <img width="144" alt="Perps Arena lobby with match options" src="https://github.com/user-attachments/assets/a9d19446-370e-48da-9b2b-55a0b528789d" /><br> -->
       01 · Arena lobby
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Quick match pools by USDC stake" src="URL_02" /><br> -->
+       <img width="144" alt="Quick match pools by USDC stake" src="https://github.com/user-attachments/assets/76e0aade-65c3-45e6-aa35-15c161731e2b" /><br> -->
       02 · Quick match
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Private room with a custom stake" src="URL_03" /><br> -->
+    <img width="144" alt="Private room with a custom stake" src="https://github.com/user-attachments/assets/2a34d547-b674-4761-9714-e9e80ab4b7cd" /><br> -->
       03 · Create room
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Entering an eight-character room code" src="URL_04" /><br> -->
+      <img width="144" alt="Entering an eight-character room code" src="https://github.com/user-attachments/assets/b343690b-19f6-4b3e-bd87-8d53f6bfb1a2" /><br> -->
       04 · Join room
     </td>
   </tr>
   <tr>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Matched players and the prize pool" src="URL_05" /><br> -->
-      05 · Opponent found
+      <img width="144" alt="Matched players and the prize pool" src="https://github.com/user-attachments/assets/940c0be9-a9d5-4557-8f79-9dbbd6bd0ed3" /><br> -->
+      05 · Matched
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Confirming the agreed USDC stake" src="URL_06" /><br> -->
-      06 · Stake approval
+      <img width="144" alt="Confirming the agreed USDC stake" src="https://github.com/user-attachments/assets/c3bb91eb-0b9c-41c2-9aed-624babd17aa4" /><br> -->
+      06 · Trade Setup
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Choosing a virtual margin amount" src="URL_07" /><br> -->
+      <img width="144" alt="Choosing a virtual margin amount" src="https://github.com/user-attachments/assets/8a8f6004-0fff-4cd0-a001-c8ea354ecff6" /><br> -->
       07 · Margin
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Setting leverage for the BTC trade" src="URL_08" /><br> -->
+      <img width="144" alt="Setting leverage for the BTC trade" src="https://github.com/user-attachments/assets/2f1f4a2f-eb5f-4e2b-9057-0d6edf770e3d" /><br> -->
       08 · Leverage
     </td>
   </tr>
   <tr>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Choosing a direction in the five-second window" src="URL_09" /><br> -->
+      <img width="144" alt="Choosing a direction in the five-second window" src="https://github.com/user-attachments/assets/d8035619-2b8f-4ca5-842b-c00e196b3c82" /><br> -->
       09 · Long or Short
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Confirmed direction before the round starts" src="URL_10" /><br> -->
+       <img width="144" alt="Confirmed direction before the round starts" src="URL_10" /><br> -->
       10 · Locked pick
     </td>
     <td align="center" width="25%">
