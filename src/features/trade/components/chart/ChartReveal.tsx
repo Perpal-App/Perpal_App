@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { ChartLayer, LIVE_DOT, LiveDot, type ChartView } from '@/features/trade/components/chart/ChartLayer';
+import type { LineFeed } from './useLineScroll';
 import { viewX } from '@/features/trade/components/chart/chartZoom';
 import type { ChartInsets, ChartSeries } from '@/features/trade/components/chart/chartSeries';
 import { FitText } from '@/components/ui/FitText';
@@ -36,6 +37,7 @@ export const PILL_HEIGHT = 22;
  */
 export const RevealLayer = memo(function RevealLayer({
   dim,
+  feed,
   insets,
   leaving,
   onLeft,
@@ -45,6 +47,7 @@ export const RevealLayer = memo(function RevealLayer({
   view,
 }: {
   readonly dim: SharedValue<number>;
+  readonly feed?: LineFeed | undefined;
   readonly insets: ChartInsets;
   readonly leaving: boolean;
   readonly onLeft: (key: string) => void;
@@ -103,25 +106,41 @@ export const RevealLayer = memo(function RevealLayer({
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, layerStyle]}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.clip, clipStyle]}>
         <Animated.View renderToHardwareTextureAndroid={revealing} shouldRasterizeIOS={revealing} style={[StyleSheet.absoluteFill, drawingStyle]}>
-          <ChartLayer id={series.key} insets={insets} series={series} view={view} />
+          <ChartLayer feed={feed} id={series.key} insets={insets} series={series} view={view} />
         </Animated.View>
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, axesStyle]}>
         {series.levels.map((level) => (
-          <FitText
-            containerStyle={[styles.levelBox, { width: insets.right - spacing.xs, top: level.y - 8 }]}
-            key={level.label}
-            maxFontSizeMultiplier={textCap(1.15)}
-            minScale={0.8}
-            style={styles.level}
-          >
-            {level.label}
-          </FitText>
+          <Level key={level.label} label={level.label} liveY={feed?.liveY} width={insets.right - spacing.xs} y={level.y} />
         ))}
       </Animated.View>
     </Animated.View>
   );
 });
+
+/**
+ * One price label down the right edge. On a live seconds line (`liveY` given) it fades out while the live
+ * pill passes over it and back in once the pill has moved on, on the UI thread (opacity only), so the pill
+ * never sits on top of a half-covered label. Elsewhere it is static.
+ */
+function Level({ label, liveY, width, y }: {
+  readonly label: string;
+  readonly liveY: SharedValue<number> | undefined;
+  readonly width: number;
+  readonly y: number;
+}) {
+  const clear = useAnimatedStyle(() => {
+    if (liveY === undefined) return { opacity: 1 };
+    const gap = Math.abs(liveY.get() - y);
+    // Gone once the pill (22 tall) and the label (16) would touch, centre to centre; whole again 8 past that.
+    return { opacity: Math.min(1, Math.max(0, (gap - PILL_HEIGHT * 0.85) / (PILL_HEIGHT * 0.35))) };
+  });
+  return (
+    <Animated.View style={[styles.levelBox, { width, top: y - 8 }, clear]}>
+      <FitText maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.level}>{label}</FitText>
+    </Animated.View>
+  );
+}
 
 /**
  * The live end of the current range: the dashed price line, its pill, and the breathing dot.
@@ -130,7 +149,9 @@ export const RevealLayer = memo(function RevealLayer({
  */
 export function LiveEnd({
   dim,
+  showDot = true,
   insets,
+  instant = false,
   liveX,
   liveY,
   reduceMotion,
@@ -141,6 +162,8 @@ export function LiveEnd({
   readonly dim: SharedValue<number>;
   readonly insets: ChartInsets;
   readonly liveX: SharedValue<number>;
+  readonly instant?: boolean;
+  readonly showDot?: boolean;
   readonly liveY: SharedValue<number>;
   readonly reduceMotion: boolean;
   readonly scrubbing: SharedValue<number>;
@@ -148,9 +171,9 @@ export function LiveEnd({
   readonly view: ChartView;
 }) {
   const { plotLeft, plotRight } = series;
-  const shown = useSharedValue(reduceMotion ? 1 : 0);
+  const shown = useSharedValue(reduceMotion || instant ? 1 : 0);
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || instant) return;
     shown.set(withDelay(chart.revealDelayMs + chart.revealMs * 0.7, withTiming(1, FADE_IN)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -179,9 +202,11 @@ export function LiveEnd({
           <Text maxFontSizeMultiplier={textCap(1.15)} numberOfLines={1} style={styles.pillText}>{series.lastLabel}</Text>
         </View>
       </Animated.View>
-      <Animated.View pointerEvents="none" style={[styles.liveAnchor, dotStyle]}>
-        <LiveDot color={tone} reduceMotion={reduceMotion} />
-      </Animated.View>
+      {showDot && (
+        <Animated.View pointerEvents="none" style={[styles.liveAnchor, dotStyle]}>
+          <LiveDot color={tone} reduceMotion={reduceMotion} />
+        </Animated.View>
+      )}
     </>
   );
 }

@@ -35,6 +35,7 @@ const PENDING = /submitted|confirming|pending|reconciling|crediting|settling|syn
 
 export type ActivityState = {
   readonly failed: boolean;
+  readonly status: string;
   readonly pending: boolean;
   /** One plain line for what happened: "Sent", "Sending", "Send failed", "Deposited". */
   readonly title: string;
@@ -47,7 +48,8 @@ export type ActivityState = {
 export function activityState(item: ActivityItem): ActivityState {
   const failed = item.outcome === 'error';
   const pending = !failed && PENDING.test(item.title);
-  return { failed, pending, title: plainTitle(item, failed, pending) };
+  const status = failed ? 'Failed' : pending ? 'Pending' : 'Confirmed';
+  return { failed, pending, status, title: plainTitle(item, failed, pending) };
 }
 
 function plainTitle(item: ActivityItem, failed: boolean, pending: boolean): string {

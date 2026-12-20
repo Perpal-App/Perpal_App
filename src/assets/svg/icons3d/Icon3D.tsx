@@ -4,6 +4,7 @@ import { XTile3D } from '@/assets/svg/icons3d/XTile3D';
 import { NoMoney3D } from '@/assets/svg/icons3d/NoMoney3D';
 import { ACCOUNT_ICONS } from '@/assets/svg/icons3d/accountIcons3d';
 import { CHECK_ICONS } from '@/assets/svg/icons3d/checkIcons3d';
+import { ARENA_ICONS } from '@/assets/svg/icons3d/arenaIcons3d';
 import { light } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
@@ -413,7 +414,7 @@ const ICONS = {
   },
 } satisfies Record<string, Spec>;
 /** The whole set: these, and the app's accounts (`accountIcons3d`), kept in their own file. */
-const ALL = { ...ICONS, ...ACCOUNT_ICONS, ...CHECK_ICONS };
+const ALL = { ...ICONS, ...ACCOUNT_ICONS, ...CHECK_ICONS, ...ARENA_ICONS };
 export type Icon3DName = keyof typeof ALL | 'x' | 'noMoney';
 
 /**

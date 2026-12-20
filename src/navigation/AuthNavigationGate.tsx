@@ -13,34 +13,32 @@ import {
 import { useAppAuth } from '@/integrations/mwa/useAppAuth';
 import { AuthHandoffProvider } from '@/navigation/authHandoff';
 import { LaunchTransition } from '@/navigation/LaunchTransition';
-import { resolveRootRouteMode } from '@/navigation/rootRouteMode';
+import { resolveRootRouteMode, resolveStartupSession, type ResolvedSession } from '@/navigation/rootRouteMode';
 import { globalScreenOptions, renderStackScreen } from '@/navigation/screenOptions';
 import { colors, layout, spacing, typography } from '@/theme/tokens';
 import { dp } from '@/theme/density';
 
-type ResolvedSession = 'authenticated' | 'unauthenticated';
+// A stalled SDK must offer recovery without guessing whether the user signed out.
+const RESTORE_TIMEOUT_MS = 15_000;
 
 /**
  * Owns the route tree for both authenticated and unauthenticated sessions.
  *
- * Wallet sign-in can open as soon as the native wallet grant finishes restoring.
- * The last resolved session is kept
- * while readiness is transient (for example during an OAuth browser handoff).
+ * Keep the launch screen until the native wallet restores or both providers resolve.
+ * Keep the last resolved session during a transient OAuth or native wallet handoff.
  *
  * The protected groups drop the old routes from history while the same native
  * stack transitions to the first allowed route. The tabs open at Home.
  */
 export function AuthNavigationGate() {
-  const { canOpenWalletSignIn, initializationError, isAuthenticated, isReady, walletConnected, walletConnecting } = useAppAuth();
+  const auth = useAppAuth();
+  const { initializationError, walletConnected, walletConnecting } = auth;
   const { attempt, retry } = usePrivyInitRetry();
-  const currentSession: ResolvedSession | null = isAuthenticated
-    ? 'authenticated'
-    : canOpenWalletSignIn || (isReady && initializationError === null)
-      ? 'unauthenticated'
-      : null;
+  const retryDelay = PRIVY_INIT_RETRY_DELAYS_MS[attempt];
+  const currentSession = resolveStartupSession(auth, retryDelay === undefined);
   const [lastResolvedSession, setLastResolvedSession] =
     useState<ResolvedSession | null>(currentSession);
-  const signedOutAfterRestore = isReady && initializationError === null && !isAuthenticated && !walletConnecting;
+  const signedOutAfterRestore = currentSession === 'unauthenticated' && initializationError === null;
   const [sawRestoredSignOut, setSawRestoredSignOut] = useState(signedOutAfterRestore);
   useEffect(() => { if (signedOutAfterRestore) setSawRestoredSignOut(true); }, [signedOutAfterRestore]);
   const isEnteringAuthenticatedSession = currentSession === 'authenticated' &&
@@ -61,10 +59,16 @@ export function AuthNavigationGate() {
   const reduceMotion = useReducedMotion();
   const confirmEntry = useCallback(() => setPendingEntry(false), []);
   const session = currentSession ?? lastResolvedSession;
+  const restoring = session === null && initializationError === null;
+  const [restoreTimedOut, setRestoreTimedOut] = useState(false);
+  useEffect(() => {
+    if (!restoring) return;
+    const timeout = setTimeout(() => setRestoreTimedOut(true), RESTORE_TIMEOUT_MS);
+    return () => clearTimeout(timeout);
+  }, [restoring]);
   // Retrying Privy remounts its children. Let the native wallet finish before a retry.
   const startupError = session === null ? initializationError : null;
   const socialInitError = !walletConnecting && session !== 'authenticated' ? initializationError : null;
-  const retryDelay = PRIVY_INIT_RETRY_DELAYS_MS[attempt];
   useEffect(() => {
     if (socialInitError === null) return undefined;
     logPrivyInitFailure(socialInitError, attempt);
@@ -86,7 +90,7 @@ export function AuthNavigationGate() {
     isAuthenticated: session === 'authenticated',
     isAwaitingEntry,
   });
-  const destination = startupError !== null && retryDelay === undefined
+  const destination = (restoring && restoreTimedOut) || (startupError !== null && retryDelay === undefined)
     ? 'error'
     : session === null ? 'pending' : routeMode;
   const showApp = destination === 'app';
@@ -123,6 +127,7 @@ export function AuthNavigationGate() {
                 <Stack.Screen name="search" />
                 <Stack.Screen name="token/[mint]" />
                 <Stack.Screen name="news/index" />
+                <Stack.Screen name="perps-arena" />
               </Stack.Protected>
             </Stack>
           </View>

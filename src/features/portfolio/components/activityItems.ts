@@ -8,7 +8,9 @@ import type {
   PhoenixTradeActivity,
 } from '@/integrations/perps/phoenix/phoenixActivity';
 import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
-import { isTradingAccountTransfer, walletItem } from '@/features/portfolio/components/activityWalletItems';
+import { arenaRows, isArenaNotification, type ArenaHistory } from './activityArenaItems';
+import { hashFact, isTradingAccountTransfer, walletItem, withTransaction } from '@/features/portfolio/components/activityWalletItems';
+import { validTransactionHash, type TransactionNetwork } from '@/integrations/solana/transactionExplorer';
 import type { SolanaWalletActivity } from '@/integrations/solana/solanaWalletActivity';
 import { isPerpsPlumbing, NOTIFICATION_PENDING_LIMIT_MS, type InAppNotification } from '@/storage/inAppNotifications';
 import { friendlyNotificationMessage } from '@/storage/notificationText';
@@ -20,7 +22,7 @@ import { privateIdentifier } from '@/storage/privateIdentifier';
  * Provider trades, wallet swaps/transfers, and directional fund movements remain distinct so the
  * filter never claims an on-chain send is a deposit or a swap is a trade fill.
  */
-export type ActivityKind = 'funding' | 'swap' | 'trade' | 'transfer' | 'withdrawal';
+export type ActivityKind = 'arena' | 'funding' | 'swap' | 'trade' | 'transfer' | 'withdrawal';
 
 export type ActivityItem = {
   readonly createdAtMs: number;
@@ -39,6 +41,7 @@ export type ActivityItem = {
   readonly facts: readonly ActivityFact[];
   readonly id: string;
   readonly kind: ActivityKind;
+  readonly arenaResult?: 'win' | 'loss' | 'refund';
   readonly outcome: 'error' | 'info' | 'success';
   readonly title: string;
   readonly value: string | null;
@@ -51,6 +54,7 @@ export type ActivityFact = {
   readonly value: string;
   /** The full value behind a shortened one (an address, a transaction hash): tapping copies it. */
   readonly copy?: string;
+  readonly network?: TransactionNetwork;
 };
 
 /**
@@ -87,6 +91,7 @@ export function mergeActivity(
   local: readonly InAppNotification[],
   walletActivity: readonly SolanaWalletActivity[] = [],
   coverage: ActivityCoverage | null = null,
+  arena: ArenaHistory = [],
 ): readonly ActivityItem[] {
   const authoritative = authoritativeCorrelationKeys(remote);
   const oldestWalletMs = walletActivity.reduce(
@@ -104,7 +109,8 @@ export function mergeActivity(
   };
   // The trading account's plumbing (USDC into it for a trade, the automatic return, balance and funding
   // updates) is left out everywhere: the trade it serves is the event. Its chain keys still dedupe below.
-  const portfolioLocal = local.filter((item) => item.kind !== 'price-alert' && isPortfolioActivity(item) && !isPerpsPlumbing(item));
+  const portfolioLocal = local.filter((item) => item.kind !== 'price-alert' && !isArenaNotification(item) &&
+    isPortfolioActivity(item) && !isPerpsPlumbing(item));
   // Only the wallet rows that are shown stand in for a local event. A trade's transaction that also moved
   // collateral into the trading account is a hidden wallet row, so it must not hide the trade's own note.
   // A perps transaction on the main wallet is a trade, never a send: it shows as one only when nothing
@@ -136,6 +142,7 @@ export function mergeActivity(
       .filter((item) => shouldShowBalanceEvent(item, detailedTradeTimes))
       .map(balanceItem) ?? []),
     ...shownWallet.map(walletItem),
+    ...arenaRows(arena),
     ...portfolioLocal
       .filter((item) => !item.correlationKeys.some((key) => (
         authoritative.has(key) || walletKeys.has(key)
@@ -145,7 +152,7 @@ export function mergeActivity(
       // reader. Held back until the read has finished or reached it.
       .filter((item) => !(isChainBacked(item) && IN_FLIGHT.has(item.status) && coverage !== null &&
         !coverage.walletReady && !walletReaches(item.createdAtMs)))
-      .map((item) => localItem(item, didNotLand(item))),
+      .map((item) => withTransaction(localItem(item, didNotLand(item)), item.correlationKeys, walletActivity)),
   ];
 
   return items.sort(
@@ -192,7 +199,7 @@ export function fallbackTradeHistory(
     !item.correlationKeys.some((key) => authoritative.has(key)));
   const known = new Set(recorded.flatMap((item) => item.correlationKeys));
   return [
-    ...recorded.map((item) => localTradeItem(item, false)),
+    ...recorded.map((item) => withTransaction(localTradeItem(item, false), item.correlationKeys, wallet)),
     ...wallet.filter((item) => item.action.type === 'perps' && item.action.marketOrder === true &&
       !authoritative.has(item.correlationKey) && !known.has(item.correlationKey))
       .map((item) => ({ ...walletItem(item), title: 'Perps order confirmed', value: null })),
@@ -271,6 +278,7 @@ export function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
       { label: opening ? 'Entry price' : 'Exit price', value: usd(trade.price) },
       ...(opening ? [] : [{ label: 'PnL', value: signedUsd(trade.pnl) }]),
       { label: 'Fee', value: usd(trade.fee) },
+      ...(trade.signature && validTransactionHash(trade.signature) ? [hashFact(trade.signature)] : []),
     ],
     id: `trade:${trade.historyId}`,
     kind: 'trade',

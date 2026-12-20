@@ -14,6 +14,8 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat", "enable_
 
 [env.mainnet.vars]
 SOLANA_CLUSTER = "mainnet"
+# Arena is isolated from the trading cluster. Both profiles run paper games only.
+PERPS_ARENA_NETWORK = "devnet"
 PERPS_PROVIDERS = "phoenix"
 CORS_ALLOWED_ORIGINS = ""
 PYTH_HERMES_ORIGIN = "https://hermes.pyth.network"
@@ -43,6 +45,10 @@ class_name = "GatewayRequestState"
 name = "PRICE_ALERTS"
 class_name = "PriceAlertsState"
 
+[[env.mainnet.durable_objects.bindings]]
+name = "PERPS_ARENA"
+class_name = "PerpsArenaState"
+
 [[env.mainnet.migrations]]
 tag = "request-state-v1"
 new_sqlite_classes = ["GatewayRequestState"]
@@ -50,6 +56,10 @@ new_sqlite_classes = ["GatewayRequestState"]
 [[env.mainnet.migrations]]
 tag = "price-alerts-v1"
 new_sqlite_classes = ["PriceAlertsState"]
+
+[[env.mainnet.migrations]]
+tag = "perps-arena-v1"
+new_sqlite_classes = ["PerpsArenaState"]
 
 [env.mainnet.triggers]
 crons = ["* * * * *"]

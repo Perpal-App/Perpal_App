@@ -7,6 +7,7 @@ import { activityState } from '@/features/portfolio/components/activityTone';
 
 /** The words a reader uses for each kind, beyond its title: "send" finds "Sent", "deposit" a receive. */
 const KIND_WORDS: Readonly<Record<ActivityKind, string>> = {
+  arena: 'arena perps match game games duel pvp bet stake',
   trade: 'trade trades order long short',
   funding: 'deposit deposits deposited receive received',
   withdrawal: 'send sent withdraw withdrawal withdrew',
@@ -46,7 +47,8 @@ function buildSearchText(item: ActivityItem): string {
     state.title,
     item.title,
     KIND_WORDS[item.kind],
-    state.failed ? 'failed' : state.pending ? 'pending' : 'confirmed',
+    state.status,
+    item.arenaResult === 'win' ? 'won winnings payout' : item.arenaResult === 'loss' ? 'lost' : '',
     item.value ?? '',
     item.detail ?? '',
     ...item.facts.flatMap((fact) => [fact.value, fact.copy ?? '']),

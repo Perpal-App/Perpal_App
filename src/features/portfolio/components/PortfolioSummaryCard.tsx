@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { EyeIcon } from '@/assets/svg/EyeIcon';
@@ -39,20 +39,23 @@ const PENDING_WIDTH = dp(168);
  */
 export function PortfolioSummaryCard({
   balances,
+  hidden,
   legacyPortfolio,
+  onToggleHidden,
   onTransfer,
   portfolio,
   transferPending,
 }: {
   readonly balances: WalletBalances | null;
+  readonly hidden: boolean;
   readonly legacyPortfolio: PhoenixPortfolioSnapshot | null | undefined;
+  readonly onToggleHidden: () => void;
   /** Given where the Transfer button is, so its review grows out of it. */
   readonly onTransfer: (origin?: DialogOrigin) => void;
   readonly portfolio: PhoenixPortfolioSnapshot | null;
   readonly transferPending: boolean;
 }) {
   const router = useRouter();
-  const [hidden, setHidden] = useState(false);
   const transferButton = useRef<View>(null);
   const reduceMotion = useReducedMotion();
   const amount = totalFunds(balances, portfolio, legacyPortfolio);
@@ -90,7 +93,7 @@ export function PortfolioSummaryCard({
           accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}
           accessibilityRole="button"
           hitSlop={KEY_HIT_SLOP}
-          onPress={() => setHidden((value) => !value)}
+          onPress={onToggleHidden}
           pressedScale={0.92}
           style={styles.key}
         >

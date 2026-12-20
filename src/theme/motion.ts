@@ -263,6 +263,16 @@ export const motion = {
    * control switches arriving under it: a short fade with `travel` points of slide from the side the thumb
    * went, so the content and the control read as one movement.
    */
+  /**
+   * The on/off switch, tuned like UIKit's: the thumb slides across on `slide` (a short soft settle, no
+   * visible bounce) while the track's colour crossfades on the same duration; held under a finger the thumb
+   * stretches to `stretch` of its width toward where it will go, released on `press`.
+   */
+  toggle: {
+    slide: { duration: 300, dampingRatio: 0.86 },
+    press: { duration: 180, dampingRatio: 1 },
+    stretch: 1.22,
+  },
   segment: {
     slide: { duration: 380, dampingRatio: 0.88 },
     press: { duration: 220, dampingRatio: 1 },
@@ -610,4 +620,65 @@ export const motion = {
    * rises in from below over `inMs` (exit quicker than entrance).
    */
   hint: { holdMs: 2600, outMs: 160, inMs: 260, travel: 10 },
+  /**
+   * Perps Arena's lobby: a waiting player's face pops into a pool's stack on `avatarIn` and leaves in
+   * `avatarOutMs`, so the stack grows and shrinks with the real count. Transform and opacity on the UI thread.
+   */
+  arena: {
+    /** A cover's players slide in from their sides on a landing spring; the VS badge pops after them. */
+    artIn: { duration: 340, dampingRatio: 0.7, badgeDelayMs: 120 },
+    /** The seat still being filled breathes once every `searchPulseMs`, only while the screen is in front. */
+    searchPulseMs: 1400,
+    /**
+     * The full-screen stage: its rays turn once every `raysTurnMs` (linear, slow enough to read as light, not
+     * a spinner), and while an opponent is looked for two rings ripple out of the empty seat every `radarMs`.
+     * Loops run only while the screen is in front; under reduce motion the stage is still.
+     */
+    raysTurnMs: 24_000,
+    radarMs: 1800,
+    /** One twinkle of the stage's stars (bright, faint, bright), each star on its own phase of it. */
+    twinkleMs: 2_600,
+    /** The banners' floating objects: one slow drift-and-sway loop, as the sign-in scene's objects float. */
+    floatMs: 7_000,
+    avatarIn: { duration: 320, dampingRatio: 0.65 },
+    avatarOutMs: 160,
+    /**
+     * The chart's live PnL badge: on each change of mood the new emoji springs in over the old one fading
+     * out, and the badge bumps once (`bumpMs` up, then back); while the mood holds, the emoji keeps one small
+     * loop in character (a bounce up, a rock, a shiver, a droop) every `loopMs`, only while the screen is in front.
+     */
+    mood: { popIn: { duration: 300, dampingRatio: 0.55 }, outMs: 140, bumpMs: 140, loopMs: 1_100 },
+    /**
+     * A big emoji over the chart when your mood changes: it pops in over the first 20% of `ms` (overshooting
+     * to 1.2, then settling), holds while it rises, and fades over the last 18% (about 200 ms). At most one
+     * every `gapMs`, so a PnL hovering on a band's edge cannot flicker faces.
+     */
+    moodBurst: { ms: 1_100, gapMs: 2_000 },
+    /**
+     * The PnL keys' live reactions: the leader's laughing face and the trailing side's crying face spring in
+     * when the lead changes hands, then keep their loops while the screen is in front: a quick laughing
+     * bounce every `laughMs`, a slow sobbing shake every `cryMs`.
+     */
+    reaction: { popIn: { duration: 320, dampingRatio: 0.55 }, outMs: 140, laughMs: 520, cryMs: 900 },
+    /**
+     * A win on the result's stage. Your face grows to `liftScale` (a loss settles to `lostScale`) on a
+     * landing spring, the crown drops onto it after `crownDelayMs` and bobs on `bobMs` while the screen is in
+     * front, coins and sparks burst out of it once over `burstMs`, and confetti falls across the stage once:
+     * each piece over `confettiMs`, the pieces let go across `confettiStaggerMs`. The payout key pops once after
+     * `payoutDelayMs`. Under reduce motion: the end state, no confetti.
+     */
+    win: {
+      lift: { duration: 340, dampingRatio: 0.6 },
+      liftScale: 1.12,
+      lostScale: 0.9,
+      crownIn: { duration: 340, dampingRatio: 0.5 },
+      crownDelayMs: 240,
+      burstMs: 1_100,
+      confettiMs: 2_400,
+      confettiStaggerMs: 900,
+      bobMs: 2_400,
+      payoutDelayMs: 520,
+      payoutPulseMs: 160,
+    },
+  },
 } as const;

@@ -2,10 +2,9 @@ import type { Icon3DName } from '@/assets/svg/icons3d/Icon3D';
 import { countdownText } from '@/features/home/components/eventsMath';
 import type { MarketBriefing } from '@/integrations/market-data/marketBriefing';
 
-/** What a banner opens: a lesson that is not out yet, the events timeline, or the news. */
-export type BannerAction = 'soon' | 'events' | 'news';
+export type BannerAction = 'soon' | 'events' | 'news' | 'perps-arena';
 
-/** One banner on Home: an upcoming lesson, the next release, or a token the news is about. */
+/** One card in Home's Highlights carousel. */
 export type HomeBanner = {
   readonly id: string;
   readonly tone: 'violet' | 'blue' | 'peach';
@@ -26,10 +25,20 @@ export type HomeBanner = {
 };
 
 /**
- * Home's banners: the upcoming lessons, in order. Placeholders until the lesson store exists; they say
+ * The Arena and upcoming lessons, in order. Lessons are placeholders until the lesson store exists. They say
  * `Soon`, and tapping one says so. Replace them from that store when it lands.
  */
 export const HOME_BANNERS: readonly HomeBanner[] = [
+  {
+    id: 'perps-arena',
+    tone: 'blue',
+    icon: 'crown',
+    chip: '1v1',
+    status: '30s',
+    action: 'perps-arena',
+    title: 'Perps Arena',
+    body: 'Trade with $1,000 in paper funds.',
+  },
   {
     id: 'lesson-perps',
     tone: 'violet',

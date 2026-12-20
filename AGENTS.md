@@ -10,6 +10,7 @@
 
 ## Request scope (read before every change)
 
+- Default to Markdown for documentation and keep Mermaid diagrams inline. Do not create HTML files, browser previews, or extra export formats unless the user explicitly requests them. This applies to local and ignored files too, even when a skill calls for additional output.
 - Apply a request to exactly what it names. "Hide the minor perps transactions" hides those transactions only; it never removes other transactions, features, filters, data sources, or screens the request did not name. Never widen a removal or a simplification beyond its stated subject.
 - Removing or hiding a feature, a data source, or a list's content is a hard-to-reverse product change. When the boundary is not explicit (which items count as "minor", "extra", or "noise"), ask before removing anything, and name the exact items that will go.
 - Reference images are inspiration, not specifications. Take their principle (hierarchy, spacing, typography, motion) and express it in Perpal's own light, solid, gamified theme. Do not copy a reference's palette, dark theme, decoration, or chart patterns unless the user explicitly asks for that.

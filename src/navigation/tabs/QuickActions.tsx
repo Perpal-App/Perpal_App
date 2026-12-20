@@ -6,7 +6,7 @@ import {
   useImperativeHandle,
   useState,
 } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   Extrapolation,
@@ -19,9 +19,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { OBJECT3D_OPTICAL_LIFT } from '@/assets/svg/icons3d/Object3D';
 import { ACTION_LIP, ACTION_SIZE } from '@/navigation/tabs/tabBarGeometry';
 import { layout, light, motion, radii, spacing, typography } from '@/theme/tokens';
-import { dp } from '@/theme/density';
+import { FitText } from '@/components/ui/FitText';
+import { dp, textCap } from '@/theme/density';
 
 const { tabBar } = motion;
 const { menu } = tabBar;
@@ -40,10 +42,12 @@ const ORIGIN_X = -ACTION_SIZE / 2;
 const ORIGIN_Y = CARD_GAP + ACTION_SIZE / 2;
 const PRESS_IN = { duration: 60, easing: Easing.out(Easing.quad) } as const;
 const ICON = dp(40);
+/** Wide enough for the longest label (`Perps Arena`) on one line beside its icon at the default text size. */
+const CARD_MIN_WIDTH = dp(256);
 const PLUS_BAR = dp(4);
 const PLUS_LENGTH = dp(24);
 
-export type QuickAction = 'receive' | 'swap' | 'withdraw' | 'price-alerts';
+export type QuickAction = 'receive' | 'swap' | 'withdraw' | 'price-alerts' | 'perps-arena';
 export type QuickActionsHandle = { close: () => void };
 
 // 3D objects with no container (perpal-icons): the slot is the icon's own size.
@@ -52,6 +56,7 @@ const ACTIONS: readonly { id: QuickAction; label: string; icon: Icon3DName }[] =
   { id: 'swap', label: 'Swap', icon: 'swap' },
   { id: 'withdraw', label: 'Withdraw', icon: 'withdraw' },
   { id: 'price-alerts', label: 'Price alerts', icon: 'bell' },
+  { id: 'perps-arena', label: 'Perps Arena', icon: 'trophy' },
 ];
 
 /**
@@ -207,7 +212,7 @@ export const QuickActions = memo(
             importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
             onLayout={measureCard}
             pointerEvents={open ? 'auto' : 'none'}
-            style={[styles.card, { minWidth: Math.min(220, maxWidth), maxWidth }]}
+            style={[styles.card, { minWidth: Math.min(CARD_MIN_WIDTH, maxWidth), maxWidth }]}
           >
             <Animated.View pointerEvents="none" style={[styles.shape, shapeStyle]} />
             <Animated.View
@@ -270,10 +275,13 @@ const ActionRow = memo(function ActionRow({
       onPress={() => onChoose(action)}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.rowIcon}>
         <Icon3D name={icon} size={ICON} />
       </View>
-      <Text style={styles.rowLabel}>{label}</Text>
+      {/* One line always: shrinks a little at large text sizes before it would ever wrap. */}
+      <FitText containerStyle={styles.rowLabelBox} maxFontSizeMultiplier={textCap(1.15)} minScale={0.8} style={styles.rowLabel}>
+        {label}
+      </FitText>
     </Pressable>
   );
 });
@@ -318,7 +326,12 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
   },
   rowPressed: { backgroundColor: light.tabPressedFill },
-  rowLabel: { ...typography.menuAction, color: light.text, flexShrink: 1 },
+  // Centred on the row: FitText's box stretches by default, which would pin the line to the row's top.
+  rowLabelBox: { flex: 1, minWidth: 0, alignSelf: 'center' },
+  // Lifted by the 3D objects' optical offset (their side and shadow add weight below), so the object and
+  // its word share one centre line.
+  rowIcon: { transform: [{ translateY: -ICON * OBJECT3D_OPTICAL_LIFT }] },
+  rowLabel: { ...typography.menuAction, color: light.text },
   action: { width: ACTION_SIZE, height: ACTION_SIZE + ACTION_LIP },
   actionLip: {
     position: 'absolute',

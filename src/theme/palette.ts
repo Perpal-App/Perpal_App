@@ -104,6 +104,14 @@ export const light = {
   textPlaceholder: neutral[10],
   textOnSolid: '#FFFFFF',
   link: violet[11],
+  /**
+   * The on/off switch, set as iOS sets it: a pale grey track when off (neutral 6), the brand violet when on
+   * (5.30:1 on white), and a white thumb carrying a soft shadow, so the knob reads on either track. State is
+   * also the thumb's side and the row's accessible checked state, never colour alone.
+   */
+  toggle: { off: neutral[6], on: violet[9], thumb: '#FFFFFF', shadow: '#000000' },
+  /** SOL's token logo drawn in place (devnet has no fetched logo): Solana's gradient mark on its dark disc. */
+  solanaPlate: neutral[12],
 
   // Lines. `outline` identifies an input (3:1, WCAG 1.4.11); `separator` only divides.
   outline: '#8A8A8A',
@@ -497,4 +505,50 @@ export const light = {
   scrim: neutral[12],
   scrimOpacity: 0.36,
   warning: '#A06604',
+  /**
+   * Perps Arena's full-screen stage, a game's lit arena in the brand violet: a radial light from violet9 at
+   * the face-off through violet10 to violet12 at the edges (one scale, so no grey band), turning white rays
+   * that fade to zero, and gold sparks. On it: white figures and faces (white on violet10 6.62:1), the VS
+   * badge gold (`object3dGold.base`) on its deep gold lip with neutral 12 lettering (9.3:1), the empty seat
+   * ringed in gold, level bars gold when filled and violet7 when not, and white tags in violet11 (6.62:1).
+   */
+  arenaStage: {
+    centre: violet[9],
+    mid: violet[10],
+    edge: violet[12],
+    ray: '#FFFFFF',
+    spark: '#FFB21F',
+    gold: '#FFB21F',
+    goldLip: '#D98200',
+    goldInk: neutral[12],
+    /** The VS badge's silver: neutral 9's graphite grey (white on it 4.0:1, its lettering is large bold), on a neutral 11 lip. */
+    silver: neutral[9],
+    silverLip: neutral[11],
+    barOff: violet[7],
+    tagInk: violet[11],
+    /**
+     * The private room's doorway: the room's deep violet inside its gold frame (violet12, the stage's own
+     * darkest step, so no new hue). A pale fill read as a flat blob on the stage; the dark opening lets the
+     * gold frame (on violet12 7.4:1, on violet10 3.7:1) and the faces' white rings carry the door.
+     */
+    doorInside: violet[12],
+    /** The room code's slots on their white key at the door's foot: violet12 on white 13.5:1. */
+    codeKey: violet[12],
+    /**
+     * The result's big word on the stage, set as game lettering: a solid face in a thick rounded edge and a
+     * dropped lip, both in violet12 (the stage's darkest step). The face takes the screen's one hue for the
+     * outcome, the base step of the same 3D objects as the payout key and the PnL inks: Win in the 3D green
+     * (5.1:1 on the edge), Lose in the 3D red (3.3:1; the word is 56 bold, which needs 3:1), Draw and Void
+     * in white (14.6:1).
+     */
+    shoutEdge: violet[12],
+    shoutWin: '#18B25A',
+    shoutLose: '#E5383B',
+    shoutEven: '#FFFFFF',
+    /**
+     * A win's confetti: the stage's own celebration colours only (the 3D gold, green and sky bases, and
+     * white), so it reads as the same party as the crown, the coins and the word. No red, which means loss.
+     */
+    confetti: ['#FFB21F', '#18B25A', '#33A3F0', '#FFFFFF'],
+  },
 } as const;

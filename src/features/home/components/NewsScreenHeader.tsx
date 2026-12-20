@@ -13,9 +13,11 @@ const BACK = layout.minTouchTarget;
  * card heading beside it, on one centre line. Back goes back, or to `fallback` when there is nothing to
  * go back to.
  */
-export function NewsScreenHeader({ title, fallback }: {
+export function NewsScreenHeader({ title, fallback, onBack }: {
   readonly title: string;
   readonly fallback: '/home' | '/news';
+  /** Replaces leaving the screen, for a screen with its own step to step back from first. */
+  readonly onBack?: (() => void) | undefined;
 }) {
   const router = useRouter();
   return (
@@ -24,7 +26,8 @@ export function NewsScreenHeader({ title, fallback }: {
         accessibilityLabel="Back"
         accessibilityRole="button"
         onPress={() => {
-          if (router.canGoBack()) router.back();
+          if (onBack) onBack();
+          else if (router.canGoBack()) router.back();
           else router.replace(fallback);
         }}
         pressedScale={0.92}

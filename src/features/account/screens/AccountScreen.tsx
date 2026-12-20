@@ -16,10 +16,12 @@ import { useManagePhoenixOneTap } from '@/features/trade/hooks/useManagePhoenixO
 import { TradingWalletRecoveryDialog } from '@/features/account/components/TradingWalletDialogs';
 import { EditNameDialog } from '@/features/account/components/EditNameDialog';
 import type { DialogOrigin } from '@/components/ui/ConfirmDialog';
+import { setDevnetBalancesVisible, useDevnetBalancesVisible } from '@/storage/devnetBalanceVisibility';
 import { saveProfileName } from '@/storage/profileName';
 import {
   SettingsGroup,
   SettingsRow,
+  SettingsToggleRow,
 } from '@/features/account/components/SettingsList';
 import { FALLBACK_PROFILE_NAME, useAppAuth, useAppProfileJoinedAt, useAppProfileName } from '@/integrations/mwa/useAppAuth';
 import { useWalletProvisioning } from '@/integrations/privy/useWalletProvisioning';
@@ -39,6 +41,7 @@ export function AccountScreen() {
   const name = useAppProfileName(auth);
   const joinedAtMs = useAppProfileJoinedAt(auth);
   const wallet = useWalletProvisioning();
+  const showDevnet = useDevnetBalancesVisible(wallet.address);
   const session = useTradingSession();
   const manageOneTap = useManagePhoenixOneTap(session);
   const trades = usePhoenixPositionCount();
@@ -159,6 +162,17 @@ export function AccountScreen() {
 
         <RiseInView animateLayout delay={motion.rise.stagger * 2} style={gutter}>
           <SettingsGroup title="Account">
+            <SettingsToggleRow
+              hint="Shows your test SOL and USDC in Portfolio. Trading and transfers stay on mainnet."
+              icon="pie"
+              label="Devnet balances"
+              onChange={wallet.address === null ? null : (visible) => {
+                if (wallet.address && !setDevnetBalancesVisible(wallet.address, visible)) {
+                  showAppToast({ outcome: 'error', message: 'Couldn’t save preference' });
+                }
+              }}
+              value={showDevnet}
+            />
             {session.phoenixOneTap?.canRevoke ? (
               <SettingsRow
                 accessibilityHint="Removes this device’s Phoenix authority and returns unused SOL"

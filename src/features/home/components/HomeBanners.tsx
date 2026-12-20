@@ -8,6 +8,7 @@ import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { HOME_BANNERS, liveBanners, type HomeBanner } from '@/features/home/components/bannerContent';
 import { LoopCarousel } from '@/features/home/components/LoopCarousel';
+import { PERPS_ARENA_ROUTE, useArenaActivity } from '@/features/perps-arena/public';
 import { showAppToast } from '@/storage/appToast';
 import type { MarketBriefing } from '@/integrations/market-data/marketBriefing';
 import { light, radii, spacing, typography } from '@/theme/tokens';
@@ -30,7 +31,7 @@ const ICON = dp(64);
 const ASPECT = 2.2;
 
 /**
- * Home's banners, on the shared looping carousel (`LoopCarousel`): the upcoming lessons first, then what is
+ * Home's banners, on the shared looping carousel (`LoopCarousel`): the Arena and lessons first, then what is
  * live in the briefing (the next U.S. release, and the tokens the news is about most). Each a flat pastel
  * face with nothing drawn on it, its 3D object at the right, two tags, a one-line headline and two lines
  * under it, every banner the same size. A lesson says it is coming soon; the release opens the events
@@ -47,7 +48,12 @@ export const HomeBanners = memo(function HomeBanners({ briefing, gutter }: {
   // On a narrow phone the object gives up room before the headline does.
   const art = width < ART_COMPACT_BELOW ? ICON_COMPACT : ICON;
   // Rebuilt only when the briefing changes (its countdown is the briefing's age, at most a few minutes).
-  const items = useMemo(() => [...HOME_BANNERS, ...liveBanners(briefing, Date.now())], [briefing]);
+  const arena = useArenaActivity();
+  const items = useMemo(() => [
+    ...HOME_BANNERS.map(item => item.action === 'perps-arena' && arena
+      ? { ...item, status: 'Devnet', body: arena } : item),
+    ...liveBanners(briefing, Date.now()),
+  ], [arena, briefing]);
   return (
     <LoopCarousel
       accessibilityLabel="Highlights"
@@ -62,7 +68,8 @@ export const HomeBanners = memo(function HomeBanners({ briefing, gutter }: {
           shape={shape}
           onPress={() => {
             hold();
-            if (banner.action === 'events') router.push({ pathname: '/news', params: { tab: 'events' } });
+            if (banner.action === 'perps-arena') router.push(PERPS_ARENA_ROUTE);
+            else if (banner.action === 'events') router.push({ pathname: '/news', params: { tab: 'events' } });
             else if (banner.action === 'news') router.push('/news');
             else showAppToast({ outcome: 'info', message: 'Lessons are coming soon' });
           }}
@@ -82,7 +89,9 @@ function BannerCard({ art, banner, onPress, shape }: {
   const tone = light.banner[banner.tone];
   return (
     <PressableScale
-      accessibilityHint={banner.action === 'soon' ? 'This lesson is not out yet' : banner.action === 'events' ? 'Opens the events timeline' : 'Opens the news'}
+      accessibilityHint={banner.action === 'perps-arena' ? 'Opens Perps Arena'
+        : banner.action === 'soon' ? 'This lesson is not out yet'
+          : banner.action === 'events' ? 'Opens the events timeline' : 'Opens the news'}
       accessibilityLabel={`${banner.chip}, ${banner.status}. ${banner.title}. ${banner.body}`}
       accessibilityRole="button"
       onPress={onPress}

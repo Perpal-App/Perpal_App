@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View, type Insets, type StyleProp, type Vi
 import Animated, {
   Easing,
   ReduceMotion,
+  runOnUI,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -58,6 +59,8 @@ type Naming =
 
 type ChunkyButtonProps = Naming & {
   onPress: () => void;
+  /** Keep press-depth reads off a time-sensitive action's JS path. */
+  releaseOnUI?: boolean;
   /** What pressing it does, for screen readers, when the label alone does not say. */
   accessibilityHint?: string;
   disabled?: boolean;
@@ -66,6 +69,8 @@ type ChunkyButtonProps = Naming & {
   /** Blocks presses while progress is shown outside the button. */
   interactionLocked?: boolean;
   icon?: ReactNode;
+  /** Drawn after the label on the same line (a countdown beside the action). */
+  trailing?: ReactNode;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
   /** The colour. A task's action takes its icon's colour (send orange, receive green, swap violet). */
@@ -94,12 +99,14 @@ type ChunkyButtonProps = Naming & {
 export function ChunkyButton({
   label,
   onPress,
+  releaseOnUI = false,
   accessibilityLabel = label,
   accessibilityHint,
   disabled = false,
   disabledAtMs = null,
   interactionLocked = false,
   icon,
+  trailing,
   loading = false,
   style,
   variant = 'primary',
@@ -115,9 +122,8 @@ export function ChunkyButton({
   // a second spring never restarts the rebound halfway through. A tap shorter than the press-in still
   // finishes going down before it comes back up, so even a quick tap shows a full press.
   const released = useRef(true);
-  const release = () => {
-    if (released.current) return;
-    released.current = true;
+  const rebound = () => {
+    'worklet';
     const from = pressed.get();
     pressed.set(from >= 0.95
       ? withSpring(0, motion.pressGooey)
@@ -125,6 +131,12 @@ export function ChunkyButton({
           withTiming(1, { ...PRESS_IN, duration: Math.round(PRESS_IN.duration * (1 - from)) }),
           withSpring(0, motion.pressGooey),
         ));
+  };
+  const release = () => {
+    if (released.current) return;
+    released.current = true;
+    if (releaseOnUI) runOnUI(rebound)();
+    else rebound();
   };
   const faceStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: pressed.get() * LIP }],
@@ -213,6 +225,7 @@ export function ChunkyButton({
                 {label}
               </Text>
             ) : null}
+            {trailing}
           </>
         )}
       </Animated.View>

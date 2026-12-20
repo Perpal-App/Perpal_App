@@ -1,10 +1,11 @@
-import { Children, Fragment, type ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Children, Fragment, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { Toggle } from '@/components/ui/Toggle';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { colors, layout, light, neutral, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
 /**
@@ -178,6 +179,44 @@ export function SettingsRow({
   );
 }
 
+/**
+ * The full row is a single switch target, including its label: the app's own iOS-style `Toggle` at the
+ * row's end. A finger on the row stretches the thumb, as holding a UIKit switch does; the tap flips it.
+ */
+export function SettingsToggleRow({ hint, icon, label, onChange, value }: {
+  readonly hint: string;
+  readonly icon: Icon3DName;
+  readonly label: string;
+  readonly onChange: ((value: boolean) => void) | null;
+  readonly value: boolean;
+}) {
+  const [pressed, setPressed] = useState(false);
+  return (
+    <Pressable
+      accessibilityHint={hint}
+      accessibilityLabel={label}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled: !onChange }}
+      disabled={!onChange}
+      onPress={() => onChange?.(!value)}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[styles.row, styles.toggleRow]}
+      unstable_pressDelay={0}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.glyph}>
+        <Icon3D name={icon} size={ROW_ICON} />
+      </View>
+      <Text maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)} style={[styles.label, styles.toggleLabel]}>
+        {label}
+      </Text>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none">
+        <Toggle disabled={!onChange} pressed={pressed} value={value} />
+      </View>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   // The group's name in sentence case, small and secondary, 8 over its card.
   groupTitle: {
@@ -200,6 +239,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.md,
   },
+  toggleRow: { minHeight: Math.max(layout.minTouchTarget, dp(56)) },
+  toggleLabel: { flex: 1, minWidth: 0 },
   glyph: {
     width: GLYPH_SLOT,
     flexShrink: 0,

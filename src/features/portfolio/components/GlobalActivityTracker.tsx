@@ -4,6 +4,9 @@ import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-nat
 import Animated, { Easing, useReducedMotion, withDelay, withTiming } from 'react-native-reanimated';
 
 import { EmptyHistoryMark } from '@/assets/svg/EmptyHistoryMark';
+import { Button } from '@/components/ui/Button';
+import { isArenaNotification } from '@/features/portfolio/components/activityArenaItems';
+import { useArenaHistory } from '@/features/portfolio/hooks/useArenaHistory';
 import { EmptyResult } from '@/components/feedback/EmptyResult';
 import {
   ActivityFilters,
@@ -90,6 +93,11 @@ export function GlobalActivityTracker({
     readInAppNotifications,
     readInAppNotifications,
   );
+  const arenaOwner = account === mainAccount ? mainAccount : null;
+  const latestMatch = local.find(item =>
+    (item.status === 'confirmed' || item.status === 'settled') && isArenaNotification(item));
+  const arena = useArenaHistory(rowsReady ? arenaOwner : null, latestMatch?.createdAtMs);
+  const receipts = arenaOwner ? arena.receipts : null;
   const [filter, setFilter] = useState<ActivityFilter>(initialFilter);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
@@ -102,13 +110,13 @@ export function GlobalActivityTracker({
     const controller = new AbortController();
     // A confirmed local event or a venue row can render before independent wallet history loads.
     const walletAnswered = wallet.data.length > 0 || wallet.status !== 'loading';
-    if (walletAnswered || remote.data !== null || local.some(({ status }) => status === 'confirmed' || status === 'settled')) {
+    if (receipts?.length || walletAnswered || remote.data !== null || local.some(({ status }) => status === 'confirmed' || status === 'settled')) {
       const startedAt = performance.now();
       const items = mergeActivity(remote.data, local, wallet.data, {
         nowMs: Date.now(),
         remoteReady,
         walletReady,
-      });
+      }, receipts);
       const durationMs = performance.now() - startedAt;
       if (__DEV__ && durationMs >= 16) {
         console.info('[Perpal History]', { durationMs: Math.round(durationMs), event: 'prepare_rows', rowCount: items.length });
@@ -116,7 +124,7 @@ export function GlobalActivityTracker({
       startTransition(() => setPrepared((current) => controller.signal.aborted ? current : { account, items }));
     }
     return () => controller.abort();
-  }, [account, local, remote.data, remoteReady, wallet.data, wallet.status, walletReady]));
+  }, [account, local, receipts, remote.data, remoteReady, wallet.data, wallet.status, walletReady]));
   const current = prepared?.account === account ? prepared : null;
   const items = current?.items ?? NO_ACTIVITY;
   const visible = useMemo(() => {
@@ -156,9 +164,12 @@ export function GlobalActivityTracker({
     ) : <View style={styles.entry}>{entry}</View>;
   }, [onOpenItem, reduceMotion]);
 
-  const unavailable = remote.status === 'error' || wallet.status === 'error'
+  const showArena = !!arenaOwner && (filter === 'arena' ||
+    (filter === 'all' && (!!latestMatch || arena.receipts.length > 0)));
+  const unavailable = filter === 'arena' ? arena.incomplete : remote.status === 'error' || wallet.status === 'error'
     || remote.status === 'stale' || wallet.status === 'stale';
-  const loading = !rowsReady || current === null || (!unavailable && (remote.status === 'loading' || wallet.status === 'loading'));
+  const loading = !rowsReady || current === null || (filter === 'arena' ? arena.loading :
+    (showArena && arena.loading) || (!unavailable && (remote.status === 'loading' || wallet.status === 'loading')));
   const narrowed = filter !== 'all' || deferredQuery.trim().length > 0;
   // The header, search and filters arrive with the screen itself: the push's zoom carries them in on the
   // UI thread from the first frame. A rise of their own started from a React effect, which waited on the
@@ -172,7 +183,12 @@ export function GlobalActivityTracker({
         onQueryChange={setQuery}
         query={query}
       />
-      {remote.data?.truncated ? (
+      {showArena && arena.incomplete ? (
+        <Text accessibilityRole="alert" selectable style={styles.error}>
+          Some Arena transactions couldn't load.
+        </Text>
+      ) : null}
+      {filter !== 'arena' && remote.data?.truncated ? (
         <Text accessibilityRole="alert" selectable style={styles.error}>
           Showing the latest available provider history.
         </Text>
@@ -188,7 +204,7 @@ export function GlobalActivityTracker({
         <ActivityRowSkeleton amountWidth={row.amount} key={index} titleWidth={row.title} />
       ))}
     </View>
-  ) : items.length === 0 ? <EmptyHistory unavailable={unavailable} /> : (
+  ) : filter === 'arena' && (arena.incomplete || arena.more) ? null : items.length === 0 ? <EmptyHistory unavailable={unavailable} /> : (
     <NoMatches
       filter={filter}
       onReset={() => {
@@ -211,13 +227,25 @@ export function GlobalActivityTracker({
       keyExtractor={activityKey}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={empty}
-      ListFooterComponent={narrowed && visible.length > 0 ? (
-        <Text accessibilityLiveRegion="polite" style={styles.count}>
-          {filter === 'all'
-            ? `${visible.length} of ${items.length} events`
-            : `${activityFilterLabel(filter)} · ${visible.length} of ${items.length} events`}
-        </Text>
-      ) : null}
+      ListFooterComponent={(
+        <>
+          {narrowed && visible.length > 0 ? (
+            <Text accessibilityLiveRegion="polite" style={styles.count}>
+              {filter === 'all'
+                ? `${visible.length} of ${items.length} events`
+                : `${activityFilterLabel(filter)} · ${visible.length} of ${items.length} events`}
+            </Text>
+          ) : null}
+          {showArena && (arena.more || arena.incomplete) ? (
+            <Button
+              label={arena.incomplete ? 'Retry Arena history' : 'Load older Arena transactions'}
+              loading={arena.loading}
+              onPress={arena.loadMore}
+              variant="secondary"
+            />
+          ) : null}
+        </>
+      )}
       {...(narrowed ? {} : { maintainVisibleContentPosition: KEEP_VISIBLE })}
       maxToRenderPerBatch={6}
       renderItem={renderItem}
@@ -269,6 +297,7 @@ function activityKey(row: ActivityListRow): string {
 /** What a filter says when it holds nothing yet, in words that read as a sentence. */
 const NOTHING_YET: Readonly<Record<ActivityFilter, string>> = {
   all: 'No activity yet',
+  arena: 'No Arena transactions yet',
   trade: 'No trades yet',
   funding: 'No deposits yet',
   withdrawal: 'Nothing sent yet',

@@ -1,4 +1,5 @@
 import { gatewayHeaders } from '../../../src/integrations/api/gatewayProtocol';
+import { ARENA_OPERATION, ARENA_PATH } from '../../../src/integrations/perps-arena/protocol';
 import { PRICE_ALERTS_OPERATION, PRICE_ALERTS_PATH } from '../../../src/integrations/price-alerts/protocol';
 import { PORTFOLIO_DIGEST_OPERATION, PORTFOLIO_DIGEST_PATH } from '../../../src/integrations/solana/portfolioDigestProtocol';
 import { SWAP_EXIT_QUOTE_OPERATION, WALLET_SWAP_QUOTE_OPERATION } from '../../../src/integrations/solana/swapExitQuoteProtocol';
@@ -38,6 +39,7 @@ import {
 } from './gatewayResponses';
 import { handleSignedAction, signedActionOperation } from './signedActionRouter';
 import { handlePriceAlerts } from './priceAlertsHandler';
+import { handlePerpsArena } from './perpsArenaHandler';
 import { handlePortfolioDigest } from './portfolioDigestHandler';
 import { PRICE_ALERTS_OBJECT } from './priceAlertsState';
 
@@ -47,6 +49,7 @@ const MAX_ACTION_BODY_BYTES = 4 * 1024;
 const MAX_ALERT_BODY_BYTES = 24 * 1024;
 
 export { GatewayRequestState } from './requestState';
+export { PerpsArenaState } from './perpsArenaState';
 export { PriceAlertsState } from './priceAlertsState';
 
 export default {
@@ -175,7 +178,8 @@ export default {
       );
     }
 
-    const actionOperation = url.pathname === PRICE_ALERTS_PATH ? PRICE_ALERTS_OPERATION
+    const actionOperation = url.pathname === ARENA_PATH ? ARENA_OPERATION
+      : url.pathname === PRICE_ALERTS_PATH ? PRICE_ALERTS_OPERATION
       : url.pathname === PORTFOLIO_DIGEST_PATH ? PORTFOLIO_DIGEST_OPERATION : signedActionOperation(url.pathname);
     if (actionOperation === undefined && !['/v1/rpc', '/v1/telemetry'].includes(url.pathname)) {
       return complete(
@@ -317,6 +321,13 @@ export default {
     }
 
     if (actionOperation !== undefined) {
+      if (actionOperation === ARENA_OPERATION) {
+        const result = await handlePerpsArena({
+          env, traceId, payload: bodyResult.payload, owner: auth.actorHash, bodyHash: auth.bodyHash,
+          key: request.headers.get(gatewayHeaders.idempotencyKey), signal: request.signal,
+        });
+        return complete(result.response, result.outcome, operation, { auth: authDuration, ...authStages });
+      }
       if (actionOperation === PORTFOLIO_DIGEST_OPERATION) {
         const result = await handlePortfolioDigest({
           config, env, payload: bodyResult.payload, signal: request.signal, traceId, state: auth.state, bodyHash: auth.bodyHash,

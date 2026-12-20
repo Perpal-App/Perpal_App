@@ -20,6 +20,7 @@ const FILTERS: readonly {
 }[] = [
   { id: 'all', label: 'All', icon: 'grid', tone: 'violet' },
   { id: 'trade', label: 'Trades', icon: 'trend', tone: 'green' },
+  { id: 'arena', label: 'Arena', icon: 'swords', tone: 'violet' },
   { id: 'funding', label: 'Deposits', icon: 'deposit', tone: 'green' },
   { id: 'withdrawal', label: 'Sent', icon: 'withdraw', tone: 'orange' },
   { id: 'swap', label: 'Swaps', icon: 'swap', tone: 'violet' },

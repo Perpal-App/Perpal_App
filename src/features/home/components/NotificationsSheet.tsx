@@ -12,6 +12,7 @@ import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { MarketLogo } from '@/features/trade/components/MarketLogo';
 import { NotificationRow } from '@/features/home/components/NotificationRow';
+import { isArenaNotification } from '@/features/perps-arena/notifications';
 import { useMarketLogos, usePriceAlerts } from '@/features/price-alerts/public';
 import { openPriceAlerts } from '@/storage/actionCard';
 import {
@@ -23,10 +24,11 @@ import { closeNotificationsPanel, type MarketPulse, type NotificationsMarket } f
 import { colors, light, motion, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
-type ReadFilter = 'all' | 'unread' | 'alerts' | 'trades' | 'wallet';
+type ReadFilter = 'all' | 'unread' | 'alerts' | 'trades' | 'arena' | 'wallet';
 /** Which events each subcategory holds; `all` and `unread` are not by kind. */
-const KINDS: Readonly<Record<'alerts' | 'trades' | 'wallet', readonly InAppNotification['kind'][]>> = {
+const KINDS: Readonly<Record<'alerts' | 'trades' | 'arena' | 'wallet', readonly InAppNotification['kind'][]>> = {
   alerts: ['price-alert'],
+  arena: ['arena'],
   trades: ['trade'],
   // Money in and out of the wallet: deposits, sends, swaps, and transfers.
   wallet: ['wallet', 'funding', 'withdrawal'],
@@ -35,6 +37,7 @@ const EMPTY_TITLE: Readonly<Record<ReadFilter, string>> = {
   all: 'No notifications yet',
   unread: 'All caught up',
   alerts: 'No price alerts yet',
+  arena: 'No Arena events yet',
   trades: 'No trades yet',
   wallet: 'No wallet activity yet',
 };
@@ -83,7 +86,7 @@ export const NotificationsSheet = memo(function NotificationsSheet({
   const entries = useMemo<readonly Entry[]>(() => {
     const scoped = filter === 'all' ? activity
       : filter === 'unread' ? activity.filter((item) => item.readAtMs === null)
-        : activity.filter((item) => KINDS[filter].includes(item.kind));
+        : activity.filter((item) => KINDS[filter].includes(isArenaNotification(item) ? 'arena' : item.kind));
     const list: Entry[] = filter === 'all' && hasMarket ? [{ type: 'market', key: 'market' }] : [];
     let day: string | null = null;
     for (const item of scoped) {
@@ -112,6 +115,7 @@ export const NotificationsSheet = memo(function NotificationsSheet({
     { id: 'unread', label: 'Unread', icon: 'info', tone: 'violet', count: unread === 0 ? undefined : unread },
     { id: 'alerts', label: 'Price alerts', icon: 'dollar', tone: 'green' },
     { id: 'trades', label: 'Trades', icon: 'bag', tone: 'green' },
+    { id: 'arena', label: 'Arena', icon: 'crown', tone: 'gold' },
     { id: 'wallet', label: 'Wallet', icon: 'walletCards', tone: 'sky' },
   ], [unread]);
   const renderItem = useCallback<ListRenderItem<Entry>>(({ item: entry }) => {

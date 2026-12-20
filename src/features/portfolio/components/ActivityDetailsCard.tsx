@@ -12,7 +12,7 @@ import {
   exactActivityValue,
 } from '@/features/portfolio/components/activityFormat';
 import type { ActivityItem } from '@/features/portfolio/components/activityItems';
-import { ACTIVITY_MARKS, ActivityStatePill } from '@/features/portfolio/components/ActivityRow';
+import { activityMark, ActivityStatePill } from '@/features/portfolio/components/ActivityRow';
 import {
   activityAmountColor,
   activityDirection,
@@ -87,7 +87,7 @@ function Details({
 }) {
   const direction = activityDirection(item);
   const rows: readonly DetailRow[] = [
-    { label: 'Status', value: state.failed ? 'Failed' : state.pending ? 'Pending' : 'Confirmed' },
+    { label: 'Status', value: state.status },
     { label: 'Date', value: activityDateTime(item.createdAtMs) },
     ...item.facts.map(cleanFact),
   ];
@@ -100,7 +100,7 @@ function Details({
           importantForAccessibility="no-hide-descendants"
           style={[styles.mark, state.failed && styles.markFailed]}
         >
-          <Icon3D name={ACTIVITY_MARKS[item.kind]} size={MARK} />
+          <Icon3D name={activityMark(item)} size={MARK} />
         </View>
         <View style={styles.titleLine}>
           <Text accessibilityRole="header" style={styles.title}>{state.title}</Text>

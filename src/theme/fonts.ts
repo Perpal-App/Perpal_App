@@ -48,6 +48,16 @@ export const typography = scaleTextRoles({
     letterSpacing: -1,
   },
   /**
+   * The Arena result's one big word on the stage (`Win`, `Lose`): Poppins Bold 56, drawn as game lettering
+   * with a rounded edge and a lip (`GooeyWord`), so the line has room for the edge above and the lip below.
+   */
+  shout: {
+    fontFamily: fonts.bold,
+    fontSize: 56,
+    lineHeight: 68,
+    letterSpacing: -0.5,
+  },
+  /**
    * A welcome, onboarding, or celebration headline, such as `Get Started` or `You’re in`. Poppins
    * Bold, pulled in slightly as display type is. One per screen.
    */
@@ -124,6 +134,8 @@ export const typography = scaleTextRoles({
   tileCaption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
   /** A tile's price: Poppins SemiBold 17, tabular, so a ticking price keeps its width. */
   tilePrice: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 22, fontVariant: FIGURE_DIGITS },
+  /** A supporting figure under a tile's price (the Arena ticket's size, entry, liquidation): SemiBold 15, tabular. */
+  tileFigure: { fontFamily: fonts.semiBold, fontSize: 15, lineHeight: 20, fontVariant: FIGURE_DIGITS },
   /** A news card's headline on Home: Poppins SemiBold 17, three lines at most. */
   newsTitle: { fontFamily: fonts.semiBold, fontSize: 17, lineHeight: 24, letterSpacing: -0.1 },
   /** A story's headline in the news list: Poppins SemiBold 15, three lines at most. */

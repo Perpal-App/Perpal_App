@@ -32,8 +32,8 @@ export type TradingSession = {
   readonly address: string | null;
   readonly feePayerSigner: () => Promise<PublicMultiAuthorityLegacySigner>;
   readonly versionedSigner: (owner: string) => Promise<VersionedTransactionAuthority>;
-  /** Signs with the main wallet. A specified co-signer must occupy the second slot. */
-  readonly phoenixSigner: (coSignerAddress?: string) => Promise<PublicMultiAuthorityLegacySigner>;
+  /** The default is fee payer. Only the Arena guest explicitly selects the second signer slot. */
+  readonly phoenixSigner: (coSignerAddress?: string, signingSlot?: 0 | 1) => Promise<PublicMultiAuthorityLegacySigner>;
   readonly phoenixOneTap?: PhoenixOneTapSession | null;
   readonly signer: GatewayRequestSigner | null;
   readonly previousWalletSigner: GatewayRequestSigner | null;

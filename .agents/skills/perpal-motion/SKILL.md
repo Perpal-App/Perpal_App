@@ -8,6 +8,8 @@ Every animation in Perpal must hold the display's frame rate: 60 fps, so a frame
 ## Where motion runs
 - Drive animation with `react-native-reanimated` on the UI thread: shared values, `useAnimatedStyle`, `useAnimatedProps`, `withTiming`, `withSpring`, `withSequence`, `withDelay`. Never drive frames from React state, `setInterval`, `setTimeout`, or `requestAnimationFrame` on the JS thread.
 - JavaScript only starts animations and learns that they finished (`runOnJS` in a completion callback). Nothing waits on a JS round trip between frames.
+- Every function called inside `useAnimatedStyle`, `useAnimatedProps`, or another worklet is itself a worklet (a `'worklet';` directive as its first line, or inlined). A plain helper runs on the JS thread and throws "Tried to synchronously call a Remote Function" on the UI runtime.
+- A view with a layout animation (`entering`, `exiting`, `layout`) never also carries a `transform` (or an animated style that sets one): the layout animation owns that view's transform and overwrites it, which Reanimated warns about. Put the layout animation on a wrapper and the transform (a tilt, a scale) on a view inside it.
 - Animate `transform` and `opacity` only. Width, height, margins, padding, `top`/`left`, and border widths re-run layout every frame. If a size must change, scale a fixed-size view, or use a Reanimated layout transition on a small subtree.
 - Measure before an animation starts, not during it. Use `measure()` in a worklet or a layout measured once, then animate transforms from those numbers.
 - Animated SVG props (`useAnimatedProps`) are for small shapes such as loaders and icons. Do not animate the path data of large or complex SVGs; move or fade the whole view.

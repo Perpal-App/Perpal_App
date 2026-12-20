@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type TextInputProps } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -32,6 +32,8 @@ import { dp } from '@/theme/density';
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 const CANVAS_HEIGHT = dp(260);
+/** The fixed one-second canvas's height (exported so an overlay can sit on the plot, as Arena's PnL badge does). */
+export const LIVE_HEIGHT = dp(148);
 /** Room on the right for the price labels and the live pill, and at the foot for the times. */
 // No time labels along the foot any more, so the plot runs nearly to the canvas's bottom edge.
 const INSETS: ChartInsets = { top: 12, right: 72, bottom: 12, left: 0 };
@@ -64,6 +66,8 @@ const ZOOM_SETTLE = { duration: chart.fadeOutMs * 2, easing: Easing.out(Easing.c
  */
 export const MarketPriceChart = memo(function MarketPriceChart({
   candles,
+  fixedSeconds = false,
+  paused = false,
   liveAt,
   livePrice,
   livePriceText,
@@ -76,6 +80,10 @@ export const MarketPriceChart = memo(function MarketPriceChart({
   title,
 }: {
   readonly candles: readonly MarketCandle[];
+  /** A fixed one-second feed owns its interval and has no history selector. */
+  readonly fixedSeconds?: boolean;
+  /** Keep a covered live chart measured and current, with its motion stopped. */
+  readonly paused?: boolean;
   readonly liveAt: number;
   /** The live mark, as a display float, so the line ends where the price is now. */
   readonly livePrice: number | null;
@@ -92,10 +100,13 @@ export const MarketPriceChart = memo(function MarketPriceChart({
   readonly title: string;
 }) {
   const reduceMotion = useReducedMotion();
+  const secondsLine = fixedSeconds && mode === 'line';
+  const glide = !reduceMotion && !paused && (!secondsLine || livePrice !== null);
   const [width, setWidth] = useState(0);
   const series = useMemo(() => buildChartSeries({
     candles,
-    height: CANVAS_HEIGHT,
+    height: fixedSeconds ? LIVE_HEIGHT : CANVAS_HEIGHT,
+    fixedSeconds,
     insets: INSETS,
     live: livePrice,
     liveAt,
@@ -103,14 +114,14 @@ export const MarketPriceChart = memo(function MarketPriceChart({
     range,
     ticks: liveTicks,
     width,
-  }), [candles, liveAt, livePrice, liveTicks, mode, range, width]);
+  }), [candles, fixedSeconds, liveAt, livePrice, liveTicks, mode, range, width]);
 
   // The layer on screen and the one it replaced, so a new range can draw in over the old one fading
   // out. Each layer owns its animation (`RevealLayer`), so a new one is hidden on its first frame.
   const [current, setCurrent] = useState<ChartSeries | null>(null);
   const [previous, setPrevious] = useState<ChartSeries | null>(null);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
-  const revealing = current !== null && revealedKey !== current.key;
+  const revealing = !secondsLine && current !== null && revealedKey !== current.key;
   if (series !== null && series !== current) {
     if (current === null || series.key !== current.key) {
       if (current !== null) setPrevious(current);
@@ -136,17 +147,17 @@ export const MarketPriceChart = memo(function MarketPriceChart({
   const liveY = useSharedValue(0);
   const lastX = current?.lastX ?? 0;
   const lastY = current?.lastY ?? 0;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (currentKey === null) return;
     liveX.set(lastX);
     liveY.set(lastY);
     // Only the first placement of a range jumps; see the next effect for the glide.
   }, [currentKey]); // eslint-disable-line react-hooks/exhaustive-deps -- placement on a new range only
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (currentKey === null) return;
-    liveX.set(reduceMotion ? lastX : withTiming(lastX, GLIDE));
-    liveY.set(reduceMotion ? lastY : withTiming(lastY, GLIDE));
-  }, [currentKey, lastX, lastY, liveX, liveY, reduceMotion]);
+    liveX.set(glide ? withTiming(lastX, GLIDE) : lastX);
+    liveY.set(glide ? withTiming(lastY, GLIDE) : lastY);
+  }, [currentKey, lastX, lastY, liveX, liveY, glide]);
 
   // What the scrubber reads, copied to the UI thread once per update.
   const xs = useSharedValue<readonly number[]>([]);
@@ -339,7 +350,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
       <View accessibilityLabel={`${title}, ${priceSource}${restPrice ? `, ${restPrice}` : ''}${current === null ? '' : `, ${current.change} ${(RANGE_WORDS[range] || 'live').toLowerCase()}`}`} accessible style={styles.readout}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.source}>{priceSource}</Text>
+          <Text style={styles.source}>{fixedSeconds ? 'Phoenix · 1s' : priceSource}</Text>
         </View>
         <View style={styles.priceLine}>
           <Animated.View importantForAccessibility="no-hide-descendants" style={restPriceStyle}>
@@ -367,17 +378,18 @@ export const MarketPriceChart = memo(function MarketPriceChart({
           accessibilityHint="Drag across the chart to read past prices. Pinch to zoom, double-tap to fit"
           accessibilityLabel={`${range === 'LIVE' ? 'Live' : range} ${mode === 'candle' ? 'candle' : 'price'} chart`}
           onLayout={onLayout}
-          style={styles.canvas}
+          style={[styles.canvas, fixedSeconds && styles.liveCanvas]}
         >
           {[previous, current].map((layer) => (layer === null || (layer === previous && layer.key === current?.key) ? null : (
             <RevealLayer
               dim={dim}
+              feed={secondsLine ? { at: liveAt, glide, liveY, scrubbing } : undefined}
               insets={INSETS}
               key={layer.key}
               leaving={layer !== current}
               onLeft={onLeft}
               onRevealed={onRevealed}
-              reduceMotion={reduceMotion}
+              reduceMotion={reduceMotion || secondsLine}
               series={layer}
               view={view}
             />
@@ -386,10 +398,12 @@ export const MarketPriceChart = memo(function MarketPriceChart({
             <LiveEnd
               dim={dim}
               insets={INSETS}
+              instant={secondsLine}
               key={current.key}
               liveX={liveX}
               liveY={liveY}
-              reduceMotion={reduceMotion}
+              showDot={!fixedSeconds || secondsLine}
+              reduceMotion={reduceMotion || paused}
               scrubbing={scrubbing}
               series={current}
               view={view}
@@ -397,7 +411,7 @@ export const MarketPriceChart = memo(function MarketPriceChart({
           ) : null}
           <Animated.View pointerEvents="none" style={[styles.guide, guideStyle]} />
           <Animated.View pointerEvents="none" style={[styles.dot, { backgroundColor: tone }, dotStyle]} />
-          {current === null ? (
+          {current === null && !secondsLine ? (
             <View pointerEvents="none" style={styles.status}>
               {status === 'error' ? <Text style={styles.statusText}>Chart unavailable right now.</Text> : <Loader />}
             </View>
@@ -405,10 +419,12 @@ export const MarketPriceChart = memo(function MarketPriceChart({
         </View>
       </GestureDetector>
 
-      <View style={styles.controls}>
-        <ChartRangeSelector onSelect={onRangeChange} selected={range} />
-        <ChartModeToggle mode={mode} onChange={onModeChange} />
-      </View>
+      {!fixedSeconds && (
+        <View style={styles.controls}>
+          <ChartRangeSelector onSelect={onRangeChange} selected={range} />
+          <ChartModeToggle mode={mode} onChange={onModeChange} />
+        </View>
+      )}
     </View>
   );
 });
@@ -444,6 +460,7 @@ const styles = StyleSheet.create({
   time: { ...typography.caption, flex: 1, padding: 0, color: colors.textSecondary, includeFontPadding: false },
   // Clipped, so the reveal's travelling clip never draws past the canvas.
   canvas: { height: CANVAS_HEIGHT, marginTop: spacing.xs, overflow: 'hidden' },
+  liveCanvas: { height: LIVE_HEIGHT, marginTop: 0 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   guide: {
     position: 'absolute',
