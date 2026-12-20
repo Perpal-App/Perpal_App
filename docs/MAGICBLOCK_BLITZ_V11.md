@@ -67,34 +67,26 @@ Keep the same portrait crop for all 16 images. The width is set to 144 px.
       09 · Long or Short
     </td>
     <td align="center" width="25%">
-       <img width="144" alt="Confirmed direction before the round starts" src="URL_10" /><br> -->
-      10 · Locked pick
-    </td>
-    <td align="center" width="25%">
-      <!-- <img width="144" alt="Final countdown before the BTC chart appears" src="URL_11" /><br> -->
-      11 · Countdown
-    </td>
-    <td align="center" width="25%">
-      <!-- <img width="144" alt="Live BTC chart and both players’ PnL" src="URL_12" /><br> -->
-      12 · Live PnL
+       <img width="144" alt="Live BTC chart and both players’ PnL" src="https://github.com/user-attachments/assets/4053fe2a-c52c-4ebf-9789-2e9d11ad8b2b" /><br> -->
+      10 · Live PnL
     </td>
   </tr>
   <tr>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Winning score and USDC payout" src="URL_13" /><br> -->
-      13 · Win
+      <<img width="144" alt="Winning score and USDC payout" src="https://github.com/user-attachments/assets/724d88d3-2b97-4fd8-8238-fb50660cb1d6" /><br> -->
+      11 · Win
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Losing score and opponent’s final PnL" src="URL_14" /><br> -->
-      14 · Loss
+      <img width="144" alt="Losing score and opponent’s final PnL" src="https://github.com/user-attachments/assets/c2614c59-4e31-477c-94f2-23c4b3e9dc4e" /><br> -->
+      12 · Loss
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Rematch and settlement options" src="URL_15" /><br> -->
-      15 · Rematch
+       <img width="144" alt="Rematch and settlement options" src="https://github.com/user-attachments/assets/0925f9a6-8339-4725-afbb-c0441f8a8548" /><br> -->
+      13 · Devnet Settings 
     </td>
     <td align="center" width="25%">
-      <!-- <img width="144" alt="Confirmed Arena stake and payout in Portfolio history" src="URL_16" /><br> -->
-      16 · History
+      <img width="144" alt="Confirmed Arena stake and payout in Portfolio history" src="https://github.com/user-attachments/assets/22414fbe-5bb5-4a85-bf91-a7b886b6fa98" /><br> -->
+      14 · History 
     </td>
   </tr>
 </table>
