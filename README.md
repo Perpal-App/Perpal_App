@@ -4,7 +4,7 @@ Perpal is a self-custody finance app for managing your savings, learning about m
 
 **Live on Solana mainnet** · **Perps Arena on Solana devnet** · [Perpal system status](https://status.perpal.xyz/)
 
-**Source version** `0.1.2` · **App ID** `com.perpal.app`
+**Source version** `0.1.3` · **App ID** `com.perpal.app`
 
 ## What you can do
 
