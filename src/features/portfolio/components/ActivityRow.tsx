@@ -32,12 +32,20 @@ const ARROW = dp(14);
 
 /** Each kind's 3D mark, the same marks the filters show. */
 export const ACTIVITY_MARKS: Readonly<Record<ActivityKind, Icon3DName>> = {
+  arena: 'swords',
   trade: 'trend',
   funding: 'deposit',
   withdrawal: 'withdraw',
   swap: 'swap',
   transfer: 'bag',
 };
+
+export function activityMark(item: ActivityItem): Icon3DName {
+  if (item.arenaResult === 'win') return 'crown';
+  if (item.arenaResult === 'loss') return 'sadFace';
+  if (item.arenaResult === 'refund') return 'coinPair';
+  return ACTIVITY_MARKS[item.kind];
+}
 
 /** The small Failed or Pending pill, so a state never rests on colour alone. */
 export function ActivityStatePill({ state }: { readonly state: ActivityState }) {
@@ -108,7 +116,7 @@ export const ActivityRow = memo(function ActivityRow({
         importantForAccessibility="no-hide-descendants"
         style={[styles.mark, state.failed && styles.markFailed]}
       >
-        <Icon3D name={ACTIVITY_MARKS[item.kind]} size={MARK} />
+        <Icon3D name={activityMark(item)} size={MARK} />
       </View>
       <View style={styles.body}>
         <View style={styles.titleLine}>
@@ -151,7 +159,7 @@ export const ActivityRow = memo(function ActivityRow({
  */
 function sameActivity(a: ActivityItem, b: ActivityItem): boolean {
   return a.id === b.id && a.title === b.title && a.value === b.value && a.outcome === b.outcome &&
-    a.kind === b.kind && a.pair?.from === b.pair?.from && a.pair?.to === b.pair?.to;
+    a.kind === b.kind && a.arenaResult === b.arenaResult && a.pair?.from === b.pair?.from && a.pair?.to === b.pair?.to;
 }
 
 /** The day over a group of events: "Today", "Yesterday", or the date. */

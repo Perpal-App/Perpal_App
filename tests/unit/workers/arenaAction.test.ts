@@ -6,6 +6,7 @@ import { Keypair, type TransactionInstruction } from '@solana/web3.js';
 import {
   accounts, actionPayoutIx, commitPayoutIx, payoutIx, profile, tag,
 } from '../../../src/integrations/perps-arena/instructions';
+import { readArenaReceipt } from '../../../src/integrations/perps-arena/historyReceipt';
 import type { Pair, Quote } from '../../../src/integrations/perps-arena/funds';
 import type { ArenaChain } from '../../../workers/gateway/src/arenaChain';
 import { ArenaDeals, type Deal } from '../../../workers/gateway/src/arenaDeals';
@@ -72,6 +73,38 @@ function receipt(callback = true, outcome = 1) {
   };
   return { tx, state, sig, keys };
 }
+
+describe('Arena settlement history', () => {
+  it.each([1, 2, 3, 4])('shows outcome %i for both wallets with direct and Magic Action payouts', outcome => {
+    for (const magic of [true, false]) {
+      const { tx, sig, state } = receipt(magic, outcome);
+      const read = (wallet: string) => readArenaReceipt({ ...tx, blockTime: 90 }, wallet, sig, null);
+      for (const [i, { wallet }] of state.pair.entries()) {
+        const event = outcome === 3 ? 'tie' : outcome === 4 ? 'void' : outcome === i + 1 ? 'win' : 'loss';
+        expect(read(wallet)).toMatchObject({
+          event, createdAtMs: 90_000, round: state.id, stake: '1000000',
+          amount: event === 'win' ? '2000000' : event === 'loss' ? '0' : '1000000',
+        });
+      }
+      expect(read(key())).toBeNull();
+    }
+  });
+
+  it('ignores a failed settlement, a different emitter and a missing credit', () => {
+    const { tx, sig, state } = receipt();
+    const read = () => readArenaReceipt({ ...tx, blockTime: null }, state.pair[0].wallet, sig, 90);
+    expect(read()?.event).toBe('win');
+    const invoke = tx.meta.logMessages[1]!;
+    tx.meta.logMessages[1] = 'Program ' + key() + ' invoke [2]';
+    expect(read()).toBeNull();
+    tx.meta.logMessages[1] = invoke;
+    const failed = { ...tx, blockTime: 90, meta: { ...tx.meta, err: {} } };
+    expect(readArenaReceipt(failed, state.pair[0].wallet, sig, null)).toBeNull();
+    tx.meta.postTokenBalances[0]!.uiTokenAmount.amount = '0';
+    expect(read()).toBeNull();
+    expect(readArenaReceipt({ ...tx, blockTime: 90 }, state.pair[1].wallet, sig, null)).toBeNull();
+  });
+});
 
 describe('Arena Magic Action receipts', () => {
   it.each([1, 2, 3, 4])('verifies the consumed pot and both amounts for outcome %i', outcome => {

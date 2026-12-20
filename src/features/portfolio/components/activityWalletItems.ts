@@ -108,7 +108,7 @@ function addressFact(label: 'From' | 'To', address: string): ActivityFact {
 }
 
 /** The transaction's signature, shortened the same way and copied whole. */
-function hashFact(signature: string): ActivityFact {
+export function hashFact(signature: string): ActivityFact {
   return { label: 'Transaction', value: shortened(signature), copy: signature };
 }
 
