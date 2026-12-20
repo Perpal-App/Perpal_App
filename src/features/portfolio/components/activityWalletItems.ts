@@ -1,5 +1,7 @@
 import { formatAmountWithCommas } from '@/domain/money/amount';
 import type { ActivityFact, ActivityItem } from '@/features/portfolio/components/activityItems';
+import { rememberedTransaction } from '@/storage/transactionReferences';
+import { validTransactionHash, type TransactionNetwork } from '@/integrations/solana/transactionExplorer';
 import type { SolanaWalletActivity } from '@/integrations/solana/solanaWalletActivity';
 import type { WalletAssetAmount } from '@/integrations/solana/solanaWalletActivityParser';
 
@@ -102,14 +104,22 @@ export function walletItem(item: SolanaWalletActivity): ActivityItem {
   };
 }
 
+/** A local trade can hide the wallet row carrying its transaction. Keep that link on the trade. */
+export function withTransaction(
+  item: ActivityItem, keys: readonly string[], wallet: readonly SolanaWalletActivity[],
+): ActivityItem {
+  const signature = rememberedTransaction(keys) ?? wallet.find(row => keys.includes(row.correlationKey))?.signature;
+  return signature && validTransactionHash(signature) ? { ...item, facts: [...item.facts, hashFact(signature)] } : item;
+}
+
 /** A wallet address, shortened to its first and last six; tapping the row copies it whole. */
 function addressFact(label: 'From' | 'To', address: string): ActivityFact {
   return { label, value: shortened(address), copy: address };
 }
 
 /** The transaction's signature, shortened the same way and copied whole. */
-export function hashFact(signature: string): ActivityFact {
-  return { label: 'Transaction', value: shortened(signature), copy: signature };
+export function hashFact(signature: string, network: TransactionNetwork = 'mainnet'): ActivityFact {
+  return { label: 'Transaction', value: shortened(signature), copy: signature, network };
 }
 
 function shortened(value: string): string {

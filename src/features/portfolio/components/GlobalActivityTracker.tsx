@@ -94,7 +94,8 @@ export function GlobalActivityTracker({
     readInAppNotifications,
   );
   const arenaOwner = account === mainAccount ? mainAccount : null;
-  const latestMatch = local.find(isArenaNotification);
+  const latestMatch = local.find(item =>
+    (item.status === 'confirmed' || item.status === 'settled') && isArenaNotification(item));
   const arena = useArenaHistory(rowsReady ? arenaOwner : null, latestMatch?.createdAtMs);
   const receipts = arenaOwner ? arena.receipts : null;
   const [filter, setFilter] = useState<ActivityFilter>(initialFilter);
@@ -168,7 +169,7 @@ export function GlobalActivityTracker({
   const unavailable = filter === 'arena' ? arena.incomplete : remote.status === 'error' || wallet.status === 'error'
     || remote.status === 'stale' || wallet.status === 'stale';
   const loading = !rowsReady || current === null || (filter === 'arena' ? arena.loading :
-    (!unavailable && (remote.status === 'loading' || wallet.status === 'loading')));
+    (showArena && arena.loading) || (!unavailable && (remote.status === 'loading' || wallet.status === 'loading')));
   const narrowed = filter !== 'all' || deferredQuery.trim().length > 0;
   // The header, search and filters arrive with the screen itself: the push's zoom carries them in on the
   // UI thread from the first frame. A rise of their own started from a React effect, which waited on the

@@ -24,8 +24,9 @@ it('shows two signed movements once, including when the receipt supersedes a dev
   const rows = mergeActivity(null, [note], [], null, [stake, result, result]);
   expect(rows.map(item => [item.kind, item.title, item.value])).toEqual([
     ['arena', 'Arena win', '+2.246912 test USDC'],
-    ['arena', 'Arena stake', '-1.123456 test USDC'],
+    ['arena', 'Bet placed', '-1.123456 test USDC'],
   ]);
+  expect(rows.map(item => item.facts.at(-1)?.network)).toEqual(['devnet', 'devnet']);
   expect(rows.map(item => item.facts.find(f => f.label === 'Transaction')?.copy))
     .toEqual([result.signature, stake.signature]);
 });
@@ -42,14 +43,16 @@ it('a loss pays zero, and a tie or void returns only the stake', () => {
   }
 });
 
-it('keeps local and older match updates separate from deposits, other rounds and previous accounts', () => {
+it('only shows on-chain bets and results, keeping ordinary deposits and excluding interim notices', () => {
   const old = { ...note, kind: 'funding' as const, title: 'Arena settled · Devnet',
     message: 'Received 2 USDC on a 1 USDC stake.' };
   const deposit = { ...old, id: 'deposit', title: 'Wallet deposit', correlationKeys: [], message: 'Deposit' };
   const rows = mergeActivity(null, [old, deposit], [], null, [{ ...result, round: 'different' }]);
-  expect(rows.map(r => r.kind).sort()).toEqual(['arena', 'arena', 'funding']);
+  expect(rows.map(r => r.kind).sort()).toEqual(['arena', 'funding']);
   expect(mergeActivity(null, [old], [], null, null)).toEqual([]);
-  expect(mergeActivity(null, [note], [], null, [stake])).toHaveLength(2);
+  expect(mergeActivity(null, [note], [], null, [stake])).toHaveLength(1);
+  expect(mergeActivity(null, [note, old], [], null, [{ ...stake, event: 'failed' }])).toEqual([]);
   const playing = { ...note, title: 'Match in progress', status: 'info' as const };
   expect(mergeActivity(null, [playing], [], null, [stake])).toHaveLength(1);
+  expect(mergeActivity(null, [playing], [], null, [])).toEqual([]);
 });

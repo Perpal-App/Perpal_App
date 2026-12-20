@@ -29,6 +29,7 @@ export type NotificationSummary = {
 };
 
 const ARENA_MARKS: Readonly<Record<ArenaEvent, Icon3DName>> = {
+  bet: 'swords',
   win: 'crown',
   loss: 'sadFace',
   refund: 'roundTrip',
@@ -85,9 +86,9 @@ export function summarizeNotification(item: InAppNotification): NotificationSumm
   if (arena) {
     const { event, amount, detail } = arena;
     const icon = ARENA_MARKS[event];
-    const label = event === 'win' ? 'Prize' : event === 'loss' ? 'Stake lost' : 'Refund';
+    const label = event === 'bet' ? 'Stake' : event === 'win' ? 'Prize' : event === 'loss' ? 'Stake lost' : 'Refund';
     const facts: NotificationFact[] = [];
-    if (amount && (event === 'win' || event === 'loss' || event === 'refund')) {
+    if (amount && (event === 'bet' || event === 'win' || event === 'loss' || event === 'refund')) {
       facts.push({ icon, label, value: amount });
     }
     facts.push({ icon: 'info', label: 'Details', value: detail });

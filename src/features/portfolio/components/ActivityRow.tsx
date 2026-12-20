@@ -158,7 +158,8 @@ export const ActivityRow = memo(function ActivityRow({
  * are the fields a row draws, compared by value, so only a row that actually changed re-renders.
  */
 function sameActivity(a: ActivityItem, b: ActivityItem): boolean {
-  return a.id === b.id && a.title === b.title && a.value === b.value && a.outcome === b.outcome &&
+  return a.facts.at(-1)?.copy === b.facts.at(-1)?.copy &&
+    a.id === b.id && a.title === b.title && a.value === b.value && a.outcome === b.outcome &&
     a.kind === b.kind && a.arenaResult === b.arenaResult && a.pair?.from === b.pair?.from && a.pair?.to === b.pair?.to;
 }
 

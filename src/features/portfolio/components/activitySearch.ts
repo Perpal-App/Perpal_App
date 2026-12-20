@@ -7,7 +7,7 @@ import { activityState } from '@/features/portfolio/components/activityTone';
 
 /** The words a reader uses for each kind, beyond its title: "send" finds "Sent", "deposit" a receive. */
 const KIND_WORDS: Readonly<Record<ActivityKind, string>> = {
-  arena: 'arena perps match game games duel pvp',
+  arena: 'arena perps match game games duel pvp bet stake',
   trade: 'trade trades order long short',
   funding: 'deposit deposits deposited receive received',
   withdrawal: 'send sent withdraw withdrawal withdrew',

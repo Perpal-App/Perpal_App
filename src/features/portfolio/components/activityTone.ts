@@ -48,8 +48,7 @@ export type ActivityState = {
 export function activityState(item: ActivityItem): ActivityState {
   const failed = item.outcome === 'error';
   const pending = !failed && PENDING.test(item.title);
-  const localMatch = item.kind === 'arena' && item.id.startsWith('local:');
-  const status = failed ? 'Failed' : pending ? 'Pending' : localMatch ? 'Match update' : 'Confirmed';
+  const status = failed ? 'Failed' : pending ? 'Pending' : 'Confirmed';
   return { failed, pending, status, title: plainTitle(item, failed, pending) };
 }
 

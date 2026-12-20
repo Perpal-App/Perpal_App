@@ -28,6 +28,7 @@ export type PhoenixTradeActivity = {
   readonly side: 'open_long' | 'open_short' | 'close_long' | 'close_short';
   readonly symbol: string;
   readonly transactionKey?: string;
+  readonly signature?: string;
 };
 
 export type PhoenixOrderActivity = {
@@ -133,7 +134,7 @@ export async function fetchPhoenixActivity(
       price: fill.price,
       side: delta < 0n ? (reducing ? 'close_long' : 'open_short') : (reducing ? 'close_short' : 'open_long'),
       symbol: market.symbol,
-      ...(fill.signature ? { transactionKey: `solana-transaction:${privateIdentifier('solana-transaction', fill.signature)}` } : {}),
+      ...(fill.signature ? { signature: fill.signature, transactionKey: `solana-transaction:${privateIdentifier('solana-transaction', fill.signature)}` } : {}),
     }];
   });
   return {

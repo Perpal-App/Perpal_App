@@ -9,7 +9,8 @@ import type {
 } from '@/integrations/perps/phoenix/phoenixActivity';
 import { phoenixOrderKey } from '@/integrations/perps/phoenix/phoenixOrderReconciliation';
 import { arenaRows, isArenaNotification, type ArenaHistory } from './activityArenaItems';
-import { isTradingAccountTransfer, walletItem } from '@/features/portfolio/components/activityWalletItems';
+import { hashFact, isTradingAccountTransfer, walletItem, withTransaction } from '@/features/portfolio/components/activityWalletItems';
+import { validTransactionHash, type TransactionNetwork } from '@/integrations/solana/transactionExplorer';
 import type { SolanaWalletActivity } from '@/integrations/solana/solanaWalletActivity';
 import { isPerpsPlumbing, NOTIFICATION_PENDING_LIMIT_MS, type InAppNotification } from '@/storage/inAppNotifications';
 import { friendlyNotificationMessage } from '@/storage/notificationText';
@@ -53,6 +54,7 @@ export type ActivityFact = {
   readonly value: string;
   /** The full value behind a shortened one (an address, a transaction hash): tapping copies it. */
   readonly copy?: string;
+  readonly network?: TransactionNetwork;
 };
 
 /**
@@ -140,7 +142,7 @@ export function mergeActivity(
       .filter((item) => shouldShowBalanceEvent(item, detailedTradeTimes))
       .map(balanceItem) ?? []),
     ...shownWallet.map(walletItem),
-    ...arenaRows(arena, local),
+    ...arenaRows(arena),
     ...portfolioLocal
       .filter((item) => !item.correlationKeys.some((key) => (
         authoritative.has(key) || walletKeys.has(key)
@@ -150,7 +152,7 @@ export function mergeActivity(
       // reader. Held back until the read has finished or reached it.
       .filter((item) => !(isChainBacked(item) && IN_FLIGHT.has(item.status) && coverage !== null &&
         !coverage.walletReady && !walletReaches(item.createdAtMs)))
-      .map((item) => localItem(item, didNotLand(item))),
+      .map((item) => withTransaction(localItem(item, didNotLand(item)), item.correlationKeys, walletActivity)),
   ];
 
   return items.sort(
@@ -197,7 +199,7 @@ export function fallbackTradeHistory(
     !item.correlationKeys.some((key) => authoritative.has(key)));
   const known = new Set(recorded.flatMap((item) => item.correlationKeys));
   return [
-    ...recorded.map((item) => localTradeItem(item, false)),
+    ...recorded.map((item) => withTransaction(localTradeItem(item, false), item.correlationKeys, wallet)),
     ...wallet.filter((item) => item.action.type === 'perps' && item.action.marketOrder === true &&
       !authoritative.has(item.correlationKey) && !known.has(item.correlationKey))
       .map((item) => ({ ...walletItem(item), title: 'Perps order confirmed', value: null })),
@@ -276,6 +278,7 @@ export function tradeItem(trade: PhoenixTradeActivity): ActivityItem {
       { label: opening ? 'Entry price' : 'Exit price', value: usd(trade.price) },
       ...(opening ? [] : [{ label: 'PnL', value: signedUsd(trade.pnl) }]),
       { label: 'Fee', value: usd(trade.fee) },
+      ...(trade.signature && validTransactionHash(trade.signature) ? [hashFact(trade.signature)] : []),
     ],
     id: `trade:${trade.historyId}`,
     kind: 'trade',

@@ -1,8 +1,25 @@
+import { privateIdentifier } from '@/storage/privateIdentifier';
+import type { ArenaReceipt } from '@/integrations/perps-arena/history';
 import type { InAppNotification } from '@/storage/inAppNotifications';
 import { stakeUnits } from '@/integrations/perps-arena/funds';
 
-/** The Arena events shown in the bell. The stored match correlation survives each update. */
+/** Bet and settlement have distinct identifiers so the result never replaces the wager. */
+export const arenaRef = (round: string, bet = false) => ({
+  namespace: 'wallet-operation' as const,
+  value: (bet ? 'arena.devnet.bet.' : 'arena.devnet.') + round,
+});
+
+export function matchesArenaReceipt(item: InAppNotification, receipt: ArenaReceipt) {
+  const notice = arenaNotice(item);
+  if (!notice || receipt.event === 'failed') return false;
+  const event = receipt.event === 'stake' ? 'bet'
+    : receipt.event === 'tie' || receipt.event === 'void' ? 'refund' : receipt.event;
+  if (notice.event !== event && !(notice.event === 'complete' && event !== 'bet')) return false;
+  const ref = arenaRef(receipt.round, event === 'bet');
+  return item.correlationKeys.includes(ref.namespace + ':' + privateIdentifier(ref.namespace, ref.value));
+}
 export const arenaTitles = {
+  bet: 'Bet placed',
   win: 'You won',
   loss: 'You lost',
   refund: 'Stake refunded',

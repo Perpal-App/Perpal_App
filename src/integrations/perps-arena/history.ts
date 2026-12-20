@@ -18,6 +18,7 @@ const commitment = 'confirmed';
 
 export async function fetchArenaPage(
   wallet: string, before: string | null, signal: AbortSignal,
+  until?: (receipt: ArenaReceipt) => boolean,
 ): Promise<ArenaPage> {
   const genesis = await devRpc<string>('getGenesisHash', [], signal);
   if (signal.aborted || genesis !== profile.genesis) throw Error('Arena history unavailable.');
@@ -46,6 +47,7 @@ export async function fetchArenaPage(
     for (const result of results) {
       if (result.status === 'fulfilled' && result.value) receipts.push(result.value);
     }
+    if (until && receipts.some(until)) return { receipts, before: null, incomplete: false };
     if (results.some(result => result.status === 'rejected')) return { receipts, before, incomplete: true };
   }
   return { receipts, before: entries.length > PAGE_SIZE ? page.at(-1)!.signature : null, incomplete: false };

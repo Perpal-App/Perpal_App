@@ -1,6 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { TransactionLink } from '@/components/ui/TransactionLink';
+import { validTransactionHash, type TransactionNetwork } from '@/integrations/solana/transactionExplorer';
 import { SkeletonText } from '@/components/feedback/Skeleton';
 import { showAppToast } from '@/storage/appToast';
 import { colors, spacing, typography } from '@/theme/tokens';
@@ -15,6 +17,7 @@ export type DetailRow = {
   readonly emphasis?: boolean;
   /** The full value behind a shortened one (an address, a hash): the row copies it on tap. */
   readonly copy?: string;
+  readonly network?: TransactionNetwork;
 };
 /**
  * Label and value rows for a review or quote: labels left in the muted colour, values right in the
@@ -26,6 +29,9 @@ export function DetailRows({ rows }: { readonly rows: readonly DetailRow[] }) {
   return (
     <View style={styles.rows}>
       {rows.map((row) => {
+        if (row.network && row.copy && validTransactionHash(row.copy)) {
+          return <TransactionLink key={row.label} network={row.network} signature={row.copy} />;
+        }
         const content = (
           <>
             <Text style={[styles.label, row.emphasis && styles.emphasisLabel]}>{row.label}</Text>

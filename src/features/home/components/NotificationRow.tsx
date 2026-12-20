@@ -21,6 +21,7 @@ import {
   type NotificationFact,
   type NotificationStatusTone,
 } from '@/features/home/components/notificationSummary';
+import { NotificationTransaction } from './NotificationTransaction';
 import { useLiveTradeFacts } from '@/features/home/components/useLiveTradeFacts';
 import { TokenLogo } from '@/features/portfolio/public';
 import { AssetMark } from '@/features/price-alerts/public';
@@ -198,16 +199,17 @@ export const NotificationRow = memo(function NotificationRow({
               )}
               <View style={[styles.dot, unread && styles.dotOn]} />
             </View>
-            {opened ? (
-              <Collapsible collapsed={!expanded} fade="fold">
-                <View style={styles.details}>
-                  {item.kind === 'trade' && expanded
-                    ? <TradeFacts facts={facts} item={item} />
-                    : facts.map((fact) => <FactRow fact={fact} key={fact.label} />)}
-                </View>
-              </Collapsible>
-            ) : null}
           </Pressable>
+          {opened ? (
+            <Collapsible collapsed={!expanded} fade="fold">
+              <View style={styles.details}>
+                {item.kind === 'trade' && expanded
+                  ? <TradeFacts facts={facts} item={item} />
+                  : facts.map((fact) => <FactRow fact={fact} key={fact.label} />)}
+                {expanded ? <NotificationTransaction item={item} /> : null}
+              </View>
+            </Collapsible>
+          ) : null}
         </Animated.View>
       </GestureDetector>
     </Animated.View>
@@ -379,7 +381,9 @@ const styles = StyleSheet.create({
   // The details: a solid grey card inside the white row, one fact per line.
   details: {
     gap: dp(2),
-    marginTop: spacing.xs,
+    marginLeft: spacing.sm,
+    marginRight: spacing.md,
+    marginBottom: spacing.sm,
     paddingVertical: spacing.xxs,
     paddingHorizontal: spacing.sm,
     borderRadius: radii.md,

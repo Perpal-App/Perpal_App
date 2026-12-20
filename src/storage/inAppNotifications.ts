@@ -3,6 +3,8 @@ import { friendlyNotificationMessage } from '@/storage/notificationText';
 
 import { recordClientTelemetry } from '@/integrations/observability/clientTelemetry';
 import { showAppToast, TOAST_MESSAGE_LIMIT } from '@/storage/appToast';
+import { clearTransactionReferences, rememberTransactions } from './transactionReferences';
+import { visibleInBell } from './notificationVisibility';
 import { privateIdentifier } from '@/storage/privateIdentifier';
 
 export type InAppNotificationKind = 'trade' | 'funding' | 'withdrawal' | 'wallet' | 'price-alert' | 'arena';
@@ -83,9 +85,9 @@ export type InAppNotificationInput = Omit<
   /**
    * The one line the toast shows ("Sent 0.5 SOL"). The notification keeps its title and message for
    * the bell panel; the toast only says what happened. Without one, the toast takes the message or
-   * the title, whichever fits on its one line.
+   * the title, whichever fits on its one line. Pass false to record an update quietly.
    */
-  readonly toast?: string;
+  readonly toast?: string | false;
 };
 
 export type InAppNotificationScope = {
@@ -133,40 +135,19 @@ export function readInAppNotifications(): readonly InAppNotification[] {
   return snapshot;
 }
 
-/**
- * The trading account's own plumbing: USDC moved into it for a trade, the automatic return to the wallet,
- * balance and funding-payment updates. Recorded, but never shown on its own in the bell or the history:
- * the trade it serves is the event the reader cares about. Everything else (trades, swaps, sends,
- * receives, wallet deposits, setup and recovery) is shown. Matched by title so events stored before this
- * rule are covered too.
- */
-const PERPS_PLUMBING_TITLES: ReadonlySet<string> = new Set([
-  'Phoenix deposit credited',
-  'Phoenix deposit failed',
-  'Trading deposit confirmed',
-  'Trading funds available',
-  'Trading withdrawal settled',
-  'Trading balance updated',
-  'Funding payment settled',
-  'Back in wallet',
-  'Return to wallet failed',
-]);
-
-export function isPerpsPlumbing(item: Pick<InAppNotification, 'kind' | 'title'>): boolean {
-  return item.kind !== 'trade' && item.kind !== 'wallet' && PERPS_PLUMBING_TITLES.has(item.title);
-}
+export { isPerpsPlumbing } from './notificationVisibility';
 
 let visibleSource: readonly InAppNotification[] | null = null;
 let visibleView: readonly InAppNotification[] = [];
 
 /**
- * What the bell lists and counts: every event but the trading account's plumbing (`isPerpsPlumbing`).
+ * What the bell lists and counts, excluding internal trading transfers and Arena progress.
  * The same array comes back until the store changes, so it is safe as a `useSyncExternalStore` snapshot.
  */
 export function readVisibleNotifications(): readonly InAppNotification[] {
   if (visibleSource !== snapshot) {
     visibleSource = snapshot;
-    visibleView = snapshot.filter((item) => !isPerpsPlumbing(item));
+    visibleView = snapshot.filter(visibleInBell);
   }
   return visibleView;
 }
@@ -189,6 +170,7 @@ export function setInAppNotificationScope(scope: InAppNotificationScope | null):
     : `${KEY_PREFIX}${privateIdentifier('notification-scope', `${scope.network}:${scope.ownerAddress}`)}`;
   if (nextKey === activeKey) return;
 
+  clearTransactionReferences();
   activeKey = nextKey;
   snapshot = nextKey === null ? [] : readScopedSnapshot(nextKey);
   emitChange();
@@ -221,6 +203,7 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
   // account. A null lease is deliberately rejected because there is no owner to receive it.
   if (input.scopeToken === null || input.scopeToken !== activeKey) return;
 
+  rememberTransactions(input.correlations ?? []);
   const correlationKeys = [...new Set((input.correlations ?? [])
     .filter((item) => item.value.length > 0)
     .map((item) => `${item.namespace}:${privateIdentifier(item.namespace, item.value)}`))];
@@ -237,7 +220,7 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
     ...(input.tokens === undefined ? {} : { tokens: input.tokens.slice(0, 2).map((token) => token.slice(0, 12)) }),
     ...(trade === null ? {} : { trade }),
   };
-  const toast = { outcome: normalized.outcome, message: toastLine(input.toast, normalized.message, normalized.title) };
+  const toast = input.toast === false ? null : { outcome: normalized.outcome, message: toastLine(input.toast, normalized.message, normalized.title) };
   const traceId = correlationKeys[0]?.slice(correlationKeys[0].indexOf(':') + 1);
   recordClientTelemetry({
     durationMs: 0,
@@ -276,7 +259,7 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
     commit([replacement, ...current.filter((_, index) => index !== correlatedIndex)]);
     // The same event reported again (the recovery poll confirming a send this screen already
     // announced) updates the record quietly: one toast per change of state, never two in a row.
-    if (existing.status !== normalized.status || existing.outcome !== normalized.outcome) showAppToast(toast);
+    if (toast && (existing.status !== normalized.status || existing.outcome !== normalized.outcome)) showAppToast(toast);
     return;
   }
 
@@ -294,7 +277,7 @@ export function publishInAppNotification(input: InAppNotificationInput): void {
     version: 2 as const,
   };
   commit([next, ...current].slice(0, MAX_ITEMS));
-  showAppToast(toast);
+  if (toast) showAppToast(toast);
 }
 
 /** The toast's one line: the explicit one, else the message or title that fits (`TOAST_MESSAGE_LIMIT`). */

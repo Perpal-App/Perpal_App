@@ -4,13 +4,13 @@ import type { ArenaLobby, ArenaSeat } from '@/integrations/perps-arena/protocol'
 import { decimal } from '@/integrations/perps-arena/funds';
 import { showAppToast } from '@/storage/appToast';
 import {
-  publishInAppNotification, readInAppNotificationStatus, readVisibleNotifications, subscribeInAppNotifications,
+  publishInAppNotification, readInAppNotificationStatus, readInAppNotifications, subscribeInAppNotifications,
   type InAppNotificationScopeToken,
 } from '@/storage/inAppNotifications';
-import { arenaNotice, arenaTitles } from '../notifications';
+import { arenaNotice, arenaRef, arenaTitles } from '../notifications';
 
 function currentActivity() {
-  for (const item of readVisibleNotifications()) {
+  for (const item of readInAppNotifications()) {
     if (item.status !== 'info') continue;
     const event = arenaNotice(item)?.event;
     if (event === 'settling' || event === 'payout' || event === 'returning') return 'Check payout';
@@ -24,8 +24,7 @@ export function useArenaActivity() {
 }
 
 /**
- * A seat ended without this player leaving (the opponent left, or the reservation ran out): one entry in the
- * bell, with its one-line toast. The lobby itself shows nothing; it is already back to the pools.
+ * A cancelled seat gets a toast. It has no on-chain receipt to show in the bell.
  */
 export function notifyArenaEnded(scopeToken: InAppNotificationScopeToken | null) {
   publishInAppNotification({
@@ -53,7 +52,7 @@ export function notifyArena(
   // A live price or position change has no funding event to publish.
   if (seat.phase === 'game' && previous?.phase === 'game' && previous.id === seat.id &&
       f.phase === 'playing' && previous.funding?.phase === 'playing' && !seat.game.result) return;
-  const match = { namespace: 'wallet-operation' as const, value: 'arena.devnet.' + seat.id };
+  const match = arenaRef(seat.id);
   const correlations = [match];
   if (seat.phase === 'paired') {
     // A proven unsuccessful joint submission must stop advertising a live round.
@@ -68,6 +67,15 @@ export function notifyArena(
     return;
   }
   if (seat.phase !== 'game') return;
+  // A broadcast may still expire. Only the post-lock phases prove a joint bet was placed.
+  if (['delegating', 'playing', 'result', 'settling', 'refresh', 'paid'].includes(f.phase) &&
+      readInAppNotificationStatus(match) !== 'settled' && !readInAppNotificationStatus(arenaRef(seat.id, true))) {
+    publishInAppNotification({
+      scopeToken, correlations: [arenaRef(seat.id, true)], kind: 'arena', status: 'confirmed', outcome: 'success',
+      title: arenaTitles.bet, amount: seat.stake + ' USDC', message: 'Locked in Arena escrow.',
+      toast: f.phase === 'paid' ? false : 'Bet placed.',
+    });
+  }
   const result = seat.game.result;
   const refund = result?.outcome === 'tie' || result?.outcome === 'void';
   const matchNote = { scopeToken, correlations, kind: 'arena' } as const;
@@ -100,6 +108,6 @@ export function notifyArena(
         : `Resume your ${seat.stake} USDC match.`;
   publishInAppNotification({
     ...matchNote, status: 'info', outcome: 'info', title: arenaTitles[event], message,
-    toast: result ? 'Settling match…' : f.phase === 'broadcast' ? 'Confirming stakes…' : 'Stakes locked.',
+    toast: result ? 'Settling match…' : f.phase === 'broadcast' ? 'Confirming stakes…' : false,
   });
 }
