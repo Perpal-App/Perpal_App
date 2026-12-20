@@ -59,8 +59,9 @@ yarn-error.*
 /CLAUDE.md
 /GEMINI.md
 
-# internal docs (not shipped)
-/docs/
+# Keep internal documents private except for the public Blitz guide.
+/docs/*
+!/docs/MAGICBLOCK_BLITZ_V11.md
 perpal_docs_gitignore_it/
 IMPLEMENTATION_STATUS.md
 
