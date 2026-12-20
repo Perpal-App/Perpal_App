@@ -16,77 +16,65 @@ Perps Arena is a **one-minute PvP duel game** built around live Bitcoin prices. 
 
 ## Screenshots
 
-<!--
-Upload each screenshot by dragging it into the GitHub Markdown editor.
-Copy only the attachment URL from the generated text, then delete that text.
-In the matching numbered cell below, replace URL_01, URL_02, etc. with the URL.
-Remove the comment markers around that cell’s image line to display it.
-Keep the same portrait crop for all 16 images. The width is set to 144 px.
--->
-
 <table align="center">
   <tr>
-    <td align="center" width="25%">
-      <img width="144" alt="Perps Arena lobby with match options" src="https://github.com/user-attachments/assets/a9d19446-370e-48da-9b2b-55a0b528789d" /><br> -->
-      01 · Arena lobby
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Perps Arena lobby with match options" src="https://github.com/user-attachments/assets/a9d19446-370e-48da-9b2b-55a0b528789d" /><br>
+      <sub>01 · Arena lobby</sub>
     </td>
-    <td align="center" width="25%">
-       <img width="144" alt="Quick match pools by USDC stake" src="https://github.com/user-attachments/assets/76e0aade-65c3-45e6-aa35-15c161731e2b" /><br> -->
-      02 · Quick match
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Quick match pools by USDC stake" src="https://github.com/user-attachments/assets/76e0aade-65c3-45e6-aa35-15c161731e2b" /><br>
+      <sub>02 · Quick match</sub>
     </td>
-    <td align="center" width="25%">
-    <img width="144" alt="Private room with a custom stake" src="https://github.com/user-attachments/assets/2a34d547-b674-4761-9714-e9e80ab4b7cd" /><br> -->
-      03 · Create room
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Private room with a custom stake" src="https://github.com/user-attachments/assets/2a34d547-b674-4761-9714-e9e80ab4b7cd" /><br>
+      <sub>03 · Create room</sub>
     </td>
-    <td align="center" width="25%">
-      <img width="144" alt="Entering an eight-character room code" src="https://github.com/user-attachments/assets/b343690b-19f6-4b3e-bd87-8d53f6bfb1a2" /><br> -->
-      04 · Join room
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Entering an eight-character room code" src="https://github.com/user-attachments/assets/b343690b-19f6-4b3e-bd87-8d53f6bfb1a2" /><br>
+      <sub>04 · Join room</sub>
     </td>
-  </tr>
-  <tr>
-    <td align="center" width="25%">
-      <img width="144" alt="Matched players and the prize pool" src="https://github.com/user-attachments/assets/940c0be9-a9d5-4557-8f79-9dbbd6bd0ed3" /><br> -->
-      05 · Matched
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Matched players and the prize pool" src="https://github.com/user-attachments/assets/940c0be9-a9d5-4557-8f79-9dbbd6bd0ed3" /><br>
+      <sub>05 · Matched</sub>
     </td>
-    <td align="center" width="25%">
-      <img width="144" alt="Confirming the agreed USDC stake" src="https://github.com/user-attachments/assets/c3bb91eb-0b9c-41c2-9aed-624babd17aa4" /><br> -->
-      06 · Trade Setup
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Trade setup before locking a direction" src="https://github.com/user-attachments/assets/c3bb91eb-0b9c-41c2-9aed-624babd17aa4" /><br>
+      <sub>06 · Trade setup</sub>
     </td>
-    <td align="center" width="25%">
-      <img width="144" alt="Choosing a virtual margin amount" src="https://github.com/user-attachments/assets/8a8f6004-0fff-4cd0-a001-c8ea354ecff6" /><br> -->
-      07 · Margin
-    </td>
-    <td align="center" width="25%">
-      <img width="144" alt="Setting leverage for the BTC trade" src="https://github.com/user-attachments/assets/2f1f4a2f-eb5f-4e2b-9057-0d6edf770e3d" /><br> -->
-      08 · Leverage
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Choosing a virtual margin amount" src="https://github.com/user-attachments/assets/8a8f6004-0fff-4cd0-a001-c8ea354ecff6" /><br>
+      <sub>07 · Margin</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="25%">
-      <img width="144" alt="Choosing a direction in the five-second window" src="https://github.com/user-attachments/assets/d8035619-2b8f-4ca5-842b-c00e196b3c82" /><br> -->
-      09 · Long or Short
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Setting leverage for the BTC trade" src="https://github.com/user-attachments/assets/2f1f4a2f-eb5f-4e2b-9057-0d6edf770e3d" /><br>
+      <sub>08 · Leverage</sub>
     </td>
-    <td align="center" width="25%">
-       <img width="144" alt="Live BTC chart and both players’ PnL" src="https://github.com/user-attachments/assets/4053fe2a-c52c-4ebf-9789-2e9d11ad8b2b" /><br> -->
-      10 · Live PnL
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Choosing a direction in the five-second window" src="https://github.com/user-attachments/assets/d8035619-2b8f-4ca5-842b-c00e196b3c82" /><br>
+      <sub>09 · Long or Short</sub>
     </td>
-  </tr>
-  <tr>
-    <td align="center" width="25%">
-      <<img width="144" alt="Winning score and USDC payout" src="https://github.com/user-attachments/assets/724d88d3-2b97-4fd8-8238-fb50660cb1d6" /><br> -->
-      11 · Win
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Live BTC chart and both players’ PnL" src="https://github.com/user-attachments/assets/4053fe2a-c52c-4ebf-9789-2e9d11ad8b2b" /><br>
+      <sub>10 · Live PnL</sub>
     </td>
-    <td align="center" width="25%">
-      <img width="144" alt="Losing score and opponent’s final PnL" src="https://github.com/user-attachments/assets/c2614c59-4e31-477c-94f2-23c4b3e9dc4e" /><br> -->
-      12 · Loss
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Winning score and USDC payout" src="https://github.com/user-attachments/assets/724d88d3-2b97-4fd8-8238-fb50660cb1d6" /><br>
+      <sub>11 · Win</sub>
     </td>
-    <td align="center" width="25%">
-       <img width="144" alt="Rematch and settlement options" src="https://github.com/user-attachments/assets/0925f9a6-8339-4725-afbb-c0441f8a8548" /><br> -->
-      13 · Devnet Settings 
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Losing score and opponent’s final PnL" src="https://github.com/user-attachments/assets/c2614c59-4e31-477c-94f2-23c4b3e9dc4e" /><br>
+      <sub>12 · Loss</sub>
     </td>
-    <td align="center" width="25%">
-      <img width="144" alt="Confirmed Arena stake and payout in Portfolio history" src="https://github.com/user-attachments/assets/22414fbe-5bb5-4a85-bf91-a7b886b6fa98" /><br> -->
-      14 · History 
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Show devnet balances in account settings" src="https://github.com/user-attachments/assets/0925f9a6-8339-4725-afbb-c0441f8a8548" /><br>
+      <sub>13 · Settings</sub>
+    </td>
+    <td align="center" valign="top" width="14%">
+      <img width="96" alt="Confirmed Arena stake and payout in Portfolio history" src="https://github.com/user-attachments/assets/22414fbe-5bb5-4a85-bf91-a7b886b6fa98" /><br>
+      <sub>14 · History</sub>
     </td>
   </tr>
 </table>
