@@ -26,8 +26,14 @@ expo-env.d.ts
 *.p8
 *.p12
 *.key
+*-keypair.json
 *.mobileprovision
 *.pem
+
+# The mobile client only imports the public Arena network profiles. Keep
+# program build outputs, deployment tooling and local accounts off the builder.
+/programs/perps-arena/*
+!/programs/perps-arena/profiles.json
 
 # Local tooling, documentation, backend code, and tests are not mobile inputs.
 /.git/
@@ -71,6 +77,11 @@ Thumbs.db
 /.idea/
 /.cursor/
 /.claude/
+/.gemini/
+/.mcp.json
+/opencode.json
+/CLAUDE.md
+/GEMINI.md
 /.kiro/
 /.zed/
 /.fleet/
