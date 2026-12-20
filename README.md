@@ -349,4 +349,6 @@ Join a quick match or challenge a friend in a private room. Both players stake t
 
 MagicBlock’s Private Ephemeral Rollup keeps each pick private during setup and calculates both players’ profit and loss (PnL). The higher PnL wins both stakes. Solana devnet escrow refunds both players if the round ends in a tie or is void.
 
+**MagicBlock integration proof on Solscan** · [Devnet transaction 1](https://solscan.io/tx/KqZdCK1yWbJKSDgQWt8h4SgjxPvnGVKgMbxNKSdtqF5VZ1S3pG4ydoBURDP2EGmNm5fKi9JqAm3znmHTjuUTnc2?cluster=devnet) · [Devnet transaction 2](https://solscan.io/tx/3N7j8XNZ3WThr4Zws7kNWc3yVgEBEKif5nKR482R37sW2ZsrZb5ootkCuAW8Gq7of476xhjWwxSCWFsKcMM1gKZh?cluster=devnet)
+
 See the [dedicated Blitz guide](docs/MAGICBLOCK_BLITZ_V11.md) for the match walkthrough, scoring example, diagrams, and devnet program.

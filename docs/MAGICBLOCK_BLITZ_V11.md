@@ -8,7 +8,7 @@ Perps Arena is a **one-minute PvP duel game** built around live Bitcoin prices. 
 - **Next 5 seconds** — Lock in Long or Short.
 - **Final 30 seconds** — Watch both scores change as Bitcoin’s price moves in real time.
 
-[Try a match](#try-a-match) · [Blitz changes](https://github.com/Perpal-App/Perpal_App/pull/3) · [Program source](../programs/perps-arena/src/lib.rs) · [Solana Explorer](https://explorer.solana.com/address/4WPJdo2NoEQhctQarzJkN5cz1pXoP3pzNKZTTQVCjskH?cluster=devnet)
+[Try a match](#try-a-match) · [Screenshots](#screenshots) · [Blitz changes](https://github.com/Perpal-App/Perpal_App/pull/3) · [Program source](../programs/perps-arena/src/lib.rs) · [Solana Explorer](https://explorer.solana.com/address/4WPJdo2NoEQhctQarzJkN5cz1pXoP3pzNKZTTQVCjskH?cluster=devnet)
 
 ## What we built for Blitz
 
@@ -92,6 +92,8 @@ sequenceDiagram
 
 **Devnet program ID** `4WPJdo2NoEQhctQarzJkN5cz1pXoP3pzNKZTTQVCjskH`
 
+**MagicBlock integration proof on Solscan** · [Devnet transaction 1](https://solscan.io/tx/KqZdCK1yWbJKSDgQWt8h4SgjxPvnGVKgMbxNKSdtqF5VZ1S3pG4ydoBURDP2EGmNm5fKi9JqAm3znmHTjuUTnc2?cluster=devnet) · [Devnet transaction 2](https://solscan.io/tx/3N7j8XNZ3WThr4Zws7kNWc3yVgEBEKif5nKR482R37sW2ZsrZb5ootkCuAW8Gq7of476xhjWwxSCWFsKcMM1gKZh?cluster=devnet)
+
 The [Rust and Anchor program](../programs/perps-arena/src/lib.rs) uses the [MagicBlock SDK](../programs/perps-arena/Cargo.toml). Each round has its own board, stake record, and token vault.
 
 | Stage | Instructions | What the program enforces |
@@ -123,5 +125,90 @@ The [Rust and Anchor program](../programs/perps-arena/src/lib.rs) uses the [Magi
 4. Open **Home → Perps Arena** or **+ → Perps Arena**. Create a **Private room** on one device and join with the eight-character code on the other. **Quick match** also offers 1, 2, 5, and 10 test USDC pools.
 5. Approve the same stake on both devices. Pick opposite sides with equal margin and leverage to see how the same BTC move changes both scores.
 6. Open **Portfolio → History** and select **View on Solscan** on the bet and final result. Check the devnet transfers against the payout shown in Arena.
+
+## Screenshots
+
+<!--
+Upload each screenshot by dragging it into the GitHub Markdown editor.
+Copy only the attachment URL from the generated text, then delete that text.
+In the matching numbered cell below, replace URL_01, URL_02, etc. with the URL.
+Remove the comment markers around that cell’s image line to display it.
+Keep the same portrait crop for all 16 images. The width is set to 144 px.
+-->
+
+<table align="center">
+  <tr>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Perps Arena lobby with match options" src="URL_01" /><br> -->
+      01 · Arena lobby
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Quick match pools by USDC stake" src="URL_02" /><br> -->
+      02 · Quick match
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Private room with a custom stake" src="URL_03" /><br> -->
+      03 · Create room
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Entering an eight-character room code" src="URL_04" /><br> -->
+      04 · Join room
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Matched players and the prize pool" src="URL_05" /><br> -->
+      05 · Opponent found
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Confirming the agreed USDC stake" src="URL_06" /><br> -->
+      06 · Stake approval
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Choosing a virtual margin amount" src="URL_07" /><br> -->
+      07 · Margin
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Setting leverage for the BTC trade" src="URL_08" /><br> -->
+      08 · Leverage
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Choosing a direction in the five-second window" src="URL_09" /><br> -->
+      09 · Long or Short
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Confirmed direction before the round starts" src="URL_10" /><br> -->
+      10 · Locked pick
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Final countdown before the BTC chart appears" src="URL_11" /><br> -->
+      11 · Countdown
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Live BTC chart and both players’ PnL" src="URL_12" /><br> -->
+      12 · Live PnL
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Winning score and USDC payout" src="URL_13" /><br> -->
+      13 · Win
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Losing score and opponent’s final PnL" src="URL_14" /><br> -->
+      14 · Loss
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Rematch and settlement options" src="URL_15" /><br> -->
+      15 · Rematch
+    </td>
+    <td align="center" width="25%">
+      <!-- <img width="144" alt="Confirmed Arena stake and payout in Portfolio history" src="URL_16" /><br> -->
+      16 · History
+    </td>
+  </tr>
+</table>
 
 [Perpal](https://perpal.xyz/) · [Source repository](https://github.com/Perpal-App/Perpal_App) · [Program setup and recovery](../programs/perps-arena/README.md)
