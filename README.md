@@ -49,6 +49,8 @@ Perpal was an existing app before December. This update brought the following ch
 
 ## How MagicBlock is used in Perps Arena
 
+**[Solana Blitz v11 submission](MAGICBLOCK_BLITZ_V11.md)** · Match walkthrough, scoring example, MagicBlock integration, and devnet program
+
 Open **Perps Arena** from the Home banner or **+ → Perps Arena**. Use the same wallet you use in Perpal. You’ll need Circle test USDC for the stake and devnet SOL for fees and account setup. Arena trades are simulated. Your mainnet wallet balance and Phoenix positions stay separate. [Arena screen](src/features/perps-arena/screens/PerpsArenaScreen.tsx) · [Program and deployment guide](programs/perps-arena/README.md)
 
 ### Quick match and private rooms

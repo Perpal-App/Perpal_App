@@ -1,0 +1,121 @@
+# Perps Arena
+
+**Perpal · [MagicBlock Solana Blitz v11](https://luma.com/9psgd8hp) · Android · Solana devnet**
+
+Two players compete over the same 30 seconds of live Bitcoin prices. Each gets one trade. The player with the higher score wins both stakes.
+
+[Try a match](#try-a-match) · [Blitz changes](https://github.com/Perpal-App/Perpal_App/pull/3) · [Program source](programs/perps-arena/src/lib.rs) · [Solana Explorer](https://explorer.solana.com/address/4WPJdo2NoEQhctQarzJkN5cz1pXoP3pzNKZTTQVCjskH?cluster=devnet)
+
+## What we built for Blitz
+
+Perpal already supported live perps trading on Phoenix. For the [Play the Market theme](https://luma.com/9psgd8hp), we built a game around a question two friends can settle in a minute.
+
+**If we both think Bitcoin will rise, does it matter how much we risk?**
+
+- **Same starting point.** Each player gets $1,000 in virtual funds, the same clock, and the same opening BTC price.
+- **Different strategies.** Players choose their own position size, leverage, and direction. Each pick stays hidden from the opponent during setup.
+- **A clear score.** Both players watch their profit and loss (PnL) change with each BTC price update. The higher final PnL wins.
+- **A prize in the wallet.** Both players approve equal stakes in test USDC. Solana escrow pays the winner or refunds the players. Each transfer has a receipt.
+
+**Devnet scope.** The stakes and payouts are on-chain test tokens. The virtual trades never open a Phoenix position or draw from mainnet funds.
+
+## One minute of play
+
+The clock starts after both stakes are locked and the private board is ready. Matchmaking and settlement happen outside the minute.
+
+```mermaid
+flowchart LR
+    Setup["25 seconds<br/>Set margin and leverage"] --> Pick["5 seconds<br/>Lock Long or Short"]
+    Pick --> Live["30 seconds<br/>Watch BTC and both scores"]
+    Live --> Result{"Final PnL"}
+    Result -->|"Higher score"| Win["Winner gets both stakes"]
+    Result -->|"Equal scores"| Tie["Both stakes returned"]
+```
+
+- **Setup.** Choose how much of the virtual balance to use and select 1× to 50× leverage. The last accepted settings lock when five seconds remain.
+- **Pick.** A Long gains when BTC rises. A Short gains when it falls. The first accepted pick is final. Missing the window leaves that player at zero PnL.
+- **Live round.** The chart appears at zero. Both accepted picks open on the first eligible Phoenix price at or after the start. The position stays locked until liquidation or the final price. A paper loss is capped at the selected margin.
+
+### Same direction, different result
+
+Suppose both players stake **1 test USDC** and choose Long. Bitcoin falls **0.1%** during the round.
+
+| | Player A | Player B |
+| --- | ---: | ---: |
+| Virtual margin | $200 | $200 |
+| Leverage | 5× | 2× |
+| Position size | $1,000 | $400 |
+| Final PnL | −$1.00 | −$0.40 |
+| Payout | 0 test USDC | **2 test USDC** |
+
+Player B wins by losing less. With 2× leverage, the same 0.1% drop costs B just 40 cents on paper. The payout includes B’s original stake, so B gains **1 test USDC** before separate SOL costs.
+
+## How MagicBlock runs the match
+
+Perpal delegates the lobby and each match board to a [MagicBlock Private Ephemeral Rollup (PER)](https://docs.magicblock.gg/pages/private-ephemeral-rollups-pers/how-to-guide/quickstart). The lobby matches players. The board holds the clock, picks, prices, and scores. The USDC vault stays on Solana devnet.
+
+```mermaid
+sequenceDiagram
+    participant P as Both phones
+    participant G as Perpal gateway
+    participant S as Solana devnet
+    participant M as MagicBlock PER
+    participant F as Phoenix
+    P->>G: Pick a stake or enter a room code
+    G->>M: Match players in the private lobby
+    M-->>G: Confirm the pair and stake
+    G-->>P: Present the same stake terms
+    P->>G: Return both wallet approvals
+    G->>S: Lock both stakes and delegate the board
+    G->>M: Open the round and set the start time
+    P->>G: Sign one pick per player
+    G->>M: Relay picks before the deadline
+    loop Live round
+        F-->>G: Stream BTC marks
+        G->>M: Relay the eligible mark for each second
+        M-->>G: Update both scores
+        G-->>P: Show price and PnL
+    end
+    G->>M: Request settlement
+    M->>S: Return the board and trigger a Magic Action
+    S-->>G: Confirm payout or refunds
+    G-->>P: Show the receipt and refreshed balances
+```
+
+### The Arena program
+
+**Devnet program ID** `4WPJdo2NoEQhctQarzJkN5cz1pXoP3pzNKZTTQVCjskH`
+
+The [Rust and Anchor program](programs/perps-arena/src/lib.rs) uses the [MagicBlock SDK](programs/perps-arena/Cargo.toml). Each round has its own board, stake record, and token vault.
+
+| Stage | Instructions | What the program enforces |
+| --- | --- | --- |
+| [Private lobby](programs/perps-arena/src/lobby.rs) | `matchmake` | Pairs the oldest compatible search first. Private rooms use an invite code. A player can hold only one active seat. |
+| [Funding](programs/perps-arena/src/escrow.rs) | `lock_stakes`, `delegate_game` | Both wallets sign the same transaction. It locks equal amounts and delegates the board together. |
+| [Trade selection](programs/perps-arena/src/score.rs) | `open_round`, `place` | Sets a shared start time and accepts one signed pick per player during the five-second window. |
+| [Scoring](programs/perps-arena/src/score.rs) | `tick`, `expire_round` | Checks price order and timing, applies each accepted price to both players, and voids rounds that exceed the feed deadline. |
+| [Settlement](programs/perps-arena/src/actions.rs) | `commit_payout`, `payout_action` | Returns the result to Solana and schedules a [Magic Action](https://docs.magicblock.gg/pages/ephemeral-rollups-ers/magic-actions/implementation) to distribute the vault to the original accounts. |
+
+### What the phone and gateway do
+
+- **Phone.** The wallet approves the stake. A [device play key](src/integrations/perps-arena/playKey.ts) signs the chosen move for that board, so the five-second pick needs no second wallet prompt.
+- **Gateway.** The [Cloudflare Worker](workers/gateway/src/perpsArenaState.ts) can see signed picks. It relays [Phoenix BTC marks](workers/gateway/src/arenaPhoenix.ts) and tracks settlement if either phone disconnects. The program relies on the gateway for the price source and delivery.
+- **Privacy.** Opponents see live PnL and may infer exposure from score changes. The rollup has no authority to spend the stakes.
+
+## When a round ends
+
+- **Normal finish.** Choose **Settle now** or request a **Rematch**. After 15 seconds, settlement starts automatically. A rematch needs fresh approval after the previous payout or refund confirms.
+- **Disconnect.** A locked position continues. Only a signed forfeit gives the opponent an early win.
+- **Tie or void.** Each player gets their stake back. Network fees and account rent are separate from the USDC refund.
+- **Delayed payout.** The [gateway checks for an existing receipt](workers/gateway/src/arenaPayout.ts) before retrying. The Magic Action and fallback `payout` consume the same stake record, so only one can pay. [Timeout and recovery rules](programs/perps-arena/README.md#recovery)
+
+## Try a match
+
+1. Use the **Perpal 0.1.3 Android preview** on two devices with different wallets. [Build from source](README.md#build-from-source) · [Android build profiles](README.md#app-versions-and-updates)
+2. For a 1 USDC match, give each wallet at least 1 [Circle test USDC](https://faucet.circle.com/) and 0.015 [devnet SOL](https://faucet.solana.com/) to cover either player’s setup reserve. Choose **Solana Devnet** in Circle’s faucet.
+3. Turn on **Profile → Account → Show devnet balances** to check **Portfolio → Assets**. This only changes what you see. Regular transfers, swaps, and perps still use mainnet funds.
+4. Open **Home → Perps Arena** or **+ → Perps Arena**. Create a **Private room** on one device and join with the eight-character code on the other. **Quick match** also offers 1, 2, 5, and 10 test USDC pools.
+5. Approve the same stake on both devices. Pick opposite sides with equal margin and leverage to see how the same BTC move changes both scores.
+6. Open **Portfolio → History** and select **View on Solscan** on the bet and final result. Check the devnet transfers against the payout shown in Arena.
+
+[Perpal](https://perpal.xyz/) · [Source repository](https://github.com/Perpal-App/Perpal_App) · [Program setup and recovery](programs/perps-arena/README.md) · [MagicBlock Build](https://build.magicblock.app/?stage=blitz#submit)
