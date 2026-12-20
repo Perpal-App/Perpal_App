@@ -40,6 +40,9 @@ export async function requestArena(
  * with whether it is only progress (the server is already retrying) rather than a failure.
  */
 export function arenaIssueToast(issue: string): { readonly message: string; readonly outcome: 'info' | 'error' } {
+  if (issue.startsWith('Connection delayed') && /\bget(Transaction|SignaturesForAddress)\b/.test(issue)) {
+    return { message: 'Checking settlement receipt…', outcome: 'info' };
+  }
   if (issue.startsWith('Connection')) return { message: 'Connection delayed. Retrying.', outcome: 'info' };
   if (issue.startsWith('The move missed')) return { message: 'Move missed its tick.', outcome: 'error' };
   if (issue.startsWith('The side missed')) return { message: 'Side missed the start.', outcome: 'error' };

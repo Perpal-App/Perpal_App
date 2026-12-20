@@ -107,6 +107,40 @@ describe('Arena settlement history', () => {
 });
 
 describe('Arena Magic Action receipts', () => {
+  it('recovers a v1 callback after the board closes without resending the payout', async () => {
+    const { tx, sig, state, keys } = receipt();
+    // v1 keeps every key inline. The old v0-only request fails with RPC -32015.
+    tx.transaction.message.accountKeys.push(...keys);
+    tx.meta.loadedAddresses.writable = [];
+    const deals = Object.create(ArenaDeals.prototype) as ArenaDeals;
+    deals.read = () => state;
+    deals.save = () => undefined;
+    const send = jest.fn();
+    const chain = {
+      read: async () => ({ value: [null] }),
+      rpc: async (_per: boolean, method: string, args: unknown[]) => {
+        if (method === 'getSignaturesForAddress') return [{ signature: sig, err: null }];
+        if (method !== 'getTransaction' || args[0] !== sig ||
+            (args[1] as { maxSupportedTransactionVersion: number }).maxSupportedTransactionVersion !== 1) {
+          throw Error('Unsupported transaction version');
+        }
+        return { ...tx, version: 1 };
+      },
+      wallet: async () => ({ usdc: '2000000', lamports: '100000' }),
+      send,
+    } as unknown as ArenaChain;
+    const driver = new ArenaDriver(deals, chain);
+    state.failures = 3;
+    state.issue = 'Connection delayed (Helius getTransaction -32015). Retrying from the last confirmed state.';
+    await driver.run({ ...state });
+    expect(state.phase).toBe('refresh');
+    expect(state.payment?.amounts).toEqual(['2000000', '0']);
+    expect(state.issue).toBeNull();
+    await driver.run({ ...state });
+    expect(state.phase).toBe('paid');
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it.each([1, 2, 3, 4])('verifies the consumed pot and both amounts for outcome %i', outcome => {
     const { tx, sig, state } = receipt(true, outcome);
     const { payment } = verifyReceipt(state, sig, tx);

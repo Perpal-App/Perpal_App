@@ -2,6 +2,7 @@ import { base58 } from '@scure/base';
 import { PublicKey } from '@solana/web3.js';
 
 import { devRpc } from './devnetRpc';
+import { ARENA_RECEIPT_QUERY } from './funds';
 import { readArenaReceipt, type ArenaReceipt, type HistoryTransaction } from './historyReceipt';
 import { ata, profile } from './instructions';
 
@@ -39,7 +40,7 @@ export async function fetchArenaPage(
     if (signal.aborted) throw Error('History closed.');
     const results = await Promise.allSettled(page.slice(i, i + 2).map(async entry => {
       const tx = await devRpc<HistoryTransaction | null>('getTransaction', [
-        entry.signature, { commitment, encoding: 'json', maxSupportedTransactionVersion: 0 },
+        entry.signature, ARENA_RECEIPT_QUERY,
       ], signal);
       if (!tx?.meta || tx.slot !== entry.slot) throw Error('Missing transaction.');
       return readArenaReceipt(tx, wallet, entry.signature, entry.blockTime);

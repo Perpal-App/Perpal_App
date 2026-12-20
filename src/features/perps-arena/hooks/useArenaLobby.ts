@@ -15,6 +15,7 @@ import { captureInAppNotificationScope } from '@/storage/inAppNotifications';
 import { notifyArena, notifyArenaEnded } from './arenaActivity';
 import { MoveTiming } from './moveTiming';
 import { roundPollDelay, sampleClock, type ClockSample } from '../roundClock';
+import { settlementReturn } from '../settlementReturn';
 
 export type ArenaAction = Exclude<ArenaRequest, { action: 'status' } | { action: 'renew' | 'leave' }>
   | { action: 'leave'; id: string };
@@ -80,6 +81,8 @@ export function useArenaLobby(session: TradingSession) {
   const [approving, setApproving] = useState(false);
   const enabled = focused && (active || approving) && landed && signer !== null && !!mainWalletAddress;
   const [view, setView] = useState<View>(initial);
+  const [exitId, setExitId] = useState<string | null>(null);
+  const lastDismiss = useRef<{ id: string; at: number } | null>(null);
   const flight = useRef<Flight | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<ArenaLobby | null>(null);
@@ -139,7 +142,7 @@ export function useArenaLobby(session: TradingSession) {
       latest.current = lobby;
       notifyArena(lobby, scope, previous);
       // A seat that ends without this player leaving is an event, not a state: it goes to the bell and a toast.
-      if (ended) notifyArenaEnded(scope);
+      if (ended && !(previous.phase === 'game' && previous.game.result)) notifyArenaEnded(scope);
       setView((prev) => {
         const keep = !ended && !userAction && !prev.offline && previous?.phase === lobby.seat?.phase &&
           previous?.id === lobby.seat?.id;
@@ -170,8 +173,9 @@ export function useArenaLobby(session: TradingSession) {
           latest.current = lobby;
           notifyArena(lobby, scope, previous);
           // An old signature can never move to the replacement quote. Its button is the next action.
+          const released = request.action === 'dismiss' && next?.id !== request.id;
           setView({ lobby, sample: sampleClock(lobby.now, sent, performance.now(), lobby.openingWaitMs),
-            notice: refreshed ? null : arenaToast(cause), busy: false, offline: false });
+            notice: refreshed || released ? null : arenaToast(cause), busy: false, offline: false });
           delay = interval(lobby);
           return false;
         } catch {
@@ -231,7 +235,12 @@ export function useArenaLobby(session: TradingSession) {
     // The screen is keyed by wallet so an identity change always starts clean.
     const held = latest.current;
     if (held?.seat?.phase === 'game' && mainWalletAddress) {
-      setView({ lobby: held, notice: null, busy: false, offline: true });
+      // Preserve the result deadline while reconnecting. Losing the clock here
+      // would freeze an offline player in the rematch vote after its window ends.
+      setView(prev => ({
+        lobby: held, notice: null, busy: false, offline: true,
+        ...(prev.lobby === held && prev.sample ? { sample: prev.sample } : {}),
+      }));
     } else {
       latest.current = null;
       setView(initial);
@@ -247,8 +256,36 @@ export function useArenaLobby(session: TradingSession) {
     };
   }, [enabled, run, clear, mainWalletAddress, timing]);
 
+  // Keep the real seat in the polling loop for recovery and the final notification.
+  // If a dismiss response is lost, reconcile with a fresh snapshot before retrying.
+  const returning = settlementReturn(seat, exitId);
+  useEffect(() => {
+    if (!view.lobby || !exitId) return;
+    if (!returning) {
+      setExitId(null);
+      return;
+    }
+    if (returning !== 'dismiss' || !enabled || view.offline || view.busy || latest.current !== view.lobby) return;
+    // A conflict also gives us a new snapshot. Wait for a regular poll instead of
+    // repeatedly dismissing an unchanged result inside a conflict/reconcile loop.
+    const last = lastDismiss.current;
+    if (last?.id === exitId && view.lobby.now < last.at + 2_000) return;
+    lastDismiss.current = { id: exitId, at: view.lobby.now };
+    void run({ action: 'dismiss', id: exitId }, true);
+  }, [enabled, exitId, returning, run, view.busy, view.lobby, view.offline]);
+
   return {
     ...view,
-    send: (action: ArenaAction) => run(action, true),
+    returning,
+    viewResult: () => setExitId(null),
+    send: (action: ArenaAction) => {
+      if (action.action === 'dismiss') {
+        if (!settlementReturn(latest.current?.seat, action.id)) return Promise.resolve(false);
+        setExitId(action.id);
+        return Promise.resolve(true);
+      }
+      if (returning) return Promise.resolve(false);
+      return run(action, true);
+    },
   };
 }

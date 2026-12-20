@@ -3,7 +3,9 @@ import { PublicKey, Transaction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
 import { accounts, actionPayoutIx, ata, fundingTx, payoutIx, profile, tag } from '../../../src/integrations/perps-arena/instructions';
-import { FUNDING_FEE, hasShortfall, SETTLEMENT_FEE, stakeUnits } from '../../../src/integrations/perps-arena/funds';
+import {
+  ARENA_RECEIPT_QUERY, FUNDING_FEE, hasShortfall, SETTLEMENT_FEE, stakeUnits,
+} from '../../../src/integrations/perps-arena/funds';
 import { ChainDelay, readStake, type ArenaChain, type Score } from './arenaChain';
 import type { ArenaDeals, Deal, Payment } from './arenaDeals';
 
@@ -198,7 +200,7 @@ export class ArenaPayout {
     }
     const { signature, hash, height } = d.attempt;
     const landed = await this.chain.rpc<Confirmed | null>(false, 'getTransaction', [
-      signature, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 },
+      signature, ARENA_RECEIPT_QUERY,
     ]);
     if (landed && !landed.meta?.err) {
       this.confirm(d, signature, landed);
@@ -236,7 +238,7 @@ export class ArenaPayout {
     for (const entry of history) {
       if (entry.err) continue;
       const receipt = await this.chain.rpc<Confirmed | null>(false, 'getTransaction', [
-        entry.signature, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 },
+        entry.signature, ARENA_RECEIPT_QUERY,
       ]);
       if (!receipt?.meta?.logMessages.some(line => line.includes('Instruction: Payout'))) continue;
       try { this.confirm(d, entry.signature, receipt); return; }

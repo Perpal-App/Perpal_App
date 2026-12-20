@@ -42,6 +42,11 @@ export function stakeGap(stake: string, index: 0 | 1, usdc: bigint, lamports: bi
 }
 export const FUNDING_FEE = 10_000;
 export const SETTLEMENT_FEE = 5_000;
+// Magic Action payouts can land in a v1 transaction. Both recovery and history
+// need the compiled instructions, including legacy and v0 receipts.
+export const ARENA_RECEIPT_QUERY = {
+  commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 1,
+} as const;
 export const validKey = (v: unknown): v is string =>
   typeof v === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
 

@@ -1,14 +1,15 @@
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
 import { AppScreen } from '@/components/layout/AppScreen';
 import { useContentGutter } from '@/components/layout/useContentGutter';
 import { ActionCard } from '@/components/ui/ActionCard';
+import { ChunkyButton } from '@/components/ui/ChunkyButton';
 import { HomeScreenHeader } from '@/features/home/public';
 import { showAppToast } from '@/storage/appToast';
 import { privateIdentifier } from '@/storage/privateIdentifier';
-import { layout, spacing } from '@/theme/tokens';
+import { layout, light, radii, spacing, typography } from '@/theme/tokens';
 import { useTradingSession } from '@/wallet/trading/TradingSessionProvider';
 
 import { ArenaBanners } from '../components/ArenaBanners';
@@ -58,7 +59,7 @@ function useSessionRecovery(session: ReturnType<typeof useTradingSession>) {
 
 function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
   const gutter = useContentGutter();
-  const { lobby, busy, offline, notice, send, sample, submitting } = useArenaLobby(session);
+  const { lobby, busy, offline, notice, send, sample, submitting, returning, viewResult } = useArenaLobby(session);
   useSessionRecovery(session);
   const [task, setTask] = useState<RoomTask | null>(null);
   const [open, setOpen] = useState(false);
@@ -119,7 +120,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     return () => subscription.remove();
   }, [stepOut]));
 
-  if (seat?.phase === 'game' && lobby) {
+  if (seat?.phase === 'game' && lobby && !returning) {
     return (
       <LiveMatch
         address={session.mainWalletAddress}
@@ -138,11 +139,22 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
     <>
       <AppScreen contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
         <HomeScreenHeader title="Perps Arena" fallback="/home" onBack={stepOut} />
+        {returning && (
+          <View style={styles.pending}>
+            <Text accessibilityLiveRegion="polite" style={styles.status}>
+              {offline ? 'Reconnecting to check your last match…' : returning === 'dismiss' ? 'Opening matchmaking…'
+                : returning === 'refresh' ? 'Updating your balance…' : 'New matches unlock after settlement.'}
+            </Text>
+            {(returning !== 'dismiss' || offline) && (
+              <ChunkyButton label="View result" onPress={viewResult} size="compact" variant="grey" />
+            )}
+          </View>
+        )}
         {/*
           The banners lead the lobby only; a seat's card is the whole screen and names its own funds. They run to
           the screen's edges and pad themselves onto the gutter, as Home's banners do.
         */}
-        {!seat ? (
+        {!seat || returning ? (
           <View style={[styles.bleed, { marginHorizontal: -gutter }]}><ArenaBanners gutter={gutter} network={network} /></View>
         ) : null}
         {seat && seat.phase !== 'game' ? (
@@ -163,7 +175,7 @@ function Arena({ session }: { session: ReturnType<typeof useTradingSession> }) {
           // While the session restores or the lobby reconnects, the pools stay on screen, locked, with their counts
           // held as placeholders; both recover by themselves.
           <MatchPicker
-            busy={busy || !lobby || session.signer === null}
+            busy={busy || !!returning || !lobby || session.signer === null}
             offline={offline}
             waiting={lobby?.waiting ?? null}
             onQueue={(stakes) => void send({ action: 'queue', stakes })}
@@ -197,4 +209,6 @@ const styles = StyleSheet.create({
     gap: spacing.xl, paddingTop: spacing.xs, paddingBottom: spacing.xl,
   },
   bleed: { alignSelf: 'stretch' },
+  pending: { padding: spacing.md, gap: spacing.sm, backgroundColor: light.sheet, borderRadius: radii.panel },
+  status: { ...typography.bodyCompact, color: light.text, textAlign: 'center' },
 });

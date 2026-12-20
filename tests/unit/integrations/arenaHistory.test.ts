@@ -96,6 +96,9 @@ it('pages without skipping transactions and can retry a partial page', async () 
   }
   const signal = new AbortController().signal;
   const first = await fetchArenaPage(host, null, signal);
+  expect(rpc).toHaveBeenCalledWith('getTransaction', [
+    entries[0]!.signature, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 1 },
+  ], signal);
   expect(first.receipts).toHaveLength(8);
   expect(first.before === entries[7]!.signature).toBe(true);
   rpc.mockReset().mockResolvedValueOnce(profile.genesis).mockResolvedValueOnce(entries.slice(8)).mockResolvedValueOnce(null);

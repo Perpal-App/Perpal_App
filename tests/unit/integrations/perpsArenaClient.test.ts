@@ -1,5 +1,5 @@
 import { GatewayError, postSignedGatewayRequest } from '@/integrations/api/gatewayClient';
-import { arenaToast, requestArena } from '@/integrations/perps-arena/client';
+import { arenaIssueToast, arenaToast, requestArena } from '@/integrations/perps-arena/client';
 import { ARENA_OPERATION } from '@/integrations/perps-arena/protocol';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'de1e043d-e18e-4ee5-962f-53a0100ccc81' }));
@@ -16,6 +16,14 @@ const signer = { publicKey: new Uint8Array(32), sign: jest.fn() };
 const lobby = { network: 'devnet', now: 100, seat: null, waiting: { '1': 0, '2': 3, '5': 1, '10': 0 } };
 
 describe('Perps Arena gateway client', () => {
+  it('distinguishes pending receipts from a general connection delay without exposing RPC details', () => {
+    const issue = arenaIssueToast('Connection delayed (Helius getTransaction -32015). Retrying.');
+    expect(issue).toEqual({ message: 'Checking settlement receipt…', outcome: 'info' });
+    expect(issue.message.length).toBeLessThanOrEqual(30);
+    expect(arenaIssueToast('Connection delayed (PER getAccountInfo). Retrying.').message)
+      .toBe('Connection delayed. Retrying.');
+  });
+
   it('authenticates a lobby read without an intent to join', async () => {
     post.mockResolvedValueOnce(lobby);
     const { signal } = new AbortController();

@@ -84,8 +84,8 @@ export function SettlementKey({ seat }: { seat: Seat }) {
  * The funded result's actions, compact. While the rematch vote is open: Rematch (Accept rematch when the
  * opponent asked first) with the seconds left rolling beside it, turning to a loader once you have asked, and
  * Settle now in grey (carrying the countdown itself when a void round cannot be replayed). Once paid: Review new
- * stake when both asked for a rematch (a loader once reviewed), then Back to lobby. In between, Back to lobby
- * waits, dimmed, for the payout.
+ * stake when both asked for a rematch (a loader once reviewed), then Back to lobby. Leaving the result
+ * is local. The lobby keeps tracking the payment until the gateway can release the seat.
  */
 export function SettlementActions({ seat, now, busy, offline, onAction }: Props) {
   const { funding: f, id, game: { result } } = seat;
@@ -135,9 +135,15 @@ export function SettlementActions({ seat, now, busy, offline, onAction }: Props)
           trailing={f.reviewed ? <Loader color={light.textOnSolid} /> : undefined}
         />
       )}
+      {!paid && (
+        <Text accessibilityLiveRegion="polite" style={styles.progress}>
+          {offline ? 'Reconnecting to check settlement…' : f.phase === 'refresh' ? 'Updating balance…'
+            : result.outcome === 'tie' || result.outcome === 'void' ? 'Confirming refund…' : 'Confirming payout…'}
+        </Text>
+      )}
       <ChunkyButton
-        disabled={!paid}
-        interactionLocked={locked}
+        accessibilityHint={paid ? 'Returns to matchmaking.' : 'Settlement continues in the lobby.'}
+        interactionLocked={busy}
         label="Back to lobby"
         onPress={() => onAction({ action: 'dismiss', id })}
         size="compact"
@@ -148,6 +154,7 @@ export function SettlementActions({ seat, now, busy, offline, onAction }: Props)
 }
 
 const styles = StyleSheet.create({
+  progress: { ...typography.bodyCompact, color: light.textSecondary, textAlign: 'center' },
   // The key's right end takes the same share as its figure, so the figure keeps its width in every state.
   end: { flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' },
   cost: { gap: dp(2) },
