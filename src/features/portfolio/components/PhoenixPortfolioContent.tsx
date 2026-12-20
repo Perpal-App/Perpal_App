@@ -14,6 +14,7 @@ import { readAppConfig } from '@/config/appConfig';
 import { parseAmount } from '@/domain/money/amount';
 import type { WalletBalances } from '@/features/account/hooks/useWalletBalances';
 import { AssetList } from '@/features/portfolio/components/AssetList';
+import { DevnetBalancesCard } from '@/features/portfolio/components/DevnetBalancesCard';
 import { OpenPositions } from '@/features/portfolio/components/OpenPositions';
 import { OrderCard } from '@/features/portfolio/components/PortfolioCards';
 import {
@@ -34,6 +35,7 @@ import type {
 } from '@/integrations/perps/phoenix/phoenixPortfolio';
 import { TAB_BAR_CLEARANCE } from '@/navigation/tabs/TabBar';
 import { openActionCard } from '@/storage/actionCard';
+import { useDevnetBalancesVisible } from '@/storage/devnetBalanceVisibility';
 import {
   captureInAppNotificationScope,
   publishInAppNotification,
@@ -75,6 +77,9 @@ export function PhoenixPortfolioContent({
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const [section, setSection] = useState<PortfolioSection>('assets');
+  const [hidden, setHidden] = useState(false);
+  const owner = session.status === 'ready' ? session.mainWalletAddress : null;
+  const showDevnet = useDevnetBalancesVisible(owner);
   // Consume each incoming card request once, even if the route param outlives this focus.
   const { funds, at } = useLocalSearchParams<{ funds?: string; at?: string }>();
   const consumedFunds = useRef<string | null>(null);
@@ -231,6 +236,8 @@ export function PhoenixPortfolioContent({
       <Animated.View {...(reduceMotion ? {} : { entering: riseEntering(motion.rise.stagger) })}>
         <PortfolioSummaryCard
           balances={balancesUpdating ? null : balances}
+          hidden={hidden}
+          onToggleHidden={() => setHidden(value => !value)}
           portfolio={balancesUpdating ? null : snapshot}
           legacyPortfolio={hasLegacyAccount && !balancesUpdating ? legacySnapshot : undefined}
           onTransfer={transferCollateral}
@@ -249,8 +256,15 @@ export function PhoenixPortfolioContent({
       ) : null}
       <Animated.View {...(reduceMotion ? {} : { entering: riseEntering(motion.rise.stagger * 2), layout: CARD_RESIZE })} style={styles.sections}>
       <PortfolioSections
-        assets={<AssetList balances={balancesUpdating ? null : balances} legacySnapshot={legacySnapshot}
-          transferPending={pendingRelease} snapshot={snapshot} />}
+        assets={(
+          <>
+            <AssetList balances={balancesUpdating ? null : balances} legacySnapshot={legacySnapshot}
+              transferPending={pendingRelease} snapshot={snapshot} />
+            {showDevnet && owner && section === 'assets' ? (
+              <DevnetBalancesCard owner={owner} hidden={hidden} />
+            ) : null}
+          </>
+        )}
         onSectionChange={setSection}
         positionCount={positionCount}
         positions={positionCount === 0 && !snapshot?.orders.length && !legacySnapshot?.orders.length ? null : (

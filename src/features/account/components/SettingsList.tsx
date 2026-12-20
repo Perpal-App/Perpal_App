@@ -1,10 +1,10 @@
 import { Children, Fragment, type ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { FitText } from '@/components/ui/FitText';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { Icon3D } from '@/assets/svg/icons3d/Icon3D';
-import { colors, light, neutral, radii, spacing, typography } from '@/theme/tokens';
+import { Icon3D, type Icon3DName } from '@/assets/svg/icons3d/Icon3D';
+import { colors, layout, light, neutral, radii, spacing, typography } from '@/theme/tokens';
 import { dp, textCap } from '@/theme/density';
 
 /**
@@ -178,6 +178,45 @@ export function SettingsRow({
   );
 }
 
+/** The full row is a single switch target, including its label. */
+export function SettingsToggleRow({ hint, icon, label, onChange, value }: {
+  readonly hint: string;
+  readonly icon: Icon3DName;
+  readonly label: string;
+  readonly onChange: ((value: boolean) => void) | null;
+  readonly value: boolean;
+}) {
+  return (
+    <PressableScale
+      accessibilityHint={hint}
+      accessibilityLabel={label}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled: !onChange }}
+      disabled={!onChange}
+      onPress={() => onChange?.(!value)}
+      pressedScale={0.99}
+      style={[styles.row, styles.toggleRow]}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.glyph}>
+        <Icon3D name={icon} size={ROW_ICON} />
+      </View>
+      <Text maxFontSizeMultiplier={textCap(SETTINGS_ROW_TEXT_SCALE)} style={[styles.label, styles.toggleLabel]}>
+        {label}
+      </Text>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none">
+        <Switch
+          disabled={!onChange}
+          ios_backgroundColor={light.textSecondary}
+          onValueChange={onChange}
+          thumbColor={light.sheet}
+          trackColor={{ false: light.textSecondary, true: light.brand }}
+          value={value}
+        />
+      </View>
+    </PressableScale>
+  );
+}
+
 const styles = StyleSheet.create({
   // The group's name in sentence case, small and secondary, 8 over its card.
   groupTitle: {
@@ -200,6 +239,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.md,
   },
+  toggleRow: { minHeight: Math.max(layout.minTouchTarget, dp(56)) },
+  toggleLabel: { flex: 1, minWidth: 0 },
   glyph: {
     width: GLYPH_SLOT,
     flexShrink: 0,
