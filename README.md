@@ -1,12 +1,14 @@
 # Perpal
 
-**[Perps Arena](docs/MAGICBLOCK_BLITZ_V11.md)** is our submission for **MagicBlock’s Solana Blitz v11**. Two players compete in a one-minute BTC trading game on Solana devnet.
-
 Perpal is a self-custody finance app for managing your savings, learning about markets, and trading. The Android app supports Solana Mobile Seeker.
 
-**Live on Solana mainnet** · **Perps Arena on Solana devnet** · [Perpal system status](https://status.perpal.xyz/)
+**Live on Solana mainnet** · [Perpal system status](https://status.perpal.xyz/)
 
 **Source version** `0.1.3` · **App ID** `com.perpal.app`
+
+> **Perps Arena** is Perpal’s one-minute PvP duel game on Solana devnet.
+>
+> See the [MagicBlock Solana Blitz v11 submission](docs/MAGICBLOCK_BLITZ_V11.md) for the full game documentation.
 
 ## What you can do
 
@@ -44,46 +46,9 @@ Perpal was an existing app before December. This update brought the following ch
 - **Token research and discovery.** Added social-style token profiles, global search, trending Solana tokens, and token research inside the swap flow. Expanded Market Briefing with CoinGecko news and economic events. Added watchlists and push price alerts driven by timestamped CoinGecko prices.
 - **Solana Mobile and wallet flows.** Moved Android onto the official Solana Mobile Expo Web3.js Wallet scaffold and added Sign In With Solana through Mobile Wallet Adapter. Simplified onboarding and wallet actions around one main wallet and removed legacy Umbra flows.
 - **Phoenix trading on mainnet.** Added live markets and order book depth, order and position history, and editable take-profit and stop-loss triggers. Improved price recovery on slow connections and kept the trade draft intact while the ticket refreshes its quote.
-- **Perps Arena for Solana Blitz v11.** Added quick matches, private rooms, and head-to-head BTC rounds using live Phoenix prices. MagicBlock handles private picks and scoring. Solana devnet handles stakes, payouts, and refunds.
 - **Portfolio and transfers.** Added a reconciled weekly digest for holdings, wallet activity, and realized perps results. Phoenix withdrawals verify the wallet credit on-chain, and confirmed transfers, swaps, and trades trigger Portfolio refreshes.
 - **App design and interactions.** Refreshed Home, Markets, Portfolio, and Profile with a light theme, cat avatars, 3D icons, and quick-action cards. Improved layout on smaller phones and used a loader during order preparation so Buy and Sell labels stay stable.
 - **Transaction reliability and performance.** Batched swap and withdrawal preparation reads, added a fallback RPC for stalled unsigned swap simulations, and added gateway request deadlines, replay protection, and idempotent submissions. The app revalidates quotes and transactions before signing.
-
-## How MagicBlock is used in Perps Arena
-
-**[Solana Blitz v11 submission](docs/MAGICBLOCK_BLITZ_V11.md)** · Match walkthrough, scoring example, MagicBlock integration, and devnet program
-
-Open **Perps Arena** from the Home banner or **+ → Perps Arena**. Use the same wallet you use in Perpal. You’ll need Circle test USDC for the stake and devnet SOL for fees and account setup. Arena trades are simulated. Your mainnet wallet balance and Phoenix positions stay separate. [Arena screen](src/features/perps-arena/screens/PerpsArenaScreen.tsx) · [Program and deployment guide](programs/perps-arena/README.md)
-
-### Quick match and private rooms
-
-Choose **Quick match** for 1, 2, 5, or 10 test USDC. The private lobby pairs you with the longest-waiting player at the same stake. To play a friend, create a **Private room** with a custom stake of at least 1 test USDC and share the eight-character code. Both players approve the same amount before Solana locks their stakes in escrow. Changing the amount resets both approvals. [Match picker](src/features/perps-arena/components/MatchPicker.tsx) · [Private lobby](programs/perps-arena/src/lobby.rs)
-
-### One-minute BTC duel
-
-| Time | What happens |
-| --- | --- |
-| First 25 seconds | Each player starts with $1,000 in virtual funds and chooses a margin amount and leverage from 1× to 50×. |
-| Next 5 seconds | Lock in **Long** or **Short** once. Your opponent can’t see your pick during setup. A missed pick scores zero. |
-| Final 30 seconds | The chart appears at zero. Both accepted picks open at the same first eligible Phoenix BTC price. Watch both players’ live profit and loss (PnL) until time runs out. |
-
-The gateway relays Phoenix prices to MagicBlock’s Private Ephemeral Rollup (PER). The program enforces the clock, locks each pick, and calculates both scores. A position stays open until liquidation or the end of the round. [Round rules](src/integrations/perps-arena/game.ts) · [Phoenix feed](workers/gateway/src/arenaPhoenix.ts) · [Scoring program](programs/perps-arena/src/score.rs)
-
-```mermaid
-flowchart LR
-  Players["Both wallets"] -->|"Equal stakes"| Escrow["Solana devnet escrow"]
-  Players -->|"Signed picks"| Gateway["Perpal Worker"]
-  Phoenix["Phoenix BTC prices"] --> Gateway
-  Gateway -->|"Picks and live prices"| PER["MagicBlock PER"]
-  PER -->|"Final result via Magic Action"| Escrow
-  Escrow -->|"Payout or refunds"| Players
-```
-
-### Results, rematches, and balances
-
-The higher PnL wins both stakes. If both players finish in the red, a loss of `$3` beats a loss of `$8`. Ties and void rounds return each player’s stake. Choose **Settle now** or request a **Rematch**. Settlement starts automatically after 15 seconds if nobody responds. The previous round settles before either player approves a new stake. [Settlement controls](src/features/perps-arena/components/Settlement.tsx) · [Escrow program](programs/perps-arena/src/escrow.rs)
-
-Open **Portfolio → History** or a notification to view a confirmed bet, payout, or refund on Solscan. To see test funds, turn on **Profile → Account → Show devnet balances**. **Portfolio → Assets** then shows devnet SOL and USDC separately. The setting is off by default and saved per wallet on this device. Test funds stay out of your portfolio total. [Arena history](src/integrations/perps-arena/history.ts) · [Devnet balances](src/features/portfolio/components/DevnetBalancesCard.tsx)
 
 ## How CoinGecko API is used
 
@@ -375,3 +340,13 @@ tests/              App and gateway tests
 ```
 
 [Engineering guide](AGENTS.md)
+
+---
+
+## Perps Arena · MagicBlock Solana Blitz v11
+
+Join a quick match or challenge a friend in a private room. Both players stake the same amount of test USDC and get 30 seconds to choose their margin, leverage, and direction. Their simulated trades open at the same live BTC price from Phoenix and run for up to 30 seconds.
+
+MagicBlock’s Private Ephemeral Rollup keeps each pick private during setup and calculates both players’ profit and loss (PnL). The higher PnL wins both stakes. Solana devnet escrow refunds both players if the round ends in a tie or is void.
+
+See the [dedicated Blitz guide](docs/MAGICBLOCK_BLITZ_V11.md) for the match walkthrough, scoring example, diagrams, and devnet program.
