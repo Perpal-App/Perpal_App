@@ -1,23 +1,29 @@
 # Perps Arena
 
-**Perpal · [MagicBlock Solana Blitz v11](https://luma.com/9psgd8hp) · Android · Solana devnet**
+**Perpal’s submission for MagicBlock Solana Blitz v11**
 
-Two players compete over the same 30 seconds of live Bitcoin prices. Each gets one trade. The player with the higher score wins both stakes.
+Perps Arena is a **one-minute Bitcoin trading duel**. You and your opponent each get one trade at the same entry price. The higher PnL wins both stakes.
+
+- **First 25 seconds** — Set your margin and leverage.
+- **Next 5 seconds** — Lock in Long or Short.
+- **Final 30 seconds** — Watch both scores change as Bitcoin’s price moves in real time.
 
 [Try a match](#try-a-match) · [Blitz changes](https://github.com/Perpal-App/Perpal_App/pull/3) · [Program source](../programs/perps-arena/src/lib.rs) · [Solana Explorer](https://explorer.solana.com/address/4WPJdo2NoEQhctQarzJkN5cz1pXoP3pzNKZTTQVCjskH?cluster=devnet)
 
 ## What we built for Blitz
 
-Perpal already supported live perps trading on Phoenix. For the [Play the Market theme](https://luma.com/9psgd8hp), we built a game around a question two friends can settle in a minute.
+For the Play the Market theme, we used live Bitcoin prices from Phoenix to turn a question between friends into a one-minute game.
 
 **If we both think Bitcoin will rise, does it matter how much we risk?**
 
-- **Same starting point.** Each player gets $1,000 in virtual funds, the same clock, and the same opening BTC price.
+- **Same starting point.** In the devnet demo, each player gets $1,000 in virtual funds, the same clock, and the same opening BTC price.
 - **Different strategies.** Players choose their own position size, leverage, and direction. Each pick stays hidden from the opponent during setup.
 - **A clear score.** Both players watch their profit and loss (PnL) change with each BTC price update. The higher final PnL wins.
 - **A prize in the wallet.** Both players approve equal stakes in test USDC. Solana escrow pays the winner or refunds the players. Each transfer has a receipt.
 
-**Devnet scope.** The stakes and payouts are on-chain test tokens. The virtual trades never open a Phoenix position or draw from mainnet funds.
+**Devnet today.** Trades are simulated. Stakes and payouts use test USDC, and your mainnet funds stay untouched.
+
+**Planned for mainnet.** Each player will use their own funds as margin and choose how much to commit and what leverage to use.
 
 ## One minute of play
 
@@ -118,4 +124,4 @@ The [Rust and Anchor program](../programs/perps-arena/src/lib.rs) uses the [Magi
 5. Approve the same stake on both devices. Pick opposite sides with equal margin and leverage to see how the same BTC move changes both scores.
 6. Open **Portfolio → History** and select **View on Solscan** on the bet and final result. Check the devnet transfers against the payout shown in Arena.
 
-[Perpal](https://perpal.xyz/) · [Source repository](https://github.com/Perpal-App/Perpal_App) · [Program setup and recovery](../programs/perps-arena/README.md) · [MagicBlock Build](https://build.magicblock.app/?stage=blitz#submit)
+[Perpal](https://perpal.xyz/) · [Source repository](https://github.com/Perpal-App/Perpal_App) · [Program setup and recovery](../programs/perps-arena/README.md)
